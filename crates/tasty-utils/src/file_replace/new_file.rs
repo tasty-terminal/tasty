@@ -3,7 +3,7 @@
 
 use std::fs::{self, File};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
 use rustix::io::Errno;
@@ -35,13 +35,64 @@ pub enum Access {
 /// `path`에 `bytes`를 담은 새 파일을 만든다. 내용을 디스크에 내린 뒤 이름을 붙인다. 이름이 이미 있으면
 /// [`io::ErrorKind::AlreadyExists`]이고 그 파일은 그대로다.
 pub fn create_new(path: &Path, bytes: &[u8], access: Access) -> io::Result<()> {
-    super::metrics::measure(super::metrics::Kind::Replace, bytes.len(), || {
-        let write = |file: &mut File| super::write_temp(file, bytes, true);
-        match create_with(path, access, write, publish)? {
-            Published::Done => Ok(()),
-            Published::Unsupported(error) => Err(error),
+    NewFile::open(path, access)?.publish(bytes)
+}
+
+/// [`create_new`]를 두 단계로 나눈 것. 열지 못한 것과 연 뒤에 쓰지 못한 것을 가려야 할 때 쓴다. 이름을 붙이기 전에
+/// 버리면 임시 파일을 지운다.
+pub struct NewFile {
+    path: PathBuf,
+    temp: PathBuf,
+    /// 임시 파일이 남아 있으면 있다.
+    file: Option<File>,
+}
+
+impl NewFile {
+    /// 쓸 파일을 연다. 아직 `path`에는 아무것도 없다.
+    pub fn open(path: &Path, access: Access) -> io::Result<Self> {
+        let temp = super::temp_path(path)?;
+        let file = create_temp(&temp, access)?;
+        Ok(Self {
+            path: path.to_owned(),
+            temp,
+            file: Some(file),
+        })
+    }
+
+    /// 내용을 쓰고 디스크에 내린 뒤 이름을 붙인다. 실패는 [`create_new`]와 같다.
+    pub fn publish(self, bytes: &[u8]) -> io::Result<()> {
+        super::metrics::measure(super::metrics::Kind::Replace, bytes.len(), || {
+            let write = |file: &mut File| super::write_temp(file, bytes, true);
+            match self.publish_with(write, publish)? {
+                Published::Done => Ok(()),
+                Published::Unsupported(error) => Err(error),
+            }
+        })
+    }
+
+    fn publish_with(
+        mut self,
+        write: impl FnOnce(&mut File) -> io::Result<()>,
+        publish: impl FnOnce(&Path, &Path) -> io::Result<Published>,
+    ) -> io::Result<Published> {
+        let mut file = self.file.take().expect("an unpublished file is open");
+        let result = write(&mut file).and_then(|()| {
+            drop(file);
+            publish(&self.temp, &self.path)
+        });
+        if !matches!(result, Ok(Published::Done)) {
+            super::remove_temp(&self.temp);
         }
-    })
+        result
+    }
+}
+
+impl Drop for NewFile {
+    fn drop(&mut self) {
+        if self.file.take().is_some() {
+            super::remove_temp(&self.temp);
+        }
+    }
 }
 
 /// [`create_new`]와 같지만, 그 게시 연산이 없는 파일 시스템(macOS의 FAT32·exFAT 등)에서는 `path`를 직접
@@ -83,16 +134,7 @@ pub(super) fn create_with(
     write: impl Fn(&mut File) -> io::Result<()>,
     publish: impl FnOnce(&Path, &Path) -> io::Result<Published>,
 ) -> io::Result<Published> {
-    let temp = super::temp_path(path)?;
-    let mut file = create_temp(&temp, access)?;
-    let result = write(&mut file).and_then(|()| {
-        drop(file);
-        publish(&temp, path)
-    });
-    if !matches!(result, Ok(Published::Done)) {
-        super::remove_temp(&temp);
-    }
-    result
+    NewFile::open(path, access)?.publish_with(write, publish)
 }
 
 #[cfg(not(windows))]

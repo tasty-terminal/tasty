@@ -6,15 +6,35 @@ use super::{Document, PendingSave, Snapshot, Submit};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 use tasty_utils::batch_writer::{Clock, SystemClock};
+use tasty_utils::save_error::SaveError;
 
 #[derive(Clone, Default)]
-pub(crate) struct Ticket(Arc<Mutex<Option<Result<(), String>>>>);
+pub(crate) struct Ticket(Arc<Mutex<Outcome>>);
+#[derive(Default)]
+struct Outcome {
+    result: Option<Result<(), SaveError>>,
+    /// Only the settings window tells the two failures apart.
+    #[cfg(feature = "gui")]
+    refused: bool,
+}
 impl Ticket {
-    pub(crate) fn poll(&self) -> Option<Result<(), String>> {
-        self.0.lock().unwrap().clone()
+    /// A save that left no content to write, so the retry before shutdown has nothing to do.
+    pub(crate) fn refused(error: String) -> Self {
+        Self(Arc::new(Mutex::new(Outcome {
+            result: Some(Err(error.into())),
+            #[cfg(feature = "gui")]
+            refused: true,
+        })))
     }
-    fn finish(&self, result: Result<(), String>) {
-        *self.0.lock().unwrap() = Some(result);
+    #[cfg(feature = "gui")]
+    pub(crate) fn was_refused(&self) -> bool {
+        self.0.lock().unwrap().refused
+    }
+    pub(crate) fn poll(&self) -> Option<Result<(), SaveError>> {
+        self.0.lock().unwrap().result.clone()
+    }
+    fn finish(&self, result: Result<(), SaveError>) {
+        self.0.lock().unwrap().result = Some(result);
     }
 }
 
@@ -83,34 +103,30 @@ impl Tracker {
     pub(crate) fn replace_sink(&self, sink: Option<Submit>) {
         self.lock().sink = sink;
     }
-    #[cfg(any(feature = "gui", test))]
-    pub(crate) fn update(&self, bytes: Result<Vec<u8>, String>) {
-        self.update_with_receipt(bytes, true);
-    }
     pub(crate) fn update_with_receipt(
         &self,
         bytes: Result<Vec<u8>, String>,
         notify: bool,
     ) -> Ticket {
         let mut state = self.lock();
-        let ticket = Ticket::default();
         state.visible += 1;
         state.dirty_since.get_or_insert_with(|| self.clock.now());
         state.latest_notify = notify;
         match bytes {
             Ok(bytes) => {
+                let ticket = Ticket::default();
                 state.latest = Some(bytes);
                 self.enqueue(&mut state, ticket.clone());
+                ticket
             }
             Err(error) => {
                 state.latest = None;
-                ticket.finish(Err(error.clone()));
                 if notify {
-                    state.errors.push(error);
+                    state.errors.push(error.clone());
                 }
+                Ticket::refused(error)
             }
         }
-        ticket
     }
     fn enqueue(&self, state: &mut State, ticket: Ticket) {
         let result = (|| {
@@ -133,7 +149,7 @@ impl Tracker {
                 notify: state.latest_notify,
             }),
             Err(error) => {
-                ticket.finish(Err(error.clone()));
+                ticket.finish(Err(error.clone().into()));
                 if state.latest_notify {
                     state.errors.push(error);
                 }
@@ -152,7 +168,7 @@ impl Tracker {
             pending.ticket.finish(result.clone());
             match result {
                 Ok(()) => state.committed = state.committed.max(pending.revision),
-                Err(error) if pending.notify => state.errors.push(error),
+                Err(error) if pending.notify => state.errors.push(error.to_string()),
                 Err(_) => {}
             }
         }

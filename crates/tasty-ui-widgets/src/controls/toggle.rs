@@ -30,7 +30,15 @@ pub fn checkbox(
     ground: Ground,
 ) -> egui::Response {
     let label_fg = theme.text_primary().to_egui();
-    draw_checkbox(ui, theme, checked, label, enabled, None, label_fg, ground)
+    draw_checkbox(
+        ui,
+        theme,
+        checked,
+        label,
+        enabled,
+        Look::plain(label_fg),
+        ground,
+    )
 }
 
 /// [`checkbox`] 와 같지만 활성 상태의 라벨 색을 호출자가 정한다.
@@ -44,7 +52,15 @@ pub fn checkbox_with_label_color(
     ground: Ground,
     label_fg: egui::Color32,
 ) -> egui::Response {
-    draw_checkbox(ui, theme, checked, label, enabled, None, label_fg, ground)
+    draw_checkbox(
+        ui,
+        theme,
+        checked,
+        label,
+        enabled,
+        Look::plain(label_fg),
+        ground,
+    )
 }
 
 /// 라벨이 남은 폭을 넘으면 말줄임 대신 어디서나 줄바꿈하는 [`checkbox`]. 위젯 id 는 호출자가 정한다.
@@ -66,24 +82,68 @@ pub fn checkbox_wrapping(
         checked,
         label,
         enabled,
-        Some(id),
-        label_fg,
+        Look {
+            id: Some(id),
+            ..Look::plain(label_fg)
+        },
         ground,
     )
 }
 
-/// `id` 가 있으면 그 id 로 반응하고 라벨을 줄바꿈한다. 없으면 자동 id 와 한 줄 말줄임이다.
-#[allow(clippy::too_many_arguments)] // reason: 공개 변형 셋이 같은 그리기를 공유하는 내부 함수다.
+/// 여러 항목을 한꺼번에 고르는 [`checkbox_wrapping`]. `mixed`면 일부만 골라졌다는 표시로 체크 대신 대시를 그린다.
+/// 누르면 `checked`를 뒤집으므로 섞인 상태(`checked`가 거짓)에서는 전부 고르기가 된다.
+#[allow(clippy::too_many_arguments)] // reason: checkbox_wrapping의 인자에 섞인 상태 하나를 더한 형태를 유지한다.
+pub fn checkbox_mixed(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    id: egui::Id,
+    checked: &mut bool,
+    mixed: bool,
+    label: &str,
+    enabled: bool,
+    ground: Ground,
+) -> egui::Response {
+    let label_fg = theme.text_primary().to_egui();
+    let look = Look {
+        id: Some(id),
+        mixed: mixed && !*checked,
+        label_fg,
+    };
+    draw_checkbox(ui, theme, checked, label, enabled, look, ground)
+}
+
+/// 공개 변형마다 다른 것.
+struct Look {
+    /// 있으면 그 id 로 반응하고 라벨을 줄바꿈한다. 없으면 자동 id 와 한 줄 말줄임이다.
+    id: Option<egui::Id>,
+    mixed: bool,
+    label_fg: egui::Color32,
+}
+
+impl Look {
+    fn plain(label_fg: egui::Color32) -> Self {
+        Self {
+            id: None,
+            mixed: false,
+            label_fg,
+        }
+    }
+}
+
 fn draw_checkbox(
     ui: &mut egui::Ui,
     theme: &Theme,
     checked: &mut bool,
     label: &str,
     enabled: bool,
-    id: Option<egui::Id>,
-    label_fg: egui::Color32,
+    look: Look,
     ground: Ground,
 ) -> egui::Response {
+    let Look {
+        id,
+        mixed,
+        label_fg,
+    } = look;
     // gap(라벨)·body 는 대응 checkbox component 토큰 없음 → semantic.
     let gap = theme.spacing_sm.value();
     let body = theme.font_size_body.value();
@@ -136,6 +196,8 @@ fn draw_checkbox(
         *checked = !*checked;
         resp.mark_changed();
     }
+    // 눌러서 모두 고른 프레임에는 대시 대신 체크를 그린다.
+    let mixed = mixed && !*checked;
 
     // disabled는 opacity 없이 disabled ink를 쓴다. 상자·트랙은 아래에서 disabled 상자 role로 바꾼다.
     let ink = |c: egui::Color32| {
@@ -158,7 +220,7 @@ fn draw_checkbox(
             Ground::Active => theme.border_frame(),
         };
         (theme.state_disabled_fill().to_egui(), edge.to_egui())
-    } else if *checked {
+    } else if *checked || mixed {
         (
             theme.checkbox_bg_checked().to_egui(),
             theme.checkbox_bg_checked().to_egui(),
@@ -178,16 +240,22 @@ fn draw_checkbox(
         egui::Stroke::new(bw, border),
         egui::StrokeKind::Inside,
     );
-    if *checked {
+    if *checked || mixed {
         // 체크마크 — box 중앙 아이콘 가족 xs(12) 영역에 꺾은선 2 segment.
         let glyph = theme.icon_glyph_size_xs.value();
         let o = box_rect.center() - egui::vec2(glyph, glyph) * 0.5;
         let p = |fx: f32, fy: f32| o + egui::vec2(glyph * fx, glyph * fy);
         let stroke = egui::Stroke::new(CHECK_STROKE, ink(theme.checkbox_check_fg().to_egui()));
-        ui.painter()
-            .line_segment([p(0.22, 0.55), p(0.42, 0.74)], stroke);
-        ui.painter()
-            .line_segment([p(0.42, 0.74), p(0.80, 0.30)], stroke);
+        if mixed {
+            // 정본 대시 `M5 12h14`(viewBox 24).
+            ui.painter()
+                .line_segment([p(5.0 / 24.0, 0.5), p(19.0 / 24.0, 0.5)], stroke);
+        } else {
+            ui.painter()
+                .line_segment([p(0.22, 0.55), p(0.42, 0.74)], stroke);
+            ui.painter()
+                .line_segment([p(0.42, 0.74), p(0.80, 0.30)], stroke);
+        }
     }
     let label_pos = egui::pos2(
         rect.left() + box_sz + gap,

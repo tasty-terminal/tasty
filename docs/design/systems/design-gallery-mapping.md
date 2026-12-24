@@ -259,7 +259,7 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/layouts/bars.jsx` "Top bar and bottom bar — one row of widgets" | `top-and-bottom-bars-one-row` (`layouts_bars_window.rs`, 절 `bars` "Bars and widgets") | Stage(UI 배율 medium의 폭 720 상단바·하단바)와 View `band-scales`(상단바 세 배율). 캡션 높이는 그린 `band_height()` 값이라 정본의 반올림(27.2·38.4)과 소수 자리가 다를 수 있다 |
 | `gallery/layouts/bars.jsx` "Widgets — logo, notifications, toolbar, down a sidebar and across a top or bottom bar" | `bar-widgets-logo-notifications-toolbar` (`layouts_bars_widgets.rs`, 절 `bars` "Bars and widgets") | Stage(사이드바 아래로, 상단바 가로로)와 View `default-sidebar-from-widgets`·`sidebar-widget-splits`·`notifications-forms`·`toolbar-items-down`·`toolbar-items-across`·`toolbar-unknown-item`·`dropdown-directions`. `default-sidebar-from-widgets`는 기본 사이드바와 같은 네 위젯을 높이 480 액자 둘에 공용 사이드바 뷰로 그린다. `sidebar-widget-splits`는 높이 300의 좁은 액자 여섯 개에 로고·워크스페이스·알림·도구 모음·플러그인 위젯을 조합해 구분선을 보여 준다. `toolbar-unknown-item`은 본체와 같은 `tasty_sidebar::unknown_item_spec`(표본 id `git-helper/git`)이고 상단바 쪽은 툴팁을 열어 둔다. 가로 바는 본체와 같은 `tasty_sidebar::draw_bar_view`, 세로 사이드바는 `draw_full_sidebar_view`와 같은 위젯 목록 그리기에 위젯 길이·도구 모음 항목을 더한 `SidebarFullProps::draw_with`가 그리고, 바탕·구분선은 `show_bay`·`paint_bay_separator`다(공용 틀 `layouts_bars_band.rs`). 정본에서 길이가 없는 위젯은 같은 공용 뷰를 보이지 않는 UI에 그려 잰 내용 길이를 준다. 가로·세로 항목의 고정 상태는 `ItemLook`(세로는 폭 176 열에 항목 하나, 아이콘만 있는 Collapse는 행 끝 sm IconButton), 메뉴 자리는 `place_dropdown`, 메뉴는 Tools 메뉴 표본(`tools_menu.rs`)이다. 가로 알림 요약의 hover 칸은 `NotificationSummary.hover`로 hover 모양을 고정해 그린다 |
 | `gallery/layouts/bars.jsx` "Notifications popup — from a top or bottom bar, and from the keys" | `notifications-popup-from-a-top-or-bottom-bar` (`layouts_bars_notify.rs`, 절 `bars` "Bars and widgets") | Stage(640 × 480 창 둘: 상단바 요약 아래로, 하단바 요약 위로)와 View `notifications-from-bar-keep-in-room`(680 창, 요약이 상단바 끝)·`notifications-from-bar-with-sidebar`·`notifications-from-bar-over-status`·`notifications-from-keys-no-summary`(상단바가 접혀 탭만 남은 창). 창은 메인 창 표본(`main_window_with`)이고, 정본 `NOTIF_BARS`처럼 알림 위젯을 상·하 바로 옮겨 요약을 열린 모양으로 그린다. 팝업 자리는 본체와 같은 `tasty_sidebar::place_notifications`·`place_notifications_from_keys` 다음 `keep_in_room`이 정하고, 요약 사각형은 `draw_bar_view`가 돌려준 `BarDrawResult.notifications`, 간격은 `space-xs`, 크기는 알림 팝업 폭·높이 토큰이다. 팝업 안쪽은 알림 팝업 표본(`notification_panel.rs`)을 그림자 없는 `popup_frame::draw_panel_with_shadow`로 그리고, 그림자는 정본 `shadow-popover`를 따로 그린다. 그림자는 창 경계에서, 본문은 팝업 경계에서 자른다. 작업 영역의 터미널 글과 상태 바 글은 그리지 않는다 |
-| `gallery/layouts/bars.jsx` "Bar toggle commands — Toggle top bar, Toggle bottom bar, Toggle left sidebar, Toggle right sidebar" | `bar-toggle-commands` (`layouts_bars_commands.rs`, 절 `bars` "Bars and widgets") | Stage(검색어 "bar"의 팔레트: 네 명령, Toggle left sidebar만 키캡 `Ctrl+Shift+B`)와 View `bar-toggle-keybindings`·`bar-toggle-copy`·`bar-toggle-what-it-does`(520 × 320 창 둘: 상단바 열림, 접혀 탭만 남음)·`sidebar-toggle-what-it-does`(520 × 320 창 둘: 두 사이드바 열림, 왼쪽만 접혀 탭이 남고 오른쪽은 그대로. 오른쪽은 정본 `SIDEBAR_PAIR`의 Plugins·Settings·Collapse 도구 모음). 명령 이름은 키 설정 필드 표의 라벨을 본체 팔레트처럼 끝 `:`를 빼고 읽고, 문구 표는 `t_lang`이 네 언어의 `lang/*.toml`을 읽는다. 팔레트 카드는 명령 팔레트 표본(`command_palette.rs`), 창은 메인 창 표본이다. `bar-toggle-keybindings`는 정본 `KeybindingsCrop`처럼 설정 창(Windows 틀, 그림자 없음)을 Keybindings › General로 열어 위에서 320 높이로 자른 칸이다(`settings_control_metrics::keybindings_general_crop`). L1 띠는 설정 창 표본의 `l1_band`, L2 목록은 Keybindings L2 행(`kb_import_export`의 `l2_row`·`l2_separator`, 문구는 `settings.keybindings.subtab.*`), 콘텐츠는 정본 General의 세 행(New workspace·Toggle settings·Command palette)과 네 명령이고 라벨 열은 일곱 행으로 잰다. Toggle left sidebar는 기본 키, 나머지 셋은 None 슬롯 하나다. 행의 바인딩은 정본 키트의 예시 키가 아니라 본체 기본 바인딩이다. 문구 표의 머리글은 다른 칸과 같은 굵기다 |
+| `gallery/layouts/bars.jsx` "Bar toggle commands — Toggle top bar, Toggle bottom bar, Toggle left sidebar, Toggle right sidebar" | `bar-toggle-commands` (`layouts_bars_commands.rs`, 절 `bars` "Bars and widgets") | Stage(검색어 "bar"의 팔레트: 네 명령, Toggle left sidebar만 키캡 `Ctrl+Shift+B`)와 View `bar-toggle-keybindings`·`bar-toggle-copy`·`bar-toggle-what-it-does`(520 × 320 창 둘: 상단바 열림, 접혀 탭만 남음)·`sidebar-toggle-what-it-does`(520 × 320 창 둘: 두 사이드바 열림, 왼쪽만 접혀 탭이 남고 오른쪽은 그대로. 오른쪽은 정본 `SIDEBAR_PAIR`의 Plugins·Settings·Collapse 도구 모음). 명령 이름은 키 설정 필드 표의 라벨을 본체 팔레트처럼 끝 `:`를 빼고 읽고, 문구 표는 `t_lang`이 네 언어의 `lang/*.toml`을 읽는다. 팔레트 카드는 명령 팔레트 표본(`command_palette.rs`), 창은 메인 창 표본이다. `bar-toggle-keybindings`는 정본 `KeybindingsCrop`처럼 설정 창(Windows 틀, 그림자 없음)을 Keybindings › General로 열어 위에서 320 높이로 자른 칸이다(`settings_control_metrics::keybindings_general_crop`). L1 띠는 설정 창 표본의 `l1_band`, L2 목록은 Keybindings L2 행(`l2_row`·`l2_separator`, 문구는 `settings.keybindings.subtab.*`), 콘텐츠는 정본 General의 세 행(New workspace·Toggle settings·Command palette)과 네 명령이고 라벨 열은 일곱 행으로 잰다. Toggle left sidebar는 기본 키, 나머지 셋은 None 슬롯 하나다. 행의 바인딩은 정본 키트의 예시 키가 아니라 본체 기본 바인딩이다. 문구 표의 머리글은 다른 칸과 같은 굵기다 |
 | `gallery/layouts/bars.jsx` "When the widgets don't fit, or leave room" | `bar-and-widget-overflow` (`layouts_bars_fit.rs`, 절 `bars` "Bars and widgets") | Stage(폭 520 상단바, 위젯이 바보다 길어 가로 스크롤)와 View `sidebar-scrolls`·`bar-room-left`·`widget-content-fit`·`toolbar-start-length-across`. `toolbar-start-length-across`의 길이는 본체와 같은 `tasty_settings::start_length`에 갤러리에서 잰 항목 길이를 준 값이다. 가로 바의 위젯 길이는 UI 배율을 곱해 `draw_bar_view`에 준다. 세로 사이드바도 위젯 길이(UI 배율을 곱한 값)와 도구 모음 항목을 `SidebarFullProps::draw_with`에 준다: `sidebar-scrolls`는 워크스페이스 길이 140과 여섯 항목(Git·Palette·Collapse 포함)으로 높이 300을 넘겨 세로로 스크롤하고, `widget-content-fit`의 사이드바 액자는 도구 모음 64에서 Settings 행이 위젯 끝에서 잘린다 |
 | `gallery/layouts/index.jsx` "Workspace categories (sidebar folders)" | `sidebar` "Categories · full" | [workspace-category](#workspace-category-layouts--overlays) |
 | `gallery/layouts/index.jsx` "Category quick-switch — Ctrl+Shift held" | `switch-cat` (Overlays) | [switch_overlay](#switch_overlay-overlays) `CatSwitchSidebarMock` 행. 디자인은 Layouts, 갤러리는 Overlays 페이지 |
@@ -492,7 +492,7 @@ specimen 간 중복 chrome 을 한 곳으로 모은 카탈로그 헬퍼 (`crates
 | 헬퍼 | 제공 | 쓰는 곳 |
 |---|---|---|
 | `spec.rs` | `section` / `spec` / `stage`(`StageVariant`) / `cluster` / `meta`(`TokenChip`) / `note` / `do_` / `dont`. `TokenChip::new`는 색 스와치를 그리고, `TokenChip::without_color`는 시안 `Meta`에서 `color`가 없는 토큰(치수·불투명도·폰트 등)을 스와치 없이 그린다. `meta`는 시안 `.meta`·`.dl`처럼 Layout spec과 Tokens used를 같은 폭 두 열로 나누고, 키 열은 가장 긴 키 폭, 값은 값 열 안에서 줄바꿈한다. 창 폭 900 이하에서는 한 열로 쌓는다. Tokens used 는 시안 `.chips`·`.chip`처럼 칩을 가로로 놓고 폭을 넘으면 다음 줄로 보낸다. 칩은 `surface_raised` 배경·`border_default` 1px 테두리·`corner_radius_sm`, 글자는 mono `font_size_caption`(토큰명 `text_primary`, 용도는 `— ` 뒤 `text_muted`)이고, 스와치는 `border_strong` 1px 테두리를 둘러 패널과 같은 색도 구분된다. 시안의 칩 간격 6·세로 여백 3은 토큰이 아니라 `spacing_xs`(4)로, 가로 여백 8은 `spacing_sm`, 스와치 11은 `font_size_caption` 값으로 그린다. Do / Don't 콜아웃 채움은 `tint_fill_alpha()` | 카탈로그 `.rs` 대부분 |
-| `toast_card.rs` | `tasty-type-appearance` 의 `ToastKind` · `tasty-ui-widgets` 의 `draw_toast_single_card` 재수출 — 정의는 여기 없다 | toast(components/widgets) · kb import/export |
+| `toast_card.rs` | `tasty-type-appearance` 의 `ToastKind` · `tasty-ui-widgets` 의 `draw_toast_single_card` 재수출 — 정의는 여기 없다 | toast(components/widgets) · settings-share |
 | `popup_frame.rs` | `draw` (`ContentInset` · `TitleButtons`) — surface-raised 프레임 + border-strong + 타이틀바 우측 버튼군(`draw_title_buttons`: IconButton sm 규칙의 `close` / 전체화면 `fit`) + 제목(`draw_title_text`: 본체와 같은 `popup_title_text_rect`·`elide_popup_title`, 버튼 수와 무관하게 대칭, 잘리면 띠를 돌려줘 `title_tooltip`이 전체 제목 Tooltip 을 붙인다) | notification_panel · info_modal · fullscreen_stage (뒤의 둘은 `draw_title_buttons`·`draw_title_text`·`TITLE_BAR_HEIGHT` 만) |
 
 <a id="토큰-이름-표기"></a>
@@ -525,7 +525,7 @@ specimen 간 중복 chrome 을 한 곳으로 모은 카탈로그 헬퍼 (`crates
 | `core/Tag`·`core/Badge` disabled 문맥 | `disabled_chip_scope` / `in_disabled_chip_scope` — 문맥 안의 `tag`·`badge`·`badge_dot`은 variant와 관계없이 disabled 변형으로 그린다 | disabled ListCtrl 행의 trailing(아래 `data/ListCtrl`) |
 | `core/Kbd` | `kbd`(키캡 시퀀스, 키 글자 `kbd-fg`, 사이 `+`는 `kbd-plus-fg`, 선택 행은 `kbd-plus-fg-active`) | `prim_chips` |
 | `gallery/components/index.jsx` "Selected row — meaning glyphs, match run, Kbd +" | 쉬는 행과 활성 행의 글리프 색, Tag, 일치 구간 밑줄, 키캡 `+` | `selected-row` (`components/primitives/selected_row.rs`) |
-| `forms/Checkbox` | `checkbox` | `prim_forms` |
+| `forms/Checkbox` | `checkbox` · `checkbox_wrapping`(호출자가 정한 id, 라벨 줄바꿈) · `checkbox_mixed`(시안 `mixed` — 체크 채움 그대로 두고 체크 대신 대시. 누르면 전부 고르기) | `prim_forms`(None · Some · All · 비활성 Some 칸은 Mocha·Latte) |
 | `forms/Switch` | `switch` | `prim_forms` |
 | `forms/Select` | `select`(토큰 트리거 + egui popup 안의 공용 옵션 행 `menu_option` — 현재 값만 selected. 트리거 테두리는 쉴 때 `select-border`, 호버 `border-strong`, 목록이 열려 있는 동안 MultiSelect 와 같은 `select-border-focus` 에 시안 focus box-shadow 와 같은 바깥 1px ring. 글자는 값 `select-fg` · 미선택 `select-placeholder` · disabled 는 값 유무와 관계없이 `state-disabled-fg`(chevron 도). 회귀 검사 `crates/tasty-ui-widgets/tests/it/select_open_border.rs`) · `select_pinned`(상호작용 없이 같은 칠로 normal·hover·open 모양을 고정한 트리거 — 갤러리 상태 견본용) · `select_on`·`select_or_placeholder_on`(바탕 `Ground` 를 받는 같은 트리거 — `Ground::Raised` 면 상자 `select-raised-bg`·쉬는 테두리 `select-raised-border`, disabled `select-raised-disabled-bg`·`select-raised-disabled-border`, hover·open·글자는 그대로) · `select_or_placeholder`(같은 트리거 + "아직 안 고름" 상태 — 트리거에만 placeholder 를 `text_placeholder` 색으로. placeholder 는 목록의 행이 아니다 — 열린 목록은 실제 옵션만, 체크 없음. 값을 지울 수 있어야 하는 Select 는 "None" 같은 실제 옵션을 둔다) | `prim_forms`(시안 "Select states": Mocha·Latte 칸마다 value · hover · focus/open · no value · disabled+value · disabled+no value 여섯 칸, 칸 폭 `field-width-lg`. 아래 surface-raised 줄은 ground="raised" 의 value · focus/open · no value · disabled 와 비교용 panel 칸) · `prim_nav::draw_menu_item_selected` 의 "no value" 패널 |
 | `forms/MultiSelect` | `multi_select` / `multi_select_summary` / `multi_select_popup_id` (`select` 와 같은 트리거 토큰 + checkbox 행 팝업(프레임은 `multiselect-menu-bg`·`multiselect-menu-border`·`multiselect-menu-radius`·안쪽 여백 `multiselect-menu-padding`·`shadow-popover`, 트리거 아래 `multiselect-menu-gap`; 행 높이 `multiselect-row-height`·좌우 `multiselect-row-padding-x`, 행 사이 간격 0, 포인터가 올라간 행 전체 `multiselect-row-bg-hover`, 행 어디를 눌러도 그 행만 토글) + `CloseOnClickOutside` + 요약 라벨 3분기 + 메뉴 max-height 스크롤/max-width 클램프 + 행 단위 disabled 마스크 + 일괄 선택/해제 액션 행(opt-in, accent + separator, 스크롤 밖 고정) + 키보드 내비(↓/Enter/Space 열기 · ↑↓/Home/End active 행 이동(disabled 건너뜀) · Space/Enter 토글(안 닫힘) · Esc 닫기(포커스 유지) · Tab 닫고 이동, active 행은 `multiselect-row-bg-active`(→ surface-active) 배경)) | `prim_multiselect` |
@@ -948,41 +948,15 @@ Icons › `keys-in-use`(`catalog/icons_keys.rs`)의 "extra per OS" 묶음에 있
 
 ## Settings › Keybindings › Import / Export (kbimportexport)
 
-디자인 `ui_kits/terminal/overlays/kb_import_export.jsx` + `settings_window.jsx`(`KB_L2_SEPARATED` ·
-창 자체 toast) + `gallery/overlays-windows/index.jsx` Section `kbimportexport` ↔ 갤러리
-`catalog/components/kb_import_export.rs`(Overlays › `kbimportexport` 섹션, Spec 4 종 — 하위 모듈은 본체와 같은 이름 `entry` · `diff_table` · `notices` · `paint`, 갤러리의 추가 상태 예제인 `open_values` 와 나머지 상태 예제인 `remaining_values`). 갤러리는
-본체 미의존이라 같은 위젯·토큰으로 미러한다. 본체는 `src/view/settings/ui/keybindings_tab/import_export.rs`
-와 그 하위 모듈(`import_export/` 의 `entry.rs` · `diff_table.rs` · `notices.rs` · `paint.rs`, 계산은 `labels.rs` · `view_model.rs` · `model.rs` · `bundle_notices.rs`.
-`action_row` · `diff_table` · `group_header` · `action_cell` ·
-`dropped_notice` · `parse_failure` 는 갤러리와 같은 이름. 갤러리의 `entry`·`detail_frame`·`notices`
-자리는 `draw_import_export_subtab` 한 함수가 `DrillDown` 으로 짠다)와 `src/view/settings/ui.rs` 의 `l2_separator` 다.
+디자인 `ui_kits/terminal/overlays/settings_share.jsx`의 `KbShareEntry`와 `gallery/overlays-windows/settings-share.jsx`의 `KbShareEntrySpec` ↔ 갤러리 `keybindings-import-export-entry`(`components/settings_pages/kb_share_entry.rs::draw`). 본체와 갤러리는 공용 `tasty_ui_widgets::share_shortcuts_entry`를 그리며, 행은 General › Import / Export 첫 화면의 행과 같은 함수다.
 
-| 디자인 jsx | 갤러리 | 비고 |
-|---|---|---|
-| `IeL2Tail` · `KB_L2_SEPARATED` | `l2_tail` · `l2_separator` · `l2_row` | L2 행 위 1px separator(margin space-sm), 필터 활성 시 숨김 |
-| `IeActionRow` ×2 (`IeEntry`) | `entry` · `action_row` | surface-raised + border-strong + radius, padding `kb-ie-notice-inset`(→ space-md, 가로·세로 모두 12). Import primary · Export secondary. `notice` 자리(행 아래, gap space-sm) + trailing 버튼 비활성 축 |
-| 창 toast(export 경로) | `export_toast`(`toast_card::draw_single_card`, Success) | 설정 창 자체 `ToastManager` 의 카드 |
-| `DrillDown` detail + back bar actions | `detail_frame`(실제 `DrillDown`) | 우측 슬롯: `Show all {n}`/`Changed only` ghost · Apply primary |
-| `IeDiffTable` (grid `size-32 minmax(0,1.6fr) 1fr 1fr`) | `diff_table` | 선두 선택 열(32) · 그룹 헤더 행(surface-raised, select-all · chevron · `font-label` micro caps 그룹명 · `N changed · M total`). 변경 = accent-primary-raised |
-| plugin 행 부제 · quick-switch 축 부제 | `action_cell` | agent 점 + mono micro plugin 이름 / micro 슬롯 수 |
-| `IeNotices` | `dropped_notice` · `parse_failure` | 버린 plugin = helpCircle muted 정보 줄(경고 아님) · 파싱 실패 = 알림 블록(danger) + "Choose another file" |
-| `IeBlockG` | `notice_block` | **공통 알림 블록** — tone 12% 채움 · 35% 테두리 · 헤더(glyph 16 · 제목 13 tone · 우측 mono caption 개수) · 본문 12 text-secondary · 액션 행(gap space-sm). 파싱 실패 · 내보내기 실패(danger) · 번들 경고(warning)가 모두 이것이다 |
-| `IeExportFailG` · `IeBundleNoticesG` · `IeParseFailG` | `open_values`(Spec 3) · `export_failure_row` · `bundle_notices` · `notice_line` | 내보내기 실패 = Export 행 안 danger 블록(Try again secondary · Choose another location… ghost, 행 버튼 비활성) · 번들 경고 = warning 블록 하나(`{n} notices`, `·` 글머리 줄, 3 줄 뒤 `Show {n} more`) · 줄 번호 없는 파싱 실패. 본체는 `notices::{export_failure, bundle_notices}` · `bundle_notices.rs`(순서·접기) |
-| `IeExportFailG reason="other"` · `IeBundleNoticesG one` | `remaining_values`(Spec 4) · `unknown_export_failure` · `os_reason_line` · `one_notice` | 사유를 모르는 내보내기 실패 — 가운데 구절은 고정 집합의 catch-all("the write didn't finish.") 이고 OS 가 낸 문장은 **문장 안에 안 들어간다**: 본문 아래 제 줄(mono caption · muted · 한 줄 말줄임 · 전문은 tooltip). 알림이 하나뿐이면 헤더와 그 줄이 모두 단수형이고 접기 링크가 없다. 본체는 `notices::{export_failure, os_reason_line, bundle_notices}` · `import_export::ExportFailReason` · `view_model::notice_line` |
+| 디자인 보기 | 갤러리 |
+|---|---|
+| `keybindings-import-export-window` | 설정 창(Windows 틀)을 Keybindings › Import / Export로 연 칸(`settings_control_metrics::keybindings_share_window`). 위에서 L2 마지막 항목이 보이는 높이까지만 그린다 |
+| `keybindings-import-export-pair` | Mocha와 Latte |
+| `keybindings-import-export-languages` | ko, ja, zh-Hans. 문구는 `lang/*.toml`의 `settings.share.kb_*` |
 
-**전사 노트**:
-- `letter-spacing-caps` 는 `font-label` `font-size-micro` uppercase, `fontWeight: 600` 은 색 강조로
-  둔다(Preset · Hook Handlers 관례). diff 표 머리글과 그룹 라벨의 자간은 생성 접근자
-  `letter_spacing_caps(font_size_micro)` 를 `paint::truncated_tracked` 로 적용한다. `color-mix(tone X%, transparent)` 는 명명 const
-  계수의 `gamma_multiply`.
-- 그리드 밖 값(chevron gap 6 · plugin 점 gap 5)은 가까운 값으로 바꾸지 않고 용도를 명시한 상수로 둔다([테마 시스템 (운영 상세)](theme.md)).
-- 선택 열 32 는 본체와 갤러리가 모두 Theme 의 `kb_ie_select_column_width` 를 읽는다. 나머지 `kb-ie-*` 토큰
-  (`kb-ie-action-column-width` · `kb-ie-from-column-width` · `kb-ie-slot-min-width` · `kb-ie-notice-inset` ·
-  `kb-ie-slot-height`)은 이 화면이 읽지 않는다. 그중 slot 둘은 녹화 슬롯의 `kb-record-*` 가 참조한다.
-  `kb-ie-action-column-width` · `kb-ie-from-column-width` 는 옵션 이전 카드가 사라져 디자인이 deprecated 로
-  표시했다. 읽는 곳이 없지만 디자인이 지울 때까지 토큰과 생성 접근자를 그대로 둔다.
-- Import/Export 는 full-bleed 서브탭이라 620 상한을 받지 않는다. specimen 폭은 시안 `IE_W` 와 같은 868
-  (기본 1100 창의 본체 설정 창 콘텐츠 컬럼)이다. 진입 화면 컬럼만 620 을 따른다.
+`kb-ie-*` 토큰 여섯은 디자인에 남아 있어 토큰과 생성 접근자를 그대로 둔다. 읽는 것은 녹화 슬롯의 `kb-record-*`가 참조하는 `kb-ie-slot-height`와 `kb-ie-slot-min-width`뿐이다.
 
 <a id="settings--handler-탭-서브탭-콘텐츠-s13"></a>
 
@@ -1670,6 +1644,25 @@ tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardPanel과
 - 설정의 테마 카드는 2열이 아니라 한 줄에 하나다. 카드 순서는 설치 순서가 아니라 이름 순서다.
 - 작업 중 표시는 공용 `busy_caption`이며 스피너와 글자 사이가 `space-sm`이다.
 - 진행 중인 항목이 없는 쪽의 표본(`a theme on another page changes`)은 앱 갤러리에만 있다. 버튼은 디자인의 비활성 모양 그대로다.
+
+## 설정 파일 내보내기와 가져오기
+
+`vendor/ui_kits/terminal/overlays/settings_share.jsx`의 화면은 공용 `tasty_ui_widgets::share_home`·`share_export`·`share_import`·`share_file_error`·`share_unsaved`다. 섹션의 묶음과 순서는 `SHARE_GROUPS`에 있다. 문구는 호출자가 `ShareCopy`로 넘기며 갤러리는 같은 함수를 네 언어로 그린다.
+
+| 디자인 표본 | 갤러리 표본 |
+|---|---|
+| `settings-share-page` (첫 화면, 저장하지 않은 편집과 그 저장 중·실패·일부 저장, 적용했지만 저장하지 못한 설정의 토스트, 파일을 읽는 중, 결과 알림, 보지 않은 실패 둘) | Overlays `settings-share-page` (`components/settings_pages/settings_share.rs::draw_page`) |
+| `settings-share-export` (전부, 일부, 없음, 쓰는 중, 실패 일곱, 실패 뒤 선택 없음, 결과를 모름) | Overlays `settings-share-export` (`draw_export`) |
+| `settings-share-import` (세 분류, 일부, 하나인 수, 가져올 것 없음, 진행 중, 실패 여섯, 실패 뒤 선택 없음, 갱신된 목록, 전부, 토스트, 화면이 보이지 않을 때의 토스트, 읽을 수 없는 파일 여덟) | Overlays `settings-share-import` (`draw_import`) |
+| `settings-share-languages` | Overlays `settings-share-languages` (`draw_languages`) |
+
+디자인과 다른 점은 다음과 같다.
+
+- 알림과 팝업의 제목은 semibold가 아니라 regular이며 크기와 색은 디자인과 같다.
+- 성공 토스트는 앱의 공용 토스트 카드다. 디자인의 설정 창 토스트처럼 체크 글리프를 그리지 않는다.
+- 묶음 제목과 Tag의 글꼴은 갤러리를 띄운 언어를 따른다. 여러 언어를 나란히 그리는 표본에서도 칸마다 바뀌지 않는다.
+- 설정 창 전체에 놓인 표본과 문구 표는 앱 갤러리에 없다. 문구는 `lang/*.toml`에 있다.
+- `settings-share-export-exists`(이미 있는 파일을 덮어쓸지 정하는 파일 선택 창)는 이 화면의 갤러리 표본에 없다. 공용 파일 선택 창의 덮어쓰기 상태와 같다.
 
 ## 설치 승인 복구
 

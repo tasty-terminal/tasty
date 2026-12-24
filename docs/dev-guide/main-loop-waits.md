@@ -42,7 +42,7 @@
 | 창 캡처의 GPU 결과 대기와 PNG 저장 | `src/gfx/gpu/screenshot.rs`의 `Saves`. 스레드 하나가 받은 순서대로 쓴다 |
 | 경로가 폴더인지, 있는지 한 번 묻기 | `tasty_utils::path_probe` |
 
-한 번으로 끝나는 일은 이름을 붙인 스레드 하나에 맡긴다. `pty.spawn`(`pty-spawn`), X11 클립보드 읽기(`x11-clipboard-read`), SSH 설정 읽기(`ssh-config-read`), 테마 훑기(`theme-scan`), hub 설치(`hub-install`, 끝난 뒤의 등록까지 App이 맡아 팝업이 닫혀도 이어진다), 단축키 가져오기(`keybinding-import`), 알림음(`bell`)이 그렇다. 결과를 IPC로 답할 때는 `AppServices::reply_with_file`로 응답을 미루고 `reply_wake`로 루프를 깨운다.
+한 번으로 끝나는 일은 이름을 붙인 스레드 하나에 맡긴다. `pty.spawn`(`pty-spawn`), X11 클립보드 읽기(`x11-clipboard-read`), SSH 설정 읽기(`ssh-config-read`), 테마 훑기(`theme-scan`), hub 설치(`hub-install`, 끝난 뒤의 등록까지 App이 맡아 팝업이 닫혀도 이어진다), 알림음(`bell`)이 그렇다. 결과를 IPC로 답할 때는 `AppServices::reply_with_file`로 응답을 미루고 `reply_wake`로 루프를 깨운다.
 
 ## 경로 확인
 

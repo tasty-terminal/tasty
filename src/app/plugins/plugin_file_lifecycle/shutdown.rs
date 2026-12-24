@@ -7,6 +7,7 @@ impl Failure {
             saved: None,
             applied: false,
             details: serde_json::json!({"outcome":"unknown"}),
+            cause: None,
         }
     }
     pub(crate) fn after_file_receipt(mut self) -> Self {
@@ -37,9 +38,11 @@ impl App {
         #[cfg(feature = "gui")]
         self.finish_remote_files();
         #[cfg(feature = "gui")]
-        self.finish_settings_exports();
+        self.finish_settings_share();
         #[cfg(feature = "gui")]
         self.settle_settings_saves();
+        #[cfg(feature = "gui")]
+        self.apply_unsaved_plugin_shortcuts();
         #[cfg(not(feature = "gui"))]
         crate::intent::headless::settle_settings_saves(&mut self.services);
         self.services

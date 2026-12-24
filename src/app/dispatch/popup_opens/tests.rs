@@ -507,6 +507,7 @@ fn child_picker(owner: u64) -> crate::state::FilePickerData {
         current_dir: "/tmp".to_string(),
         load: crate::state::FpLoadState::Empty,
         local_query: None,
+        folds_case: false,
         entries: Vec::new(),
         selected: Vec::new(),
         row_focus: Default::default(),

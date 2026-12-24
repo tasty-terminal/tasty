@@ -120,6 +120,33 @@ fn prepared_config_change_waits_for_receipt_and_failure_keeps_cache_unchanged() 
     assert!(!mgr.config.is_disabled("com.example.test"));
 }
 
+/// 저장하지 못한 채 적용만 한 값을 다시 저장하면 파일에 쓰인다. 다른 변경은 그 값을 쓰지 않는다.
+#[test]
+fn a_value_in_effect_but_not_saved_can_still_be_saved() {
+    use super::file_config::ConfigChange;
+    use crate::registry_state::ShortcutOverride;
+    let home = HomeEnvGuard::tasty_home();
+    let mut mgr = installed(&home);
+    let off = Some(ShortcutOverride::None);
+    mgr.config
+        .put_shortcut_override("com.example.test", "open", off.clone());
+    assert!(mgr.config.saved_shortcut_overrides().is_empty());
+    let change = ConfigChange::Enabled {
+        id: "com.example.test".into(),
+        enabled: false,
+    };
+    let saved = mgr.prepare_config_change(&change).unwrap().execute();
+    assert!(saved.unwrap().shortcut_overrides().is_empty());
+    let change = ConfigChange::Shortcuts(vec![(
+        "com.example.test".into(),
+        "open".into(),
+        off.clone(),
+    )]);
+    let saved = mgr.prepare_config_change(&change).unwrap().execute();
+    let saved = saved.unwrap().saved_shortcut_overrides();
+    assert_eq!(saved["com.example.test"].get("open").cloned(), off);
+}
+
 #[test]
 fn failed_legacy_toggle_does_not_mutate_live_state_or_recovery_flags() {
     let home = HomeEnvGuard::tasty_home();

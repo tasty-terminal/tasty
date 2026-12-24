@@ -176,7 +176,7 @@ fn preset_fields() -> impl Iterator<Item = (&'static str, &'static str)> {
     KeybindingSettings::binding_fields().copied().chain(
         tasty_settings::keybindings::SUB_EVENT_FIELDS
             .into_iter()
-            .map(|id| (id, "settings.keybindings.ie_group_sub_events")),
+            .map(|id| (id, "settings.keybindings.subtab.sub_events")),
     )
 }
 

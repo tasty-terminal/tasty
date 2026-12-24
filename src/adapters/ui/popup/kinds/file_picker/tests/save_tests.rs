@@ -51,7 +51,7 @@ fn plugin_save_picker_returns_one_path_without_writing_and_preserves_admission()
     ));
     let d = crate::adapters::ui::popup::kinds::file_picker::instances::current(&mut state).unwrap();
     assert_eq!(d.save_name.as_deref(), Some("existing.png"));
-    assert!(save::overwrites("existing.png", &d.entries, &d.filters));
+    assert!(save::overwrites("existing.png", &d.entries, d.folds_case));
     check_rejected_names(&mut state, &engine.read());
     crate::adapters::ui::popup::kinds::file_picker::instances::apply_to_current(
         &mut state,

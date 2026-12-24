@@ -5,6 +5,11 @@ use crate::plugin::registry_state::ShortcutOverride;
 use crate::settings::{GeneralSettings, Settings};
 use crate::settings_ui::PluginShortcutSnapshot;
 
+/// 설정 창의 plugin override 초안. 키는 `(plugin_id, command_id)`이고, 값이 `None`이면 override를 지워 매니페스트
+/// 기본값으로 돌아간다.
+pub(crate) type PluginShortcutDraft =
+    std::collections::BTreeMap<(String, String), Option<ShortcutOverride>>;
+
 /// 녹화 완료 시 발견된 단축키 충돌의 확인 대기 상태.
 #[derive(Debug, Clone)]
 pub struct PendingBinding {
@@ -81,7 +86,7 @@ pub enum KeybindingsSubTab {
     Plugins,
     #[cfg(target_os = "macos")]
     AltKey,
-    /// 구성 전량 내보내기 · 파일에서 가져오기(미리보기 후 적용).
+    /// General › Import / Export로 가는 두 버튼.
     ImportExport,
 }
 
@@ -398,12 +403,7 @@ pub fn draw_keybindings_tab(
     captured_winit_combo: &mut Option<KeyCapture>,
     plugin_shortcuts: &PluginShortcutSnapshot,
     plugin_shortcuts_selected: &mut Option<String>,
-    plugin_shortcuts_draft: &mut std::collections::BTreeMap<
-        (String, String),
-        Option<ShortcutOverride>,
-    >,
-    import_export: &mut ImportExportState,
-    plugin_bundle: &PluginBundleContext,
+    plugin_shortcuts_draft: &mut PluginShortcutDraft,
 ) {
     let th = crate::theme::theme();
     let current = sub_tab;
@@ -492,17 +492,7 @@ pub fn draw_keybindings_tab(
         }
         #[cfg(target_os = "macos")]
         KeybindingsSubTab::AltKey => super::tabs::draw_alt_key(ui, settings),
-        KeybindingsSubTab::ImportExport => {
-            draw_import_export_subtab(
-                ui,
-                settings,
-                import_export,
-                plugin_bundle,
-                plugin_shortcuts,
-                plugin_shortcuts_draft,
-            );
-        }
-        // 바인딩 엔트리 서브탭은 위에서 그렸다.
+        // 바인딩 엔트리 서브탭은 위에서 그렸고, Import / Export는 설정 창이 그린다.
         _ => {}
     }
 
@@ -530,7 +520,6 @@ mod entries_scripts;
 #[cfg(test)]
 #[path = "keybindings_tab/tests/entries_tests.rs"]
 mod entries_tests;
-mod import_export;
 #[cfg(test)]
 mod label_width;
 mod plugins;
@@ -541,11 +530,6 @@ mod sub_events;
 pub use capture::{capture_any_key, capture_bare_key, capture_winit_key_combo};
 use entries::draw_keybinding_entries;
 use entries_scripts::draw_script_bindings;
-use import_export::draw_import_export_subtab;
-pub(crate) use import_export::{
-    EXPORT_CONSUMER, IMPORT_CONSUMER, ImportExportRequest, ImportExportState, PluginBundleContext,
-    export_default_name,
-};
 use plugins::draw_plugins_subtab;
 use preset::draw_preset_subtab;
 use quick_switch::{QuickSwitchKind, draw_quick_switch_section};

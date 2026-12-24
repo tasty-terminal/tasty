@@ -14,7 +14,9 @@ pub mod types;
 
 pub use config::{DetectorDecl, DetectorDeclError, DetectorRuleDecl};
 pub use info::DetectorInfo;
-pub use registry::{ContributionSnapshot, DetectorSnapshot, FileFormatRegistry};
+pub use registry::{
+    ContributionSnapshot, DetectorSnapshot, FileFormatRegistry, UserConfigSnapshot,
+};
 pub use types::{
     DetectDepth, DetectorId, DetectorRule, DetectorRuleKind, FileFormatDetector, FileTarget,
     RuleOrigin, is_valid_detector_id, looks_like_url,

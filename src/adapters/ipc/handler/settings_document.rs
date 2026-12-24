@@ -10,13 +10,8 @@ use tasty_settings_share::doc::{MAX_DEVICE_NAME_CHARS, SectionKind};
 
 use super::pipeline::params::p_try;
 use crate::app::App;
-use crate::app::files::file_writer::command::{
-    self, CommandDisposition, CommandOutcome, value_bytes,
-};
-use crate::app::settings::settings_export::{self, ExportFailure, ExportJob};
-use crate::app::settings::settings_import::{
-    ImportOptions, NOT_ACCEPTED, NOT_READY, OUTCOME_UNKNOWN,
-};
+use crate::app::settings::settings_export::{self, ExportFailure, ExportOptions};
+use crate::app::settings::settings_import::{ImportOptions, NOT_READY};
 
 /// 이 모듈이 맡은 메서드면 처리한다. `settings`는 지금 적용 중인 설정이고, 엔진이 아직 없으면 `None`이다.
 pub(crate) fn dispatch(
@@ -65,56 +60,31 @@ fn export(app: &mut App, settings: Settings, id: Value, params: &Value) -> JsonR
             );
         }
     };
-    let Some(manager) = app.plugin_manager.as_ref() else {
-        return failed(id, NOT_READY, "plugin manager not initialized");
-    };
-    let job = ExportJob {
+    let options = ExportOptions {
         path,
         overwrite,
         sections,
         device_name,
-        shortcuts: manager.config.shortcut_overrides().clone(),
-        settings,
     };
-    let bytes = value_bytes(&job.settings).saturating_add(value_bytes(&job.shortcuts));
-    let queue = app.services.file_command_queue();
-    let ticket = command::submit_classified(
-        queue.as_ref(),
-        bytes,
-        move || job.run(),
-        |result: &Result<Value, ExportFailure>| match result {
-            Ok(report) => value_bytes(report),
-            Err(error) => error.message.len(),
-        },
-        |result| CommandDisposition {
-            outcome: if result.is_ok() {
-                CommandOutcome::KnownSuccess
-            } else {
-                CommandOutcome::KnownFailure
+    match app.start_settings_document_export(settings, options) {
+        Ok(pending) => app.services.reply_with_file(
+            id.clone(),
+            move || pending.poll(),
+            move |_, result| match result {
+                Ok(report) => JsonRpcResponse::success(id, report),
+                Err(error) => export_failed(id, error),
             },
-            partial: false,
-        },
-    );
-    let ticket = match ticket {
-        Ok(ticket) => ticket,
-        Err(error) => return failed(id, NOT_ACCEPTED, error.message),
-    };
-    app.services.reply_with_file(
-        id.clone(),
-        move || ticket.poll(),
-        move |_, result| match result {
-            Ok(Ok(report)) => JsonRpcResponse::success(id, report),
-            Ok(Err(error)) => failed(id, error.reason, error.message),
-            Err(error) => {
-                let reason = if error.unknown {
-                    OUTCOME_UNKNOWN
-                } else {
-                    NOT_ACCEPTED
-                };
-                failed(id, reason, error.message)
-            }
-        },
-    )
+        ),
+        Err(error) => export_failed(id, error),
+    }
+}
+
+fn export_failed(id: Value, error: ExportFailure) -> JsonRpcResponse {
+    let mut data = json!({ "reason": error.reason });
+    if let Some(cause) = error.cause {
+        data["cause"] = json!(cause.name());
+    }
+    JsonRpcResponse::error_with_data(id, -32000, error.message, data)
 }
 
 fn import(app: &mut App, settings: Settings, id: Value, params: &Value) -> JsonRpcResponse {
@@ -122,6 +92,7 @@ fn import(app: &mut App, settings: Settings, id: Value, params: &Value) -> JsonR
         path: p_try!(path(params, &id)),
         sections: p_try!(sections(params, &id)),
         dry_run: p_try!(flag(params, "dry_run", &id)),
+        preview: Default::default(),
     };
     let reply = app.start_settings_document_import(&settings, options);
     app.plugin_file_reply(id, reply)

@@ -41,7 +41,7 @@ const HOOK_ADD_LABEL_W: LogicalPx = LogicalPx(100.0);
 const HOOK_PRIORITY_STEP: i32 = 10;
 
 /// 훅 핸들러 변경 초안. Save에서 명시적인 user override로 반영한다.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct HookHandlerEditDraft {
     /// handler id → 사용자가 원하는 enabled 상태. 없으면 변경 없음.
     enabled: BTreeMap<HookHandlerId, bool>,
@@ -62,7 +62,7 @@ pub(crate) struct HookHandlerEditDraft {
 }
 
 /// 열린 IpcSequence 편집기 — 대상 행과 편집 중인 문자열.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct SeqEditor {
     id: HookHandlerId,
     text: String,
@@ -79,7 +79,7 @@ enum SeqRowEvent {
 }
 
 /// draft 에 쌓인 신규 user 핸들러 한 건.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct PendingHookAdd {
     short: String,
     cmd: String,
@@ -87,7 +87,7 @@ struct PendingHookAdd {
 }
 
 /// "Add handler" 인라인 draft 폼 (jsx `adding`/`draftId`/`draftCmd`).
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct AddHookForm {
     open: bool,
     id_input: String,
@@ -96,6 +96,16 @@ struct AddHookForm {
 }
 
 impl HookHandlerEditDraft {
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn disable_for_test(&mut self, id: &str) {
+        self.enabled.insert(HookHandlerId::new(id), false);
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn remove_for_test(&mut self, id: &str) {
+        self.remove.insert(HookHandlerId::new(id));
+    }
+
     pub(crate) fn into_edits(self) -> Vec<crate::app::settings::settings_edit::RegistryEdit> {
         use crate::app::settings::settings_edit::RegistryEdit as E;
         // 되돌리기를 먼저 적용한다. 그 뒤에 남은 편집은 기본값 위에 새 patch 로 얹힌다.

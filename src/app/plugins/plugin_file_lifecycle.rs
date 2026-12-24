@@ -15,6 +15,7 @@ use std::{
     collections::VecDeque,
     sync::{Arc, Mutex},
 };
+use tasty_utils::save_error::SaveError;
 
 const MAX_PENDING: usize = 64;
 
@@ -24,8 +25,26 @@ pub(crate) struct Failure {
     pub(crate) saved: Option<bool>,
     pub(crate) applied: bool,
     pub(crate) details: serde_json::Value,
+    /// 파일 경로를 뺀 까닭. `message`와 다를 때만 든다.
+    // reason: 까닭만 보이는 화면은 설정 창이라 GUI에만 있다.
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
+    pub(crate) cause: Option<String>,
 }
 impl Failure {
+    /// 파일을 바꾸지 못했다.
+    pub(crate) fn not_saved(error: SaveError) -> Self {
+        Self {
+            cause: Some(error.cause().to_owned()),
+            ..Self::before(error)
+        }
+    }
+    #[cfg(feature = "gui")]
+    pub(crate) fn save_error(&self) -> SaveError {
+        match &self.cause {
+            Some(cause) => SaveError::new(self.message.clone(), cause.clone()),
+            None => self.message.clone().into(),
+        }
+    }
     pub(crate) fn response_data(&self) -> serde_json::Value {
         let mut data = if self.details.is_object() {
             self.details.clone()
@@ -48,6 +67,7 @@ impl Failure {
             saved: Some(false),
             applied: false,
             details: serde_json::Value::Null,
+            cause: None,
         }
     }
 }
@@ -126,6 +146,7 @@ impl<T: Send + 'static, F: FnOnce(&mut App, Result<T, Failure>) + 'static> Pendi
             saved: if error.unknown { None } else { Some(false) },
             applied: false,
             details: serde_json::Value::Null,
+            cause: None,
         });
         let output_bytes = match &output {
             Ok(value) => (self.weigh)(value),
@@ -185,6 +206,16 @@ pub(crate) struct PluginFiles {
     >,
     #[cfg(feature = "gui")]
     pub(crate) failed_shortcuts: super::super::plugins::plugin_glue::shortcut::Draft,
+    /// 저장하지 못한 채 이번 실행에 적용한 값.
+    #[cfg(feature = "gui")]
+    pub(crate) applied_shortcuts: super::super::plugins::plugin_glue::shortcut::Draft,
+    /// 접수한 단축키 저장마다의 결과를 기다리는 쪽.
+    #[cfg(feature = "gui")]
+    shortcut_saves: Vec<(
+        ShortcutSlot,
+        super::super::plugins::plugin_glue::shortcut::ShortcutSave,
+        super::super::plugins::plugin_glue::shortcut::FailureNotice,
+    )>,
     #[cfg(feature = "gui")]
     shortcut_retained: Option<Held>,
     #[cfg(feature = "gui")]
@@ -281,6 +312,62 @@ impl PluginFiles {
         held.resize(held.bytes().saturating_add(std::mem::size_of::<F>()))?;
         self.enqueue_reserved(held, start, retry)
     }
+    /// `slot`의 저장이 끝나면 결과가 나온다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn await_shortcuts(
+        &mut self,
+        slot: ShortcutSlot,
+        notice: super::super::plugins::plugin_glue::shortcut::FailureNotice,
+    ) -> super::super::plugins::plugin_glue::shortcut::ShortcutSave {
+        let save = super::super::plugins::plugin_glue::shortcut::ShortcutSave::default();
+        self.shortcut_saves.push((slot, save.clone(), notice));
+        save
+    }
+    /// `slot`을 기다리는 쪽에 결과를 넘긴다. 실패를 토스트로 알려야 하는 쪽이 있으면 참이다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn finish_shortcuts(
+        &mut self,
+        slot: &ShortcutSlot,
+        saved: &Result<(), SaveError>,
+    ) -> bool {
+        use super::super::plugins::plugin_glue::shortcut::FailureNotice;
+        let mut toast = false;
+        self.shortcut_saves.retain(|(at, save, notice)| {
+            let pending = !Rc::ptr_eq(at, slot);
+            if !pending {
+                save.finish(saved.clone());
+                toast |= *notice == FailureNotice::Toast;
+            }
+            pending
+        });
+        toast
+    }
+
+    /// 저장하지 못한 `draft`를 적용하지도 다시 저장하지도 않는다. 고친 쪽이 편집으로 들고 있다. 앞서 저장하지 못한 채
+    /// 적용한 값이 있으면 그 값이 남는다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn forget_failed_shortcuts(
+        &mut self,
+        draft: super::super::plugins::plugin_glue::shortcut::Draft,
+    ) {
+        for (key, value) in draft {
+            if self.failed_shortcuts.get(&key) != Some(&value) {
+                continue;
+            }
+            match self.applied_shortcuts.get(&key).cloned() {
+                Some(applied) => self.failed_shortcuts.insert(key, applied),
+                None => self.failed_shortcuts.remove(&key),
+            };
+        }
+        self.weigh_failed_shortcuts();
+    }
+    /// 파일의 단축키 전체가 바뀌었다. 저장하지 못한 값도 새 내용에 들어갔거나 새 값으로 대신됐다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn forget_every_failed_shortcut(&mut self) {
+        self.failed_shortcuts.clear();
+        self.applied_shortcuts.clear();
+        self.failed_retained = None;
+    }
     #[cfg(feature = "gui")]
     pub(crate) fn mark_shortcut_slot(
         &mut self,
@@ -303,7 +390,7 @@ impl PluginFiles {
     pub(crate) fn coalesce_shortcuts(
         &mut self,
         draft: super::super::plugins::plugin_glue::shortcut::Draft,
-    ) -> Result<(), super::super::plugins::plugin_glue::shortcut::Draft> {
+    ) -> Result<ShortcutSlot, super::super::plugins::plugin_glue::shortcut::Draft> {
         match &self.shortcuts {
             Some(pending) => {
                 let mut merged = pending.borrow().clone();
@@ -323,7 +410,7 @@ impl PluginFiles {
                     return Err(draft);
                 }
                 *pending.borrow_mut() = merged;
-                Ok(())
+                Ok(pending.clone())
             }
             None => Err(draft),
         }
@@ -339,10 +426,17 @@ impl PluginFiles {
                 if self.failed_shortcuts.get(key) == Some(value) {
                     self.failed_shortcuts.remove(key);
                 }
+                if !self.failed_shortcuts.contains_key(key) {
+                    self.applied_shortcuts.remove(key);
+                }
             }
         } else {
             self.failed_shortcuts.extend(draft);
         }
+        self.weigh_failed_shortcuts();
+    }
+    #[cfg(feature = "gui")]
+    fn weigh_failed_shortcuts(&mut self) {
         if self.failed_shortcuts.is_empty() {
             self.failed_retained = None;
         } else {
@@ -380,7 +474,11 @@ impl App {
             if self.plugin_files.retry_shortcuts {
                 self.plugin_files.retry_shortcuts = false;
                 let dirty = self.plugin_files.failed_shortcuts.clone();
-                self.queue_plugin_shortcut_draft(dirty, true);
+                self.queue_plugin_shortcut_draft(
+                    dirty,
+                    true,
+                    super::super::plugins::plugin_glue::shortcut::FailureNotice::Toast,
+                );
             } else if !self.plugin_files.failed_shortcuts.is_empty()
                 && !self.plugin_files.unsaved_reported
             {
@@ -509,6 +607,7 @@ impl App {
                 saved: if error.unknown { None } else { Some(false) },
                 applied: false,
                 details: serde_json::Value::Null,
+                cause: None,
             })
         } else {
             Err(Failure::before(

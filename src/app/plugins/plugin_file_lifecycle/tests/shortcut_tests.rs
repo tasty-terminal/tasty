@@ -132,3 +132,23 @@ fn an_older_success_does_not_release_a_newer_failed_value_or_its_reservation() {
     assert_eq!(files.failed_shortcuts, draft("a", "F2"));
     assert_eq!(files.budget.bytes(), retained);
 }
+
+/// 창에 편집으로 돌려준 값은 다시 저장하지 않는다. 그 전에 저장하지 못한 채 적용한 값은 그대로 남는다.
+#[test]
+fn a_value_given_back_to_the_window_leaves_the_value_in_effect() {
+    let mut files = PluginFiles::default();
+    files.settle_shortcuts(draft("a", "F1"), false);
+    files.applied_shortcuts = draft("a", "F1");
+    let mut edited = draft("a", "F2");
+    edited.extend(draft("b", "F3"));
+    files.settle_shortcuts(edited.clone(), false);
+    files.forget_failed_shortcuts(edited);
+    assert_eq!(files.failed_shortcuts, draft("a", "F1"));
+    assert_eq!(
+        files.budget.bytes(),
+        crate::app::plugins::plugin_glue::shortcut::draft_bytes(&files.failed_shortcuts)
+    );
+    files.settle_shortcuts(draft("a", "F1"), true);
+    assert!(files.applied_shortcuts.is_empty());
+    assert_eq!(files.budget.bytes(), 0);
+}

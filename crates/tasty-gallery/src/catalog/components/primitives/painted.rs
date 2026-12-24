@@ -252,15 +252,6 @@ impl Painted {
             .unwrap_or_else(|| panic!("no rect filled with {fill:?} around {inner:?}"))
     }
 
-    /// `area` 안에 칠한 글리프의 tint.
-    pub(crate) fn glyphs_in(&self, area: egui::Rect) -> Vec<egui::Color32> {
-        self.glyphs
-            .iter()
-            .filter(|(r, _)| area.contains_rect(*r))
-            .map(|(_, c)| *c)
-            .collect()
-    }
-
     pub(crate) fn rect_filled_with(&self, fill: egui::Color32) -> egui::Rect {
         self.shapes
             .iter()

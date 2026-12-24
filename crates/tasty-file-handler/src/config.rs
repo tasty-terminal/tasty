@@ -59,7 +59,7 @@ pub enum PluginHandlerActionDecl {
 }
 
 /// User config 가 사용 가능한 action set.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UserHandlerActionDecl {
     OpenSurface {

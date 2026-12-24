@@ -20,4 +20,15 @@ impl App {
         // 접수 거절이나 writer 없는 구성의 결과는 바로 나와 있다.
         self.settle_settings_saves();
     }
+
+    /// 종료가 시작됐다. 카테고리 초기화를 기다리는 설정이 있으면 카테고리를 뺀 나머지를 먼저 적용하고 저장한다.
+    /// 레이아웃을 저장할지는 적용한 설정으로 정하고, 종료는 초기화를 기한까지만 기다린다. 카테고리는 초기화가 끝나면
+    /// 꺼진다.
+    pub(crate) fn apply_waiting_settings_at_shutdown(&mut self) {
+        let Some(mut settings) = self.journal.waiting_settings().cloned() else {
+            return;
+        };
+        settings.general.workspace_categories_enabled = true;
+        self.apply_settings_after_structure(settings, &IntentOrigin::System, None);
+    }
 }

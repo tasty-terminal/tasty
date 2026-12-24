@@ -19,6 +19,7 @@
 mod metrics;
 
 use crate::local_path::LocalPathExt as _;
+use crate::save_error::SaveError;
 
 pub use metrics::{
     FILE_OPERATION_BOUNDS_US, FileOperationAttempt, FileOperationMetrics, FileOperationScope,
@@ -51,7 +52,7 @@ mod metadata;
 )]
 mod new_file;
 
-pub use new_file::{Access, create_new, create_new_or_in_place};
+pub use new_file::{Access, NewFile, create_new, create_new_or_in_place};
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -186,10 +187,13 @@ pub fn resolve_link(path: &Path) -> io::Result<PathBuf> {
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
                 return Err(io::Error::new(
                     io::ErrorKind::NotFound,
-                    format!(
-                        "{} is a link to {}, which does not exist",
-                        path.display(),
-                        current.display()
+                    SaveError::new(
+                        format!(
+                            "{} is a link to {}, which does not exist",
+                            path.display(),
+                            current.display()
+                        ),
+                        "the file is a link to a file that does not exist",
                     ),
                 ));
             }
@@ -204,9 +208,9 @@ pub fn resolve_link(path: &Path) -> io::Result<PathBuf> {
             _ => link,
         };
     }
-    Err(io::Error::other(format!(
-        "{} has too many levels of links",
-        path.display()
+    Err(io::Error::other(SaveError::new(
+        format!("{} has too many levels of links", path.display()),
+        "the file has too many levels of links",
     )))
 }
 

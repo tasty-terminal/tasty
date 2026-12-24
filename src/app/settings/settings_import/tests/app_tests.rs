@@ -131,6 +131,7 @@ impl Rig {
             path: path.to_owned(),
             sections: None,
             dry_run,
+            preview: Default::default(),
         })
     }
 
@@ -365,6 +366,7 @@ fn each_failure_has_its_own_reason(make: impl FnOnce() -> App) {
             path,
             sections,
             dry_run: false,
+            preview: Default::default(),
         });
         let error = rig.wait(&reply).expect_err(reason);
         assert_eq!(error.response_data()["reason"], reason);
@@ -417,6 +419,7 @@ fn every_case(make: impl Fn() -> App) {
     each_failure_has_its_own_reason(&make);
     a_dry_run_reports_and_changes_nothing(&make);
     an_import_admitted_before_shutdown_is_answered(&make);
+    cases::an_import_follows_the_preview_that_was_shown(&make);
     cases::a_shortcut_edit_behind_the_import_keeps_both(&make);
     cases::a_change_during_the_import_cannot_make_it_invalid(&make);
     cases::plugin_values_that_do_not_fit_this_device_are_reported(&make);

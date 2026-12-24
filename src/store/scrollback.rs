@@ -94,6 +94,7 @@ pub fn gc_orphans(known: &HashSet<String>) {
 /// 설정 화면의 "scrollback 전부 지우기". GUI 전용 입력이다.
 #[cfg(feature = "gui")]
 pub fn clear_all() {
+    tasty_utils::loop_thread::assert_may_wait("stored scrollback cleanup");
     gc_orphans(&HashSet::new());
 }
 

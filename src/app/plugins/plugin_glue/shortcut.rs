@@ -1,11 +1,41 @@
 //! 플러그인 명령 단축키의 설정·조회·키 입력 처리.
 
 use crate::app::App;
+use crate::app::plugins::plugin_file_lifecycle::Failure;
 use crate::plugin::registry_state::shortcut_override_display;
 use crate::{plugin, settings_ui};
+use tasty_utils::save_error::SaveError;
 
 pub(crate) type Draft =
     std::collections::BTreeMap<(String, String), Option<plugin::registry_state::ShortcutOverride>>;
+
+/// 접수한 단축키 저장의 결과. `None`이면 아직 끝나지 않았다. 실패는 그 문구다.
+#[derive(Clone, Default)]
+pub(crate) struct ShortcutSave(std::rc::Rc<std::cell::RefCell<Option<Result<(), SaveError>>>>);
+
+impl ShortcutSave {
+    pub(crate) fn finished(saved: Result<(), SaveError>) -> Self {
+        let out = Self::default();
+        out.finish(saved);
+        out
+    }
+
+    pub(crate) fn finish(&self, saved: Result<(), SaveError>) {
+        *self.0.borrow_mut() = Some(saved);
+    }
+
+    pub(crate) fn poll(&self) -> Option<Result<(), SaveError>> {
+        self.0.borrow().clone()
+    }
+}
+
+/// 단축키 저장의 실패를 누가 알리는가.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FailureNotice {
+    Toast,
+    /// 결과를 기다리는 쪽이 알린다.
+    Caller,
+}
 
 impl App {
     pub(crate) fn apply_plugin_shortcut_draft(
@@ -14,94 +44,138 @@ impl App {
             (String, String),
             Option<plugin::registry_state::ShortcutOverride>,
         >,
-    ) {
-        self.queue_plugin_shortcut_draft(draft, false);
+    ) -> ShortcutSave {
+        self.queue_plugin_shortcut_draft(draft, false, FailureNotice::Toast)
     }
 
-    pub(crate) fn queue_plugin_shortcut_draft(&mut self, draft: Draft, retry: bool) {
+    pub(crate) fn queue_plugin_shortcut_draft(
+        &mut self,
+        draft: Draft,
+        retry: bool,
+        notice: FailureNotice,
+    ) -> ShortcutSave {
         if draft.is_empty() {
-            return;
+            return ShortcutSave::finished(Ok(()));
         }
         let draft = match self.plugin_files.coalesce_shortcuts(draft) {
-            Ok(()) => return,
+            Ok(slot) => return self.plugin_files.await_shortcuts(slot, notice),
             Err(draft) => draft,
         };
-        let (pending, held) = match self.plugin_files.reserve_shortcuts(draft) {
+        let (pending, held) = match self.plugin_files.reserve_shortcuts(draft.clone()) {
             Ok(reserved) => reserved,
             Err(error) => {
-                tracing::warn!(error=%error.message,"plugin shortcuts not accepted");
-                self.toast_settings_result(error.message, crate::adapters::ui::ToastKind::Error);
-                return;
+                self.plugin_files.settle_shortcuts(draft, false);
+                return self.refuse_plugin_shortcuts(error.save_error(), notice);
             }
         };
         let values = pending.clone();
-        let start =
-            move |app: &mut App| {
-                if app
-                    .plugin_files
-                    .shortcuts
-                    .as_ref()
-                    .is_some_and(|pending| std::rc::Rc::ptr_eq(pending, &values))
-                {
-                    app.plugin_files.clear_shortcut_slot();
-                }
-                let draft = std::mem::take(&mut *values.borrow_mut());
-                let mut events = Vec::new();
-                if let Some(mgr) = app.plugin_manager.as_ref() {
-                    for ((id, command), value) in &draft {
-                        let before =
-                            shortcut_override_display(mgr.config.shortcut_override(id, command));
-                        let after = shortcut_override_display(value.as_ref());
-                        if before != after {
-                            events.push((id.clone(), command.clone(), after, before));
-                        }
+        let start = move |app: &mut App| {
+            if app
+                .plugin_files
+                .shortcuts
+                .as_ref()
+                .is_some_and(|pending| std::rc::Rc::ptr_eq(pending, &values))
+            {
+                app.plugin_files.clear_shortcut_slot();
+            }
+            let draft = std::mem::take(&mut *values.borrow_mut());
+            let mut events = Vec::new();
+            if let Some(mgr) = app.plugin_manager.as_ref() {
+                for ((id, command), value) in &draft {
+                    let before =
+                        shortcut_override_display(mgr.config.shortcut_override(id, command));
+                    let after = shortcut_override_display(value.as_ref());
+                    if before != after {
+                        events.push((id.clone(), command.clone(), after, before));
                     }
                 }
-                let change = tasty_host_plugin::manager::file_config::ConfigChange::Shortcuts(
-                    draft
-                        .iter()
-                        .map(|((id, cmd), value)| (id.clone(), cmd.clone(), value.clone()))
-                        .collect(),
-                );
-                let context_bytes = draft_bytes(&draft).saturating_add(
-                    crate::app::files::file_writer::command::value_bytes(&events),
-                );
-                app.start_plugin_config_retained(change, context_bytes, move |app, result| {
-                    match result {
-                        Ok(_) => {
-                            app.plugin_files.settle_shortcuts(draft, true);
-                            if let Some(mgr) = app.plugin_manager.as_mut() {
-                                crate::app::settings::settings_import::emit_shortcut_changes(
-                                    mgr, events,
-                                );
-                            }
-                        }
-                        Err(error) => {
-                            app.plugin_files.settle_shortcuts(draft, false);
-                            tracing::warn!(error=%error.message,"plugin shortcuts were not saved");
-                            app.toast_settings_result(
-                                error.message,
-                                crate::adapters::ui::ToastKind::Error,
+            }
+            let change = tasty_host_plugin::manager::file_config::ConfigChange::Shortcuts(
+                draft
+                    .iter()
+                    .map(|((id, cmd), value)| (id.clone(), cmd.clone(), value.clone()))
+                    .collect(),
+            );
+            let context_bytes = draft_bytes(&draft).saturating_add(
+                crate::app::files::file_writer::command::value_bytes(&events),
+            );
+            app.start_plugin_config_retained(change, context_bytes, move |app, result| {
+                let saved = result.as_ref().map(|_| ()).map_err(Failure::save_error);
+                let toast = app.plugin_files.finish_shortcuts(&values, &saved);
+                match result {
+                    Ok(_) => {
+                        app.plugin_files.settle_shortcuts(draft, true);
+                        if let Some(mgr) = app.plugin_manager.as_mut() {
+                            crate::app::settings::settings_import::emit_shortcut_changes(
+                                mgr, events,
                             );
                         }
                     }
-                });
-            };
+                    Err(error) => {
+                        app.plugin_files.settle_shortcuts(draft, false);
+                        tracing::warn!(error=%error.message,"plugin shortcuts were not saved");
+                        if toast {
+                            app.toast_settings_not_saved(&error.message);
+                        }
+                    }
+                }
+            });
+        };
         let admitted = self
             .plugin_files
             .enqueue_shortcuts(held.clone(), start, retry);
         match admitted {
             Ok(()) => {
+                let saved = self.plugin_files.await_shortcuts(pending.clone(), notice);
                 self.plugin_files.mark_shortcut_slot(pending, held);
                 (self.services.reply_wake())();
+                saved
             }
             Err(error) => {
                 self.plugin_files
                     .keep_unqueued_shortcuts(std::mem::take(&mut *pending.borrow_mut()), held);
-                tracing::warn!(error=%error.message,"plugin shortcuts not accepted");
-                self.toast_settings_result(error.message, crate::adapters::ui::ToastKind::Error);
+                self.refuse_plugin_shortcuts(error.save_error(), notice)
             }
         }
+    }
+
+    fn refuse_plugin_shortcuts(&mut self, error: SaveError, notice: FailureNotice) -> ShortcutSave {
+        tracing::warn!(%error, "plugin shortcuts not accepted");
+        if notice == FailureNotice::Toast {
+            self.toast_settings_not_saved(&error.to_string());
+        }
+        ShortcutSave::finished(Err(error))
+    }
+
+    /// 저장하지 못한 단축키를 이번 실행에 적용한다. 다른 플러그인 파일 작업이 관리자의 설정을 파일의 값으로 바꾼 뒤에도 다시
+    /// 적용한다. 설정 창이 결과를 기다리는 동안에는 편집으로 돌려줄 수 있으므로 적용하지 않는다.
+    pub(crate) fn apply_unsaved_plugin_shortcuts(&mut self) {
+        if self.plugin_files.failed_shortcuts.is_empty() || !self.state.window_saves.is_empty() {
+            return;
+        }
+        let Some(mgr) = self.plugin_manager.as_mut() else {
+            return;
+        };
+        let mut events = Vec::new();
+        for (key, value) in &self.plugin_files.failed_shortcuts {
+            let (id, command) = key;
+            let before = mgr.config.shortcut_override(id, command).cloned();
+            let applied = &mut self.plugin_files.applied_shortcuts;
+            let known = applied.insert(key.clone(), value.clone()).as_ref() == Some(value);
+            if before == *value {
+                continue;
+            }
+            mgr.config.put_shortcut_override(id, command, value.clone());
+            if !known {
+                events.push((
+                    id.clone(),
+                    command.clone(),
+                    shortcut_override_display(value.as_ref()),
+                    shortcut_override_display(before.as_ref()),
+                ));
+            }
+        }
+        crate::app::settings::settings_import::emit_shortcut_changes(mgr, events);
     }
 
     pub(crate) fn snapshot_plugin_shortcuts(&self) -> settings_ui::PluginShortcutSnapshot {
@@ -134,26 +208,6 @@ impl App {
             })
             .collect();
         settings_ui::PluginShortcutSnapshot { rows }
-    }
-
-    /// 가져오기·내보내기는 등록 여부와 무관하게 저장된 override 전체를 사용한다.
-    pub(crate) fn plugin_bundle_context(&self) -> settings_ui::PluginBundleContext {
-        let Some(mgr) = self.plugin_manager.as_ref() else {
-            return settings_ui::PluginBundleContext::default();
-        };
-        settings_ui::PluginBundleContext {
-            overrides: mgr.config.shortcut_overrides().clone(),
-            installed_plugin_ids: mgr
-                .packages()
-                .iter()
-                .map(|p| p.manifest.id.clone())
-                .collect(),
-            plugin_names: mgr
-                .packages()
-                .iter()
-                .map(|p| (p.manifest.id.clone(), p.manifest.name.clone()))
-                .collect(),
-        }
     }
 }
 

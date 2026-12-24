@@ -11,15 +11,17 @@ use tasty_plugin_manifest::{
 };
 use tasty_settings::Settings;
 use tasty_settings_share::doc::{
-    Document, DocumentError, ImportError, MAX_DOCUMENT_BYTES, SectionKind, SectionState,
+    Document, DocumentError, ImportError, MAX_DOCUMENT_BYTES, Problem, SectionError, SectionKind,
+    SectionState,
 };
 use tasty_settings_share::{
-    DropCause, ImportPlan, ImportRequest, InstalledPlugins, PlanError, PluginValues, Policy,
-    Source, check_plugin_rules, current_platform, desktop_target,
+    DropCause, ImportPlan, ImportRequest, InstalledPlugins, NotInstalledPlugin, PlanError,
+    PluginValues, Policy, Source, check_plugin_rules, current_platform, desktop_target,
 };
 use tasty_utils::local_path::LocalPathExt as _;
 
-use super::commit::{Commit, CommitError, Committed};
+use super::PreviewUse;
+use super::commit::{Commit, CommitError, Committed, FailedFile, ImportLocks};
 use super::recovery::{Announce, themes_dir};
 use crate::plugin_bridge::setting_value::{plugin_values, stored_setting_value};
 
@@ -78,9 +80,13 @@ pub(crate) struct ImportJob {
     pub(crate) sections: Option<Vec<SectionKind>>,
     /// 계획만 만들고 아무것도 바꾸지 않는다.
     pub(crate) dry_run: bool,
+    pub(crate) preview: PreviewUse,
     pub(crate) home: PathBuf,
     pub(crate) settings: Settings,
+    /// 지금 쓰는 플러그인 단축키.
     pub(crate) shortcuts: ShortcutOverrides,
+    /// 그 가운데 파일에 저장된 값.
+    pub(crate) saved_shortcuts: ShortcutOverrides,
     pub(crate) plugins: Installed,
     pub(crate) policy: Policy,
     /// 앞선 가져오기의 기록을 처리했거나 이번 것을 되돌리지 못했으면 알릴 곳.
@@ -109,10 +115,18 @@ pub(crate) struct ImportFailure {
     pub(crate) message: String,
     /// 문서를 읽었으면 그 섹션의 목록. 어느 섹션을 왜 쓸 수 없는지 담는다.
     pub(crate) document_sections: Option<Vec<Value>>,
+    /// 파일이 TOML이 아니다. `reason`은 `not_a_settings_document`다.
+    pub(crate) not_toml: bool,
+    /// 쓰지 못한 파일. `reason`은 `not_saved`다.
+    pub(crate) file: Option<FailedFile>,
+    /// 지금의 미리보기. `reason`은 [`PREVIEW_CHANGED`]다.
+    pub(crate) preview: Option<Value>,
 }
 
 /// 파일을 되돌리지 못해 결과를 알 수 없다.
 pub(crate) const OUTCOME_UNKNOWN: &str = "outcome_unknown";
+/// 미리보기를 보인 뒤 파일이나 지금 설정이 바뀌어 결과가 달라진다.
+pub(crate) const PREVIEW_CHANGED: &str = "preview_changed";
 
 impl ImportFailure {
     fn new(reason: &'static str, message: impl ToString) -> Self {
@@ -120,6 +134,9 @@ impl ImportFailure {
             reason,
             message: message.to_string(),
             document_sections: None,
+            not_toml: false,
+            file: None,
+            preview: None,
         }
     }
 
@@ -129,7 +146,10 @@ impl ImportFailure {
             DocumentError::NewerVersion { .. } => "newer_version",
             _ => "not_a_settings_document",
         };
-        Self::new(reason, error)
+        Self {
+            not_toml: matches!(error, DocumentError::Syntax(_) | DocumentError::NotUtf8),
+            ..Self::new(reason, error)
+        }
     }
 
     fn plan(error: &PlanError) -> Self {
@@ -143,11 +163,14 @@ impl ImportFailure {
     }
 
     fn commit(error: &CommitError) -> Self {
-        let reason = match error {
-            CommitError::Unchanged(_) => "not_saved",
-            CommitError::Unknown(_) => OUTCOME_UNKNOWN,
+        let (reason, file) = match error {
+            CommitError::Unchanged { file, .. } => ("not_saved", file.clone()),
+            CommitError::Unknown(_) => (OUTCOME_UNKNOWN, None),
         };
-        Self::new(reason, error.message())
+        Self {
+            file,
+            ..Self::new(reason, error.message())
+        }
     }
 }
 
@@ -169,55 +192,120 @@ impl ImportJob {
         document: &Document,
         listed: Listed,
     ) -> Result<ImportOutput, ImportFailure> {
-        let chosen = self.sections.clone().unwrap_or(listed.available);
+        let chosen = match &self.sections {
+            Some(chosen) => chosen.clone(),
+            None => listed.available.clone(),
+        };
         if chosen.is_empty() {
             return Err(ImportFailure::new(
                 "nothing_to_import",
                 "the document has no section this app can import",
             ));
         }
+        if self.dry_run {
+            let plan = self.plan(document, &listed, &chosen)?;
+            return Ok(ImportOutput {
+                report: self.output(&plan, listed.sections),
+                applied: None,
+            });
+        }
+        // 앞선 가져오기의 복구가 테마와 설정 파일을 바꿀 수 있다. 계획과 미리보기의 대조는 그 뒤의 파일로 한다.
+        let unlocked = |error: CommitError| ImportFailure::commit(&error);
+        let mut locks =
+            ImportLocks::acquire(&self.home, self.announce.as_ref()).map_err(unlocked)?;
+        let mut plan = self.plan(document, &listed, &chosen)?;
+        if plan.new_theme.is_some() {
+            locks.add_themes(&self.home).map_err(unlocked)?;
+            plan = self.plan(document, &listed, &chosen)?;
+        }
+        let report = self.output(&plan, listed.sections);
+        Ok(ImportOutput {
+            report,
+            applied: Some(self.commit(plan, locks)?),
+        })
+    }
+
+    /// 지금 파일들로 계획을 만든다. 화면이 보인 미리보기와 결과가 다르면 새 미리보기로 거절한다.
+    fn plan(
+        &self,
+        document: &Document,
+        listed: &Listed,
+        chosen: &[SectionKind],
+    ) -> Result<ImportPlan, ImportFailure> {
         let themes = tasty_themes::rescan()
             .map_err(|error| ImportFailure::new("themes_unreadable", error))?;
         let theme_files = theme_files(&themes_dir(&self.home))
             .map_err(|error| ImportFailure::new("themes_unreadable", error))?;
-        let plan = tasty_settings_share::import(&ImportRequest {
-            document,
-            chosen: &chosen,
-            source: Source {
-                platform: current_platform(),
-                settings: &self.settings,
-                shortcuts: &self.shortcuts,
-                themes: &themes,
-            },
-            theme_files: &theme_files,
-            plugins: &self.plugins,
-            policy: self.policy,
-        })
-        .map_err(|error| ImportFailure::plan(&error))?;
+        let plan = |chosen: &[SectionKind]| {
+            tasty_settings_share::import(&ImportRequest {
+                document,
+                chosen,
+                source: Source {
+                    platform: current_platform(),
+                    settings: &self.settings,
+                    shortcuts: &self.shortcuts,
+                    themes: &themes,
+                },
+                theme_files: &theme_files,
+                plugins: &self.plugins,
+                policy: self.policy,
+            })
+            .map_err(|error| ImportFailure::plan(&error))
+        };
+        if let PreviewUse::Matches(shown) = &self.preview {
+            // 미리보기는 쓸 수 있는 섹션 전부로 만들었으므로 같은 것을 다시 만들어 고른 섹션만 견준다.
+            // 고르지 않은 섹션의 계획을 만들 수 없으면 고른 섹션만으로 만든다.
+            let all = plan(&listed.available).or_else(|_| {
+                let still: Vec<_> = (listed.available.iter().copied())
+                    .filter(|kind| chosen.contains(kind))
+                    .collect();
+                plan(&still)
+            })?;
+            let now = comparable(self.report(&all, listed.sections.clone()), &all);
+            let changed = differing(shown, &now, chosen);
+            if !changed.is_empty() {
+                let mut now = now;
+                now["changed_sections"] = json!(changed);
+                return Err(ImportFailure {
+                    preview: Some(now),
+                    ..ImportFailure::new(
+                        PREVIEW_CHANGED,
+                        "the file or the current settings changed after the preview",
+                    )
+                });
+            }
+        }
+        let plan = plan(chosen)?;
         plan.settings
             .validate_runtime()
             .map_err(|error| ImportFailure::new("invalid_settings", error))?;
-        let report = self.report(&plan, listed.sections);
-        let applied = if self.dry_run {
-            None
-        } else {
-            Some(self.commit(plan)?)
-        };
-        Ok(ImportOutput { report, applied })
+        Ok(plan)
     }
 
-    fn commit(self, plan: ImportPlan) -> Result<Applied, ImportFailure> {
+    fn output(&self, plan: &ImportPlan, document_sections: Vec<Value>) -> Value {
+        let report = self.report(plan, document_sections);
+        match self.preview {
+            PreviewUse::Comparable => comparable(report, plan),
+            PreviewUse::None | PreviewUse::Matches(_) => report,
+        }
+    }
+
+    fn commit(self, plan: ImportPlan, locks: ImportLocks) -> Result<Applied, ImportFailure> {
         let new_theme = plan.new_theme.is_some();
+        // 저장하지 못한 채 쓰는 단축키는 지금 값과 같아도 파일에 없다.
+        let imports_shortcuts =
+            (plan.sections.iter()).any(|section| section.kind == SectionKind::Keybindings);
+        let writes_shortcuts = plan.shortcuts != self.shortcuts
+            || (imports_shortcuts && plan.shortcuts != self.saved_shortcuts);
         let commit = Commit {
             home: self.home,
             settings: plan.settings,
-            shortcuts: (plan.shortcuts != self.shortcuts)
-                .then_some((self.shortcuts, plan.shortcuts)),
+            shortcuts: writes_shortcuts.then_some((self.saved_shortcuts, plan.shortcuts)),
             theme: plan.new_theme,
             announce: self.announce,
         };
         let committed = commit
-            .execute()
+            .execute(locks)
             .map_err(|error| ImportFailure::commit(&error))?;
         // 메인 스레드가 새 설정을 적용하기 전에 새 테마를 목록에 올린다. 실패해도 설정에 색이 들어 있어 화면은 맞다.
         if new_theme && let Err(error) = tasty_themes::rescan() {
@@ -238,24 +326,89 @@ impl ImportJob {
                 "name": section.kind.name(),
                 "changed": section.changed,
                 "defaulted": section.defaulted,
+                "plugins_not_installed": not_installed(&section.not_installed),
+                "unusable": section.unusable,
             })).collect::<Vec<_>>(),
             "dropped": plan.dropped.iter().map(|value| json!({
                 "path": value.path,
                 "reason": drop_reason(value.cause),
             })).collect::<Vec<_>>(),
-            "plugins_not_installed": plan.not_installed.iter().map(|plugin| json!({
-                "id": plugin.id,
-                "values": plugin.values,
-            })).collect::<Vec<_>>(),
+            "plugins_not_installed": not_installed(&plan.not_installed),
             "plugins_adjusted": plan.adjusted.iter().map(|plugin| json!({
                 "id": plugin.id,
                 "name": self.plugins.0.get(&plugin.id).map(|installed| &installed.name),
                 "keys": plugin.keys,
             })).collect::<Vec<_>>(),
             "new_theme": plan.new_theme.as_ref().map(|theme| &theme.id),
+            "theme": plan.theme.as_ref().map(|theme| json!({
+                "id": theme.id,
+                "label": theme.label,
+                "new": plan.new_theme.is_some(),
+                "clears_edited_colors": theme.clears_edited_colors,
+            })),
             "not_applied": [],
             "restart_required": restart_required(&self.settings, &plan.settings),
         })
+    }
+}
+
+/// 결과에 섹션마다 쓸 값을 더한다. [`differing`]이 견준다.
+fn comparable(mut report: Value, plan: &ImportPlan) -> Value {
+    for (at, section) in plan.sections.iter().enumerate() {
+        report["sections"][at]["written"] = json!(section.written);
+    }
+    report["new_theme_file"] = json!(plan.new_theme.as_ref().map(|theme| &theme.toml));
+    report
+}
+
+/// `chosen` 가운데 가져오면 일어날 일이 두 미리보기에서 다른 섹션의 이름.
+fn differing(shown: &Value, now: &Value, chosen: &[SectionKind]) -> Vec<&'static str> {
+    chosen
+        .iter()
+        .filter(|kind| decided(shown, **kind) != decided(now, **kind))
+        .map(|kind| kind.name())
+        .collect()
+}
+
+/// 섹션 하나를 가져오면 일어날 일: 목록에 보이는 줄과 쓸 값. 문서가 달라져도 이것이 같으면 같은 가져오기다.
+fn decided(report: &Value, kind: SectionKind) -> Value {
+    let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
+    let Some(section) = list(&report["sections"])
+        .into_iter()
+        .find(|section| section["name"] == kind.name())
+    else {
+        return Value::Null;
+    };
+    let changed = list(&section["changed"]);
+    let restarts = list(&report["restart_required"])
+        .iter()
+        .any(|path| changed.contains(path));
+    let of = |owner: SectionKind, key: &str| (kind == owner).then(|| &report[key]);
+    json!({
+        "changes": changed.len(),
+        "written": section["written"],
+        "plugins_not_installed": section["plugins_not_installed"],
+        "unusable": section["unusable"],
+        "restarts": restarts,
+        "theme": of(SectionKind::Theme, "theme"),
+        "new_theme_file": of(SectionKind::Theme, "new_theme_file"),
+        "plugins_adjusted": of(SectionKind::PluginSettings, "plugins_adjusted"),
+    })
+}
+
+fn not_installed(plugins: &[NotInstalledPlugin]) -> Vec<Value> {
+    plugins
+        .iter()
+        .map(|plugin| json!({ "id": plugin.id, "values": plugin.values }))
+        .collect()
+}
+
+/// 섹션을 읽을 수 없는 이유의 분류.
+fn problem(error: &SectionError) -> &'static str {
+    match error.problem {
+        Problem::UnknownSection => "unknown_section",
+        Problem::UnsupportedSchema { found } if found > 0 => "newer_schema",
+        _ => "invalid_value",
     }
 }
 
@@ -289,6 +442,8 @@ impl Listed {
             available: Vec::new(),
         };
         for entry in document.list(&desktop_target(current_platform())) {
+            let unreadable =
+                |error: &SectionError| ("unreadable", Some((problem(error), error.to_string())));
             let (state, error) = match &entry.state {
                 SectionState::Available(read) => {
                     match check_plugin_rules(&read.section, plugins, policy) {
@@ -296,17 +451,20 @@ impl Listed {
                             out.available.push(read.section.kind());
                             ("available", None)
                         }
-                        Err(error) => ("unreadable", Some(error.to_string())),
+                        Err(error) => unreadable(&error),
                     }
                 }
                 SectionState::NotOnThisPlatform => ("not_on_this_platform", None),
-                SectionState::Unreadable(error) => ("unreadable", Some(error.to_string())),
+                SectionState::Unreadable(error) => unreadable(error),
             };
+            let (problem, error) = error.unzip();
             out.sections.push(json!({
                 "name": entry.name,
                 "platform": entry.provenance.platform.as_str(),
                 "app_version": entry.provenance.app_version,
+                "saved_at": entry.provenance.saved_at.as_str(),
                 "state": state,
+                "problem": problem,
                 "error": error,
             }));
         }

@@ -13,9 +13,10 @@ struct Receipt {
     polls: Arc<AtomicUsize>,
 }
 impl PendingSave for Receipt {
-    fn poll(&self) -> Option<Result<(), String>> {
+    fn poll(&self) -> Option<Result<(), tasty_utils::save_error::SaveError>> {
         self.polls.fetch_add(1, Ordering::Relaxed);
-        self.result.lock().unwrap().take()
+        let result = self.result.lock().unwrap().take();
+        result.map(|saved| saved.map_err(Into::into))
     }
 }
 #[test]

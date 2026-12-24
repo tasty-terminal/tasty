@@ -1437,6 +1437,20 @@ pub fn pages() -> Vec<Page> {
                         components::settings_pages::settings_toolbars::draw,
                     )],
                 ),
+                section(
+                    "settingsshare",
+                    "General › Import / Export — the settings file",
+                    specs!{
+                        "settings-share-page", "Import / Export page", components::settings_pages::settings_share::draw_page =>
+                            "one row for each direction, one line on what a file never holds · acts at once · unsaved edits are settled first";
+                        "settings-share-export", "Export — choose sections", components::settings_pages::settings_share::draw_export =>
+                            "17 sections in the order and groups of the Settings tabs, all selected at first · a dash while only some are selected · writing, not written, not known";
+                        "settings-share-import", "Import preview — a file", components::settings_pages::settings_share::draw_import =>
+                            "Can be imported · Can't be read · Not used on this platform · what each section changes, drops and sets to defaults";
+                        "settings-share-languages", "Import / Export in the four languages", components::settings_pages::settings_share::draw_languages =>
+                            "The same screens in each language.";
+                    },
+                ),
                 single(
                     "kbplugins",
                     "Keybindings · Plugins",
@@ -1448,14 +1462,8 @@ pub fn pages() -> Vec<Page> {
                     "kbimportexport",
                     "Keybindings · Import / Export",
                     specs!{
-                        "kbimportexport-entry", "L2 placement & entry screen", components::settings_pages::kb_import_export::draw_entry =>
-                            "L2 separator above the last row · 2 action rows (Export secondary · Import primary) · export toast";
-                        "kbimportexport-preview", "Import preview — group headers, select column, long-table handling", components::settings_pages::kb_import_export::draw_preview =>
-                            "32px select · 1.6fr action · 1fr current · 1fr imported · group header row · changed-only toggle";
-                        "kbimportexport-open-values", "Open values — failure, notices, tokens", components::settings_pages::kb_import_export::draw_open_values =>
-                            "export failure inline in its row · one warning block, 3 lines then fold · parse copy without a line";
-                        "kbimportexport-remaining-values", "Open values — unknown failure reason, counts of one", components::settings_pages::kb_import_export::draw_remaining_values =>
-                            "catch-all clause \"the write didn't finish.\" · OS text on its own muted mono line, ellipsised, full text in the tooltip · singular header and line at one notice, with no fold link";
+                        "keybindings-import-export-entry", "Keybindings › Import / Export — the way to the settings file", components::settings_pages::kb_share_entry::draw =>
+                            "The section stays last in Keybindings, for people who look for it there · Export shortcuts… opens the export screen with only Keyboard shortcuts selected · Open goes to General › Import / Export";
                     },
                 ),
                 section(

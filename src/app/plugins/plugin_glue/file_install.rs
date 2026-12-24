@@ -53,6 +53,7 @@ fn failure(error: anyhow::Error) -> Failure {
             saved: None,
             applied: false,
             details: json!({"rollback_failed": true}),
+            cause: None,
         };
     }
     let reserved = error.downcast_ref::<tasty_host_plugin::official::ReservedIdError>();
@@ -66,6 +67,7 @@ fn failure(error: anyhow::Error) -> Failure {
         saved: Some(false),
         applied: false,
         details,
+        cause: None,
     }
 }
 
@@ -84,6 +86,7 @@ fn admit_after_files(id: &str) -> Result<(), Failure> {
             "reserved_id": e.id,
             "plugin_id": e.id,
         }),
+        cause: None,
     })
 }
 
@@ -561,6 +564,7 @@ impl App {
                 saved: Some(true),
                 applied: false,
                 details: Value::Null,
+                cause: None,
             })?;
             events.push(CoreEvent::PluginEnableToggled {
                 plugin_id: manifest.id.clone(),
@@ -625,16 +629,7 @@ command="unused"
             let mut app = gui::app(&event_loop, &home);
             app.plugin_manager = Some(gui::manager(&app));
             assert!(read_setup_install(&home, ID).is_err());
-            let review = Review::prepare(Operation::Install, Origin::Host, &home, [dir.clone()])
-                .unwrap()
-                .0
-                .unwrap();
-            let reply = review
-                .request()
-                .clone()
-                .finish(install_approval::AuthResult::Approved);
-            install_approval::record::persist_bundle(&home, review.complete(reply).unwrap())
-                .unwrap();
+            fixture::approve_in_home(&home, &dir);
             let extra = dir.join_local("unreviewed");
             std::fs::write(&extra, "changed").unwrap();
             assert!(read_setup_install(&home, ID).is_err());

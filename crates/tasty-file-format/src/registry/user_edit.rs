@@ -200,7 +200,7 @@ impl FileFormatRegistry {
 
     /// 기존 user-origin contribution + extension_priority 항목을 모두 제거한다
     /// (reload 는 항상 전체 재설치이므로 재설치 전 정리).
-    fn purge_user_contributions(inner: &mut super::Inner) {
+    pub(super) fn purge_user_contributions(inner: &mut super::Inner) {
         let mut empty_ids = Vec::new();
         for (id, contribs) in inner.contributions.iter_mut() {
             contribs.retain(|c| !matches!(c.origin, RuleOrigin::User));

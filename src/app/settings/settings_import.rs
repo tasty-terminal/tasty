@@ -28,10 +28,13 @@ use crate::app::files::file_writer::command::{CommandDisposition, CommandOutcome
 use crate::app::plugins::plugin_file_lifecycle::{Failure, Reply};
 use crate::app::services::AppServices;
 use crate::plugin::PluginManager;
+use commit::FailedFile;
 use job::{Applied, ImportFailure, ImportJob, ImportOutput, Installed, InstalledPlugin};
 use recovery::{Announce, Recovery};
 
 pub(crate) use job::OUTCOME_UNKNOWN;
+#[cfg(feature = "gui")]
+pub(crate) use job::PREVIEW_CHANGED;
 
 /// 가져오기 요청.
 pub(crate) struct ImportOptions {
@@ -40,6 +43,23 @@ pub(crate) struct ImportOptions {
     pub(crate) sections: Option<Vec<SectionKind>>,
     /// 바뀔 것만 알리고 아무것도 바꾸지 않는다.
     pub(crate) dry_run: bool,
+    pub(crate) preview: PreviewUse,
+}
+
+/// 가져오기 전에 보인 미리보기와의 관계.
+#[derive(Debug, Default)]
+pub(crate) enum PreviewUse {
+    /// 견주지 않는다.
+    #[default]
+    None,
+    /// 결과에 [`Self::Matches`]가 견줄 값을 더한다.
+    // reason: 미리보기를 보인 뒤에 가져오는 화면이 GUI에만 있다.
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
+    Comparable,
+    /// [`Self::Comparable`]로 만든 미리보기. 고른 섹션의 결과가 그때와 다르면 아무것도 바꾸지 않고
+    /// [`PREVIEW_CHANGED`]와 새 미리보기로 답한다.
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
+    Matches(Value),
 }
 
 /// 진행 중인 가져오기. 한 번에 하나만 받는다.
@@ -81,7 +101,7 @@ impl Adopted {
 }
 
 /// 진행 중인 가져오기가 있어 받지 않았다.
-const BUSY: &str = "busy";
+pub(crate) const BUSY: &str = "busy";
 /// 파일 작업 줄이나 저장 큐가 받지 않았다. 가득 찼거나 종료 중이다.
 pub(crate) const NOT_ACCEPTED: &str = "not_accepted";
 /// 기동이 끝나지 않아 필요한 상태가 없다.
@@ -144,6 +164,8 @@ impl App {
                 && let Some(manager) = app.plugin_manager.as_mut()
             {
                 adopt_plugin_config(manager, config);
+                #[cfg(feature = "gui")]
+                app.plugin_files.forget_every_failed_shortcut();
             }
             app.settings_import.finish(result, reply);
         };
@@ -175,9 +197,11 @@ impl App {
             path: options.path,
             sections: options.sections,
             dry_run: options.dry_run,
+            preview: options.preview,
             home,
             settings,
             shortcuts: manager.config.shortcut_overrides().clone(),
+            saved_shortcuts: manager.config.saved_shortcut_overrides(),
             plugins: Installed(
                 manager
                     .packages()
@@ -256,7 +280,7 @@ impl Imports {
         self.recovery.as_ref().or_else(|| recovery::at_startup())
     }
 
-    fn is_running(&self) -> bool {
+    pub(crate) fn is_running(&self) -> bool {
         #[cfg(feature = "gui")]
         if self.resetting.is_some() {
             return true;
@@ -287,8 +311,22 @@ fn with_reason(mut error: Failure) -> Failure {
 
 fn import_failure(error: ImportFailure) -> Failure {
     let mut out = failure(error.reason, error.message);
+    if let Some(mut preview) = error.preview {
+        preview["reason"] = json!(error.reason);
+        out.details = preview;
+    }
     if let Some(sections) = error.document_sections {
         out.details["document_sections"] = Value::Array(sections);
+    }
+    if error.not_toml {
+        out.details["not_toml"] = json!(true);
+    }
+    match error.file {
+        Some(FailedFile::Replaced(name)) => out.details["file"] = json!(name),
+        Some(FailedFile::NotOpened(path)) => {
+            out.details["not_opened"] = json!(path.display().to_string());
+        }
+        None => {}
     }
     out
 }
@@ -313,7 +351,8 @@ fn weigh(result: &Result<ImportOutput, ImportFailure>) -> usize {
         Err(error) => error
             .message
             .len()
-            .saturating_add(value_bytes(&error.document_sections)),
+            .saturating_add(value_bytes(&error.document_sections))
+            .saturating_add(value_bytes(&error.preview)),
     }
 }
 

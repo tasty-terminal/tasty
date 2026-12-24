@@ -1,6 +1,5 @@
 //! Main popup and Settings chooser share save-name validation and overwrite detection.
 //! Only directory receipts are inspected; choosing a path never writes a file.
-use super::matches_filters;
 use crate::core::fs_list::DirEntryInfo;
 use std::path::Path;
 use tasty_utils::local_path::LocalPathExt as _;
@@ -21,8 +20,11 @@ pub(crate) fn confirmed_path(
         .then(|| dir.join_local(name).to_string_lossy().into_owned())
 }
 
-pub(crate) fn overwrites(name: &str, entries: &[DirEntryInfo], filters: &[String]) -> bool {
-    entries
-        .iter()
-        .any(|e| !e.is_dir && e.name == name.trim() && matches_filters(filters, &e.name))
+/// Whether saving as `name` would replace a file. A file that the filters hide counts too.
+pub(crate) fn overwrites(name: &str, entries: &[DirEntryInfo], folds_case: bool) -> bool {
+    let name = name.trim();
+    entries.iter().any(|e| {
+        let same = e.name == name || (folds_case && e.name.to_lowercase() == name.to_lowercase());
+        !e.is_dir && same
+    })
 }

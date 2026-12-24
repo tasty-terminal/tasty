@@ -123,7 +123,7 @@ impl<T: PersistedList> SharedList<T> {
             let (revision, _) = state.pending.swap_remove(index);
             match result {
                 Ok(()) => state.committed = state.committed.max(revision),
-                Err(error) => state.errors.push(error),
+                Err(error) => state.errors.push(error.to_string()),
             }
         }
         if state.committed >= state.revision {

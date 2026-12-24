@@ -123,6 +123,15 @@ pub fn t_lang_key(code: &str, key: &str) -> String {
     lookup(code, key).map_or_else(|| key.to_string(), str::to_string)
 }
 
+/// `code`의 문자열을 `args`로 채운다. `count`가 1이고 그 언어에 단수 변형이 있으면 그것을 쓴다(`t_count`와 같은 규칙).
+pub fn t_lang_fill(code: &str, key: &str, count: Option<u64>, args: &[&str]) -> String {
+    let one = (count == Some(1))
+        .then(|| tables().get(code)?.get(&format!("{key}_one")))
+        .flatten();
+    let template = one.cloned().unwrap_or_else(|| t_lang_key(code, key));
+    tasty_i18n::fill_args(&template, args)
+}
+
 #[cfg(test)]
 pub(crate) fn catalog_value(code: &str) -> toml::Value {
     let (_, text) = CATALOGS

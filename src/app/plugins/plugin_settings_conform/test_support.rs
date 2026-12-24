@@ -92,6 +92,20 @@ pub(crate) fn install_in_home(home: &Path, max: i64, enabled: bool) -> PathBuf {
     dir
 }
 
+#[cfg(all(feature = "gui", target_os = "linux"))]
+/// 홈에 둔 시험 플러그인의 설치를 승인한 것으로 기록한다.
+pub(crate) fn approve_in_home(home: &Path, dir: &Path) {
+    use tasty_host_plugin::install_approval::{AuthResult, Operation, Origin, record};
+    let review =
+        record::Review::prepare(Operation::Install, Origin::Host, home, [dir.to_path_buf()])
+            .expect("review")
+            .0
+            .expect("a package to review");
+    let reply = review.request().clone().finish(AuthResult::Approved);
+    let approved = review.complete(reply).expect("approved");
+    record::persist_bundle(home, approved).expect("approval record");
+}
+
 #[cfg(unix)]
 /// 이 스레드의 지금 `tasty_home()`.
 pub(crate) fn current_home() -> PathBuf {

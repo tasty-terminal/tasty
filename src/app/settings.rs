@@ -13,7 +13,7 @@ pub(crate) mod settings_change;
 #[cfg(feature = "gui")]
 pub(crate) mod settings_edit;
 pub(crate) mod settings_export;
-#[cfg(feature = "gui")]
-pub(crate) mod settings_files;
 pub(crate) mod settings_import;
+#[cfg(feature = "gui")]
+pub(crate) mod settings_share;
 pub(crate) mod task_report;

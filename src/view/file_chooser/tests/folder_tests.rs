@@ -1,4 +1,12 @@
 use super::*;
+use crate::core::fs_list::FolderListing;
+
+fn listing(entries: Vec<DirEntryInfo>) -> std::io::Result<FolderListing> {
+    Ok(FolderListing {
+        entries,
+        folds_case: false,
+    })
+}
 
 fn loaded(mode: FileChooserMode) -> LocalFileChooser {
     let mut ch = LocalFileChooser::default();
@@ -10,7 +18,7 @@ fn loaded(mode: FileChooserMode) -> LocalFileChooser {
     );
     let s = ch.session.as_mut().unwrap();
     s.query = None;
-    s.accept_read(Ok(vec![
+    s.accept_read(listing(vec![
         DirEntryInfo {
             name: "sub".into(),
             is_dir: true,
@@ -68,7 +76,7 @@ fn folder_double_click_enters_and_unread_or_failed_directory_cannot_confirm() {
         std::io::ErrorKind::PermissionDenied,
     )));
     assert_eq!(s.apply(FilePickerAction::Confirm), None);
-    s.accept_read(Ok(vec![]));
+    s.accept_read(listing(vec![]));
     assert_eq!(
         s.apply(FilePickerAction::Confirm),
         Some(FileChooserOutcome::confirmed(
@@ -85,7 +93,7 @@ fn folder_outcome_is_consumer_owned_and_consumed_once_including_cancel() {
         .unwrap()
         .apply(FilePickerAction::Confirm)
         .unwrap();
-    ch.finish(result.clone());
+    ch.finish(result.clone(), false);
     assert!(ch.take_outcome("different").is_none());
     assert_eq!(ch.take_outcome("folder.test"), Some(result));
     assert!(ch.take_outcome("folder.test").is_none());
@@ -185,18 +193,20 @@ fn alt_up_with_a_dropdown_open_does_nothing() {
 fn two_folders() -> LocalFileChooser {
     let mut ch = loaded(FileChooserMode::Folder);
     let s = ch.session.as_mut().unwrap();
-    s.accept_read(Ok(["sub", "sub2"]
-        .into_iter()
-        .map(|name| DirEntryInfo {
-            name: name.into(),
-            is_dir: true,
-            ..Default::default()
-        })
-        .chain(std::iter::once(DirEntryInfo {
-            name: "file.txt".into(),
-            ..Default::default()
-        }))
-        .collect()));
+    s.accept_read(listing(
+        ["sub", "sub2"]
+            .into_iter()
+            .map(|name| DirEntryInfo {
+                name: name.into(),
+                is_dir: true,
+                ..Default::default()
+            })
+            .chain(std::iter::once(DirEntryInfo {
+                name: "file.txt".into(),
+                ..Default::default()
+            }))
+            .collect(),
+    ));
     ch
 }
 

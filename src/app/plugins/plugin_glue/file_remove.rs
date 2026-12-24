@@ -266,6 +266,7 @@ fn remove_files(
             saved: Some(false),
             applied: removed,
             details,
+            cause: None,
         }
     })
 }
@@ -502,6 +503,7 @@ command="unused""#
             saved: None,
             applied: false,
             details: Value::Null,
+            cause: None,
         });
         assert!(error.applied);
         assert_eq!(error.saved, None);

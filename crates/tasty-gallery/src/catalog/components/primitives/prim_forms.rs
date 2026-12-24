@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     Ground, SearchableSelect, SearchableSelectLabels, SearchableSelectOption, SelectLook, checkbox,
-    select, select_or_placeholder, select_pinned, switch,
+    checkbox_mixed, select, select_or_placeholder, select_pinned, switch,
 };
 
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, meta, stage, wrap_item};
@@ -147,6 +147,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             });
         });
     });
+    mixed_states(ui, theme);
     select_states(ui, theme, false);
     select_states(ui, theme, true);
 
@@ -156,6 +157,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         &[
             ("height", "28 control-height"),
             ("checkbox", "16px square"),
+            (
+                "checkbox mixed",
+                "the checked fill with a dash in place of the check · same inks as checked · a press checks everything, a press on a full box clears it",
+            ),
             ("switch", "28×16 track"),
             ("accent", "primary"),
             (
@@ -181,6 +186,40 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             TokenChip::without_color("border-default", "outline"),
         ],
     );
+}
+
+/// 시안 "Checkbox mixed": 아무것도, 일부, 모두 고른 상자와 비활성인 일부.
+fn mixed_states(ui: &mut egui::Ui, theme: &Theme) {
+    let zoomed =
+        |base: Theme| Theme::with_colors_and_zoom(base.to_colors(), base.is_light, theme.ui_zoom);
+    let themes = [
+        zoomed(tasty_themes::mocha_fallback()),
+        zoomed(crate::host_shell::latte_theme()),
+    ];
+    stage(ui, theme, StageVariant::Wrap, |ui| {
+        for (at, th) in themes.iter().enumerate() {
+            egui::Frame::new()
+                .fill(th.bg_panel().to_egui())
+                .corner_radius(th.corner_radius.value())
+                .inner_margin(tasty_ui_widgets::margin_all(th.spacing_md))
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.x = th.spacing_lg.value();
+                    ui.horizontal(|ui| {
+                        for (label, checked, mixed, enabled) in [
+                            ("None", false, false, true),
+                            ("Some", false, true, true),
+                            ("All", true, false, true),
+                            ("Some, disabled", false, true, false),
+                        ] {
+                            let id = egui::Id::unique(("gallery_checkbox_mixed", at, label));
+                            let mut checked = checked;
+                            let ground = Ground::Panel;
+                            checkbox_mixed(ui, th, id, &mut checked, mixed, label, enabled, ground);
+                        }
+                    });
+                });
+        }
+    });
 }
 
 /// 시안 "Select states": Mocha·Latte 칸마다 여섯 상태를 field-width-lg 칸에 고정해 그린다.

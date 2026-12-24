@@ -14,6 +14,7 @@ fn data() -> crate::state::FilePickerData {
         current_dir: "/tmp".to_string(),
         load: crate::state::FpLoadState::Loaded,
         local_query: None,
+        folds_case: false,
         entries: vec![],
         selected: vec![],
         row_focus: Default::default(),

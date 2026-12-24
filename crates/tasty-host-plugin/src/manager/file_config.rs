@@ -10,21 +10,21 @@ pub enum ConfigChange {
 
 impl PluginManager {
     pub fn prepare_config_change(&self, change: &ConfigChange) -> anyhow::Result<ConfigUpdate> {
+        let mut before = self.config.clone();
         let mut next = self.config.clone();
         match change {
             ConfigChange::Enabled { id, enabled } => self.edit_enabled(&mut next, id, *enabled)?,
             ConfigChange::Shortcuts(edits) => {
+                // 저장하지 못한 채 적용만 한 값이 있을 수 있다. 고치는 명령은 파일의 값과 견준다.
+                let saved = self.config.saved_shortcut_overrides();
                 for (id, command, value) in edits {
-                    match value {
-                        Some(value) => next.set_shortcut_override(id, command, value.clone()),
-                        None => {
-                            next.clear_shortcut_override(id, command);
-                        }
-                    }
+                    let on_disk = saved.get(id).and_then(|commands| commands.get(command));
+                    before.put_shortcut_override(id, command, on_disk.cloned());
+                    next.put_shortcut_override(id, command, value.clone());
                 }
             }
         }
-        let update = ConfigUpdate::between(&self.config, &next)?;
+        let update = ConfigUpdate::between(&before, &next)?;
         Ok(match change {
             ConfigChange::Enabled { id, enabled } => update.with_enabled_intent(id, *enabled),
             ConfigChange::Shortcuts(_) => update,

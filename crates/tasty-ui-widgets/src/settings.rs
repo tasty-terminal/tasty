@@ -2,7 +2,6 @@
 
 pub(super) mod boot_error;
 pub(super) mod hub_themes;
-pub(super) mod kb_ie_notice;
 pub(super) mod kb_plugins;
 pub(super) mod mac_permissions;
 pub(super) mod override_row;
@@ -14,5 +13,6 @@ pub(super) mod settings_frame_rate;
 pub(super) mod settings_relation;
 pub(super) mod settings_row;
 pub(super) mod settings_row_stack;
+pub(super) mod settings_share;
 pub(super) mod setup_wizard;
 pub(super) mod shell_setup;

@@ -109,6 +109,7 @@ impl App {
         if self.state.shutdown.is_some() {
             return;
         }
+        self.hand_over_window_saves();
         self.stop_plugin_file_producers();
         shutdown_trace::mark_start();
         self.state.shutdown = Some(ShutdownState::saving_layout());
@@ -558,7 +559,7 @@ impl App {
         };
         self.services.poll_file_writer();
         self.finish_plugin_files();
-        self.finish_settings_exports();
+        self.finish_settings_share();
         self.services
             .poll_memory_replies(self.plugin_manager.as_mut());
         let Some(state) = self.state.shutdown.as_mut() else {
@@ -618,7 +619,7 @@ impl App {
         self.finish_preset_files();
         self.finish_plugin_files();
         self.finish_remote_files();
-        self.finish_settings_exports();
+        self.finish_settings_share();
         self.settle_settings_saves();
         self.services
             .poll_memory_replies(self.plugin_manager.as_mut());
@@ -741,6 +742,10 @@ mod capture_file_tests {
 #[cfg(all(test, target_os = "linux"))]
 #[path = "shutdown_machine/tests/settings_export_tests.rs"]
 mod settings_export_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "shutdown_machine/tests/settings_share_tests.rs"]
+mod settings_share_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "plugin_file_lifecycle/tests/gui_shutdown_tests.rs"]

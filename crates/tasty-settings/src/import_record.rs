@@ -7,6 +7,8 @@
 use std::io;
 use std::path::Path;
 
+use tasty_utils::save_error::SaveError;
+
 /// 홈 폴더 안 복구 기록의 파일 이름.
 pub const IMPORT_RECORD_FILE: &str = "settings-import.json";
 
@@ -16,10 +18,14 @@ pub fn refuse_while_import_is_unfinished(file: &Path) -> io::Result<()> {
     if !record.try_exists()? {
         return Ok(());
     }
-    Err(io::Error::other(format!(
-        "not saved: an interrupted settings import has not been rolled back yet ({}); restart \
-         Tasty to try the rollback again",
-        record.display()
+    Err(io::Error::other(SaveError::new(
+        format!(
+            "not saved: an interrupted settings import has not been rolled back yet ({}); restart \
+             Tasty to try the rollback again",
+            record.display()
+        ),
+        "an interrupted settings import has not been rolled back yet; restart Tasty to try the \
+         rollback again",
     )))
 }
 

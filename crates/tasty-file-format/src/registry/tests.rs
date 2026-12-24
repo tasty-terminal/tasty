@@ -1284,3 +1284,40 @@ fn identify_name_matches_path_globs_but_not_content_rules() {
         Some(DetectorId("dockerfile".into())),
     );
 }
+
+/// 되돌린 사용자 감지기는 설치 순서를 지키고, 사용자 값이 덮은 기본 확장자 순서도 돌아온다. 그사이에 등록된 플러그인의
+/// 감지기는 남는다.
+#[test]
+fn restoring_the_user_config_keeps_the_install_order_and_the_default_priority() {
+    let reg = FileFormatRegistry::new();
+    reg.install_host_defaults("[[extension_priority]]\nextension = 'zz9'\norder = ['beta']\n");
+    let detector = |id: &str| DetectorDecl {
+        id: id.into(),
+        display_name_i18n_key: None,
+        icon: None,
+        disabled: None,
+        rule: vec![DetectorRuleDecl::Extension {
+            values: vec!["zz9".into()],
+        }],
+    };
+    reg.upsert_user_detector(detector("zeta")).unwrap();
+    reg.upsert_user_detector(detector("alpha")).unwrap();
+    let ids =
+        |ids: &[&str]| -> Vec<DetectorId> { ids.iter().map(|id| DetectorId::new(*id)).collect() };
+    let before = reg.user_config_snapshot();
+    let text = reg.export_user_config();
+
+    reg.remove_user_detector(&DetectorId::new("zeta"));
+    reg.set_user_detector_disabled(&DetectorId::new("alpha"), true);
+    reg.upsert_user_detector(detector("new")).unwrap();
+    reg.set_user_extension_priority("zz9", ids(&["alpha"]));
+    reg.install_plugin_detectors("com.example.late", &[detector("late")]);
+    reg.restore_user_config(before);
+
+    assert_eq!(
+        reg.detectors_for_extension("zz9"),
+        ids(&["zeta", "alpha", "late"])
+    );
+    assert_eq!(reg.extension_priority_order("zz9"), Some(ids(&["beta"])));
+    assert_eq!(reg.export_user_config(), text);
+}

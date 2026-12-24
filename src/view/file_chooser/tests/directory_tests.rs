@@ -26,7 +26,7 @@ fn a_new_folder_retries_admission_and_discards_the_previous_reply() {
     assert_eq!(first.path, Path::new("a"));
 
     chooser.session.as_mut().unwrap().navigate("b".into());
-    assert!(first.reply.send(Ok(Vec::new())).is_err());
+    assert!(first.reply.send(Ok(Default::default())).is_err());
     reader.full = true;
     assert!(!chooser.poll_directory_reads(&mut reader));
     assert!(reader.request.is_none());
@@ -38,7 +38,14 @@ fn a_new_folder_retries_admission_and_discards_the_previous_reply() {
         name: "only-b".into(),
         ..Default::default()
     };
-    assert!(next.reply.send(Ok(vec![entry])).is_ok());
+    assert!(
+        next.reply
+            .send(Ok(crate::core::fs_list::FolderListing {
+                entries: vec![entry],
+                folds_case: false
+            }))
+            .is_ok()
+    );
     assert!(chooser.poll_directory_reads(&mut reader));
     assert!(!chooser.poll_directory_reads(&mut reader));
     let session = chooser.session.as_ref().unwrap();

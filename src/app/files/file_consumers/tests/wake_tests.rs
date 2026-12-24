@@ -15,7 +15,7 @@ struct GatedReceipt {
     gate: Mutex<Option<(mpsc::Sender<()>, mpsc::Receiver<()>)>>,
 }
 impl PendingSave for GatedReceipt {
-    fn poll(&self) -> Option<Result<(), String>> {
+    fn poll(&self) -> Option<Result<(), tasty_utils::save_error::SaveError>> {
         let ready_at_read = self.ready.load(Ordering::Acquire);
         if let Some((release, finished)) = self.gate.lock().unwrap().take() {
             release.send(()).unwrap();

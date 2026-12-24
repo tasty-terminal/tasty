@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, sync_channel};
 
 use tasty_settings::Settings;
+use tasty_utils::save_error::SaveError;
 
 /// 실행 시점 설정에 적용할 변경.
 #[derive(Debug, Clone)]
@@ -222,7 +223,7 @@ pub(crate) enum SettingsOutcome {
     /// `saved`가 오류면 이번 실행에만 적용되고 파일에는 남지 않았다. `settings`는 적용 뒤의 설정이다.
     Applied {
         changed: bool,
-        saved: Result<(), String>,
+        saved: Result<(), SaveError>,
         settings: Box<Settings>,
     },
     /// 검사·admission·category 초기화 실패. 설정은 바뀌지 않았다.
@@ -280,9 +281,14 @@ impl SettingsDone {
         if ids.is_empty() {
             return None;
         }
-        let mut done = Self::detached("reopened plugin setup");
-        done.setup_installs = ids;
-        Some(done)
+        Some(Self::detached("reopened plugin setup").with_setup(ids))
+    }
+
+    /// 저장이 끝나면 다시 연 첫 설정에서 설치한 플러그인도 등록한다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn with_setup(mut self, ids: Vec<String>) -> Self {
+        self.setup_installs = ids;
+        self
     }
 
     /// 이미 접수 응답을 보낸 변경의 결과 자리. 결과를 받는 쪽이 없다. `what`은 경고에 쓰는 변경 이름이다.
@@ -382,15 +388,12 @@ impl crate::app::App {
         origin: &crate::intent::IntentOrigin,
         done: Option<SettingsDone>,
         settings: Settings,
-        saved: Result<(), String>,
+        saved: Result<(), SaveError>,
     ) {
         if let Err(error) = &saved
             && origin.is_user()
         {
-            self.toast_settings_result(
-                crate::i18n::t_fmt_fit("toast.settings_not_saved", error),
-                crate::adapters::ui::ToastKind::Warning,
-            );
+            self.toast_settings_not_saved(&error.to_string());
         }
         if let Some(done) = done {
             if saved.is_ok() {
@@ -425,6 +428,8 @@ impl crate::app::App {
                 });
             }
         }
+        // 먼저 저장하고 적용하는 창의 저장이 있으면 플러그인에 알리기 전에 적용한다.
+        self.finish_window_saves();
         plugin_changes::announce_written_plugin_settings(
             self.services.settings_saves_mut(),
             self.plugin_manager.as_mut(),
@@ -461,6 +466,14 @@ impl crate::app::App {
                 crate::adapters::ui::ToastKind::Warning,
             );
         }
+    }
+
+    /// 이번 실행에 적용했지만 저장하지 못한 것을 알린다.
+    pub(in super::super) fn toast_settings_not_saved(&mut self, error: &str) {
+        self.toast_settings_result(
+            crate::i18n::t_fmt_fit("toast.settings_not_saved", error),
+            crate::adapters::ui::ToastKind::Warning,
+        );
     }
 
     /// 설정 결과 토스트는 포커스된 작업 공간 창에, 없으면 첫 메인 창에 띄운다.

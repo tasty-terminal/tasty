@@ -853,3 +853,24 @@ fn placement_only_round_trips_without_changing_the_plugin_or_sort_order() {
         assert_eq!(reg.export_user_config(), saved);
     }
 }
+
+/// 되돌리면 사용자가 고친 것만 편집 전으로 돌아가고, 그사이에 등록된 플러그인의 핸들러는 남는다.
+#[test]
+fn restoring_the_user_config_keeps_the_plugin_handlers() {
+    let reg = FileHandlerRegistry::new();
+    let id = HandlerId(MD_VIEWER_ID.into());
+    let text = format!("[[handler]]\nid='{MD_VIEWER_ID}'\npriority=10\n");
+    reg.replace_user_config_text(&text).unwrap();
+    let before = reg.user_config_snapshot();
+    let saved = reg.export_user_config();
+
+    reg.set_user_handler_disabled(&id, true);
+    reg.replace_user_config_text("[[handler]]\nid='user/new'\npriority=1\n")
+        .unwrap();
+    install_markdown_plugin(&reg);
+    reg.restore_user_config(before);
+
+    let viewer = reg.handler(&id).unwrap();
+    assert_eq!((viewer.priority, viewer.disabled), (10, false));
+    assert_eq!(reg.export_user_config(), saved);
+}

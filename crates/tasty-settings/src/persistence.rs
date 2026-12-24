@@ -294,22 +294,23 @@ impl Settings {
     fn protect_existing_file(&self, path: &std::path::Path) -> Result<()> {
         match self.origin {
             SettingsOrigin::Clean => return Ok(()),
-            SettingsOrigin::ProtectedUnreadable => anyhow::bail!(
-                "refusing to overwrite the settings file {}: it could not be read (see the \
-                 earlier error); fix permissions or move it aside first",
-                path.display()
-            ),
+            SettingsOrigin::ProtectedUnreadable => {
+                return Err(refuse_overwrite(
+                    path,
+                    "it could not be read (see the earlier error); fix permissions or move it \
+                     aside first",
+                ));
+            }
             SettingsOrigin::Unparsable => {}
         }
         let still_unparsable = match fs::read_to_string(path) {
             Ok(contents) => Self::parse_with_migration(&contents).is_err(),
             // 이미 사라졌다면 지킬 것이 없다.
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-            Err(e) => anyhow::bail!(
-                "refusing to overwrite the settings file {}: it could not be re-read before \
-                 being replaced ({e})",
-                path.display()
-            ),
+            Err(e) => {
+                let cause = format!("it could not be re-read before being replaced ({e})");
+                return Err(refuse_overwrite(path, &cause));
+            }
         };
         if !still_unparsable {
             return Ok(());
@@ -326,13 +327,23 @@ impl Settings {
             }
             // 다른 곳에서 이미 옮겼다 — 원본은 그 백업에 있고 이 자리는 비었다.
             Ok(None) => Ok(()),
-            Err(e) => anyhow::bail!(
-                "refusing to overwrite the settings file {}: the unparsable original could not \
-                 be preserved ({e}); move it aside first",
-                path.display()
-            ),
+            Err(e) => {
+                let cause = format!(
+                    "the unparsable original could not be preserved ({e}); move it aside first"
+                );
+                Err(refuse_overwrite(path, &cause))
+            }
         }
     }
+}
+
+/// 기존 설정 파일을 덮어쓰지 않은 까닭.
+fn refuse_overwrite(path: &std::path::Path, cause: &str) -> anyhow::Error {
+    let text = format!(
+        "refusing to overwrite the settings file {}: {cause}",
+        path.display()
+    );
+    tasty_utils::save_error::SaveError::new(text, cause).into()
 }
 
 #[cfg(test)]

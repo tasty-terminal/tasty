@@ -25,7 +25,7 @@ pub struct ExtensionPriorityDecl {
 }
 
 /// 같은 ID의 선언은 규칙을 합치고 명시한 메타데이터를 덮어쓴다. ensure_finalized에서 병합한다.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct DetectorDecl {
     pub id: String,
     #[serde(default)]
@@ -42,7 +42,7 @@ pub struct DetectorDecl {
 
 /// 알려진 kind를 파싱하고 미지의 kind는 원문과 함께 Unknown으로 보존한다.
 /// Lua도 여기서는 파싱한다. 플러그인 Lua 규칙의 제거는 install_plugin_detectors가 담당한다.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DetectorRuleDecl {
     Extension { values: Vec<String> },
     PathGlob { pattern: String },

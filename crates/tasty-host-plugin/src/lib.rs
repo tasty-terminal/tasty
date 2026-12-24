@@ -15,7 +15,6 @@ pub mod handle_channel;
 pub mod host_actions;
 pub mod host_cmd;
 pub mod install_approval;
-pub mod keybinding_bundle;
 pub mod listener;
 pub mod manager;
 pub mod manifest_error;

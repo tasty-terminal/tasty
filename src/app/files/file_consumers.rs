@@ -13,7 +13,7 @@ use crate::runtime::engine::registries::RuntimeRegistries;
 
 struct Pending(RequestReceipt<FileExecutor>);
 impl PendingSave for Pending {
-    fn poll(&self) -> Option<Result<(), String>> {
+    fn poll(&self) -> Option<Result<(), tasty_utils::save_error::SaveError>> {
         self.0
             .try_take()
             .map(|outcome| file_writer::saved_of(&outcome))

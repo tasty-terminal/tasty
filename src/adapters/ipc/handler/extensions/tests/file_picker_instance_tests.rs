@@ -142,6 +142,7 @@ fn a_listing_reply_reaches_only_the_picker_that_asked() {
             current_dir: format!("/dir/{sid}"),
             load: crate::state::FpLoadState::Empty,
             local_query: None,
+            folds_case: false,
             entries: Vec::new(),
             selected: Vec::new(),
             row_focus: Default::default(),

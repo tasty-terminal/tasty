@@ -488,6 +488,8 @@ pub(crate) struct FilePickerData {
     pub(crate) current_dir: String,
     pub(crate) load: FpLoadState,
     pub(crate) local_query: Option<crate::ports::directory::DirectoryRead>,
+    /// 이 폴더의 디스크는 대소문자만 다른 이름을 같은 파일로 본다. 원격 폴더는 알 수 없어 거짓이다.
+    pub(crate) folds_case: bool,
     /// 현재 디렉토리의 엔트리(`load` 가 `Loaded`/`Empty` 일 때만 최신).
     pub(crate) entries: Vec<crate::core::fs_list::DirEntryInfo>,
     /// 현재 디렉터리에서 선택한 이름. Select는 단일 선택으로 교체한다.

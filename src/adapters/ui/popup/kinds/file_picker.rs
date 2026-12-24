@@ -329,7 +329,7 @@ pub(crate) fn draw_file_picker(
     let overwrite = data
         .save_name
         .as_ref()
-        .is_some_and(|name| save::overwrites(name, &data.entries, &data.filters));
+        .is_some_and(|name| save::overwrites(name, &data.entries, data.folds_case));
     let folder_target = folder::target(data, syntax);
     let title_label = t(if data.folder {
         "picker.folder.title"
@@ -547,6 +547,7 @@ pub(crate) fn open(
         current_dir: initial_dir,
         load: FpLoadState::Empty,
         local_query: None,
+        folds_case: false,
         entries: Vec::new(),
         selected: Vec::new(),
         row_focus: Default::default(),
@@ -596,6 +597,7 @@ fn navigate(
 
     if let Some(mirror_ws_id) = d.mirror_ws_id {
         d.local_query = None;
+        d.folds_case = false;
         let request_id = crate::core::next_list_dir_request_id();
         d.load = FpLoadState::Loading {
             request_id,

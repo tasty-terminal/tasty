@@ -429,6 +429,8 @@ fn a_toolbar_that_no_bar_holds_is_dropped_and_reported() {
     assert_eq!(plan.dropped.len(), 1);
     assert_eq!(plan.dropped[0].path, "bars.toolbars.8");
     assert_eq!(plan.dropped[0].cause, DropCause::NotPlaced);
+    assert_eq!(plan.sections[0].unusable, 1);
+    assert!(plan.sections[0].not_installed.is_empty());
     assert!(!plan.settings.clone().normalize().changed);
 }
 
@@ -530,6 +532,10 @@ fn values_of_a_plugin_that_is_not_installed_are_dropped_and_counted() {
         values: 6,
     }];
     assert_eq!(plan.not_installed, counted);
+    for section in &plan.sections {
+        assert_eq!(section.not_installed[0].values, 3, "{:?}", section.kind);
+        assert_eq!(section.unusable, 0, "{:?}", section.kind);
+    }
     let paths: Vec<&str> = plan.dropped.iter().map(|d| d.path.as_str()).collect();
     assert_eq!(
         paths,
@@ -705,6 +711,9 @@ fn a_changed_theme_becomes_a_new_file_that_shows_the_same_colors() {
     let plan = receiver.plan(&document, &chosen);
     let theme = plan.new_theme.clone().expect("a new theme");
     assert_eq!(theme.id, plan.settings.appearance.theme);
+    let selected = plan.theme.clone().expect("the selected theme");
+    assert_eq!(selected.id, theme.id);
+    assert!(selected.clears_edited_colors);
     assert!(plan.settings.appearance.theme_overrides.is_empty());
     assert_eq!(
         plan.sections[0].changed,
@@ -737,6 +746,13 @@ fn a_theme_with_the_same_content_is_chosen_whatever_its_label() {
     let plan = receiver.plan(&document, &chosen);
     assert_eq!(plan.new_theme, None);
     assert_eq!(plan.settings.appearance.theme, "other");
+    // 고르는 테마의 이름은 문서의 이름이 아니라 이 기기의 이름이다.
+    let selected = plan.theme.expect("the selected theme");
+    assert_eq!(
+        (selected.id.as_str(), selected.label.as_str()),
+        ("other", "Other")
+    );
+    assert!(!selected.clears_edited_colors);
     // 목록에 없으면 내장 테마를 고른다.
     receiver.themes.clear();
     let plan = receiver.plan(&document, &chosen);

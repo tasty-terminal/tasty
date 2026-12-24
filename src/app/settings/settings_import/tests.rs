@@ -14,7 +14,7 @@ use tasty_settings::Settings;
 use tasty_settings_share::NewTheme;
 use tasty_utils::local_path::LocalPathExt as _;
 
-use super::commit::{Commit, CommitError, Committed, Step};
+use super::commit::{Commit, CommitError, Committed, FailedFile, Step};
 use super::recovery::{self, Recovery, Target};
 use crate::test_support::TastyHomeGuard;
 
@@ -77,7 +77,7 @@ fn commit(home: &Path) -> Commit {
 
 fn all_steps() -> Vec<Step> {
     let targets = [Target::Theme(THEME.into()), Target::Plugins, Target::Config];
-    let mut steps = vec![Step::Record];
+    let mut steps = vec![Step::Record, Step::RecordOpened];
     for target in targets {
         steps.push(Step::Before(target.clone()));
         steps.push(Step::After(target));
@@ -112,7 +112,7 @@ fn a_commit_replaces_every_file_and_leaves_no_record() {
     let home = TastyHomeGuard::new();
     seed(home.path());
     let commit = commit(home.path());
-    let committed = commit.execute().expect("commit");
+    let committed = commit.execute_with(&mut |_| Ok(())).expect("commit");
 
     let after = files(home.path());
     assert_eq!(after.config.as_ref(), Some(&committed.settings.contents));
@@ -135,10 +135,14 @@ fn a_failure_at_any_step_restores_the_previous_bytes() {
         let before = files(home.path());
         let commit = commit(home.path());
         let error = fail_at(&commit, |at| *at == step).expect_err("injected failure");
-        assert!(
-            matches!(error, CommitError::Unchanged(_)),
-            "{step:?}: {error:?}"
-        );
+        let CommitError::Unchanged { file, .. } = error else {
+            panic!("{step:?}: {error:?}");
+        };
+        let written = match &step {
+            Step::Before(target) | Step::After(target) => Some(FailedFile::Replaced(target.name())),
+            _ => None,
+        };
+        assert_eq!(file, written, "{step:?}");
         assert_eq!(files(home.path()), before, "{step:?}");
         assert!(!recovery::journal_path(home.path()).exists(), "{step:?}");
         // 실패한 뒤에도 같은 설정의 일반 저장이 외부 변경으로 거절되지 않는다.
@@ -154,7 +158,7 @@ fn an_interruption_at_any_step_is_rolled_back_at_the_next_start() {
         let before = files(home.path());
         interrupt_at(&commit(home.path()), &step);
         let recovery = recovery::recover(home.path());
-        if step == Step::Record {
+        if matches!(step, Step::Record | Step::RecordOpened) {
             assert_eq!(recovery, None, "nothing was recorded yet");
         } else {
             assert!(
@@ -251,7 +255,8 @@ fn a_new_import_first_rolls_back_the_unfinished_one() {
     assert_ne!(files(home.path()), before);
     fail_at(&next, |at| *at == Step::Record).expect_err("injected failure");
     assert_eq!(files(home.path()), before);
-    next.execute().expect("the next import works");
+    next.execute_with(&mut |_| Ok(()))
+        .expect("the next import works");
 }
 
 #[test]
@@ -292,9 +297,9 @@ fn outside_changes_stop_the_import_before_anything_changes() {
         let commit = commit(home.path());
         change(home.path());
         let changed = files(home.path());
-        let error = commit.execute().expect_err(name);
+        let error = commit.execute_with(&mut |_| Ok(())).expect_err(name);
         assert!(
-            matches!(error, CommitError::Unchanged(_)),
+            matches!(error, CommitError::Unchanged { .. }),
             "{name}: {error:?}"
         );
         assert_eq!(files(home.path()), changed, "{name}");
@@ -306,7 +311,9 @@ fn an_unparsable_original_is_copied_before_it_is_replaced() {
     let home = TastyHomeGuard::new();
     let config = Target::Config.path(home.path());
     std::fs::write(&config, "not toml [").expect("write");
-    commit(home.path()).execute().expect("commit");
+    commit(home.path())
+        .execute_with(&mut |_| Ok(()))
+        .expect("commit");
     let backup = home.path().join_local("config.toml.bak");
     assert_eq!(
         std::fs::read_to_string(backup).expect("backup"),
@@ -335,7 +342,9 @@ fn a_linked_settings_file_stays_a_link() {
     assert!(recovery::recover(home.path()).is_some());
     assert_eq!(files(home.path()), before);
 
-    commit(home.path()).execute().expect("commit");
+    commit(home.path())
+        .execute_with(&mut |_| Ok(()))
+        .expect("commit");
     assert!(
         std::fs::symlink_metadata(&config)
             .expect("meta")

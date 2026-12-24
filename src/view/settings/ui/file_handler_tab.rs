@@ -22,7 +22,7 @@ pub(crate) enum FileHandlerSubTab {
 ///
 /// 모델: "사용자의 의도" — disabled 의 want_enabled, 삭제 want_remove, 추가 add_*.
 /// 현재 registry 상태와 비교하지 않고 항상 명시적 user-origin override 로 commit.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct FileHandlerEditDraft {
     /// detector id → 사용자가 원하는 enabled 상태. 없으면 변경 없음.
     detector_enabled: BTreeMap<DetectorId, bool>,
@@ -40,6 +40,25 @@ pub(crate) struct FileHandlerEditDraft {
 }
 
 impl FileHandlerEditDraft {
+    /// 실제로 고친 하위 페이지.
+    pub(crate) fn parts(&self) -> impl Iterator<Item = super::EditPart> {
+        let detectors = !self.add_detector.is_empty()
+            || !self.detector_enabled.is_empty()
+            || !self.remove_detector.is_empty();
+        let handlers = !self.add_handler.is_empty()
+            || !self.handler_enabled.is_empty()
+            || !self.handler_placement.is_empty()
+            || !self.remove_handler.is_empty();
+        let detectors = detectors.then_some(super::EditPart::Detectors);
+        let handlers = handlers.then_some(super::EditPart::Handlers);
+        detectors.into_iter().chain(handlers)
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn disable_detector_for_test(&mut self, id: &str) {
+        self.detector_enabled.insert(DetectorId::new(id), false);
+    }
+
     /// 추가·교체를 먼저, 켜기 상태를 다음에, 삭제를 마지막에 적용한다. 추가는 같은 출처의
     /// 기여를 통째로 교체하므로 먼저 해야 같은 초안의 켜기 변경이 남는다. 삭제는 사용자 기여
     /// 전체를 지우므로 마지막이다.
@@ -71,7 +90,7 @@ impl FileHandlerEditDraft {
 }
 
 /// detector 추가 카드의 입력 상태.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct AddDetectorForm {
     open: bool,
     id_input: String,
@@ -84,7 +103,7 @@ struct AddDetectorForm {
 }
 
 /// handler 추가 카드의 입력 상태.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 struct AddHandlerForm {
     open: bool,
     short_name_input: String,

@@ -4,6 +4,8 @@
 
 #[path = "persistence.rs"]
 mod persistence;
+#[cfg(feature = "gui")]
+pub(crate) use persistence::UserConfigSnapshot;
 
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -232,7 +234,7 @@ impl HookHandlerRegistry {
             .expect("valid user hook snapshot")
     }
 
-    fn try_export_user_config(&self) -> Result<String, String> {
+    pub(crate) fn try_export_user_config(&self) -> Result<String, String> {
         let inner = self.lock_read();
         let mut handlers = Vec::<toml::Value>::new();
         for (id, contribs) in inner.contributions.iter() {
@@ -452,6 +454,15 @@ impl HookHandlerRegistry {
 
     fn replace_user_decls(&self, decls: Vec<UserHookHandlerSettingsDecl>) {
         let mut inner = self.lock_write();
+        Self::purge_user_owned(&mut inner);
+        for decl in decls {
+            install_user(&mut inner, decl);
+        }
+        inner.dirty = true;
+    }
+
+    /// 사용자 설정만 지운다. host와 plugin의 선언은 남는다.
+    fn purge_user_owned(inner: &mut Inner) {
         let mut empty_ids = Vec::new();
         for (id, contribs) in inner.contributions.iter_mut() {
             contribs.retain(|c| !matches!(c.owner, HookHandlerOwner::User));
@@ -462,10 +473,6 @@ impl HookHandlerRegistry {
         for id in empty_ids {
             inner.contributions.remove(&id);
         }
-        for decl in decls {
-            install_user(&mut inner, decl);
-        }
-        inner.dirty = true;
     }
 
     fn ensure_finalized(&self) {

@@ -10,6 +10,80 @@ use tasty_settings_share::doc::{Platform, SaveInfo, SectionKind, Timestamp};
 use tasty_settings_share::{Source, current_platform};
 use tasty_utils::file_replace;
 
+use crate::app::App;
+use crate::app::files::file_writer::command::{
+    self, CommandDisposition, CommandOutcome, Ticket, value_bytes,
+};
+use crate::app::settings::settings_import::{NOT_ACCEPTED, NOT_READY, OUTCOME_UNKNOWN};
+
+/// 내보내기 요청.
+pub(crate) struct ExportOptions {
+    pub(crate) path: PathBuf,
+    pub(crate) overwrite: bool,
+    pub(crate) sections: Vec<SectionKind>,
+    pub(crate) device_name: Option<String>,
+}
+
+/// 접수한 내보내기.
+pub(crate) struct PendingExport(Ticket<Result<Value, ExportFailure>>);
+
+impl PendingExport {
+    pub(crate) fn poll(&self) -> Option<Result<Value, ExportFailure>> {
+        self.0.poll().map(|result| {
+            result.unwrap_or_else(|error| {
+                let reason = if error.unknown {
+                    OUTCOME_UNKNOWN
+                } else {
+                    NOT_ACCEPTED
+                };
+                Err(ExportFailure::new(reason, error.message))
+            })
+        })
+    }
+}
+
+impl App {
+    /// 내보내기를 접수한다. `settings`는 지금 적용 중인 설정이다.
+    pub(crate) fn start_settings_document_export(
+        &self,
+        settings: Settings,
+        options: ExportOptions,
+    ) -> Result<PendingExport, ExportFailure> {
+        let manager = self
+            .plugin_manager
+            .as_ref()
+            .ok_or_else(|| ExportFailure::new(NOT_READY, "plugin manager not initialized"))?;
+        let job = ExportJob {
+            path: options.path,
+            overwrite: options.overwrite,
+            sections: options.sections,
+            device_name: options.device_name,
+            shortcuts: manager.config.shortcut_overrides().clone(),
+            settings,
+        };
+        let bytes = value_bytes(&job.settings).saturating_add(value_bytes(&job.shortcuts));
+        command::submit_classified(
+            self.services.file_command_queue().as_ref(),
+            bytes,
+            move || job.run(),
+            |result: &Result<Value, ExportFailure>| match result {
+                Ok(report) => value_bytes(report),
+                Err(error) => error.message.len(),
+            },
+            |result| CommandDisposition {
+                outcome: if result.is_ok() {
+                    CommandOutcome::KnownSuccess
+                } else {
+                    CommandOutcome::KnownFailure
+                },
+                partial: false,
+            },
+        )
+        .map(PendingExport)
+        .map_err(|error| ExportFailure::new(NOT_ACCEPTED, error.message))
+    }
+}
+
 /// 이 앱이 내보내는 섹션 전부.
 pub(crate) fn all_sections() -> Vec<SectionKind> {
     SectionKind::ALL
@@ -34,13 +108,44 @@ pub(crate) struct ExportJob {
 pub(crate) struct ExportFailure {
     pub(crate) reason: &'static str,
     pub(crate) message: String,
+    /// 파일을 쓰지 못한 원인. `reason`이 `not_saved`이고 아는 원인일 때만 있다.
+    pub(crate) cause: Option<WriteCause>,
+}
+
+/// 파일을 쓰지 못한 원인 가운데 사용자가 고칠 수 있는 것.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriteCause {
+    ReadOnly,
+    PermissionDenied,
+    DiskFull,
+}
+
+impl WriteCause {
+    fn of(error: &std::io::Error) -> Option<Self> {
+        match error.kind() {
+            ErrorKind::ReadOnlyFilesystem => Some(Self::ReadOnly),
+            ErrorKind::PermissionDenied => Some(Self::PermissionDenied),
+            ErrorKind::StorageFull => Some(Self::DiskFull),
+            _ => (error.raw_os_error() == Some(crate::db::disk_full_os_error()))
+                .then_some(Self::DiskFull),
+        }
+    }
+
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::ReadOnly => "read_only",
+            Self::PermissionDenied => "permission_denied",
+            Self::DiskFull => "disk_full",
+        }
+    }
 }
 
 impl ExportFailure {
-    fn new(reason: &'static str, message: impl ToString) -> Self {
+    pub(crate) fn new(reason: &'static str, message: impl ToString) -> Self {
         Self {
             reason,
             message: message.to_string(),
+            cause: None,
         }
     }
 }
@@ -56,7 +161,10 @@ impl ExportJob {
         };
         written.map_err(|error| match error.kind() {
             ErrorKind::AlreadyExists if !self.overwrite => self.exists(),
-            _ => ExportFailure::new("not_saved", error),
+            _ => ExportFailure {
+                cause: WriteCause::of(&error),
+                ..ExportFailure::new("not_saved", error)
+            },
         })
     }
 

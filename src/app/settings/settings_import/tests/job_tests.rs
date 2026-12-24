@@ -12,7 +12,7 @@ use crate::app::settings::settings_export::ExportJob;
 use crate::app::settings::settings_import::job::{
     self, ImportFailure, ImportJob, Installed, InstalledPlugin,
 };
-use crate::app::settings::settings_import::{shortcut_changes, with_reason};
+use crate::app::settings::settings_import::{PreviewUse, shortcut_changes, with_reason};
 
 const RULES: &str = "com.example.rules";
 
@@ -73,19 +73,16 @@ require = [{ item = "safe", equals = true }]
     .expect("page")
 }
 
-fn dry_run(
-    home: &Path,
-    path: &Path,
-    sections: Option<Vec<SectionKind>>,
-    rules: PluginRules,
-) -> Result<Value, ImportFailure> {
+fn import_job(home: &Path, path: &Path, sections: Option<Vec<SectionKind>>) -> ImportJob {
     ImportJob {
         path: path.to_owned(),
         sections,
-        dry_run: true,
+        dry_run: false,
+        preview: Default::default(),
         home: home.to_owned(),
         settings: Settings::load(),
         shortcuts: ShortcutOverrides::new(),
+        saved_shortcuts: ShortcutOverrides::new(),
         plugins: Installed(BTreeMap::from([(
             RULES.to_owned(),
             InstalledPlugin {
@@ -93,11 +90,24 @@ fn dry_run(
                 pages: vec![rules_page()],
             },
         )])),
+        policy: Policy::APP,
+        announce: None,
+    }
+}
+
+fn dry_run(
+    home: &Path,
+    path: &Path,
+    sections: Option<Vec<SectionKind>>,
+    rules: PluginRules,
+) -> Result<Value, ImportFailure> {
+    ImportJob {
+        dry_run: true,
         policy: Policy {
             plugin_rules: rules,
             ..Policy::APP
         },
-        announce: None,
+        ..import_job(home, path, sections)
     }
     .run()
     .map(|output| output.report)
@@ -185,6 +195,10 @@ fn the_list_says_where_a_section_comes_from_and_why_it_is_unusable() {
     let mut expected = ["android", platform];
     expected.sort_unstable();
     assert_eq!(platforms, expected);
+    let listed = section(&report["document_sections"], "overlay");
+    let saved_at = listed["saved_at"].as_str().expect("time");
+    assert!(text.contains(saved_at), "{saved_at}");
+    assert_eq!(listed["problem"], Value::Null);
 
     std::fs::write(&path, text.replace("schema = 1", "schema = 99")).expect("write");
     let error = dry_run(home.path(), &path, None, PluginRules::Conform).expect_err("nothing");
@@ -193,8 +207,193 @@ fn the_list_says_where_a_section_comes_from_and_why_it_is_unusable() {
     for name in ["language", "overlay"] {
         let listed = section(&details["document_sections"], name);
         assert_eq!(listed["state"], "unreadable");
+        assert_eq!(listed["problem"], "newer_schema");
         assert!(listed["error"].as_str().expect("error").contains("99"));
     }
+}
+
+/// 읽을 수 없는 이유마다 분류가 다르다.
+#[test]
+fn an_unreadable_section_and_file_say_what_is_wrong() {
+    let home = TastyHomeGuard::new();
+    let path = home.path().join_local("document.toml");
+    let job = export(&path, Settings::default(), vec![SectionKind::Overlay]);
+    job.run().expect("export");
+    let text = std::fs::read_to_string(&path).expect("document");
+    let refused = |text: &str| {
+        std::fs::write(&path, text).expect("write");
+        dry_run(home.path(), &path, None, PluginRules::Conform).expect_err("refused")
+    };
+    let problem = |text: &str, name: &str| {
+        let sections = Value::Array(refused(text).document_sections.expect("sections"));
+        section(&sections, name)["problem"].clone()
+    };
+    assert_eq!(
+        problem(&text.replace("overlay", "future"), "future"),
+        "unknown_section"
+    );
+    assert_eq!(
+        problem(&text.replace("schema = 1", "schema = 0"), "overlay"),
+        "invalid_value"
+    );
+    for (text, not_toml) in [("= not toml", true), ("[theme]\nlabel = \"x\"\n", false)] {
+        let error = refused(text);
+        assert_eq!(error.reason, "not_a_settings_document");
+        let details = super::super::import_failure(error).response_data();
+        assert_eq!(details["not_toml"] == true, not_toml, "{text}");
+    }
+}
+
+/// 테마 섹션을 가져오면 고르는 테마를 알린다.
+#[test]
+fn the_report_names_the_theme_that_is_selected() {
+    let home = TastyHomeGuard::new();
+    let path = home.path().join_local("document.toml");
+    let mut settings = Settings::default();
+    settings.appearance.theme_overrides.blue =
+        tasty_type_appearance::color::HexColor::from_hex("#123456");
+    let sections = vec![SectionKind::Overlay, SectionKind::Theme];
+    export(&path, settings, sections).run().expect("export");
+    let report = dry_run(home.path(), &path, None, PluginRules::Conform).expect("dry run");
+    assert_eq!(report["theme"]["new"], true);
+    assert_eq!(report["theme"]["id"], report["new_theme"]);
+    assert_eq!(report["theme"]["clears_edited_colors"], false);
+    assert!(!report["theme"]["label"].as_str().expect("label").is_empty());
+    let chosen = Some(vec![SectionKind::Overlay]);
+    let report = dry_run(home.path(), &path, chosen, PluginRules::Conform).expect("dry run");
+    assert_eq!(report["theme"], Value::Null);
+}
+
+/// 화면이 파일을 읽고 보이는 미리보기.
+fn preview(home: &Path, path: &Path) -> Value {
+    let job = ImportJob {
+        dry_run: true,
+        preview: PreviewUse::Comparable,
+        ..import_job(home, path, None)
+    };
+    job.run().expect("preview").report
+}
+
+/// `shown`을 보고 `sections`를 가져온다.
+fn import_shown(
+    home: &Path,
+    path: &Path,
+    sections: Vec<SectionKind>,
+    shown: Value,
+) -> Result<Value, ImportFailure> {
+    let job = ImportJob {
+        preview: PreviewUse::Matches(shown),
+        ..import_job(home, path, Some(sections))
+    };
+    job.run().map(|output| output.report)
+}
+
+/// 새 테마를 만드는 테마 섹션과 알림 섹션이 있는 문서.
+fn themed_document(home: &Path) -> std::path::PathBuf {
+    let path = home.join_local("document.toml");
+    let mut settings = Settings::default();
+    settings.overlay.toast_duration_ms = 4_000;
+    settings.appearance.theme_overrides.blue =
+        tasty_type_appearance::color::HexColor::from_hex("#123456");
+    let sections = vec![SectionKind::Overlay, SectionKind::Theme];
+    export(&path, settings, sections).run().expect("export");
+    path
+}
+
+/// 앞선 가져오기의 복구가 계획을 바꾸면 아무것도 쓰지 않고 새 미리보기를 돌려준다. 앞선 가져오기가 남긴 새 테마
+/// 파일은 복구가 지우므로, 그 파일을 기존 테마로 보고 만든 계획으로 쓰면 없는 테마를 고르게 된다.
+#[test]
+fn a_rollback_that_changes_the_plan_is_shown_before_anything_is_written() {
+    let home = TastyHomeGuard::new();
+    seed(home.path());
+    let path = themed_document(home.path());
+    let theme = vec![SectionKind::Theme];
+    let clean = preview(home.path(), &path);
+    assert_eq!(clean["theme"]["new"], true);
+    let id = clean["new_theme"].as_str().expect("id").to_owned();
+    let earlier = Commit {
+        theme: Some(NewTheme {
+            id: id.clone(),
+            toml: clean["new_theme_file"].as_str().expect("toml").to_owned(),
+        }),
+        ..commit(home.path())
+    };
+    let file = Target::Theme(id);
+    interrupt_at(&earlier, &Step::After(file.clone()));
+    let file = file.path(home.path());
+    assert!(file.exists());
+    let before = files(home.path());
+
+    let shown = preview(home.path(), &path);
+    assert_eq!(shown["theme"]["new"], false, "the left file is a theme");
+    let error = import_shown(home.path(), &path, theme.clone(), shown)
+        .expect_err("the rollback removed the theme");
+    assert_eq!(error.reason, "preview_changed");
+    let now = error.preview.expect("a new preview");
+    assert_eq!(now["changed_sections"], json!(["theme"]));
+    assert_eq!(now["theme"]["new"], true);
+    assert!(!file.exists() && !recovery::journal_path(home.path()).exists());
+    assert_eq!(files(home.path()), before);
+
+    let done = import_shown(home.path(), &path, theme, now).expect("import");
+    assert_eq!(done["theme"]["new"], true);
+    assert!(file.exists());
+    let selected = Settings::load().appearance.theme;
+    assert_eq!(Some(selected.as_str()), done["theme"]["id"].as_str());
+}
+
+/// 고르지 않은 섹션의 계획을 만들 수 없어도 고른 섹션은 가져온다.
+#[test]
+fn a_section_that_is_not_chosen_does_not_stop_the_import() {
+    let home = TastyHomeGuard::new();
+    seed(home.path());
+    let path = themed_document(home.path());
+    let shown = preview(home.path(), &path);
+    let folder = recovery::themes_dir(home.path());
+    std::fs::create_dir_all(&folder).expect("folder");
+    // 새 테마가 쓸 수 있는 이름을 모두 차지한다.
+    while let Ok(taken) = dry_run(home.path(), &path, None, PluginRules::Conform) {
+        let id = taken["new_theme"].as_str().expect("id");
+        let stem = id.trim_end_matches(|c: char| c.is_ascii_digit());
+        let stem = stem.strip_suffix('-').unwrap_or(stem);
+        let numbered = (2..1000).map(|number| format!("{stem}-{number}"));
+        for name in numbered.chain([stem.to_owned()]) {
+            std::fs::write(folder.join_local(format!("{name}.toml")), "").expect("file");
+        }
+    }
+    let refused = import_shown(home.path(), &path, vec![SectionKind::Theme], shown.clone());
+    assert_eq!(
+        refused.expect_err("no name is left").reason,
+        "no_theme_name"
+    );
+    import_shown(home.path(), &path, vec![SectionKind::Overlay], shown).expect("import");
+    assert_eq!(Settings::load().overlay.toast_duration_ms, 4_000);
+}
+
+/// 권한이 없어 쓰지 못한 것과 원인을 모르는 것을 구별한다.
+#[cfg(unix)]
+#[test]
+fn an_export_that_cannot_be_written_says_why() {
+    use crate::app::settings::settings_export::WriteCause;
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = TastyHomeGuard::new();
+    let folder = home.path().join_local("locked");
+    std::fs::create_dir(&folder).expect("folder");
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).expect("lock");
+    if std::fs::write(folder.join_local("probe"), "").is_ok() {
+        return; // root는 권한과 관계없이 쓴다.
+    }
+    let cause = |path: std::path::PathBuf| {
+        let mut job = export(&path, Settings::default(), vec![SectionKind::Language]);
+        job.overwrite = true;
+        let error = job.run().expect_err("not written");
+        assert_eq!(error.reason, "not_saved");
+        error.cause
+    };
+    let denied = cause(folder.join_local("document.toml"));
+    assert_eq!(denied, Some(WriteCause::PermissionDenied));
+    let missing = cause(home.path().join_local("missing/document.toml"));
+    assert_eq!(missing, None);
 }
 
 /// 문서를 만드는 동안 생긴 파일을 덮지 않는다. 테마 폴더의 FIFO가 그 순간을 고정한다.

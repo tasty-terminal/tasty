@@ -2,8 +2,10 @@
 
 use tasty_host_plugin::manager::file_config::ConfigChange;
 use tasty_host_plugin::registry_state::ShortcutOverride;
+use tasty_settings::PluginSettingValue;
 
 use super::*;
+use crate::app::settings::settings_import::PreviewUse;
 use crate::app::settings::settings_import::recovery::{Recovery, Restored};
 
 /// 가져오기 뒤에 선 단축키 저장은 가져온 단축키를 기준으로 삼는다.
@@ -169,4 +171,95 @@ pub(super) fn a_refused_category_reset_is_reported(make: impl FnOnce() -> App) {
         assert!(settings.general.workspace_categories_enabled);
         assert_eq!(settings.overlay.toast_duration_ms, 4_000);
     }
+}
+
+/// 보인 미리보기와 지금의 결과가 고른 섹션에서 다르면 아무것도 바꾸지 않고 새 미리보기로 답한다. 새 미리보기로 다시
+/// 가져오면 진행한다.
+pub(super) fn an_import_follows_the_preview_that_was_shown(make: impl FnOnce() -> App) {
+    let _home = IsolatedHome::new();
+    let mut rig = Rig::new(make);
+    let home = home_dir();
+    let path = home.join_local("document.toml");
+    let write = |edit: &dyn Fn(&mut Settings)| {
+        let mut settings = Settings::default();
+        settings.general.language = "ko".to_owned();
+        settings.set_plugin_setting("com.example.a", "on", PluginSettingValue::Bool(true));
+        edit(&mut settings);
+        if path.exists() {
+            std::fs::remove_file(&path).expect("remove");
+        }
+        export(&path, settings, ShortcutOverrides::new()).expect("export");
+    };
+    write(&|_| {});
+    let preview = |rig: &mut Rig| {
+        let reply = rig.start_with(ImportOptions {
+            path: path.clone(),
+            sections: None,
+            dry_run: true,
+            preview: PreviewUse::Comparable,
+        });
+        rig.wait(&reply).expect("preview")
+    };
+    let import = |rig: &mut Rig, sections: &[SectionKind], shown: &Value| {
+        let config = std::fs::read(home_dir().join_local("config.toml")).expect("config");
+        let reply = rig.start_with(ImportOptions {
+            path: path.clone(),
+            sections: Some(sections.to_vec()),
+            dry_run: false,
+            preview: PreviewUse::Matches(shown.clone()),
+        });
+        let result = rig.wait(&reply);
+        rig.settle();
+        if result.is_err() {
+            let now = std::fs::read(home_dir().join_local("config.toml")).expect("config");
+            assert_eq!(now, config, "a refused import wrote the settings");
+        }
+        result
+    };
+    let changed = |result: Result<Value, Failure>| {
+        let error = result.expect_err("the result differs from the preview");
+        assert_eq!(error.details["reason"], "preview_changed");
+        assert_eq!(error.response_data()["saved"], false);
+        error.details
+    };
+    use SectionKind::{Language, Overlay, PluginSettings, Theme};
+
+    // 고르지 않은 섹션의 결과만 달라지면 그대로 진행한다.
+    let shown = preview(&mut rig);
+    rig.change(|settings| settings.overlay.toast_duration_ms = 9_000);
+    rig.settle();
+    import(&mut rig, &[Language], &shown).expect("another section changed");
+    changed(import(&mut rig, &[Overlay], &shown));
+    assert_eq!(rig.settings().overlay.toast_duration_ms, 9_000);
+
+    // 이미 같은 값이 되어 바뀌는 값과 재시작이 달라졌다.
+    changed(import(&mut rig, &[Language], &shown));
+
+    // 색을 고치면 테마를 가져올 때 지워진다.
+    let shown = preview(&mut rig);
+    rig.change(|settings| {
+        settings.appearance.theme_overrides.blue =
+            tasty_type_appearance::color::HexColor::from_hex("#123456");
+    });
+    rig.settle();
+    let renewed = changed(import(&mut rig, &[Theme], &shown));
+    assert_eq!(shown["theme"]["clears_edited_colors"], false);
+    assert_eq!(renewed["theme"]["clears_edited_colors"], true);
+    assert!(!rig.settings().appearance.theme_overrides.is_empty());
+
+    // 플러그인을 지우면 그 플러그인의 값은 버린다.
+    let shown = preview(&mut rig);
+    let manager = rig.app.plugin_manager.as_mut().expect("manager");
+    manager.install_packages_for_test(Vec::new());
+    let renewed = changed(import(&mut rig, &[PluginSettings], &shown));
+    assert_eq!(shown["plugins_not_installed"], serde_json::json!([]));
+    assert_eq!(renewed["plugins_not_installed"][0]["id"], "com.example.a");
+
+    // 파일의 값만 달라져 바뀌는 값의 목록이 같아도 다른 문서다.
+    let shown = preview(&mut rig);
+    write(&|settings| settings.overlay.toast_duration_ms = 4_000);
+    let renewed = changed(import(&mut rig, &[Overlay], &shown));
+    assert_eq!(rig.settings().overlay.toast_duration_ms, 9_000);
+    import(&mut rig, &[Overlay], &renewed).expect("the renewed preview");
+    assert_eq!(rig.settings().overlay.toast_duration_ms, 4_000);
 }

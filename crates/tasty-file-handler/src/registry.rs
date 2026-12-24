@@ -1,6 +1,8 @@
 //! 핸들러를 detector별로 조회한다. 출처별 선언을 보관해 플러그인 제거 시 해당 선언만 지운다.
 //! 같은 ID는 Host → Plugin → User 순으로 명시된 필드를 덮어쓴다.
 
+mod user_snapshot;
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, RwLock};
 
@@ -16,6 +18,8 @@ use super::config::{
 use super::types::{
     FileHandler, HandlerAction, HandlerId, HandlerOwner, is_valid_handler_short_name,
 };
+
+pub use user_snapshot::UserConfigSnapshot;
 
 #[derive(Debug, Clone)]
 struct HandlerContribution {
@@ -838,7 +842,7 @@ fn same_owner(a: &HandlerOwner, b: &HandlerOwner) -> bool {
 
 /// Settings UI 가 `upsert_user_handler` 호출에 사용하는 입력. 모든 필드 optional
 /// (patch semantics) — 기존 host/plugin contribution 의 메타데이터를 부분 덮어쓴다.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct UserHandlerUpsertDecl {
     pub open_placement: Option<super::OpenPlacement>,
     pub id: String,

@@ -12,6 +12,7 @@ mod snapshot;
 #[cfg(test)]
 mod tests;
 mod user_edit;
+mod user_snapshot;
 
 use std::collections::BTreeMap;
 use std::sync::RwLock;
@@ -20,6 +21,7 @@ use std::sync::atomic::AtomicU64;
 use helpers::rule_kind_eq;
 use path_glob::PathGlobCache;
 pub use snapshot::{ContributionSnapshot, DetectorSnapshot};
+pub use user_snapshot::UserConfigSnapshot;
 
 use super::config::DetectorDecl;
 use super::info::DetectorInfo;

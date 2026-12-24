@@ -598,8 +598,13 @@ impl JournalApplication {
     /// Shutdown waits for publication, for the settling of published creations (their child CR
     /// and replaced owner receipts) and for retirements that only await their receipts, so a
     /// command replies once and records its outcome. Each stage has its own deadline, and the
-    /// shutdown deadline bounds the whole wait.
+    /// shutdown deadline bounds the whole wait. Settings that wait for a category reset count as well:
+    /// their result is applied and saved only while this phase still polls the journal.
     pub(crate) fn shutdown_waits_for_publication(&self) -> bool {
+        #[cfg(feature = "gui")]
+        if self.has_pending_settings() {
+            return true;
+        }
         self.pauses_observation()
             || self
                 .creations
@@ -1019,7 +1024,7 @@ pub(crate) mod test_shell;
 // 기동 맞춤 시험은 X11 EventLoop 도우미로 GUI App 을 세운다.
 #[cfg(all(test, target_os = "linux", feature = "gui"))]
 #[path = "journal/tests/settings_conform_pending_tests.rs"]
-mod settings_conform_pending_tests;
+pub(crate) mod settings_conform_pending_tests;
 #[cfg(all(test, target_os = "linux", feature = "gui"))]
 #[path = "journal/tests/settings_import_reset_tests.rs"]
 mod settings_import_reset_tests;

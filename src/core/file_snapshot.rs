@@ -8,9 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use serde::de::DeserializeOwned;
 use tasty_utils::file_replace::{self, Fingerprint};
+use tasty_utils::save_error::SaveError;
 
 pub(crate) trait PendingSave: Send {
-    fn poll(&self) -> Option<Result<(), String>>;
+    fn poll(&self) -> Option<Result<(), SaveError>>;
 }
 
 pub(crate) type Submit =
@@ -92,7 +93,7 @@ impl Document {
         self.observed.lock().unwrap().as_ref().err().cloned()
     }
 
-    fn write(&self, bytes: &[u8]) -> Result<(), String> {
+    fn write(&self, bytes: &[u8]) -> Result<(), SaveError> {
         let run = || -> anyhow::Result<()> {
             if let Some(parent) = self.path.parent() {
                 std::fs::create_dir_all(parent)?;
@@ -114,7 +115,10 @@ impl Document {
             previous.content = Fingerprint::of_bytes(bytes);
             Ok(())
         };
-        run().map_err(|e| format!("{}: {e:#}", self.path.display()))
+        run().map_err(|e| {
+            let cause = SaveError::told_as(format!("{e:#}"), e.as_ref());
+            SaveError::new(format!("{}: {cause}", self.path.display()), cause.cause())
+        })
     }
 }
 
@@ -125,7 +129,7 @@ pub(crate) struct Snapshot {
 }
 
 impl Snapshot {
-    pub(crate) fn write(&self) -> Result<(), String> {
+    pub(crate) fn write(&self) -> Result<(), SaveError> {
         self.document.write(&self.bytes)
     }
 }

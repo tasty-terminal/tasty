@@ -100,7 +100,7 @@ impl ApplicationHandler<AppEvent> for App {
                     boot.window.request_redraw();
                 }
             }
-            AppEvent::SettingsImportRecovered(r) => self.settings_import.note_recovery(r),
+            AppEvent::SettingsImportRecovered(r) => self.settings_import_recovered(r),
             AppEvent::SubEvent(slot, targets) => self.run_sub_event(slot, targets),
             AppEvent::MinimizeWindow(wid) => self.minimize_group(wid, true),
             AppEvent::Display(request, completion) => {
@@ -1351,7 +1351,7 @@ impl App {
             ViewAction::None
         };
 
-        self.process_settings_file_requests(id);
+        self.process_settings_share_requests(id);
         self.apply_picked_ui_scale(id);
         match action {
             ViewAction::None => {}

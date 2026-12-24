@@ -10,9 +10,12 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+
 use tasty_settings::import_record::IMPORT_RECORD_FILE;
-use tasty_utils::file_replace::{self, Access, Options, WriteLock};
+use tasty_utils::file_replace::{self, Access, NewFile, Options, WriteLock};
 use tasty_utils::local_path::LocalPathExt as _;
+
+use super::commit::OpenError;
 
 const JOURNAL_VERSION: u32 = 1;
 
@@ -35,7 +38,7 @@ impl Target {
         }
     }
 
-    fn name(&self) -> String {
+    pub(super) fn name(&self) -> String {
         match self {
             Self::Config => tasty_settings::CONFIG_FILE.to_owned(),
             Self::Plugins => tasty_host_plugin::registry_state::FILE_NAME.to_owned(),
@@ -107,11 +110,20 @@ impl Journal {
         }
     }
 
-    pub(super) fn write(&self, home: &Path) -> io::Result<()> {
-        let bytes = serde_json::to_vec(self)?;
+    /// 기록을 디스크에 남긴다. 연 뒤의 실패에는 경로가 없다.
+    pub(super) fn write(
+        &self,
+        home: &Path,
+        opened: impl FnOnce() -> io::Result<()>,
+    ) -> Result<(), OpenError> {
+        let path = journal_path(home);
         // 앞선 기록은 이미 처리했다. 이전 설정 파일의 원문이 들어가므로 소유자만 읽게 만든다.
-        file_replace::create_new(&journal_path(home), &bytes, Access::Owner)?;
-        sync_folder(home)
+        let file = NewFile::open(&path, Access::Owner).map_err(OpenError::at(&path))?;
+        opened()
+            .and_then(|()| Ok(serde_json::to_vec(self)?))
+            .and_then(|bytes| file.publish(&bytes))
+            .and_then(|()| sync_folder(home))
+            .map_err(OpenError::refused)
     }
 
     fn is_valid(&self) -> bool {
@@ -198,44 +210,57 @@ pub(crate) type Announce = std::sync::Arc<dyn Fn(Recovery) + Send + Sync>;
 
 /// 파일마다의 쓰기 잠금. 항상 `config.toml`, `plugins.toml`, 테마 폴더의 순서로 잡는다.
 pub(super) struct FileLocks {
-    _locks: Vec<WriteLock>,
+    locks: Vec<WriteLock>,
 }
 
 impl FileLocks {
     /// 호출자가 기록 파일의 잠금을 쥐고 있어야 한다. 링크 때문에 둘이 같은 파일이면 같은 잠금을 두 번 기다리게
     /// 되므로 아무것도 잡지 않고 거절한다.
-    pub(super) fn acquire(home: &Path, with_themes: bool) -> io::Result<Self> {
-        let mut files = vec![
+    pub(super) fn acquire(home: &Path) -> Result<Self, OpenError> {
+        refuse_shared_files(&Self::files(home))?;
+        let locks = vec![
+            lock_file(&Target::Config.path(home))?,
+            lock_file(&Target::Plugins.path(home))?,
+        ];
+        Ok(Self { locks })
+    }
+
+    /// 테마 폴더의 잠금도 잡는다. 폴더가 없으면 만든다.
+    pub(super) fn add_themes(&mut self, home: &Path) -> Result<(), OpenError> {
+        let folder = themes_dir(home);
+        std::fs::create_dir_all(&folder).map_err(OpenError::at(&folder))?;
+        let record = tasty_hub::theme_folder_record(&folder);
+        let mut files = Self::files(home);
+        files.push(record.clone());
+        refuse_shared_files(&files)?;
+        let lock = tasty_hub::lock_theme_folder(&folder).map_err(OpenError::at(&record))?;
+        self.locks.push(lock);
+        Ok(())
+    }
+
+    fn files(home: &Path) -> Vec<PathBuf> {
+        vec![
             journal_path(home),
             Target::Config.path(home),
             Target::Plugins.path(home),
-        ];
-        if with_themes {
-            std::fs::create_dir_all(themes_dir(home))?;
-            files.push(tasty_hub::theme_folder_record(&themes_dir(home)));
-        }
-        refuse_shared_files(&files)?;
-        let mut locks = vec![
-            file_replace::lock(&Target::Config.path(home))?,
-            file_replace::lock(&Target::Plugins.path(home))?,
-        ];
-        if with_themes {
-            locks.push(tasty_hub::lock_theme_folder(&themes_dir(home))?);
-        }
-        Ok(Self { _locks: locks })
+        ]
     }
 }
 
-fn refuse_shared_files(files: &[PathBuf]) -> io::Result<()> {
+fn lock_file(path: &Path) -> Result<WriteLock, OpenError> {
+    file_replace::lock(path).map_err(OpenError::at(path))
+}
+
+fn refuse_shared_files(files: &[PathBuf]) -> Result<(), OpenError> {
     let mut seen: Vec<(PathBuf, &Path)> = Vec::new();
     for file in files {
-        let target = file_replace::lock_target(file)?;
+        let target = file_replace::lock_target(file).map_err(OpenError::at(file))?;
         if let Some((_, other)) = seen.iter().find(|(known, _)| *known == target) {
-            return Err(io::Error::other(format!(
+            return Err(OpenError::refused(io::Error::other(format!(
                 "{} and {} are the same file",
                 other.display(),
                 file.display()
-            )));
+            ))));
         }
         seen.push((target, file));
     }
@@ -334,7 +359,10 @@ pub(super) fn recover_locked(home: &Path) -> io::Result<Option<Recovery>> {
         .files
         .iter()
         .any(|entry| matches!(entry.target, Target::Theme(_)));
-    let _files = FileLocks::acquire(home, with_themes)?;
+    let mut files = FileLocks::acquire(home)?;
+    if with_themes {
+        files.add_themes(home)?;
+    }
     let restored = restore(home, &journal, |_| Ok(()))?;
     remove_journal(home)?;
     Ok(Some(Recovery::RolledBack(restored)))

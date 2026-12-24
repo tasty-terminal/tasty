@@ -1,8 +1,8 @@
 //! 설정 창 예제.
 
 pub mod hub_themes;
-pub mod kb_import_export;
 pub mod kb_plugins;
+pub mod kb_share_entry;
 pub mod plugin_settings;
 pub mod plugin_settings_rules;
 pub mod settings;
@@ -26,6 +26,7 @@ pub mod settings_number;
 pub mod settings_performance;
 pub mod settings_remote_attach;
 pub mod settings_remote_transfer;
+pub mod settings_share;
 pub mod settings_task_pipeline;
 pub mod settings_titlebar_linux;
 pub mod settings_toolbars;

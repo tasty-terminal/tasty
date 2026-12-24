@@ -27,6 +27,7 @@ pub mod plugin_id;
 pub mod plugin_namespaces;
 pub mod poison;
 pub mod process;
+pub mod save_error;
 
 /// Strip one executable suffix, preserving names made up of the suffix alone.
 pub fn program_stem(name: &str) -> &str {

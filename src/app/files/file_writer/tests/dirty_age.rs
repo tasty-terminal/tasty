@@ -127,7 +127,14 @@ fn unknown_outcome_keeps_age_until_latest_retry_is_confirmed() {
     let retry = wait_saves(&mut saves, 1);
     let confirmed = saves.snapshot();
     finish(&mut parts);
-    assert!(result[0].saved.as_ref().unwrap_err().contains("unknown"));
+    assert!(
+        result[0]
+            .saved
+            .as_ref()
+            .unwrap_err()
+            .cause()
+            .contains("unknown")
+    );
     assert_eq!(unknown.pending, 0);
     assert_eq!(unknown.dirty_age_us, Some(321));
     assert!(retry[0].saved.is_ok());

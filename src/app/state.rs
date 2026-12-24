@@ -8,15 +8,15 @@ use winit::window::WindowId;
 #[derive(Default)]
 pub(crate) struct AppState {
     #[cfg(feature = "gui")]
-    pub(crate) settings_exports: Vec<(
-        WindowId,
-        crate::app::settings::settings_files::export::PendingExport,
-    )>,
+    pub(crate) settings_share: Vec<crate::app::settings::settings_share::ShareJob>,
     #[cfg(feature = "gui")]
-    pub(crate) settings_imports: Vec<(
-        WindowId,
-        std::sync::mpsc::Receiver<crate::app::settings::settings_files::SettingsFileResult>,
-    )>,
+    pub(crate) window_saves: Vec<crate::app::settings::settings_share::WindowSave>,
+    /// 끝난 내보내기와 가져오기의 결과 알림. 설정 창과 함께 본다.
+    #[cfg(feature = "gui")]
+    pub(crate) share_notices: crate::settings_ui::ShareNotices,
+    /// 결과를 모르는 가져오기를 아직 토스트로 알리지 않았다.
+    #[cfg(feature = "gui")]
+    pub(crate) share_unfinished_toast: bool,
     #[cfg(feature = "gui")]
     pub(crate) hub_installs: Vec<crate::app::settings::hub_installs::Running>,
     #[cfg(feature = "gui")]

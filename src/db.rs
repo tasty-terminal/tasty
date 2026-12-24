@@ -122,13 +122,11 @@ fn classify_io(err: io::Error, path: &Path) -> DbInitError {
 
 /// 디스크 용량 부족의 OS 오류 코드. 다른 파일 저장 오류 분류에서도 사용한다.
 #[cfg(unix)]
-#[cfg(any(feature = "gui", test))]
 pub(crate) fn disk_full_os_error() -> i32 {
     28 // ENOSPC
 }
 
 #[cfg(windows)]
-#[cfg(any(feature = "gui", test))]
 pub(crate) fn disk_full_os_error() -> i32 {
     112 // ERROR_DISK_FULL
 }

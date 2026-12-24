@@ -20,6 +20,7 @@ use tasty_utils::batch_writer::{
     self, Clock, Completion, Execution, Executor, Handle, Limits, RequestReceipt, Settled,
     WakeLatch, Writer,
 };
+use tasty_utils::save_error::SaveError;
 
 use crate::app::settings::settings_change::SettingsDone;
 use crate::intent::IntentOrigin;
@@ -86,13 +87,17 @@ pub(crate) enum FileOutput {
     },
 }
 
-/// 저장하지 못한 이유. 경로와 OS 오류 문구를 싣는다. 파일 내용은 싣지 않는다.
+/// 저장하지 못한 이유. 경로와 OS 오류 문구를 싣고, 경로를 뺀 까닭도 따로 든다. 파일 내용은 싣지 않는다.
 #[derive(Debug, Clone)]
-pub(crate) struct FileError(Arc<str>);
+pub(crate) struct FileError(Arc<SaveError>);
+
+fn settings_error(error: &anyhow::Error) -> SaveError {
+    SaveError::told_as(format!("{error:#}"), error.as_ref())
+}
 
 impl std::fmt::Display for FileError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        self.0.fmt(f)
     }
 }
 
@@ -163,18 +168,18 @@ impl FileExecutor {
             FileRequest::Command(command) => command
                 .execute()
                 .map(FileOutput::Command)
-                .map_err(|e| FileError(e.message.into())),
+                .map_err(|e| FileError(Arc::new(e.message.into()))),
             FileRequest::Snapshot(snapshot) => snapshot
                 .write()
                 .map(|()| FileOutput::Snapshot)
-                .map_err(|e| FileError(e.into())),
+                .map_err(|e| FileError(Arc::new(e))),
             FileRequest::Settings { revision, settings } => self
                 .settings
                 .save(settings)
                 .map(|()| FileOutput::Settings {
                     revision: *revision,
                 })
-                .map_err(|e| FileError(format!("{e:#}").into())),
+                .map_err(|e| FileError(Arc::new(settings_error(&e)))),
         }
     }
 }
@@ -235,7 +240,7 @@ impl Executor for FileExecutor {
                                     partial: false,
                                 }));
                         }
-                        Settled::Unknown(FileError("file save panicked".into()))
+                        Settled::Unknown(FileError(Arc::new("file save panicked".into())))
                     }
                 }
             })
@@ -303,7 +308,7 @@ pub(crate) struct SaveReply {
 /// 끝난 저장 하나.
 pub(crate) struct SettledSave {
     pub(crate) reply: SaveReply,
-    pub(crate) saved: Result<(), String>,
+    pub(crate) saved: Result<(), SaveError>,
 }
 
 /// 모든 플러그인의 설정(`plugin_settings`).
@@ -442,6 +447,21 @@ impl SettingsSaves {
         self.enqueue(revision, settings, vec![reply]);
     }
 
+    /// `revision`의 저장에 실패했고 그 설정을 적용하지도 않았다. 더 새 저장이 없으면 종료 전의 재저장이 지금 적용
+    /// 중인 `current`를 쓰게 한다.
+    #[cfg(feature = "gui")]
+    pub(crate) fn withdraw(&mut self, revision: u64, current: Settings) {
+        if self.visible == revision {
+            self.latest = Some(Box::new(current));
+        }
+    }
+
+    /// 마지막으로 넣은 저장의 표시 revision.
+    #[cfg(feature = "gui")]
+    pub(crate) fn visible(&self) -> u64 {
+        self.visible
+    }
+
     /// 지금부터의 저장을 큐에 넣지 않고 쥔다. 설정 파일을 바꾸는 다른 작업이 앞선 저장 뒤에 서고, 옛 값으로 만든
     /// 저장이 그 결과를 덮지 않게 한다. [`Self::release`]나 [`Self::adopt_written`]이 끝낸다.
     pub(crate) fn hold(&mut self) {
@@ -488,7 +508,7 @@ impl SettingsSaves {
         self.enqueue(self.visible, merged, replies);
     }
 
-    fn settle(&mut self, replies: Vec<SaveReply>, saved: &Result<(), String>) {
+    fn settle(&mut self, replies: Vec<SaveReply>, saved: &Result<(), SaveError>) {
         self.settled
             .extend(replies.into_iter().map(|reply| SettledSave {
                 reply,
@@ -505,7 +525,7 @@ impl SettingsSaves {
                     "settings save was not kept during a settings import"
                 );
                 let refused = "busy: too many settings changes are waiting for a settings import";
-                self.settle(replies, &Err(refused.to_owned()));
+                self.settle(replies, &Err(refused.into()));
                 return;
             }
             held.bytes = bytes;
@@ -517,7 +537,7 @@ impl SettingsSaves {
             return;
         }
         let Some(queue) = &self.queue else {
-            let saved = self.storage.save(&settings).map_err(|e| format!("{e:#}"));
+            let saved = self.storage.save(&settings).map_err(|e| settings_error(&e));
             if saved.is_ok() {
                 self.confirm(revision);
                 self.record_written(revision, &settings);
@@ -533,7 +553,7 @@ impl SettingsSaves {
             }),
             Err(error) => {
                 tracing::warn!(%error, revision, "settings save was not accepted");
-                self.settle(replies, &Err(error.to_string()));
+                self.settle(replies, &Err(error.to_string().into()));
             }
         }
     }
@@ -660,16 +680,16 @@ impl SettingsSaves {
 
 pub(in super::super) fn saved_of(
     completion: &Completion<FileOutput, FileError>,
-) -> Result<(), String> {
+) -> Result<(), SaveError> {
     saved_of_erased(&completion.erase())
 }
 
-fn saved_of_erased(completion: &Completion<(), FileError>) -> Result<(), String> {
+fn saved_of_erased(completion: &Completion<(), FileError>) -> Result<(), SaveError> {
     match completion {
         Completion::Done(Ok(())) => Ok(()),
         Completion::Superseded { outcome, .. } => saved_of_erased(outcome),
-        Completion::Done(Err(e)) | Completion::Failed(e) => Err(e.to_string()),
-        Completion::Unknown(e) => Err(format!("save outcome unknown: {e}")),
+        Completion::Done(Err(e)) | Completion::Failed(e) => Err(SaveError::clone(&e.0)),
+        Completion::Unknown(e) => Err(SaveError::clone(&e.0).prefixed("save outcome unknown: ")),
         Completion::Lost => Err("file writer ended before reporting a result".into()),
     }
 }

@@ -2,8 +2,8 @@
 
 - **Status**: Implemented
 - **주체**: 로컬 사용자
-- **설계**: [키 매핑 설계 (운영 상세)](../../design/policies/key-mapping.md) — 파서 위치, 이식 번들, 가져오기 적용 단위. 입력 정책은 [키 매핑](../../design/policies/key-mapping.md)을 따른다.
-- **코드**: `crates/tasty-settings/src/keybindings.rs` (+ `crud.rs` · `presets.rs` · `parse.rs`) · 이식 번들 `crates/tasty-host-plugin/src/keybinding_bundle.rs` · 가져오기/내보내기 화면 `src/view/settings/ui/keybindings_tab/import_export.rs`
+- **설계**: [키 매핑 설계 (운영 상세)](../../design/policies/key-mapping.md) — 파서 위치. 입력 정책은 [키 매핑](../../design/policies/key-mapping.md)을 따른다.
+- **코드**: `crates/tasty-settings/src/keybindings.rs` (+ `crud.rs` · `presets.rs` · `parse.rs`)
 - **화면**: [설정 창](../settings/screens/settings.md) Keybindings 탭
 
 번호로 탭·워크스페이스·카테고리를 고를 때 존재하지 않는 번호는 키를 소비하지 않는다. 이미 선택한 번호는 소비한다. 다음·이전 전환은 이동할 다른 대상이 있어야 키를 소비한다.
@@ -36,7 +36,7 @@ plugin 도구의 단축키는 `[[contributes.commands]]`로 선언하고 Plugins
 - 전역 키 경로(메인 윈도우 단축키 매칭·명령 팔레트·modifier hint·webview 키 선점·탐색기 type-ahead)는 `GENERAL_BINDING_FIELDS` 만 읽는다. 그래서 `escape`·`ctrl+enter` 가 터미널이나 webview 에서 가로채이지 않는다.
 - 위젯은 키를 정하지 않는다. 호출자가 `CodeAreaKeys` 로 판정 함수를 넘기고, 본체는 `tasty_key_match::consume_binding_egui` 로 그 바인딩과 맞는 키 누름을 TextEdit 보다 먼저 소비한다(확정 키가 줄바꿈으로 들어가지 않게). 그 키 누름 바로 뒤의 글자 이벤트도 함께 지운다. egui-winit 은 ctrl·command 가 없는 누름(Alt, 비-macOS 의 Super, macOS 의 Option)마다 글자를 넣기 때문이다. 맞지 않은 누름의 글자(AltGr 로 친 `@` 등)는 그대로 둔다. 매칭 규칙은 다른 바인딩과 같다(macOS 에서 `alt` = Command).
 - 충돌 검사(`find_conflict`)와 기본값 충돌 제거(`remove_conflicts_from_defaults`)는 필드가 속한 목록 안에서만 한다. 입력칸 취소 `escape` 는 전역 `fullscreen_stage_exit` 의 `escape` 와 충돌하지 않는다.
-- 설정 화면·프리셋 비교·가져오기/내보내기는 두 목록을 합친 `KeybindingSettings::binding_fields()` 를 읽는다. 두 행은 General 서브탭의 `fullscreen_stage_exit` 다음에 설명과 함께 나온다.
+- 설정 화면·프리셋 비교는 두 목록을 합친 `KeybindingSettings::binding_fields()` 를 읽는다. 두 행은 General 서브탭의 `fullscreen_stage_exit` 다음에 설명과 함께 나온다.
 - 녹화 중 `Esc` 는 슬롯 비우기라 `code_area_cancel` 에 `escape` 를 다시 녹화할 수 없다. 프리셋을 재적용해 되돌린다.
 
 ### 탐색기 목록 바인딩 — `EXPLORER_LIST_BINDING_FIELDS`
@@ -94,7 +94,7 @@ modifier 는 세 축 각자의 독립 필드 `tab_switch_modifier`/`workspace_sw
 
 세 축 모두 슬롯 + 다음/이전을 대칭으로 갖는다. 카테고리 modifier 기본값 `ctrl+shift` 는 macOS 스크린샷 예약(`⌘⇧3/4/5`, tasty 가 가로챌 수 없음)과 겹치지 않게 고른 값이고, 카테고리 next/prev 기본 raw 키 `j`/`k` 는 4 프리셋 전수 대조로 다른 액션과 무충돌임을 확인한 값이다(워크스페이스 축과 문자는 같지만 modifier 가 달라 합성 콤보는 겹치지 않는다 — `ctrl+shift+j` vs `alt+j`). slot/next/prev 필드는 모두 필드별 `#[serde(default = "…")]` 를 가져 신규 필드가 없는 구버전 config 를 읽어도 빈 값이 아니라 위 기본값으로 복원된다(`category_switch_modifier` 도 동일 — `"ctrl+shift"` default). 자유 콤보용 `next_tab`/`prev_tab` 필드와는 별개다(Command Palette·더블탭 경로 전용, quick-switch 가 건드리지 않음).
 
-`explorer_drag_flip_modifier`(`String`, 기본 macOS `"extra"`·다른 OS `"ctrl"`)도 콤보 필드가 아닌 modifier 조합이다. explorer 드래그 중 이 조합을 누르고 있으면 놓기 동작(같은 디스크 이동, 다른 디스크 복사)을 뒤집는다. 눌린 modifier 가 이 조합을 모두 포함하면 누른 것으로 본다. 필드가 없는 config 는 기본값으로 읽는다(`#[serde(default)]`). 설정 UI 는 General 서브탭 끝, 엔트리 아래 구분선 뒤의 한 행이다. 라벨 · modifier Select(`field-width-md`) · caption 모양이고, 선택지는 이 OS 의 단일 modifier 를 기본값 먼저 둔 목록이다(macOS Option · Command · Control · Shift, 다른 OS Ctrl · Alt · Win/Super · Shift, `explorer_drag_flip_modifier_options`). config.toml 에 목록 밖의 조합(`alt+shift` 등)이 있으면 목록 끝에 더해 그대로 보이고 유지된다. 라벨 열 폭에도 이 행 라벨이 들어간다. 단축키 가져오기 표에서는 General 그룹의 한 행이다. 다른 OS 에서 가져온 `extra` 은 그 OS 의 같은 위치 키(macOS Option · Windows Win · Linux Super)로 동작한다. 동작은 [Explorer 파일 작업](../../surfaces/explorer/file-operations.md#드래그-앤-드롭)에 있다.
+`explorer_drag_flip_modifier`(`String`, 기본 macOS `"extra"`·다른 OS `"ctrl"`)도 콤보 필드가 아닌 modifier 조합이다. explorer 드래그 중 이 조합을 누르고 있으면 놓기 동작(같은 디스크 이동, 다른 디스크 복사)을 뒤집는다. 눌린 modifier 가 이 조합을 모두 포함하면 누른 것으로 본다. 필드가 없는 config 는 기본값으로 읽는다(`#[serde(default)]`). 설정 UI 는 General 서브탭 끝, 엔트리 아래 구분선 뒤의 한 행이다. 라벨 · modifier Select(`field-width-md`) · caption 모양이고, 선택지는 이 OS 의 단일 modifier 를 기본값 먼저 둔 목록이다(macOS Option · Command · Control · Shift, 다른 OS Ctrl · Alt · Win/Super · Shift, `explorer_drag_flip_modifier_options`). config.toml 에 목록 밖의 조합(`alt+shift` 등)이 있으면 목록 끝에 더해 그대로 보이고 유지된다. 라벨 열 폭에도 이 행 라벨이 들어간다. 다른 OS 에서 가져온 `extra` 은 그 OS 의 같은 위치 키(macOS Option · Windows Win · Linux Super)로 동작한다. 동작은 [Explorer 파일 작업](../../surfaces/explorer/file-operations.md#드래그-앤-드롭)에 있다.
 
 #### quick-switch 섹션 UI (Tab/Workspace 서브탭)
 
@@ -137,53 +137,16 @@ macOS의 **단축키 → Alt 키**에서 Cmd(기본) 또는 Option을 고른다.
 
 modifier 홀드 중 탭바(`tab_bar/tab.rs`)·사이드바(`crates/tasty-sidebar/src/view.rs`, `crates/tasty-sidebar/src/widgets/workspaces.rs`)에 뜨는 숫자 키캡은 고정 상수가 아니라 **설정된 슬롯 키**를 그린다(`switch_overlay::tab_digit(kb, index)`/`workspace_digit(kb, local_idx)`). 슬롯을 `"q"` 로 바꾸면 키캡도 `Q` 로 뜬다(눌러서 가는 곳 = 표시). 워크스페이스 사이드바는 카테고리 토글 on 시 **active 카테고리 내 로컬 인덱스**로 키캡을 매기고 **비활성 카테고리 행에는 키캡을 표시하지 않는다** — 슬롯 단축키가 active 카테고리 로컬 순서로 전환하기 때문(전역 인덱스로 표시하던 과거 불일치를 제거). 오버레이 modifier 상태는 egui raw_input(실제 사용자 키)만 반영하므로 IPC/에이전트로는 강제 표시할 수 없다. **개별 지정 축은 오버레이 대상에서 자동 제외**된다(위 "개별 지정 모드" 참조).
 
-### 이식 번들 — 구성 전량을 파일 한 장으로
-
-한 tasty 환경의 단축키 구성 **전량**을 파일 하나로 내보내고 다른 환경에서 읽어 들이는 코덱이 있다(`crates/tasty-host-plugin/src/keybinding_bundle.rs`). 옮기는 대상은 두 파일에 흩어져 있다 — `config.toml` 의 `[keybindings]`(`KeybindingSettings` 전량)와 `plugins.toml` 의 `keybindings`(plugin command override). 그래서 번들 타입은 두 타입이 모두 보이는 `tasty-host-plugin` 에 있다.
-
-포맷은 최상위에 **스키마 태그와 버전**이 붙은 TOML 이다.
-
-```toml
-schema = "tasty.keybindings"
-version = 1
-
-[keybindings]
-new_tab = ["alt+t", "ctrl+alt+t"]
-tab_switch_modifier = "individual"
-# … `KeybindingSettings` 의 필드 전량
-
-[[keybindings.script_bindings]]
-script_id = "s1"
-combo = "ctrl+f9"
-
-[plugin_keybindings."com.example.explorer"."explorer.refresh"]
-mode = "key"
-value = ["F6"]
-```
-
-번들은 `KeybindingSettings`의 모든 필드와 `PluginsConfig::shortcut_overrides`를 담는다.
-화면의 command snapshot에는 비활성·미등록 plugin 설정이 빠질 수 있어 export 원본으로 쓰지 않는다.
-코덱은 두 타입을 함께 아는 `tasty-host-plugin::keybinding_bundle`에 있다.
-
-| 입력 상태 | decode 결과 |
-|---|---|
-| 잘못된 TOML 또는 schema 없음·불일치 | Toml / NotABundle 오류 |
-| 모르는 키·필드, 잘못된 필드 모양, 읽을 수 없는 override, 더 높은 버전 | 읽을 수 있는 값을 복원하고 BundleWarning 반환 |
-| 미설치 plugin 또는 없는 스크립트 | 해당 항목을 버리고 경고 |
-
-설치 목록과 스크립트 목록은 DecodeEnv로 받는다. known_script_ids가 None이면 스크립트 존재 검사를 생략한다.
-keybindings는 기본값에서 필드를 하나씩 복원한다. 필드 하나의 역직렬화가 실패하면 그 필드만 기본값으로 남긴다.
-필드 이름과 배열 길이는 설정 타입에서 얻으며 코덱에 같은 목록을 따로 쓰지 않는다.
+### 바인딩 문자열과 저장 형태
 
 저장된 문자열의 문법은 `tasty_settings::keybindings::parse`가 소유한다.
-parse_binding·ParsedBinding·Combo를 실제 키 매칭과 도움말·번들 변환이 함께 쓴다.
+parse_binding·ParsedBinding·Combo를 실제 키 매칭과 도움말이 함께 쓴다.
 OS별 실제 키 대응은 매칭 계층에 남는다. 일반 바인딩 파서는 shift+shift 같은 modifier 더블탭 표기를 거절하며
 더블탭은 전용 처리에서 해석한다. macOS의 `alt+alt`는 Command 두 번이고 Option 두 번은 감지하지 않는다([키 매핑 정책](../../design/policies/key-mapping.md#더블탭-키-대응)). 더블탭을 실행하는 동작의 목록은 실행과 설정 녹화가 함께 쓰며, 목록 밖의 칸은 더블탭 녹화를 거절하고 이미 저장된 값은 경고로 보여 준다.
 
-TOML에는 null이 없다. 평범한 Option 필드는 생략으로 표현할 수 있지만,
+단축키는 `config.toml`의 `[keybindings]`(`KeybindingSettings`)와 `plugins.toml`의 `keybindings`(플러그인 명령의 override)에 나뉘어 있다. TOML에는 null이 없다. 평범한 Option 필드는 생략으로 표현할 수 있지만,
 Option 시퀀스·튜플 원소와 중첩 Option의 Some(None)은 표현을 다시 설계해야 한다.
-맵의 None 값도 키가 사라져 같은 맵으로 복원되지 않는다.
-새 최상위 번들 필드는 BUNDLE_KEYS와 함께 수정하고 비호환 형식 변경은 BUNDLE_VERSION을 올린다.
+맵의 None 값도 키가 사라져 같은 맵으로 복원되지 않는다. 문서 가드 `keybinding_types_have_no_option_inside_a_sequence`가 새 필드의 형태를 확인한다.
 
 기존 `option` 수식키는 `extra`로 직접 변경한다. [키 매핑](../../design/policies/key-mapping.md#이식-시-extra-처리)을 참고한다.
 선택 이유는 [단축키 설정 결정](../../design/policies/key-mapping.md)에 있다.
@@ -445,45 +408,21 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 
 ### 가져오기 / 내보내기
 
-Settings › Keybindings › **Import / Export** 는 위 [이식 번들](#이식-번들--구성-전량을-파일-한-장으로)을 파일로 쓰고 읽는 화면이다(`src/view/settings/ui/keybindings_tab/import_export.rs`, 행 모델 `import_export/model.rs` — 디자인 `kb_import_export.jsx`). L2 목록 **맨 끝**에 있고 위에 separator 가 붙는다(필터 검색 중에는 separator 를 숨긴다). Preset 과 같은 **full-bleed drill-down** 이다.
+단축키는 [설정 파일](../settings/index.md#가져오기--내보내기)의 `keybindings` 섹션으로 옮긴다. 플러그인 단축키 override도 같은 섹션에 든다. 스크립트에 붙인 단축키는 파일에 넣지 않는다.
 
-- **진입 화면** — 안내문 + 행 둘: **Export**(secondary) · **Import**(primary).
-- **내보내기** — 설정 창의 로컬 파일 선택([native-file-picker](../native-file-picker/index.md#설정-창에서의-로컬-전용-재사용))을 저장 모드로 연다.
-  기본 파일명 `tasty-keybindings-<YYYY-MM-DD>.toml`, `.toml` 필터.
-  내보내는 원본은 **현재 draft**(저장 전 편집 포함)와 `plugins.toml` 의 override 전량(`PluginsConfig::shortcut_overrides`)이다.
-  소유한 bundle text/path를 공용 file writer에 명령으로 제출한다. 파일 I/O를 기다리는 동안 **Export…** 버튼은 라벨과 폭을 유지한 채 비활성화되고, 버튼 왼쪽에 Spinner와 **Exporting…** 문구를 표시한다. 나머지 UI는 계속 동작한다. 사용자 Export 시도는 snapshot 병합 대상이 아니다.
-  알려진 쓰기 성공 receipt를 받은 뒤 원래 설정 윈도우 자체 toast(Success)가 경로를 보여 준다. 닫기·Cancel·재열기·bundle draft 편집 뒤에는 예전 완료를 표시하지 않으며, 이미 접수한 쓰기는 완료한다.
-  쓰기에 실패하면 **Export 행 안**에 danger 알림 블록(경로 · 이유 · "Nothing was written.")이 뜨고 **Try again**(같은 경로로 다시 쓰기) · **Choose another location…**(블록을 닫고 저장 선택기를 다시 연다)을 싣는다.
-  블록이 떠 있는 동안 행의 **Export…** 버튼은 꺼진다 — 재시도 입구가 둘이 되지 않게.
-  실패는 toast 가 아니다: toast 는 저절로 사라지고 재시도를 못 싣는다.
-  이유 구절은 **고정 집합 넷**이다 — 읽기 전용 파일시스템(`ie_export_failure_read_only`) · 권한 없음(`_denied`) · 볼륨이 참(`_disk_full`) · 나머지를 접는 catch-all(`_unknown`, "the write didn't finish.").
-  집합이 고정인 이유는 그 구절이 모든 내장 언어에서 같은 문장으로 읽혀야 하기 때문이고, 그래서 **OS 가 낸 문장은 문장 안에 들어가지 않는다** — catch-all 갈래에서만 본문 아래 제 줄(mono caption · muted · 한 줄 말줄임 · 전문은 tooltip)로 따라붙는다.
-  "볼륨이 참" 은 `io::ErrorKind::StorageFull` 이 아직 nightly 라 raw OS 코드로 본다(`db::disk_full_os_error`, db 초기화 쪽과 같은 상수).
-  알려진 실패는 공용 원자 교체의 대상 원본 보호 계약을 따른다. 결과를 확인하지 못한 경우에는 **Export result unknown**과 대상 파일을 확인한 뒤 다시 시도하라는 안내를 표시하며 “Nothing was written.”이라고 단정하지 않는다. 자동 재시도하지 않고, 명시적 Try again만 현재 draft를 다시 인코딩한다.
-  기본 fsync는 없고 공용 helper가 지원하는 mode/owner/native 보안 속성만 보존한다. 모든 metadata나 전원 장애 내구성을 보장하지 않는다.
-  실패 로그에는 오류와 경로만 남기며 bundle 원문은 남기지 않는다.
-- **가져오기** — 같은 선택기를 열기 모드로 열어 고른 파일을 `decode` 한다(`DecodeEnv` = 이 환경에 설치된 plugin id · 스크립트 레지스트리). 성공하면 detail 로 들어간다.
-  - **파싱 실패**(`Toml`·`NotABundle`) — detail 에 danger 인라인 블록(파일 이름 · TOML span 에서 계산한 줄 번호)과 "다른 파일 고르기" 가 뜨고 back bar 액션은 숨는다. 줄 번호를 못 얻으면 줄 구절을 빼지 않고 "the file isn't TOML." 로 **바꾼다** — 가운데 문장은 언제나 이유를 말하고 앞뒤 문장은 두 형태에서 같다.
-  - **버린 plugin override**(`DroppedUninstalledPlugin`) — 경고가 아니라 muted 정보 줄 하나(개수 · plugin id 목록).
-  - **번들 경고** — 경고 톤 알림 블록 **하나**에 한 줄씩 쌓고 헤더에 개수를 단다.
-    개수가 **하나면 단수형**이다 — 헤더(`ie_notices_count_one`)도, 모르는 액션 줄(`ie_notice_unknown_actions_one`)도.
-    단수형은 en 의 단수 변형이고, ko·ja·zh-Hans 는 기준 키 하나로 쓴다([i18n 가이드](../../dev-guide/i18n.md)의 단수 규칙).
-    순서는 원문 순서가 아니라 고정이다: 새 스키마(`NewerVersion`) → 모르는 액션(`UnknownKeybindingField`, 몇 개든 한 줄에 이름 목록) → OS 예약 조합.
-    OS 예약 조합 줄은 코덱 경고가 아니라 가져온 본체 바인딩과 plugin Custom 키를 [OS 가 가로채는 조합](../../design/policies/key-mapping.md#os-가-가로채는-조합) 목록과 대조해 만든다(`bundle_notices::os_reserved_notice`). 몇 개든 한 줄이고("Windows may use Win+L, Win+Tab itself, so Tasty might not receive it."), 목록이 없는 macOS 에서는 나오지 않는다. 적용을 막지 않는다.
-    세 줄까지 보이고 나머지는 **Show {n} more** 뒤로 접힌다(`import_export/bundle_notices.rs`).
-    줄이 하나면 접을 것이 없어 그 링크를 표시하지 않는다.
-    정보 줄은 이 블록에 들어가지 않는다 — 정렬 키가 주제가 아니라 톤이다.
-    화면 문구가 정해지지 않은 경고(`UnknownTopLevelKey` · `KeybindingFieldShapeMismatch` · `KeybindingsUnreadable` · `UnreadablePluginOverride` · `PluginOverridesUnreadable` · `DroppedUnknownScriptBinding`)는 로그(`tracing::warn!`)로만 남는다.
-    "빈 그룹" 줄은 디자인 문구가 있지만 그것을 내는 경고가 코덱에 없다.
-- **diff 표** — 선두 **선택 열** + Action / Current / Imported. 행은 다섯 그룹이고 그룹마다 **헤더 행**(그룹 전체 선택 · 접기 chevron · 그룹명 · `N changed · M total`)이 붙는다.
-  - **General** — 일반 콤보 필드 하나가 한 행(콤보 목록 전체). 드래그 반전 modifier 도 이 그룹의 한 행이다.
-  - **Quick switch** — 축(tab · workspace · category) 하나가 한 행. modifier · 슬롯 전부 · 다음/이전을 함께 옮긴다 — 슬롯은 raw 키라 modifier 와 떨어지면 뜻이 바뀐다.
-  - **Sub events** — 슬롯 하나가 한 행. 조합 · 동작 · 보낼 키를 함께 옮긴다.
-  - **Scripts** — 현재와 번들의 **합집합**. 번들에 없는 현재 바인딩은 적용하면 사라지는 행으로 보인다.
-  - **Plugin overrides** — **번들에 있는 명령만**. 이 환경에만 있는 override 는 표에 오르지 않고 바뀌지도 않는다.
-  - 기본은 변경된 행만 보인다(back bar 의 **Show all {n}** / **Changed only** 토글). 선택은 해제한 행을 기억하는 방식이라 처음에는 모든 행이 선택돼 있다 — 변경 없는 행은 적용해도 값이 같다.
-- **Apply** — 고른 행만 settings draft 와 `plugin_shortcuts_draft` 에 쓴다(`apply_rows`). 적용되면 toast 로 알린다. 디스크 커밋은 footer **Save** 가 한다(Preset 과 같은 2 단계).
-- **Cancel** — 설정 draft 와 함께 `plugin_shortcuts_draft` 도 버린다. plugin draft 는 **Save 로 닫혔을 때만** 적용된다 — 창 닫기·`toggle_settings` 로 닫혀도 버린다. Plugins 서브탭 편집도 같은 규칙이다.
+Settings › Keybindings › **Import / Export**에는 그 화면으로 가는 두 행만 있다. L2 목록의 맨 끝이고 위에 구분선이 붙는다(필터 검색 중에는 숨긴다).
+
+- **Export shortcuts…** — General › Import / Export의 내보내기 화면을 **Keyboard shortcuts**만 고른 상태로 연다. 앞서 다른 섹션을 골라 두었어도 단축키만 남는다.
+- **Open** — General › Import / Export의 첫 화면을 연다.
+- 내보내거나 가져오는 중이면 하던 일의 화면을 그대로 보인다.
+
+두 버튼은 저장하지 않은 편집을 건드리지 않는다. 편집이 남아 있으면 파일을 고르기 전에 그 페이지가 묻는다. 이전 버전이 내보낸 단축키 파일은 가져올 수 없다.
+
+화면은 공용 `tasty_ui_widgets::share_shortcuts_entry`가 그리고 `SettingsUiState::draw_share_entry`(`src/view/settings/ui/settings_share.rs`)가 페이지를 옮긴다.
+
+### 초안의 저장
+
+Plugins 서브탭의 편집은 `plugin_shortcuts_draft`에 쌓인다. 창을 Save로 닫거나, 가져오기·내보내기 전의 질문에 저장으로 답했을 때 적용하고 저장한다. Cancel·창 닫기·`toggle_settings`로 닫으면 버린다.
 
 결정의 근거·대안·재검토 조건은 [키 매핑 설계 (운영 상세)](../../design/policies/key-mapping.md).
 
@@ -491,7 +430,7 @@ Settings › Keybindings › **Import / Export** 는 위 [이식 번들](#이식
 
 플러그인 명령의 단축키 override 를 편집한다. 화면은 공용 view `tasty_ui_widgets::kb_plugins_subtab` 이 그리고,
 본체 wrapper `draw_plugins_subtab`(`src/view/settings/ui/keybindings_tab/plugins.rs`)은 초안과 저장된 override 를
-표시값으로 풀어 넘긴 뒤 바뀐 것만 `plugin_shortcuts_draft` 에 쓴다. 디스크 반영은 위 **Cancel** 규칙과 같다.
+표시값으로 풀어 넘긴 뒤 바뀐 것만 `plugin_shortcuts_draft` 에 쓴다. 디스크 반영은 위 [초안의 저장](#초안의-저장)을 따른다.
 
 - **플러그인 선택** — 이름순 Select. 단축키를 등록한 플러그인이 없으면 "No plugins have registered shortcuts." 한 줄만 보인다.
 - **명령 한 줄** — 제목(제목 열 안에서 줄바꿈) · 방식 Select(Inherit / Custom / None) · slot · **Reset**.
@@ -537,7 +476,7 @@ General → Workspace → Pane → Tab → Surface → Clipboard → Zoom → Ex
 - **Scripts / Preset / Plugins**: 스크립트 바인딩 · 프리셋 적용 · 플러그인 기여 단축키.
 - **Sub events**: 연결된 디스플레이 윈도우에서 실행할 동작. [Sub events 서브탭](#sub-events-서브탭).
 - **Alt key**는 macOS에서만 보인다. 구분선은 macOS에서 Alt key 위에, 다른 OS에서는 Import / Export 위에 하나만 둔다.
-- **Import / Export**는 항상 맨 끝에 있으며 단축키 구성을 파일로 옮긴다. [가져오기 / 내보내기](#가져오기--내보내기).
+- **Import / Export**는 항상 맨 끝에 있으며 설정 파일의 화면으로 간다. [가져오기 / 내보내기](#가져오기--내보내기).
 
 각 서브탭 *내부* 항목 순서: **① 생성/분할 → ② 탐색(next/prev/focus) → ③ 수정(rename/convert) → ④ 닫기 → ⑤ 수식키(modifier, separator 로 구분)**.
 
@@ -546,10 +485,6 @@ General → Workspace → Pane → Tab → Surface → Clipboard → Zoom → Ex
 Markdown 열기와 직접 전환은 호스트 단축키 목록에 없다. 기존 사용자 지정 키는 자동으로 이전하지 않는다. 플러그인이 명령을 제공하면 플러그인 단축키에서 지정한다. 현재 화면을 바꾸려면 `convert_surface`에서 Markdown을 고른다.
 
 > explorer 는 host builtin kind 라 `open_explorer`(Tab)·`convert_to_explorer`(Surface) 호스트 키바인딩이 있다. 현재 Surface 의 convert 계열은 `convert_surface`·`convert_to_explorer` 다.
-
-가져오기는 고른 행을 그대로 적용하며 충돌을 검사하지 않는다.
-일부 행만 선택하면 현재 draft에 남은 바인딩과 같은 조합이 생길 수 있다.
-번들과 완전히 같은 plugin override 집합으로 맞추려면 로컬에만 있는 항목은 Plugins 서브탭에서 따로 제거한다.
 
 ## 인터페이스
 

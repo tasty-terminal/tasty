@@ -125,3 +125,27 @@ fn missing_registry_files_use_defaults_without_false_load_warnings() {
     assert!(!home.path().join_local("hook-handlers.toml").exists());
     assert!(!home.path().join_local("file-handlers.toml").exists());
 }
+
+/// A failed write names the file in its text. The cause alone carries no path.
+#[cfg(unix)]
+#[test]
+fn a_failed_write_keeps_the_path_out_of_its_cause() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join_local("rules.toml");
+    let (_, document) = super::Document::load_with(path.clone(), |_| Ok(()));
+    let write = || document.write(b"a = 1").unwrap_err();
+    std::fs::create_dir(&path).unwrap();
+    let error = write();
+    let cause = std::io::Error::from_raw_os_error(libc::EISDIR).to_string();
+    assert_eq!(error.cause(), cause);
+    assert_eq!(error.to_string(), format!("{}: {cause}", path.display()));
+    std::fs::remove_dir(&path).unwrap();
+    let gone = root.path().join_local("gone");
+    std::os::unix::fs::symlink(&gone, &path).unwrap();
+    let error = write();
+    let cause = "the file is a link to a file that does not exist";
+    assert_eq!(error.cause(), cause);
+    let (path, gone) = (path.display(), gone.display());
+    let text = format!("{path}: {path} is a link to {gone}, which does not exist");
+    assert_eq!(error.to_string(), text);
+}

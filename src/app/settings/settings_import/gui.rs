@@ -35,9 +35,10 @@ impl App {
         self.journal.patch_pending_settings(|pending, _| {
             *pending = merge_settings_edit(&adopted.base, pending, next).settings;
         });
-        let reset = self.apply_imported_settings(adopted.settings.clone());
+        // 새 가져오기가 끝났으므로 앞선 가져오기의 결과를 모르는 상태도 끝났다.
+        self.state.share_notices.sure();
+        let reset = self.apply_written_settings(adopted.settings.clone(), &IntentOrigin::System);
         let shortcuts = self.snapshot_plugin_shortcuts();
-        let bundle = self.plugin_bundle_context();
         for view in self.view.views.values_mut() {
             if let Some(window) = view
                 .as_any_mut()
@@ -45,7 +46,6 @@ impl App {
             {
                 window.rebase(&adopted.settings);
                 window.set_plugin_shortcuts(shortcuts.clone());
-                window.set_plugin_bundle_context(bundle.clone());
             }
         }
         match reset {
@@ -118,19 +118,23 @@ impl App {
         adopted.finish();
     }
 
-    /// 카테고리를 끄는 값은 구조를 초기화한 뒤에만 적용할 수 있다. 나머지 값을 먼저 적용하고 그 값만 일반 설정
+    /// 이미 파일에 쓴 설정을 적용한다. 카테고리를 끄는 값은 구조를 초기화한 뒤에만 적용할 수 있다. 나머지 값을 먼저 적용하고 그 값만 일반 설정
     /// 변경과 같은 길로 보낸다. 더 새 변경에 밀려도 가져온 다른 값은 남는다. 그 값의 결과를 기다려야 하면 돌려준다.
-    fn apply_imported_settings(&mut self, settings: Settings) -> Option<SettingsWait> {
+    pub(crate) fn apply_written_settings(
+        &mut self,
+        settings: Settings,
+        origin: &IntentOrigin,
+    ) -> Option<SettingsWait> {
         let categories_on = self
             .current_settings()
             .is_some_and(|current| current.general.workspace_categories_enabled);
         if !categories_on || settings.general.workspace_categories_enabled {
-            self.apply_settings_in_memory(&settings, &IntentOrigin::System);
+            self.apply_settings_in_memory(&settings, origin);
             return None;
         }
         let mut first = settings.clone();
         first.general.workspace_categories_enabled = true;
-        self.apply_settings_in_memory(&first, &IntentOrigin::System);
+        self.apply_settings_in_memory(&first, origin);
         let (done, wait) = settings_change::pair(self.services.reply_wake());
         self.cascade_settings_updated(settings, &IntentOrigin::System, Some(done));
         Some(wait)

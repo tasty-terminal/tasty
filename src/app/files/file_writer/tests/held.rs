@@ -61,7 +61,14 @@ fn a_change_over_the_queue_limits_is_refused_while_saves_are_held() {
         let refused = saves.reap();
         assert_eq!(refused.len(), 1);
         assert_eq!(refused[0].reply.settings.remote_transfer.max_mb, 3);
-        assert!(refused[0].saved.as_ref().unwrap_err().starts_with("busy"));
+        assert!(
+            refused[0]
+                .saved
+                .as_ref()
+                .unwrap_err()
+                .cause()
+                .starts_with("busy")
+        );
         assert_eq!(saves.pending(), 2);
         saves.release();
         assert_eq!(*log.0.lock().unwrap(), [1, 2]);

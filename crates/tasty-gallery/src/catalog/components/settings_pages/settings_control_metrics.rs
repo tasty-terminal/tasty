@@ -9,7 +9,6 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{SettingsRow, settings_label_column, vspace};
 
-use super::super::settings_pages::kb_import_export::{l2_row, l2_separator};
 use super::super::settings_pages::settings::{L1Layout, l1_band};
 use super::super::settings_pages::settings_keybinding_rows::{drag_flip, drag_flip_row, row};
 use super::super::settings_pages::settings_task_pipeline::separator_line;
@@ -217,6 +216,9 @@ pub(crate) const CROP_FIELDS: [&str; 7] = [
     "toggle_right_sidebar",
 ];
 
+/// Keybindings L2의 마지막 항목까지 보이는 높이.
+const WHOLE_L2_H: LogicalPx = LogicalPx(480.0);
+
 /// Keybindings L2 항목(Windows·Linux). 정본처럼 Import / Export 위에만 구분선이 선다.
 const KB_L2: [&str; 12] = [
     "settings.keybindings.subtab.general",
@@ -252,12 +254,9 @@ pub(crate) struct GeneralCrop {
 /// (`settings-l1-height`, `settings-sidebar-width`, 콘텐츠 여백 `space-lg`, 최대 폭 `settings-content-max-width`)이고
 /// 행 라벨 열은 이 화면의 모든 행으로 잰다.
 pub(crate) fn keybindings_general_crop(ui: &mut egui::Ui, th: &Theme, crop_w: f32) -> GeneralCrop {
-    let l2: Vec<(&str, bool)> = KB_L2
-        .iter()
-        .map(|key| (t(key), *key == "settings.keybindings.subtab.import_export"))
-        .collect();
+    let l2 = keybindings_l2();
     let mut col = LogicalPx(0.0);
-    let (crop, l2, content) = window_crop(ui, th, crop_w, CROP_H, 3, &l2, 0, |rows_ui| {
+    let (crop, l2, content) = window_crop(ui, th, crop_w, CROP_H, 3, &l2, 0, false, |rows_ui| {
         rows_ui.spacing_mut().item_spacing.y = th.kb_row_gap().value();
         col = general_rows(rows_ui, th, &general_row_data(&CROP_FIELDS), false);
     });
@@ -267,6 +266,24 @@ pub(crate) fn keybindings_general_crop(ui: &mut egui::Ui, th: &Theme, crop_w: f3
         content,
         col,
     }
+}
+
+fn keybindings_l2() -> Vec<(&'static str, bool)> {
+    KB_L2
+        .iter()
+        .map(|key| (t(key), *key == "settings.keybindings.subtab.import_export"))
+        .collect()
+}
+
+/// 설정 창을 Keybindings의 마지막 항목 Import / Export로 연 칸. 콘텐츠는 여백까지 `body`가 그린다.
+pub(crate) fn keybindings_share_window(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    crop_w: f32,
+    body: impl FnOnce(&mut egui::Ui),
+) {
+    let (l2, last) = (keybindings_l2(), KB_L2.len() - 1);
+    window_crop(ui, th, crop_w, WHOLE_L2_H, 3, &l2, last, true, body);
 }
 
 /// 정본 `WindowCrop`의 Bars 높이(primitive `size-480`).
@@ -310,11 +327,11 @@ pub(crate) fn appearance_crop_to(
         .iter()
         .position(|key| *key == selected)
         .unwrap_or(0);
-    window_crop(ui, th, crop_w, crop_h, 2, &l2, at, body).2
+    window_crop(ui, th, crop_w, crop_h, 2, &l2, at, false, body).2
 }
 
 /// 설정 창(Windows 틀, 그림자 없음)을 L1 `l1_active`·L2 `l2_selected`로 열어 위에서 `crop_h` 높이로 자른 칸. 칸 폭
-/// (`crop_w`)이 창 폭보다 좁으면 오른쪽이 잘린다. L2 항목은 (라벨, 그 위에 구분선)이다. 돌려주는 값은 (칸, L2, 콘텐츠
+/// (`crop_w`)이 창 폭보다 좁으면 오른쪽이 잘린다. L2 항목은 (라벨, 그 위에 구분선)이다. `full_bleed`면 콘텐츠에 여백과 최대 폭을 두지 않는다. 돌려주는 값은 (칸, L2, 콘텐츠
 /// 열)이다.
 #[allow(clippy::too_many_arguments)] // 이유: 자를 높이와 두 단 탭의 선택을 한 번에 받아야 두 표본이 같은 틀을 쓴다
 fn window_crop(
@@ -325,6 +342,7 @@ fn window_crop(
     l1_active: usize,
     l2_items: &[(&str, bool)],
     l2_selected: usize,
+    full_bleed: bool,
     body: impl FnOnce(&mut egui::Ui),
 ) -> (egui::Rect, egui::Rect, egui::Rect) {
     let bw = th.border_width.value();
@@ -384,15 +402,12 @@ fn window_crop(
         egui::vec2(th.settings_sidebar_width().value(), mid.height()),
     );
     l2_column(&mut inner, th, l2, clip, l2_items, l2_selected);
-    let content = egui::Rect::from_min_max(egui::pos2(l2.right(), mid.top()), mid.max)
-        .shrink(th.spacing_lg.value());
-    let content = egui::Rect::from_min_size(
-        content.min,
-        egui::vec2(
-            content.width().min(th.settings_content_max_width().value()),
-            content.height(),
-        ),
-    );
+    let mut content = egui::Rect::from_min_max(egui::pos2(l2.right(), mid.top()), mid.max);
+    if !full_bleed {
+        content = content.shrink(th.spacing_lg.value());
+        let width = content.width().min(th.settings_content_max_width().value());
+        content = egui::Rect::from_min_size(content.min, egui::vec2(width, content.height()));
+    }
     let mut rows_ui = inner.new_child(
         egui::UiBuilder::new()
             .max_rect(content)
@@ -407,6 +422,50 @@ fn window_crop(
         egui::StrokeKind::Inside,
     );
     (crop, l2, content)
+}
+
+/// L2 separator — jsx `height: border-width · background: separator · margin: space-sm space-sm`.
+fn l2_separator(ui: &mut egui::Ui, theme: &Theme) {
+    let m = theme.spacing_sm.value();
+    let w = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(w, theme.border_width.value() + m * 2.0),
+        egui::Sense::hover(),
+    );
+    ui.painter().hline(
+        (rect.left() + m)..=(rect.right() - m),
+        rect.center().y,
+        egui::Stroke::new(
+            theme.border_width.value(),
+            theme.separator.to_egui_premultiplied(),
+        ),
+    );
+}
+
+/// L2 한 행 — 본체 `sidebar_row` 와 같은 치수(padding space-xs/space-sm, radius-sm).
+fn l2_row(ui: &mut egui::Ui, theme: &Theme, label: &str, active: bool) {
+    let h = theme.font_size_body.value() + theme.spacing_xs.value() * 2.0;
+    let (rect, _) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), h), egui::Sense::hover());
+    if active {
+        ui.painter().rect_filled(
+            rect,
+            theme.corner_radius_sm.value(),
+            theme.surface_active().to_egui(),
+        );
+    }
+    let fg = if active {
+        theme.text_on_active()
+    } else {
+        theme.text_muted()
+    };
+    ui.painter().text(
+        egui::pos2(rect.left() + theme.spacing_sm.value(), rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        label,
+        egui::FontId::proportional(theme.font_size_body.value()),
+        fg.to_egui(),
+    );
 }
 
 fn l2_column(

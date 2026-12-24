@@ -1180,6 +1180,7 @@ fn mk_file_picker_data() -> FilePickerData {
         current_dir: "/tmp".to_string(),
         load: FpLoadState::Loaded,
         local_query: None,
+        folds_case: false,
         entries: vec![],
         selected: vec![],
         row_focus: Default::default(),

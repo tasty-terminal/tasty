@@ -37,6 +37,7 @@
 - `agent.budget_list`가 새 agent 세션 하나의 종류별 사용량 값을 [`sessions`](docs/dev-guide/agent-runner.md#장비-예산)로 싣는다.
 - [이름 붙인 한도](docs/features/agent-collaboration/index.md#장비-예산과-이름-붙인-한도)를 추가했다. `tasty agent budget-set --limit <이름>=<양>`(설정 `[agent.budget_limits]`)으로 머신마다 한도를 정하고, 작업이 `metadata.resources.limits`에 쓰는 양을 적으면 쓰는 양의 합이 한도를 넘지 않게 실행한다. 작업의 `metadata.on_unavailable`은 풀 요소나 예산·한도를 바로 받지 못할 때 기다릴지 실패할지를 정한다. 작업은 풀 요소·한도·예산을 모두 받을 수 있을 때 한꺼번에 차지하고, 기다리는 동안에는 새로 받은 요소나 예약을 쥐지 않는다.
 - 설정을 [문서 파일로 내보내고 다른 기기에서 가져올 수 있다](docs/reference/api.md). 명령은 `tasty settings export`·`import`·`import-recovery`이고, 가져오기가 중간에 끊기면 다음에 시작할 때 이전 설정으로 되돌린다.
+- 설정 창의 General › Import / Export에서 [설정 파일](docs/features/settings/index.md#가져오기--내보내기)을 내보내고 가져온다. 넣을 섹션을 고르고, 가져오기 전에 섹션마다 무엇이 바뀌는지 본다.
 - 데스크톱 앱을 시작할 때 [기본 제공 플러그인의 업데이트와 새 플러그인](docs/features/plugin-system/index.md#시작할-때-번들-업데이트)을 함께 확인하고 설치를 미룰 수 있다.
 - Workflow가 여는 [새 agent 세션](docs/dev-guide/agent-runner.md#새-세션-옵션)에 provider 옵션을 지정하거나 앞 단계의 결과로 선택할 수 있다.
 - 원격 워크스페이스의 workflow 그래프도 [예산을 기다리는 작업](docs/surfaces/workflow-graph/screens/graph.md#예산을-기다리는-task)과 그 이유를 보인다. 원격 쪽 Tasty도 이 버전 이상이어야 한다.
@@ -208,6 +209,7 @@
 - 화면 출력이 멈춘 동안 활성 워크스페이스가 닫히면, 사용 한도로 거절한 요청의 감사 기록에 다른 워크스페이스 ID가 남던 문제를 고쳤다.
 - 설정의 Appearance에서 [고친 테마 색](docs/features/themes/index.md#적용-흐름)이 앱을 다시 켜면 화면과 설정 파일에서 사라지고, 새 창을 열면 모든 창에서 테마 기본색으로 돌아가던 문제를 고쳤다. 테마를 바꾸면 지금처럼 비운다.
 - 설정 저장에 실패했거나 실행 중에 설정 파일을 밖에서 고친 상태에서 종료 확인 창을 열면, 모든 창의 [테마 색](docs/features/themes/index.md#적용-흐름)과 UI 배율이 설정 파일의 값으로 바뀌던 문제를 고쳤다.
+- 적용했지만 저장하지 못한 설정의 [토스트](docs/features/settings/index.md)가 다시 시작하면 사라진다고 말하던 문제를 고쳤다. 이제 종료할 때 저장을 다시 시도한다고 말한다.
 - 설정 창에서 쓰고 있는 [Tasty Hub 테마](docs/features/themes/index.md#tasty-hub에서-받기)를 업데이트하고 저장하기 전에 새 창을 열면, 모든 창이 새 기본색이나 플러그인 화면의 새 색으로 바뀌고 취소해도 돌아오지 않던 문제를 고쳤다.
 - 쓰고 있는 테마의 업데이트에서 플러그인 화면의 색만 달라졌을 때, 저장해도 [`theme.changed`](docs/reference/event-catalog.md) 이벤트가 나가지 않아 열려 있는 문서가 이전 색으로 남던 문제를 고쳤다.
 - 설정 창을 연 동안 쓰고 있는 테마의 파일이 없어진 채 에이전트가 새 창을 열면, [저장](docs/features/settings/index.md#draft--save-모델)할 때 설정 창에서 고친 색이 대체된 테마에 섞일 수 있던 문제를 고쳤다.
@@ -238,6 +240,7 @@
 
 ### Removed
 
+- (BREAK) 단축키만 담던 파일(`tasty-keybindings-*.toml`)의 내보내기와 가져오기를 지웠다. 전에 내보낸 단축키 파일은 읽지 않는다. 단축키는 [설정 파일](docs/features/keybindings/index.md#가져오기--내보내기)로 옮긴다. 옛 파일로 옮기려던 컴퓨터에서는 이 버전으로 설정 파일을 다시 내보낸다. 새 파일에는 스크립트 단축키가 들어가지 않고, 행을 골라 적용하는 표도 없다.
 - (BREAK) semaphore와 lease를 자원 풀과 이름 붙인 한도로 대체했다. semaphore·lease 명령을 부르거나 task에 `metadata.semaphore`·`metadata.lease`를 적던 workflow와 스크립트가 영향을 받는다. 자원 하나를 골라 쓰는 일에는 [자원 풀](docs/features/agent-collaboration/index.md#자원-풀)의 `pool_element` 입력을, 동시 실행 수를 세는 일에는 [이름 붙인 한도](docs/features/agent-collaboration/index.md#장비-예산과-이름-붙인-한도)(`metadata.resources.limits`)를 쓴다. CLI `tasty agent semaphore-create`·`semaphore-acquire`·`semaphore-release`·`semaphore-set-permits`·`semaphore-list`·`semaphore-delete`·`lease-acquire`·`lease-release`·`lease-list`와 `task-create --concurrency-limit`, 같은 이름의 IPC `agent.semaphore_*`·`agent.lease_*`가 없어졌다. task의 `metadata.semaphore`·`metadata.lease`·`metadata.holder`는 만들거나 제출할 때 이유와 함께 거절한다. 명령의 `${lease.resource}` 치환, 점유의 TTL과 `task-get`의 `holding_warnings`도 없어졌다. 저장소에 남은 semaphore·lease 기록은 읽지 않는다.
 - (BREAK) 다른 머신에 맡기는 task의 동시 실행 제한을 맡기는 머신에서 판정하지 않는다. `take`로 받는 풀 요소와 이름 붙인 한도는 맡은 머신의 것을 쓴다. 그 풀이나 한도를 정의하지 않은 머신은 후보에서 빠지고, 정의한 후보가 하나도 없으면 작업이 바로 실패한다.
 - (BREAK) Agent 세션 권한 토큰 `ui.tool_item`을 지웠다. 아무 IPC도 열지 않던 토큰이라 세션이 할 수 있는 일은 달라지지 않는다. `session.issue`나 `plugin.grant_agent_permission`에 이 토큰을 넘기면 알 수 없는 토큰으로 거절하므로 목록에서 뺀다.

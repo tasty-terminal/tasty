@@ -110,7 +110,7 @@ impl Request {
                 sender.send(wait.recv().map_err(io::Error::other)).is_ok()
             }
             Self::Directory(DirectoryRequest { path, reply }) => reply
-                .send(crate::core::fs_list::read_dir_entries(&path).map_err(|e| missing(&path, e)))
+                .send(crate::core::fs_list::read_folder(&path).map_err(|e| missing(&path, e)))
                 .is_ok(),
             Self::StampedDirectory(path, sender) => sender
                 .send(dir_stamp::read_stamped(&path, |dir| {
@@ -498,8 +498,8 @@ mod tests {
         owner.run_requests(requests);
         query = DirectoryRead::new(b);
         let result = owner.finish(|requests| query.poll(requests)).unwrap();
-        assert_eq!(result.len(), 1);
-        assert_eq!(result[0].name, "new");
+        assert_eq!(result.entries.len(), 1);
+        assert_eq!(result.entries[0].name, "new");
         while owner.poll_shutdown() != 0 {
             std::thread::yield_now();
         }

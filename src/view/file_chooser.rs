@@ -69,6 +69,22 @@ impl FileChooserOutcome {
     }
 }
 
+/// 저장할 자리.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct SaveTarget {
+    pub(crate) path: PathBuf,
+    /// 이미 있는 파일을 바꾼다는 경고를 본 사용자가 그대로 확정했다. 거짓이면 그 자리에 파일이 있는지 모른다.
+    pub(crate) overwrite: bool,
+}
+
+/// 닫힌 선택.
+struct Closed {
+    consumer: &'static str,
+    outcome: FileChooserOutcome,
+    /// [`SaveTarget::overwrite`].
+    overwrite: bool,
+}
+
 /// 열려 있는 선택 화면 하나의 상태.
 struct ChooserSession {
     consumer: &'static str,
@@ -83,8 +99,14 @@ struct ChooserSession {
     row_focus: crate::state::FpRowFocus,
     /// 확장자 필터(점 없이). 비면 필터 없음. 디렉토리는 거르지 않는다.
     filters: Vec<String>,
+    /// 폴더의 디스크는 대소문자만 다른 이름을 같은 파일로 본다.
+    folds_case: bool,
     /// 저장 모드의 파일명 입력.
     save_name: String,
+    /// 쓰려다 이미 있는 것으로 드러난 파일의 폴더와 이름. 목록과 관계없이 덮어쓰기 상태다.
+    exists: Option<(PathBuf, String)>,
+    /// 저장을 눌렀고, 확정하기 전에 폴더를 다시 읽어 그 이름이 비었는지 확인한다.
+    confirming: bool,
     /// 호출처가 정한 타이틀. 없으면 모드 기본 문구.
     title: Option<&'static str>,
 }
@@ -102,7 +124,7 @@ pub(crate) struct ChooserDraw {
 pub(crate) struct LocalFileChooser {
     session: Option<ChooserSession>,
     /// 닫힌 선택의 결과. 호출처가 가져갈 때까지 남는다.
-    outcome: Option<(&'static str, FileChooserOutcome)>,
+    outcome: Option<Closed>,
 }
 
 impl LocalFileChooser {
@@ -122,7 +144,10 @@ impl LocalFileChooser {
         };
         if let Some(result) = session.query.as_mut().and_then(|query| query.poll(reader)) {
             session.query = None;
-            session.accept_read(result);
+            let confirmed = session.accept_read(result);
+            if let Some(outcome) = confirmed {
+                self.finish(outcome, false);
+            }
             return true;
         }
         false
@@ -161,12 +186,22 @@ impl LocalFileChooser {
             selected: Vec::new(),
             row_focus: Default::default(),
             filters,
+            folds_case: false,
             save_name,
+            exists: None,
+            confirming: false,
             title: None,
         };
         session.reload();
         self.session = Some(session);
         self.outcome = None;
+    }
+
+    /// 연 저장 선택을 덮어쓰기 상태로 시작한다. 그 폴더에 그 이름의 파일이 이미 있다.
+    pub(crate) fn warn_existing(&mut self) {
+        if let Some(s) = self.session.as_mut() {
+            s.exists = Some((s.current_dir.clone(), s.save_name.clone()));
+        }
     }
 
     /// 열려 있는 선택의 타이틀을 호출처 문구로 바꾼다(popup 타이틀과 view 헤더 공용).
@@ -184,29 +219,50 @@ impl LocalFileChooser {
         }
     }
 
+    /// 시험용: 열린 선택의 폴더를 이 스레드에서 읽는다.
+    #[cfg(test)]
+    pub(crate) fn read_now_for_test(&mut self) {
+        if let Some(s) = self.session.as_mut() {
+            s.query = None;
+            if let Some(outcome) = s.accept_read(crate::core::fs_list::read_folder(&s.current_dir))
+            {
+                self.finish(outcome, false);
+            }
+        }
+    }
+
     /// 시험용: 열린 선택의 디렉토리 읽기를 빈 목록으로 끝낸다(확정할 수 있는 상태).
     #[cfg(test)]
     pub(crate) fn read_empty_for_test(&mut self) {
         if let Some(s) = self.session.as_mut() {
             s.query = None;
-            s.accept_read(Ok(Vec::new()));
+            if let Some(outcome) = s.accept_read(Ok(Default::default())) {
+                self.finish(outcome, false);
+            }
         }
     }
 
     /// popup 이 view 밖의 경로(타이틀바 ✕)로 닫혔을 때 — 미확정이면 취소로 남긴다.
     pub(crate) fn cancel(&mut self) {
-        if let Some(s) = self.session.take() {
-            self.outcome = Some((s.consumer, FileChooserOutcome::Cancelled));
-        }
+        self.finish(FileChooserOutcome::Cancelled, false);
     }
 
     /// `consumer` 가 연 선택의 결과를 1 회 가져간다.
     pub(crate) fn take_outcome(&mut self, consumer: &'static str) -> Option<FileChooserOutcome> {
-        if self.outcome.as_ref().is_some_and(|(c, _)| *c == consumer) {
-            self.outcome.take().map(|(_, o)| o)
-        } else {
-            None
-        }
+        self.take_closed(consumer).map(|closed| closed.outcome)
+    }
+
+    /// `consumer`가 연 저장 선택의 결과를 한 번 가져간다. 취소면 `None`이다.
+    pub(crate) fn take_save_target(&mut self, consumer: &'static str) -> Option<SaveTarget> {
+        let closed = self.take_closed(consumer)?;
+        Some(SaveTarget {
+            path: closed.outcome.into_first_path()?,
+            overwrite: closed.overwrite,
+        })
+    }
+
+    fn take_closed(&mut self, consumer: &'static str) -> Option<Closed> {
+        self.outcome.take_if(|closed| closed.consumer == consumer)
     }
 
     /// popup 콘텐츠. 닫혀야 하면 `done`이 참이다. `child_menu`는 그린 숨은 경로 메뉴의 egui popup id이고,
@@ -224,12 +280,18 @@ impl LocalFileChooser {
                 child_menu: None,
             };
         };
+        // 이 패스가 경고를 보인 자리. 같은 패스에서 폴더나 이름이 바뀌면 그 경고는 새 자리의 것이 아니다.
+        let warned = s
+            .overwrites()
+            .then(|| (s.current_dir.clone(), s.save_name.clone()));
         let (actions, child_menu) = draw_view(ui, th, s, keys);
         // 조작은 순서대로 적용하고 결과가 나면 뒤 조작은 버린다.
         let outcome = actions.into_iter().find_map(|a| s.apply(a));
         let done = match outcome {
             Some(o) => {
-                self.finish(o);
+                let overwrite =
+                    warned.is_some_and(|(dir, name)| dir == s.current_dir && name == s.save_name);
+                self.finish(o, overwrite);
                 true
             }
             None => false,
@@ -237,9 +299,13 @@ impl LocalFileChooser {
         ChooserDraw { done, child_menu }
     }
 
-    fn finish(&mut self, outcome: FileChooserOutcome) {
+    fn finish(&mut self, outcome: FileChooserOutcome, overwrite: bool) {
         if let Some(s) = self.session.take() {
-            self.outcome = Some((s.consumer, outcome));
+            self.outcome = Some(Closed {
+                consumer: s.consumer,
+                outcome,
+                overwrite,
+            });
         }
     }
 }
@@ -276,12 +342,21 @@ impl ChooserSession {
             self.current_dir.clone(),
         ));
         self.entries.clear();
+        self.confirming = false;
         self.load = FpViewState::Loading;
     }
 
-    fn accept_read(&mut self, result: std::io::Result<Vec<DirEntryInfo>>) {
+    /// 읽은 목록으로 바꾼다. 저장을 확정하려고 읽은 것이고 그 이름의 파일이 없으면 확정한다. 그사이 생겼으면
+    /// 덮어쓰기 상태로 남는다.
+    fn accept_read(
+        &mut self,
+        result: std::io::Result<crate::core::fs_list::FolderListing>,
+    ) -> Option<FileChooserOutcome> {
+        let confirming = std::mem::take(&mut self.confirming);
         match result {
-            Ok(mut entries) => {
+            Ok(listing) => {
+                let mut entries = listing.entries;
+                self.folds_case = listing.folds_case;
                 crate::core::fs_list::sort_entries(
                     &mut entries,
                     tasty_model::SortColumn::Name,
@@ -304,6 +379,9 @@ impl ChooserSession {
                 self.load = FpViewState::ErrorPerm(msg);
             }
         }
+        (confirming && !self.overwrites())
+            .then(|| self.confirm_save())
+            .flatten()
     }
 
     fn navigate(&mut self, target: PathBuf) {
@@ -348,14 +426,40 @@ impl ChooserSession {
         matches!(self.mode, FileChooserMode::Save { .. })
     }
 
-    /// 저장 모드: 입력한 이름이 지금 나열된 폴더에 파일로 이미 있다(덮어쓰기 상태).
-    /// 판정은 나열된 목록만 본다 — 나열되지 않은 경로를 stat 하지 않는다.
+    /// 저장 모드: 입력한 이름이 지금 폴더에 파일로 이미 있다(덮어쓰기 상태). 필터가 가린 파일도 친다.
+    /// 판정은 읽은 목록만 본다 — 나열되지 않은 경로를 stat 하지 않는다.
     fn overwrites(&self) -> bool {
-        self.is_save() && save::overwrites(&self.save_name, &self.entries, &self.filters)
+        let known = self
+            .exists
+            .as_ref()
+            .is_some_and(|(dir, name)| *dir == self.current_dir && name == self.save_name.trim());
+        self.is_save()
+            && (known || save::overwrites(&self.save_name, &self.entries, self.folds_case))
+    }
+
+    /// 저장 버튼. 덮어쓴다는 경고를 보고 누른 것이면 바로 확정한다. 아니면 그사이 생긴 파일이 없는지 다시 읽어 본다.
+    fn press_save(&mut self) -> Option<FileChooserOutcome> {
+        let confirmed = self.confirm_save()?;
+        if self.overwrites() {
+            return Some(confirmed);
+        }
+        if !self.confirming {
+            self.confirming = true;
+            let dir = self.current_dir.clone();
+            self.query = Some(crate::ports::directory::DirectoryRead::new(dir));
+        }
+        None
     }
 
     /// view 의 의도를 상태 변경으로 환원한다. 선택이 끝났으면 결과를 낸다.
     fn apply(&mut self, action: FilePickerAction) -> Option<FileChooserOutcome> {
+        // 확인하는 동안 이름이나 폴더를 바꾸면 그 확정은 없던 것이다.
+        if matches!(
+            action,
+            FilePickerAction::Select(_) | FilePickerAction::EditName(_)
+        ) {
+            self.confirming = false;
+        }
         match action {
             FilePickerAction::None => None,
             FilePickerAction::ClearSelection => {
@@ -450,7 +554,7 @@ impl ChooserSession {
                 matches!(self.load, FpViewState::Loaded | FpViewState::Empty)
                     .then(|| FileChooserOutcome::confirmed(self.folder_target()))
             }
-            FilePickerAction::Confirm if self.is_save() => self.confirm_save(),
+            FilePickerAction::Confirm if self.is_save() => self.press_save(),
             FilePickerAction::Confirm => {
                 // 열기 확정은 footer 버튼과 같이 목록이 Loaded 일 때만이다.
                 if !matches!(self.load, FpViewState::Loaded) {
@@ -642,20 +746,16 @@ mod tests {
     struct DiskReader;
     impl DirectoryReader for DiskReader {
         fn submit_directory(&mut self, request: DirectoryRequest) -> Result<(), DirectoryRequest> {
-            let result = crate::core::fs_list::read_dir_entries(&request.path);
+            let result = crate::core::fs_list::read_folder(&request.path);
             assert!(request.reply.send(result).is_ok());
             Ok(())
         }
     }
 
-    fn settle(session: &mut ChooserSession) {
-        if let Some(mut query) = session.query.take() {
-            session.accept_read(
-                query
-                    .poll(&mut DiskReader)
-                    .expect("synchronous test reader"),
-            );
-        }
+    fn settle(session: &mut ChooserSession) -> Option<FileChooserOutcome> {
+        let mut query = session.query.take()?;
+        let read = query.poll(&mut DiskReader);
+        session.accept_read(read.expect("synchronous test reader"))
     }
 
     fn session(chooser: &mut LocalFileChooser) -> &mut ChooserSession {
@@ -674,7 +774,7 @@ mod tests {
         let s = session(&mut ch);
         assert_eq!(s.apply(FilePickerAction::Select("a.lua".into())), None);
         let out = s.apply(FilePickerAction::Confirm).expect("confirmed");
-        ch.finish(out);
+        ch.finish(out, false);
 
         assert_eq!(ch.take_outcome("someone_else"), None);
         assert_eq!(
@@ -884,9 +984,10 @@ mod tests {
         );
         assert!(!s.overwrites());
 
-        // 확정은 이름 칸을 읽는다 — 앞서 고른 파일이 아니다.
+        // 확정은 이름 칸을 읽는다 — 앞서 고른 파일이 아니다. 폴더를 다시 읽은 뒤에 확정한다.
+        assert_eq!(s.apply(FilePickerAction::Confirm), None);
         assert_eq!(
-            s.apply(FilePickerAction::Confirm),
+            settle(s),
             Some(FileChooserOutcome::confirmed(dir.join_local("a2.lua")))
         );
     }
@@ -900,6 +1001,63 @@ mod tests {
         s.apply(FilePickerAction::Select("a.lua".into()));
         s.apply(FilePickerAction::EditName("a.lua".into()));
         assert_eq!(s.selected, vec!["a.lua".to_string()]);
+    }
+
+    /// 필터가 가린 파일도 덮어쓰기 상태다. 대소문자만 다른 이름은 그것을 같은 파일로 보는 디스크에서만 그렇다.
+    #[test]
+    fn hidden_files_and_other_letter_cases_are_overwrites() {
+        let (_owned, dir) = tempdir();
+        let mut ch = save_session(&dir);
+        let s = session(&mut ch);
+        s.filters = vec!["toml".into()];
+        s.save_name = "b.txt".into();
+        assert!(s.overwrites());
+        s.save_name = "B.TXT".into();
+        for folds in [false, true] {
+            s.folds_case = folds;
+            assert_eq!(s.overwrites(), folds);
+        }
+        let disk = std::fs::symlink_metadata(dir.join_local("B.TXT")).is_ok();
+        let listing = crate::core::fs_list::read_folder(&dir).expect("listing");
+        assert_eq!(listing.folds_case, disk);
+    }
+
+    /// 저장을 누른 뒤 폴더를 다시 읽어 그사이 생긴 파일이 있으면 창을 닫지 않고 덮어쓰기 상태가 된다. 경고를 보고
+    /// 누르면 바로 확정한다.
+    #[test]
+    fn a_file_that_appears_before_the_save_turns_it_into_an_overwrite() {
+        let (_owned, dir) = tempdir();
+        let mut ch = save_session(&dir);
+        session(&mut ch);
+        std::fs::write(dir.join_local("keys.toml"), "x").expect("write");
+        let s = ch.session.as_mut().expect("open session");
+        assert!(!s.overwrites());
+        assert_eq!(s.apply(FilePickerAction::Confirm), None);
+        assert_eq!(s.apply(FilePickerAction::Confirm), None);
+        assert_eq!(settle(s), None);
+        assert!(s.overwrites());
+        assert_eq!(
+            s.apply(FilePickerAction::Confirm),
+            Some(FileChooserOutcome::confirmed(dir.join_local("keys.toml")))
+        );
+        // 확인하는 동안 이름을 고치면 앞의 확정은 없던 것이다.
+        s.apply(FilePickerAction::EditName("new.toml".into()));
+        assert_eq!(s.apply(FilePickerAction::Confirm), None);
+        s.apply(FilePickerAction::EditName("newer.toml".into()));
+        assert_eq!(settle(s), None);
+        assert!(!s.overwrites());
+    }
+
+    /// 쓰려다 파일이 있는 것으로 드러난 자리는 목록을 읽기 전에도 덮어쓰기 상태로 연다.
+    #[test]
+    fn a_known_file_opens_as_an_overwrite() {
+        let (_owned, dir) = tempdir();
+        let mut ch = save_session(&dir);
+        ch.warn_existing();
+        let s = ch.session.as_mut().expect("open session");
+        assert!(s.overwrites());
+        s.apply(FilePickerAction::EditName("other.toml".into()));
+        assert!(!s.overwrites());
     }
 
     /// 직접 입력한 이름이 나열된 파일과 같아도 덮어쓰기 상태다(판정은 나열된 폴더 조회).

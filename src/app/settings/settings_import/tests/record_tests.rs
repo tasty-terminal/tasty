@@ -81,12 +81,14 @@ fn a_record_with_an_impossible_list_of_files_is_not_used() {
         ),
     ] {
         let home = TastyHomeGuard::new();
-        Journal::new(files).write(home.path()).expect("record");
+        Journal::new(files)
+            .write(home.path(), || Ok(()))
+            .expect("record");
         damaged(home.path(), what);
     }
     let home = TastyHomeGuard::new();
     let known = Journal::new(vec![theme(None), plugins(), config()]);
-    known.write(home.path()).expect("record");
+    known.write(home.path(), || Ok(())).expect("record");
     let recovery = recovery::recover(home.path());
     assert!(matches!(recovery, Some(Recovery::RolledBack(_))));
 }
@@ -148,13 +150,15 @@ fn files_that_share_a_lock_are_refused() {
     let (sender, result) = mpsc::channel();
     std::thread::spawn(move || {
         // 시험이 먼저 끝났으면 받는 쪽이 없다.
-        let _closed = sender.send(commit.execute().map(|_| ()));
+        let _closed = sender.send(commit.execute_with(&mut |_| Ok(())).map(|_| ()));
     });
     let error = result
         .recv_timeout(Duration::from_secs(5))
         .expect("the import does not wait for itself")
         .expect_err("refused");
-    assert!(matches!(&error, CommitError::Unchanged(m) if m.contains("the same file")));
+    assert!(
+        matches!(&error, CommitError::Unchanged { message: m, .. } if m.contains("the same file"))
+    );
     assert_eq!(files(home.path()), before);
     assert!(!recovery::journal_path(home.path()).exists());
 }
@@ -175,7 +179,7 @@ fn a_theme_file_that_appears_at_the_last_moment_is_kept() {
             Ok(())
         })
         .expect_err("the name is taken");
-    assert!(matches!(error, CommitError::Unchanged(_)), "{error:?}");
+    assert!(matches!(error, CommitError::Unchanged { .. }), "{error:?}");
     before.theme = Some("label = \"Mine\"\n".to_owned());
     assert_eq!(files(home.path()), before);
 }
@@ -210,7 +214,9 @@ fn a_rollback_during_a_run_is_announced() {
         matches!(at, Step::Finish | Step::Restore(Target::Plugins))
     })
     .expect_err("injected failure");
-    commit.execute().expect("the next import works");
+    commit
+        .execute_with(&mut |_| Ok(()))
+        .expect("the next import works");
     let seen = seen.lock().expect("sink");
     assert!(
         matches!(

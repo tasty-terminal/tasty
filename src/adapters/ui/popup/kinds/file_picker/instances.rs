@@ -68,7 +68,9 @@ fn poll_one_file_picker(
     };
     d.local_query = None;
     match result {
-        Ok(mut entries) => {
+        Ok(listing) => {
+            let mut entries = listing.entries;
+            d.folds_case = listing.folds_case;
             crate::core::fs_list::sort_entries(
                 &mut entries,
                 tasty_model::SortColumn::Name,

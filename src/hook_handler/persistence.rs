@@ -5,6 +5,8 @@ mod tests;
 
 use std::path::{Path, PathBuf};
 
+#[cfg(feature = "gui")]
+use super::{HookHandlerContribution, HookHandlerId, HookHandlerOwner};
 use super::{HookHandlerRegistry, parse_user_handler_section};
 use crate::core::file_snapshot::{
     Document, Submit,
@@ -16,6 +18,10 @@ pub(super) struct UserFile {
     original: toml::Table,
     tracker: Tracker,
 }
+
+/// What [`HookHandlerRegistry::user_config_snapshot`] took.
+#[cfg(feature = "gui")]
+pub(crate) struct UserConfigSnapshot(Vec<(HookHandlerId, HookHandlerContribution)>);
 
 /// A reload that has not read the file yet.
 pub(crate) struct Reload {
@@ -106,6 +112,30 @@ impl HookHandlerRegistry {
             file.path.clone(),
             file.tracker.update_with_receipt(bytes, notify),
         ))
+    }
+
+    /// The user handlers as they are in memory. A handler that has no file text is kept too.
+    #[cfg(feature = "gui")]
+    pub(crate) fn user_config_snapshot(&self) -> UserConfigSnapshot {
+        let inner = self.lock_read();
+        let users = inner.contributions.iter().filter_map(|(id, contribs)| {
+            let user = contribs
+                .iter()
+                .find(|c| matches!(c.owner, HookHandlerOwner::User))?;
+            Some((id.clone(), user.clone()))
+        });
+        UserConfigSnapshot(users.collect())
+    }
+
+    /// Puts back only the user handlers; host and plugin handlers stay as they are now.
+    #[cfg(feature = "gui")]
+    pub(crate) fn restore_user_config(&self, snapshot: UserConfigSnapshot) {
+        let mut inner = self.lock_write();
+        Self::purge_user_owned(&mut inner);
+        for (id, user) in snapshot.0 {
+            super::push_contribution(&mut inner, id, user);
+        }
+        inner.dirty = true;
     }
 
     pub(crate) fn poll_file(&self) -> Vec<String> {

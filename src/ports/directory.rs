@@ -1,11 +1,11 @@
 //! One local listing belongs to the picker that requested it. Dropping its receipt
 //! disconnects the worker's reply, including when a picker revisits the same path.
-use crate::core::fs_list::DirEntryInfo;
+use crate::core::fs_list::FolderListing;
 use std::{io, path::PathBuf, sync::mpsc};
 
 pub(crate) struct DirectoryRequest {
     pub(crate) path: PathBuf,
-    pub(crate) reply: mpsc::SyncSender<io::Result<Vec<DirEntryInfo>>>,
+    pub(crate) reply: mpsc::SyncSender<io::Result<FolderListing>>,
 }
 
 pub(crate) trait DirectoryReader {
@@ -15,7 +15,7 @@ pub(crate) trait DirectoryReader {
 
 pub(crate) struct DirectoryRead {
     pending: Option<DirectoryRequest>,
-    result: mpsc::Receiver<io::Result<Vec<DirEntryInfo>>>,
+    result: mpsc::Receiver<io::Result<FolderListing>>,
 }
 
 impl DirectoryRead {
@@ -30,7 +30,7 @@ impl DirectoryRead {
     pub(crate) fn poll(
         &mut self,
         reader: &mut dyn DirectoryReader,
-    ) -> Option<io::Result<Vec<DirEntryInfo>>> {
+    ) -> Option<io::Result<FolderListing>> {
         if let Some(request) = self.pending.take()
             && let Err(request) = reader.submit_directory(request)
         {

@@ -3,6 +3,7 @@ use super::super::plugins::plugin_file_lifecycle::{Failure, Reply};
 use crate::app::command::CoreEvent;
 use serde_json::{Value, json};
 use tasty_host_plugin::manager::file_config::ConfigChange;
+use tasty_utils::save_error::SaveError;
 
 impl App {
     /// Preparation happens in admission order, after the preceding receipt updated the cache.
@@ -45,13 +46,15 @@ impl App {
                     request.retained_bytes(),
                     context_bytes.saturating_add(change_bytes(&change)),
                 ),
-                move || request.execute().map_err(|e| e.to_string()),
+                move || request.execute().map_err(|e| SaveError::from(&e)),
                 |result| match result {
                     Ok(config) => super::super::files::file_writer::command::value_bytes(config),
-                    Err(e) => e.len(),
+                    Err(e) => e.to_string().len().saturating_add(e.cause().len()),
                 },
                 crate::app::plugins::plugin_file_lifecycle::classify_result,
-                move |app, result| match result.and_then(|result| result.map_err(Failure::before)) {
+                move |app, result| match result
+                    .and_then(|result| result.map_err(Failure::not_saved))
+                {
                     Err(error) => finish(app, Err(error)),
                     Ok(config) => {
                         if let ConfigChange::Enabled { id, enabled: true } = &change
@@ -141,6 +144,7 @@ impl App {
                 saved: Some(true),
                 applied: false,
                 details: Value::Null,
+                cause: None,
             });
         }
         let mgr = self.plugin_manager.as_mut().ok_or_else(|| Failure {
@@ -148,6 +152,7 @@ impl App {
             saved: Some(true),
             applied: false,
             details: Value::Null,
+            cause: None,
         })?;
         let was_running = match change {
             ConfigChange::Enabled { id, .. } => mgr.is_running(id),
@@ -159,6 +164,7 @@ impl App {
                 saved: Some(true),
                 applied: false,
                 details: Value::Null,
+                cause: None,
             })?;
         let (body, events) = config_result(mgr, change, was_running);
         if let ConfigChange::Enabled { id, enabled: false } = change {

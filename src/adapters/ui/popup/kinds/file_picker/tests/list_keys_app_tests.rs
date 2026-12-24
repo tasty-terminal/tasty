@@ -353,7 +353,7 @@ fn space_picks_the_focused_row_like_a_click() {
     );
     let d = app.data();
     assert!(
-        save::overwrites("c.txt", &d.entries, &d.filters),
+        save::overwrites("c.txt", &d.entries, d.folds_case),
         "덮어쓰기 상태"
     );
     assert!(

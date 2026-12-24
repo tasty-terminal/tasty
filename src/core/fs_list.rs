@@ -112,6 +112,49 @@ pub(crate) fn read_dir_entries(dir: &Path) -> std::io::Result<Vec<DirEntryInfo>>
     read_dir_entries_while(dir, || true)
 }
 
+/// 파일 선택 창이 보일 폴더 하나.
+#[cfg(feature = "gui")]
+#[derive(Debug, Default)]
+pub(crate) struct FolderListing {
+    pub(crate) entries: Vec<DirEntryInfo>,
+    /// 이 폴더의 디스크는 대소문자만 다른 이름을 같은 파일로 본다.
+    pub(crate) folds_case: bool,
+}
+
+#[cfg(feature = "gui")]
+pub(crate) fn read_folder(dir: &Path) -> std::io::Result<FolderListing> {
+    let entries = read_dir_entries(dir)?;
+    let folds_case = folds_case(dir, &entries);
+    Ok(FolderListing {
+        entries,
+        folds_case,
+    })
+}
+
+/// 있는 이름의 대소문자를 바꾼 이름으로도 파일을 찾는지 본다. 영문자가 든 이름이 없으면 알 수 없어 거짓이다.
+#[cfg(feature = "gui")]
+fn folds_case(dir: &Path, entries: &[DirEntryInfo]) -> bool {
+    use tasty_utils::local_path::LocalPathExt as _;
+    let swapped = |name: &str| -> String {
+        name.chars()
+            .map(|c| {
+                if c.is_ascii_lowercase() {
+                    c.to_ascii_uppercase()
+                } else {
+                    c.to_ascii_lowercase()
+                }
+            })
+            .collect()
+    };
+    entries
+        .iter()
+        .map(|entry| (entry, swapped(&entry.name)))
+        .find(|(entry, other)| {
+            *other != entry.name && !entries.iter().any(|entry| entry.name == *other)
+        })
+        .is_some_and(|(_, other)| std::fs::symlink_metadata(dir.join_local(other)).is_ok())
+}
+
 /// 항목 사이에 취소 여부를 확인한다. 이미 실행 중인 OS 조회 자체는 중단할 수 없다.
 pub(crate) fn read_dir_entries_while(
     dir: &Path,

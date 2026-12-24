@@ -74,8 +74,9 @@ const RAISED: (Tok, Tok, Tok) = (Tok::SurfaceRaised, Tok::BorderFrame, Tok::Bord
 const PANEL: (Tok, Tok, Tok) = (Tok::BgPanel, Tok::BorderFrame, Tok::BorderFrame);
 const BY_CONTENT: (Tok, Tok, Tok) = (Tok::Transparent, Tok::Transparent, Tok::Transparent);
 
-/// 공통 정의와 폴백 메뉴, 설정 창의 단축키 충돌 팝업.
+/// 공통 정의와 폴백 메뉴, 설정 창의 팝업.
 const EXPECTED: &[Row] = &[
+    row("settings_share_unsaved", true, false, true, PANEL),
     row("screenshot_queue", false, true, true, PANEL),
     row("notifications", false, true, true, PANEL),
     row("convert_surface", true, false, false, PANEL),
@@ -173,6 +174,7 @@ fn registered() -> Vec<PopupState> {
         mgr.register_def(def, 1.0);
     }
     mgr.register_def(&crate::view::settings::ui::keybinding_conflict_def(), 1.0);
+    mgr.register_def(&crate::view::settings::ui::unsaved_popup_def(), 1.0);
     mgr.registered.into_values().collect()
 }
 
@@ -222,11 +224,7 @@ fn expected(id: &str) -> Row {
 #[test]
 fn the_table_covers_every_declared_popup_once() {
     let ids: Vec<&str> = declared().iter().map(|(id, _)| *id).collect();
-    assert_eq!(
-        ids.len(),
-        39,
-        "공통 정의와 폴백 메뉴 및 설정 창의 단축키 충돌 확인"
-    );
+    assert_eq!(ids.len(), 40, "공통 정의와 폴백 메뉴 및 설정 창의 팝업");
     let mut sorted = ids.clone();
     sorted.sort_unstable();
     sorted.dedup();
@@ -307,8 +305,9 @@ fn registered_scopes_match_the_declared_scope_kind() {
 const INPUT_EXPECTED: &[(&str, PopupKeyboard, PopupEscape, PopupOutsideClick, bool)] = {
     use PopupEscape::{Close as EscClose, Ignore as EscIgnore, Unfocus as EscUnfocus};
     use PopupKeyboard::{Keys, Text};
-    use PopupOutsideClick::{Close as OutClose, Unfocus as OutUnfocus};
+    use PopupOutsideClick::{Close as OutClose, Ignore as OutIgnore, Unfocus as OutUnfocus};
     &[
+        ("settings_share_unsaved", Keys, EscClose, OutIgnore, true),
         ("screenshot_queue", Keys, EscClose, OutUnfocus, true),
         ("notifications", Keys, EscClose, OutUnfocus, true),
         ("convert_surface", Keys, EscClose, OutClose, true),
@@ -376,6 +375,8 @@ fn all_decls() -> Vec<(&'static str, PopupDecl)> {
     let mut out: Vec<_> = super::all_defs().iter().map(|d| (d.id, d.decl)).collect();
     let conflict = crate::view::settings::ui::keybinding_conflict_def();
     out.push((conflict.id, conflict.decl));
+    let unsaved = crate::view::settings::ui::unsaved_popup_def();
+    out.push((unsaved.id, unsaved.decl));
     out
 }
 

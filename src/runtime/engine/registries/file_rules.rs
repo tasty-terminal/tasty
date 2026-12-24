@@ -2,6 +2,8 @@
 #[cfg(test)]
 mod tests;
 
+#[cfg(any(feature = "gui", test))]
+use crate::core::file_snapshot::tracker::Ticket;
 use crate::core::file_snapshot::{Document, Submit, tracker::Tracker};
 use crate::file::{format::FileFormatRegistry, handler::FileHandlerRegistry};
 use std::path::{Path, PathBuf};
@@ -106,8 +108,22 @@ impl FileRules {
         state.tracker.install_sink(sink.clone());
         state.sink = Some(sink);
     }
+    #[cfg(test)]
+    pub(crate) fn submit(
+        &self,
+        format: &FileFormatRegistry,
+        handler: &FileHandlerRegistry,
+    ) -> Ticket {
+        self.submit_with(format, handler, true)
+    }
+    /// `notify` is false when the caller reports a failure itself.
     #[cfg(any(feature = "gui", test))]
-    pub(crate) fn submit(&self, format: &FileFormatRegistry, handler: &FileHandlerRegistry) {
+    pub(crate) fn submit_with(
+        &self,
+        format: &FileFormatRegistry,
+        handler: &FileHandlerRegistry,
+        notify: bool,
+    ) -> Ticket {
         let mut state = self.lock();
         let exported = crate::file::handler::save::export_combined_user_config(format, handler);
         let result = (|| -> Result<Vec<u8>, String> {
@@ -122,7 +138,7 @@ impl FileRules {
                 .map(String::into_bytes)
                 .map_err(|e| e.to_string())
         })();
-        state.tracker.update(result);
+        state.tracker.update_with_receipt(result, notify)
     }
     pub(crate) fn poll(&self) -> Vec<String> {
         self.lock().tracker.poll()

@@ -123,7 +123,7 @@ pub use controls::sequence_editor::{
 pub use controls::spinner::{Spinner, busy_caption, busy_caption_in_ink, busy_caption_width};
 pub use controls::status_dot::{StatusKind, status_dot};
 pub use controls::toggle::{
-    checkbox, checkbox_width, checkbox_with_label_color, checkbox_wrapping, switch,
+    checkbox, checkbox_mixed, checkbox_width, checkbox_with_label_color, checkbox_wrapping, switch,
     switch_on_raised, switch_with_label_color,
 };
 pub use controls::tooltip::{
@@ -351,10 +351,6 @@ pub use settings::hub_themes::{
     HubThemeFailure, HubThemeRow, HubThemesAction, HubThemesContent, HubThemesLabels,
     HubThemesView, hub_themes, hub_themes_rule,
 };
-pub use settings::kb_ie_notice::{
-    NoticeInk, bundle_notice_line_ink, bundle_notices_ink, export_failure_ink, notice_body_ink,
-    parse_failure_body_ink, parse_failure_ink,
-};
 pub use settings::kb_plugins::{
     KB_PLUGIN_MODE_CUSTOM, KB_PLUGIN_MODE_INHERIT, KB_PLUGIN_MODE_NONE, KbPluginKeyProblem,
     KbPluginLabels, KbPluginRowOutput, KbPluginRowRects, KbPluginRowView, KbPluginSlot,
@@ -388,6 +384,15 @@ pub use settings::settings_row::{
     settings_label_column, settings_label_gap, settings_row_caption,
 };
 pub use settings::settings_row_stack::{StackRow, row_should_stack, settings_stack_row};
+pub use settings::settings_share::{
+    SHARE_GROUPS, ShareCopy, ShareDirection, ShareExportAction, ShareExportCause, ShareExportPhase,
+    ShareExportView, ShareFileError, ShareFileErrorView, ShareHomeAction, ShareHomeDrawn,
+    ShareHomeView, ShareImportAction, ShareImportCause, ShareImportKind, ShareImportPhase,
+    ShareImportRow, ShareImportView, ShareNotice, SharePluginValues, ShareReady, ShareSource,
+    ShareTheme, ShareThemeFolder, ShareTone, ShareUnreadable, ShareUnsaved, ShareUnsavedPhase,
+    ShareWait, share_export, share_file_error, share_home, share_import, share_section_rank,
+    share_sections, share_shortcuts_entry, share_unsaved, share_unsaved_height,
+};
 pub use settings::shell_setup::{
     SHELL_SETUP_FORM_WIDTH, ShellSetupCheck, ShellSetupOutput, ShellSetupView,
     git_bash_display_path, shell_setup_screen,

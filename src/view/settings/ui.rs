@@ -1,11 +1,11 @@
 #[cfg(debug_assertions)]
 mod debug_tabs;
-mod export_status;
 mod file_handler_tab;
 mod keybindings_tab;
 pub(crate) mod plugin_rules;
 #[cfg(test)]
 mod select_probe;
+pub(crate) mod settings_share;
 mod tab_focus;
 mod tabs;
 mod waiting_save;
@@ -18,16 +18,23 @@ use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
 
 use file_handler_tab::{FileHandlerSubTab, draw_file_handler_tab};
 use keybindings_tab::{
-    EXPORT_CONSUMER, FieldKind, IMPORT_CONSUMER, ImportExportRequest, ImportExportState,
-    KeybindingsSubTab, PendingBinding, RecordingSlot, clear_bare_target, draw_keybindings_tab,
-    set_bare_target,
+    FieldKind, KeybindingsSubTab, PendingBinding, RecordingSlot, clear_bare_target,
+    draw_keybindings_tab, set_bare_target,
 };
 use tabs::*;
 
 #[cfg(debug_assertions)]
 pub(crate) use debug_tabs::DebugTabsApplied;
-pub(crate) use keybindings_tab::PluginBundleContext;
+pub(crate) use keybindings_tab::PluginShortcutDraft;
 pub use keybindings_tab::{KeyCapture, capture_any_key, capture_bare_key, capture_winit_key_combo};
+#[cfg(test)]
+pub(crate) use settings_share::unsaved_popup_def;
+pub(crate) use settings_share::{
+    EditPart, ExportEnd, ImportEnd, SaveFailure, ShareNotices, details, export_end, export_notice,
+    import_end, import_notice,
+};
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use settings_share::{ShareNext, ShareState};
 
 use crate::adapters::ui::popup::kinds::file_picker::FILE_PICKER_POPUP_ID;
 use crate::adapters::ui::popup::{
@@ -166,6 +173,8 @@ pub(crate) enum GeneralSubTab {
     // 이유: `Display` 와 같다 — macOS 전용 분기만 push 한다.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     MacosPermissions,
+    /// 설정 파일로 내보내고 가져오는 화면.
+    ImportExport,
 }
 
 /// Terminal 탭의 하위 섹션.
@@ -207,6 +216,8 @@ pub struct SettingsUiState {
     pub(super) setup: Option<Box<crate::app::startup::first_run::Screen>>,
     pub(super) setup_only: bool,
     setup_installs: Vec<String>,
+    /// 창을 닫지 않고 저장하는 중인 편집.
+    submitted: Option<SubmittedEdits>,
     active_tab: SettingsTab,
     /// Working copy of settings being edited.
     draft: Option<Settings>,
@@ -277,17 +288,14 @@ pub struct SettingsUiState {
     /// - `None`: clear (매니페스트 default로 복귀)
     ///
     /// Save로 닫았을 때만 App이 가져가 PluginsConfig.keybindings와 디스크에 반영한다.
-    pub plugin_shortcuts_draft:
-        std::collections::BTreeMap<(String, String), Option<ShortcutOverride>>,
+    pub plugin_shortcuts_draft: PluginShortcutDraft,
     /// Plugin 이 contribute 한 settings page 들의 스냅샷. 모달 오픈 시
     /// host 의 `PluginManager::settings_pages` 에서 복사. 외관 탭의 sub-tab
     /// 합성과 plugin page 렌더링에서 참조한다. 비어 있으면 plugin sub-tab
     /// 자체가 표시되지 않는다 (= dead-setting 미노출 정책).
     pub settings_pages: Vec<SettingsPageEntry>,
-    /// Keybindings › Import / Export 서브탭 상태(미리보기 · 행 선택 · 요청).
-    import_export: ImportExportState,
-    /// 모달 오픈 시 host 가 주입하는 plugin override 원본 · 설치 plugin — export/import 가 쓴다.
-    plugin_bundle: PluginBundleContext,
+    /// General › Import / Export 화면의 상태.
+    pub(in crate::view::settings) share: settings_share::ShareState,
     /// 플러그인 설정 관계 규칙: 막힌 Save 의 결과와 이번 패스의 창 전체 어긋남.
     relation: plugin_rules::RelationState,
     /// Appearance › Bars의 창 상태(고른 변, 열린 메뉴, 편집 중 길이 글자). 초안이 아니라 Save 병합에 들지 않는다.
@@ -404,6 +412,7 @@ impl SettingsUiState {
                     "remote_attach" | "remote-attach" => GeneralSubTab::RemoteAttach,
                     "display" => GeneralSubTab::Display,
                     "macos_permissions" | "macos-permissions" => GeneralSubTab::MacosPermissions,
+                    "import_export" | "import-export" => GeneralSubTab::ImportExport,
                     _ => return false,
                 };
                 true
@@ -490,11 +499,13 @@ impl SettingsUiState {
     pub fn new() -> Self {
         let mut popups = PopupManager::new();
         popups.register_def(&keybinding_conflict_def(), 1.0);
+        popups.register_def(&settings_share::unsaved_popup_def(), 1.0);
         file_chooser::register(&mut popups);
         Self {
             setup: None,
             setup_only: false,
             setup_installs: Vec::new(),
+            submitted: None,
             active_tab: SettingsTab::General,
             draft: None,
             languages: None,
@@ -526,8 +537,7 @@ impl SettingsUiState {
             plugin_shortcuts_selected: None,
             plugin_shortcuts_draft: std::collections::BTreeMap::new(),
             settings_pages: Vec::new(),
-            import_export: ImportExportState::default(),
-            plugin_bundle: PluginBundleContext::default(),
+            share: Default::default(),
             relation: plugin_rules::RelationState::default(),
             bars: Default::default(),
             toolbars: Default::default(),
@@ -607,30 +617,6 @@ impl SettingsUiState {
     /// host App 이 호출한다. 빈 vec 으로 호출하면 plugin sub-tab 이 사라진다.
     pub fn set_settings_pages(&mut self, pages: Vec<SettingsPageEntry>) {
         self.settings_pages = pages;
-    }
-
-    /// plugin override 원본 · 설치 plugin 을 주입한다. 모달 오픈 직전에 host App 이 호출한다.
-    pub fn set_plugin_bundle_context(&mut self, ctx: PluginBundleContext) {
-        self.plugin_bundle = ctx;
-    }
-
-    /// 설정 창 자체 토스트로 올릴 가져오기/내보내기 결과 문구(1 회).
-    pub(crate) fn take_file_requests(
-        &mut self,
-    ) -> Vec<crate::app::settings::settings_files::SettingsFileRequest> {
-        self.import_export.take_file_requests()
-    }
-
-    pub(crate) fn accept_file_result(
-        &mut self,
-        result: crate::app::settings::settings_files::SettingsFileResult,
-    ) {
-        self.invalidate_edited_export();
-        self.import_export.accept_file_result(result);
-    }
-
-    pub fn take_import_export_toast(&mut self) -> Option<String> {
-        self.import_export.take_toast()
     }
 }
 
@@ -863,15 +849,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                                 let mut draft = ui_state.draft.take().unwrap();
                                 ui_state.note_shown_section(ui.ctx());
 
-                                // Keybindings › Preset 은 자체 padding + 내부 스크롤을
-                                // 가진 DrillDown 이라 표준 패딩/스크롤 래퍼 밖에서
-                                // full-bleed 로 그린다 (디자인 settings_window.jsx
-                                // `fullBleed`).
-                                let full_bleed = ui_state.active_tab == SettingsTab::Keybindings
-                                    && matches!(
-                                        ui_state.keybindings_sub_tab,
-                                        KeybindingsSubTab::Preset | KeybindingsSubTab::ImportExport
-                                    );
+                                let full_bleed = ui_state.draws_full_bleed();
                                 if full_bleed {
                                     draw_active_content(
                                         ui,
@@ -903,6 +881,8 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                                             );
                                         });
                                 }
+
+                                ui_state.open_share_question(ui, &th);
 
                                 // 충돌 감지 시 팝업 열기.
                                 // intent-exempt: `ui_state.popups` 는 settings 윈도우 내부의
@@ -987,6 +967,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         let accepted = &mut ui_state.conflict_accepted;
         let cancelled = &mut ui_state.conflict_cancelled;
         let chooser = &mut ui_state.file_chooser;
+        let share = &mut ui_state.share;
         ui_state.popups.draw_view_local(ctx, &mut |cx, ui, _| {
             if cx.id == FILE_PICKER_POPUP_ID {
                 let drawn = chooser.draw(ui, &th, &mut cx.keys);
@@ -996,6 +977,9 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                     drawn.child_menu,
                 );
                 return drawn.done;
+            }
+            if cx.id == settings_share::UNSAVED_POPUP_ID {
+                return share.draw_question(ui, &th, cx);
             }
             if cx.id == KEYBINDING_CONFLICT_POPUP_ID
                 && let Some(pending) = &pending
@@ -1039,6 +1023,9 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
     if closed.contains(&KEYBINDING_CONFLICT_POPUP_ID) {
         ui_state.pending_binding = None;
     }
+    if closed.contains(&settings_share::UNSAVED_POPUP_ID) {
+        ui_state.share.question_closed();
+    }
     // 파일 선택이 응답을 끝낸 뒤 닫혔으면 결과가 남고, 그 밖의 경로로 닫혔으면 취소다.
     if closed.contains(&FILE_PICKER_POPUP_ID) {
         ui_state.file_chooser.cancel();
@@ -1056,6 +1043,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
 fn apply_file_chooser_outcomes(ui_state: &mut SettingsUiState) {
     apply_remote_folder_outcome(ui_state);
     apply_file_chooser_file_outcomes(ui_state);
+    ui_state.apply_share_files();
 }
 
 fn apply_remote_folder_outcome(ui_state: &mut SettingsUiState) {
@@ -1076,35 +1064,6 @@ fn apply_file_chooser_file_outcomes(ui_state: &mut SettingsUiState) {
         .and_then(file_chooser::FileChooserOutcome::into_first_path)
     {
         ui_state.scripts.apply_browsed_file(&path);
-    }
-    if let Some(path) = ui_state
-        .file_chooser
-        .take_outcome(EXPORT_CONSUMER)
-        .and_then(file_chooser::FileChooserOutcome::into_first_path)
-    {
-        match ui_state.draft.as_ref() {
-            Some(draft) => ui_state.import_export.export_to(
-                &path,
-                &draft.keybindings,
-                &ui_state.plugin_bundle,
-                &ui_state.plugin_shortcuts_draft,
-            ),
-            None => tracing::warn!("keybinding export: no settings draft to export"),
-        }
-    }
-    if let Some(path) = ui_state
-        .file_chooser
-        .take_outcome(IMPORT_CONSUMER)
-        .and_then(file_chooser::FileChooserOutcome::into_first_path)
-    {
-        match ui_state.draft.as_ref() {
-            Some(draft) => {
-                ui_state
-                    .import_export
-                    .import_from(&path, draft, &ui_state.plugin_bundle)
-            }
-            None => tracing::warn!("keybinding import: no settings draft to compare against"),
-        }
     }
 }
 
@@ -1142,8 +1101,6 @@ fn build_l2_sections(ui_state: &mut SettingsUiState) -> Vec<L2Section> {
             // Display(Alt/Option/Shift 표시 스타일)는 macOS 전용 — 아이콘 글리프
             // 개념이 없는 Windows/Linux 에서는 push 하지 않는다.
             let cur = ui_state.general_sub_tab;
-            // 이유: `Display` 를 push 하는 분기가 macOS 에만 있어 다른 OS 에선 `mut` 가 남는다(위).
-            #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
             let mut items = vec![
                 (GeneralSubTab::General, t("settings.tab.general")),
                 (
@@ -1168,12 +1125,13 @@ fn build_l2_sections(ui_state: &mut SettingsUiState) -> Vec<L2Section> {
                 GeneralSubTab::MacosPermissions,
                 t("settings.tab.macos_permissions"),
             ));
+            items.push((GeneralSubTab::ImportExport, t("settings.share.l2")));
             items
                 .into_iter()
                 .map(|(tab, label)| L2Section {
                     label: label.to_string(),
                     is_plugin: false,
-                    separated: false,
+                    separated: tab == GeneralSubTab::ImportExport,
                     selected: cur == tab,
                     select: L2Select::General(tab),
                 })
@@ -1855,6 +1813,146 @@ impl SettingsUiState {
             if hub.is_removing(&draft.appearance.theme))
     }
 
+    /// 자체 여백과 스크롤을 가진 화면이라 표준 래퍼 밖에서 그린다(디자인 settings_window.jsx `fullBleed`).
+    fn draws_full_bleed(&self) -> bool {
+        match self.active_tab {
+            SettingsTab::General => self.general_sub_tab == GeneralSubTab::ImportExport,
+            SettingsTab::Keybindings => matches!(
+                self.keybindings_sub_tab,
+                KeybindingsSubTab::Preset | KeybindingsSubTab::ImportExport
+            ),
+            _ => false,
+        }
+    }
+
+    /// Save하지 않은 편집이 있는지. `opened`는 열 때의 설정이고 다른 경로가 바꾼 값은 이미 들어 있다.
+    pub(super) fn has_unsaved_edits(
+        &self,
+        opened: &Settings,
+        file_format: &FileFormatRegistry,
+    ) -> bool {
+        self.draft
+            .as_ref()
+            .is_some_and(|draft| toml::Value::try_from(draft) != toml::Value::try_from(opened))
+            || !self.plugin_shortcuts_draft.is_empty()
+            || self.edited_extensions(file_format).is_some()
+            || !self.fh_edit_draft.clone().into_edits().is_empty()
+            || !self.hook_edit_draft.clone().into_edits().is_empty()
+    }
+
+    /// 저장된 순서와 다른 확장자. 화면을 여느라 만든 표에는 고치지 않은 확장자도 있다.
+    fn edited_extensions(&self, file_format: &FileFormatRegistry) -> Option<ExtensionOrders> {
+        let saved_order = |extension: &String| {
+            file_format
+                .extension_priority_order(extension)
+                .unwrap_or_default()
+        };
+        let mut edited = self.extension_priority_draft.clone()?;
+        edited.retain(|extension, order| *order != saved_order(extension));
+        (!edited.is_empty()).then_some(edited)
+    }
+
+    /// 설정 값이 아닌 편집을 모두 버린다.
+    pub(super) fn discard_edits(&mut self) {
+        self.save_waits = false;
+        self.plugin_shortcuts_draft.clear();
+        self.extension_priority_draft = None;
+        self.extension_priority_pending.clear();
+        self.fh_edit_draft = Default::default();
+        self.hook_edit_draft = Default::default();
+    }
+
+    /// 창에 남긴 채 저장할 편집을 꺼낸다. `settings`는 저장할 편집본이고 `opened`는 창의 기준 설정이다.
+    pub(super) fn begin_save(
+        &mut self,
+        opened: &Settings,
+        settings: &Settings,
+        file_format: &FileFormatRegistry,
+        clear_scrollback: bool,
+    ) -> (
+        PluginShortcutDraft,
+        crate::app::settings::settings_edit::SettingsEdits,
+    ) {
+        let edited_extensions = self.edited_extensions(file_format);
+        let mut parts = Vec::new();
+        if opened.general.workspace_categories_enabled
+            && !settings.general.workspace_categories_enabled
+        {
+            parts.push(EditPart::Categories);
+        }
+        if !self.plugin_shortcuts_draft.is_empty() {
+            parts.push(EditPart::PluginShortcuts);
+        }
+        if edited_extensions.is_some() {
+            parts.push(EditPart::Extensions);
+        }
+        parts.extend(self.fh_edit_draft.parts());
+        if !self.hook_edit_draft.clone().into_edits().is_empty() {
+            parts.push(EditPart::Hooks);
+        }
+        let submitted = SubmittedEdits {
+            other_settings: {
+                let mut rest = settings.clone();
+                if parts.contains(&EditPart::Categories) {
+                    rest.general.workspace_categories_enabled = true;
+                }
+                toml::Value::try_from(&rest) != toml::Value::try_from(opened)
+            },
+            parts,
+            settings: settings.clone(),
+            shortcuts: self.plugin_shortcuts_draft.clone(),
+            extensions: self.extension_priority_draft.clone(),
+            handlers: self.fh_edit_draft.clone(),
+            hooks: self.hook_edit_draft.clone(),
+            setup_installs: self.setup_installs.clone(),
+        };
+        let edits = crate::app::settings::settings_edit::SettingsEdits {
+            setup_installs: submitted.setup_installs.clone(),
+            registry: registry_edits(
+                edited_extensions,
+                submitted.handlers.clone(),
+                submitted.hooks.clone(),
+            ),
+            clear_scrollback,
+        };
+        let shortcuts = submitted.shortcuts.clone();
+        self.submitted = Some(submitted);
+        (shortcuts, edits)
+    }
+
+    /// 저장된 편집을 뺀다. 저장하는 동안 다시 고친 것은 남긴다. 저장한 편집본과, 일부만 저장했으면 저장하지 못한 편집을
+    /// 돌려준다.
+    pub(super) fn settle_save(&mut self, saved: &SavedParts) -> Option<(Settings, Vec<EditPart>)> {
+        let submitted = self.submitted.take()?;
+        if saved.installs {
+            self.setup_installs
+                .retain(|id| !submitted.setup_installs.contains(id));
+        }
+        if saved.shortcuts {
+            self.plugin_shortcuts_draft
+                .retain(|command, value| submitted.shortcuts.get(command) != Some(value));
+        }
+        if saved.files {
+            if self.extension_priority_draft == submitted.extensions {
+                self.extension_priority_draft = None;
+                self.extension_priority_pending.clear();
+            }
+            if self.fh_edit_draft == submitted.handlers {
+                self.fh_edit_draft = Default::default();
+            }
+        }
+        if saved.hooks && self.hook_edit_draft == submitted.hooks {
+            self.hook_edit_draft = Default::default();
+        }
+        let left = submitted.left(saved);
+        Some((submitted.settings, left))
+    }
+
+    /// 편집본을 `settings`로 바꾼다.
+    pub(super) fn reset_draft(&mut self, settings: &Settings) {
+        self.draft = Some(settings.clone());
+    }
+
     /// 창을 그린 뒤의 편집본. 첫 프레임 전과 Cancel 뒤에는 없다.
     pub(super) fn draft(&self) -> Option<&Settings> {
         self.draft.as_ref()
@@ -1868,22 +1966,129 @@ impl SettingsUiState {
         &mut self,
         clear_scrollback: bool,
     ) -> crate::app::settings::settings_edit::SettingsEdits {
-        use crate::app::settings::settings_edit::{RegistryEdit, SettingsEdits};
-        let mut registry = Vec::new();
         self.extension_priority_pending.clear();
-        if let Some(draft) = self.extension_priority_draft.take() {
-            registry.extend(
-                draft
-                    .into_iter()
-                    .map(|(extension, order)| RegistryEdit::Extension { extension, order }),
-            );
-        }
-        registry.extend(std::mem::take(&mut self.fh_edit_draft).into_edits());
-        registry.extend(std::mem::take(&mut self.hook_edit_draft).into_edits());
-        SettingsEdits {
+        crate::app::settings::settings_edit::SettingsEdits {
             setup_installs: std::mem::take(&mut self.setup_installs),
-            registry,
+            registry: registry_edits(
+                self.extension_priority_draft.take(),
+                std::mem::take(&mut self.fh_edit_draft),
+                std::mem::take(&mut self.hook_edit_draft),
+            ),
             clear_scrollback,
+        }
+    }
+}
+
+/// 앱 시험이 창의 상태를 넣고 읽는 자리.
+#[cfg(all(test, target_os = "linux"))]
+impl SettingsUiState {
+    pub(crate) fn add_setup_install_for_test(&mut self, id: &str) {
+        self.setup_installs.push(id.to_owned());
+    }
+
+    pub(crate) fn setup_installs_for_test(&self) -> &[String] {
+        &self.setup_installs
+    }
+
+    pub(crate) fn disable_detector_for_test(&mut self, id: &str) {
+        self.fh_edit_draft.disable_detector_for_test(id);
+    }
+
+    pub(crate) fn disable_hook_for_test(&mut self, id: &str) {
+        self.hook_edit_draft.disable_for_test(id);
+    }
+
+    pub(crate) fn remove_hook_for_test(&mut self, id: &str) {
+        self.hook_edit_draft.remove_for_test(id);
+    }
+
+    pub(crate) fn chooses_a_file_for_test(&self) -> bool {
+        self.file_chooser.is_pending()
+    }
+
+    pub(crate) fn close_chooser_for_test(&mut self) {
+        self.file_chooser = Default::default();
+    }
+}
+
+/// 확장자마다 고른 감지기의 순서.
+type ExtensionOrders = std::collections::BTreeMap<String, Vec<DetectorId>>;
+
+/// 레지스트리에 적용할 순서로 늘어놓는다.
+fn registry_edits(
+    extensions: Option<ExtensionOrders>,
+    handlers: file_handler_tab::FileHandlerEditDraft,
+    hooks: file_handler_tab::HookHandlerEditDraft,
+) -> Vec<crate::app::settings::settings_edit::RegistryEdit> {
+    use crate::app::settings::settings_edit::RegistryEdit;
+    extensions
+        .into_iter()
+        .flatten()
+        .map(|(extension, order)| RegistryEdit::Extension { extension, order })
+        .chain(handlers.into_edits())
+        .chain(hooks.into_edits())
+        .collect()
+}
+
+/// 창을 닫지 않고 저장하는 중인 편집. 그사이 다시 고친 것을 가리는 기준이다.
+struct SubmittedEdits {
+    settings: Settings,
+    /// 카테고리 끄기 말고도 설정 값을 고쳤다.
+    other_settings: bool,
+    /// 따로 저장되는 편집 가운데 실제로 고친 것.
+    parts: Vec<EditPart>,
+    shortcuts: PluginShortcutDraft,
+    extensions: Option<ExtensionOrders>,
+    handlers: file_handler_tab::FileHandlerEditDraft,
+    hooks: file_handler_tab::HookHandlerEditDraft,
+    setup_installs: Vec<String>,
+}
+
+impl SubmittedEdits {
+    /// 고친 것 가운데 일부만 저장했으면 저장하지 못한 것. 모두 저장했거나 하나도 저장하지 못했으면 비어 있다.
+    fn left(&self, saved: &SavedParts) -> Vec<EditPart> {
+        let (done, left): (Vec<_>, Vec<_>) =
+            self.parts.iter().partition(|part| saved.contains(**part));
+        let any = !done.is_empty()
+            || (saved.settings && self.other_settings)
+            || (saved.installs && !self.setup_installs.is_empty());
+        if any { left } else { Vec::new() }
+    }
+}
+
+/// 끝난 저장에서 디스크에 남은 것. 편집이 없던 것도 참이다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct SavedParts {
+    /// `config.toml`. 카테고리 끄기는 [`Self::categories`]다.
+    pub(crate) settings: bool,
+    /// 워크스페이스 카테고리 끄기.
+    pub(crate) categories: bool,
+    /// 다시 연 첫 설정에서 설치한 플러그인의 등록.
+    pub(crate) installs: bool,
+    /// `plugins.toml`의 명령 단축키.
+    pub(crate) shortcuts: bool,
+    /// `file-handlers.toml`.
+    pub(crate) files: bool,
+    /// `hook-handlers.toml`.
+    pub(crate) hooks: bool,
+}
+
+impl SavedParts {
+    pub(crate) fn all(self) -> bool {
+        self.settings
+            && self.categories
+            && self.installs
+            && self.shortcuts
+            && self.files
+            && self.hooks
+    }
+
+    fn contains(self, part: EditPart) -> bool {
+        match part {
+            EditPart::Categories => self.categories,
+            EditPart::PluginShortcuts => self.shortcuts,
+            EditPart::Extensions | EditPart::Detectors | EditPart::Handlers => self.files,
+            EditPart::Hooks => self.hooks,
         }
     }
 }
@@ -1891,13 +2096,7 @@ impl SettingsUiState {
 /// Cancel 클릭 시 draft 폐기 — 다음 오픈 시 디스크에서 다시 로드되도록 모든
 /// 탭의 편집 draft(extension-priority/file-handler/hook-handler/plugin 단축키)를 지운다.
 fn discard_settings_draft(ui_state: &mut SettingsUiState, result: &mut Option<bool>) {
-    // plugin 단축키 초안도 취소한다. App은 Save로 닫았을 때만 초안을 적용한다.
-    ui_state.save_waits = false;
-    ui_state.plugin_shortcuts_draft.clear();
-    ui_state.extension_priority_draft = None;
-    ui_state.extension_priority_pending.clear();
-    ui_state.fh_edit_draft = file_handler_tab::FileHandlerEditDraft::default();
-    ui_state.hook_edit_draft = file_handler_tab::HookHandlerEditDraft::default();
+    ui_state.discard_edits();
     *result = Some(false);
 }
 
@@ -1944,6 +2143,10 @@ fn draw_active_content(
                 }
             }
             GeneralSubTab::RemoteAttach => draw_remote_attach_tab(ui, draft),
+            GeneralSubTab::ImportExport => {
+                let covered = ui_state.covers_page();
+                ui_state.share.draw(ui, &crate::theme::theme(), covered);
+            }
             #[cfg(target_os = "macos")]
             GeneralSubTab::Display => draw_general_display_tab(ui, draft),
             #[cfg(target_os = "macos")]
@@ -1996,26 +2199,9 @@ fn draw_active_content(
                 &ui_state.plugin_shortcuts,
                 &mut ui_state.plugin_shortcuts_selected,
                 &mut ui_state.plugin_shortcuts_draft,
-                &mut ui_state.import_export,
-                &ui_state.plugin_bundle,
             );
-            match ui_state.import_export.take_request() {
-                Some(ImportExportRequest::Export) => {
-                    let default_name = keybindings_tab::export_default_name();
-                    ui_state.open_file_chooser(
-                        EXPORT_CONSUMER,
-                        file_chooser::FileChooserMode::Save { default_name },
-                        vec!["toml".to_string()],
-                        Some(t("settings.keybindings.ie_export_chooser_title")),
-                    );
-                }
-                Some(ImportExportRequest::Import) => ui_state.open_file_chooser(
-                    IMPORT_CONSUMER,
-                    file_chooser::FileChooserMode::Open,
-                    vec!["toml".to_string()],
-                    Some(t("settings.keybindings.ie_import_chooser_title")),
-                ),
-                None => {}
+            if ui_state.keybindings_sub_tab == KeybindingsSubTab::ImportExport {
+                ui_state.draw_share_entry(ui, &crate::theme::theme());
             }
         }
         SettingsTab::FileHandler => draw_file_handler_tab(

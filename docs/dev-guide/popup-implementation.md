@@ -96,7 +96,7 @@ PopupDef {
 
 `state.popups.open*` 직접 호출 금지 — **Intent를 생성**한다 (origin 정책·디스패치 이유는 [`design/flows/action-dispatch.md`](../design/flows/action-dispatch.md)).
 
-메인 창 안의 host 팝업은 모두 `OpenRequest` 하나로 연다. 사용자·에이전트 요청은 `UiIntent`로 보내고, 닫기 훅과 시스템 이벤트가 큐의 다음 항목이나 진행 팝업을 바로 열 때도 `PopupManager::open_request`에 같은 요청을 넘긴다. 예외는 별도 winit 창이 가진 팝업 관리자다. 설정 창의 키 충돌 확인(`src/view/settings/ui.rs`)과 파일 선택 창(`src/view/file_chooser/window.rs`)은 자기 관리자의 `open_centered_focused`로 연다. 이 경로는 `OpenRequest`·`UiIntent`의 요청 출처 처리를 거치지 않는다. 인스턴스 정책은 메인 창과 같이 `open_slot`이 선언의 `instances`로 판정한다. 별도 창의 관리자를 메인 창 관리자와 합치기 전까지 이 예외가 남는다.
+메인 창 안의 host 팝업은 모두 `OpenRequest` 하나로 연다. 사용자·에이전트 요청은 `UiIntent`로 보내고, 닫기 훅과 시스템 이벤트가 큐의 다음 항목이나 진행 팝업을 바로 열 때도 `PopupManager::open_request`에 같은 요청을 넘긴다. 예외는 별도 winit 창이 가진 팝업 관리자다. 설정 창의 키 충돌 확인과 저장하지 않은 편집 확인(`src/view/settings/ui.rs`), 파일 선택 창(`src/view/file_chooser/window.rs`)은 자기 관리자의 `open_centered_focused`로 연다. 이 경로는 `OpenRequest`·`UiIntent`의 요청 출처 처리를 거치지 않는다. 인스턴스 정책은 메인 창과 같이 `open_slot`이 선언의 `instances`로 판정한다. 별도 창의 관리자를 메인 창 관리자와 합치기 전까지 이 예외가 남는다.
 
 ```rust
 use crate::adapters::ui::popup::PopupScope;

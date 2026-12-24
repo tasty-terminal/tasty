@@ -30,6 +30,8 @@ pub type DrillDownActions<'a> = &'a dyn Fn(&mut egui::Ui, &Theme);
 pub struct DrillDownOutput {
     /// back bar 의 ← 가 클릭됨 — 호출측이 `view` 를 `List` 로 되돌린다.
     pub back_clicked: bool,
+    /// back bar 의 ← 가 키보드 포커스를 가졌다. 키보드로 눌렀는지 가릴 때 쓴다.
+    pub back_focused: bool,
 }
 
 /// DrillDown 빌더. 프레젠테이션 설정만 담고, 뷰 상태(`view`)는 호출측 소유.
@@ -40,6 +42,8 @@ pub struct DrillDown<'a> {
     title: &'a str,
     /// ← 버튼 tooltip (호출측이 `t()` 로 넘긴다). 빈 문자열이면 tooltip 없음.
     back_label: &'a str,
+    /// 이번 프레임에 ← 버튼이 키보드 포커스를 받는다.
+    focus_back: bool,
     /// 전체 높이. `None` 이면 가용 높이(디자인 기본 — 컨테이너 채움).
     height: Option<f32>,
     /// 전체 폭. `None` 이면 가용 폭.
@@ -53,6 +57,7 @@ impl<'a> DrillDown<'a> {
             view: DrillDownView::List,
             title: "",
             back_label: "",
+            focus_back: false,
             height: None,
             width: None,
         }
@@ -73,6 +78,12 @@ impl<'a> DrillDown<'a> {
     /// ← 버튼 tooltip.
     pub fn back_label(mut self, back_label: &'a str) -> Self {
         self.back_label = back_label;
+        self
+    }
+
+    /// 이번 프레임에 ← 버튼에 키보드 포커스를 준다. 상세 화면을 연 컨트롤이 사라졌을 때 쓴다.
+    pub fn focus_back(mut self, focus: bool) -> Self {
+        self.focus_back = focus;
         self
     }
 
@@ -99,7 +110,7 @@ impl<'a> DrillDown<'a> {
     ) -> DrillDownOutput {
         let width = self.width.unwrap_or_else(|| ui.available_width());
         let height = self.height.unwrap_or_else(|| ui.available_height());
-        let mut back_clicked = false;
+        let (mut back_clicked, mut back_focused) = (false, false);
 
         ui.scope(|ui| {
             ui.set_width(width);
@@ -110,7 +121,8 @@ impl<'a> DrillDown<'a> {
                     LogicalPx(ControlSize::Sm.height(theme)),
                     theme.drilldown_backbar_padding_y(),
                 );
-                back_clicked = self.backbar(ui, theme, width, bar_h.value(), actions);
+                (back_clicked, back_focused) =
+                    self.backbar(ui, theme, width, bar_h.value(), actions);
                 egui::ScrollArea::vertical()
                     .id_salt(("tasty_drilldown_detail", self.id_salt))
                     .auto_shrink([false, false])
@@ -126,10 +138,13 @@ impl<'a> DrillDown<'a> {
                     .show(ui, |ui| list(ui, theme));
             }
         });
-        DrillDownOutput { back_clicked }
+        DrillDownOutput {
+            back_clicked,
+            back_focused,
+        }
     }
 
-    /// back bar 밴드. ← 클릭 시 true.
+    /// back bar 밴드. (← 클릭, ← 포커스).
     fn backbar(
         &self,
         ui: &mut egui::Ui,
@@ -137,7 +152,7 @@ impl<'a> DrillDown<'a> {
         width: f32,
         bar_h: f32,
         actions: Option<DrillDownActions<'_>>,
-    ) -> bool {
+    ) -> (bool, bool) {
         let pad_x = theme.drilldown_backbar_padding_x().value();
         let pad_y = theme.drilldown_backbar_padding_y().value();
         let gap = theme.drilldown_backbar_gap().value();
@@ -167,6 +182,9 @@ impl<'a> DrillDown<'a> {
                 paint_chevron_left(ui, theme, irect.center(), color);
             },
         );
+        if self.focus_back {
+            resp.request_focus();
+        }
         if !self.back_label.is_empty() {
             resp = resp.on_hover_text(self.back_label);
         }
@@ -194,7 +212,7 @@ impl<'a> DrillDown<'a> {
         let pos = egui::pos2(title_left, rect.center().y - galley.rect.height() * 0.5);
         ui.painter().galley(pos, galley, egui::Color32::PLACEHOLDER);
 
-        resp.clicked()
+        (resp.clicked(), resp.has_focus())
     }
 }
 

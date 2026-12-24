@@ -113,7 +113,7 @@ impl App {
             crate::runtime::file_catalog::HandlerCatalog::new(init.file_handler),
         );
         modal.set_plugin_shortcuts(self.snapshot_plugin_shortcuts());
-        modal.set_plugin_bundle_context(self.plugin_bundle_context());
+        modal.set_share_notices(self.state.share_notices.clone());
         modal.set_plugin_settings_pages(init.plugin_pages);
         modal.set_bar_badges(self.bar_badges());
         modal.set_budget_facts(crate::app::settings::budget_settings::facts(
@@ -187,7 +187,7 @@ impl App {
             .map(|engine| &engine.runtime.settings)
     }
 
-    fn settings_view_mut(
+    pub(crate) fn settings_view_mut(
         &mut self,
         id: winit::window::WindowId,
     ) -> Option<&mut view::SettingsView> {

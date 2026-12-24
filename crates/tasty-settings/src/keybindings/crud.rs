@@ -350,7 +350,7 @@ impl KeybindingSettings {
         ),
     ];
 
-    /// 설정이 저장·표시하는 모든 콤보 필드(전역 + 입력칸). 설정 화면·가져오기·프리셋 비교가 쓴다.
+    /// 설정이 저장·표시하는 모든 콤보 필드(전역 + 입력칸). 설정 화면·설정 문서·프리셋 비교가 쓴다.
     pub fn binding_fields() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
         Self::GENERAL_BINDING_FIELDS
             .iter()

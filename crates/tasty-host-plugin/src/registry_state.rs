@@ -173,6 +173,15 @@ impl PluginsConfig {
         &self.keybindings
     }
 
+    /// 마지막으로 읽거나 쓴 `plugins.toml`에 있는 override. 저장하지 못한 채 적용만 한 값은 들어 있지 않다.
+    pub fn saved_shortcut_overrides(&self) -> BTreeMap<String, BTreeMap<String, ShortcutOverride>> {
+        self.origin
+            .as_ref()
+            .and_then(|origin| origin.baseline().ok())
+            .and_then(|table| crate::file_persistence::decode::<Self>(&table).ok())
+            .map_or_else(|| self.keybindings.clone(), |saved| saved.keybindings)
+    }
+
     /// 가져온 override로 전체 목록을 교체하고 shortcut_revision을 갱신한다.
     pub fn replace_shortcut_overrides(
         &mut self,
@@ -194,6 +203,21 @@ impl PluginsConfig {
             .or_default()
             .insert(command_id.to_string(), ov);
         self.shortcut_revision = crate::command_registry::next_shortcut_epoch();
+    }
+
+    /// override를 `ov`로 바꾼다. `None`이면 제거한다.
+    pub fn put_shortcut_override(
+        &mut self,
+        plugin_id: &str,
+        command_id: &str,
+        ov: Option<ShortcutOverride>,
+    ) {
+        match ov {
+            Some(ov) => self.set_shortcut_override(plugin_id, command_id, ov),
+            None => {
+                self.clear_shortcut_override(plugin_id, command_id);
+            }
+        }
     }
 
     /// override를 제거 (매니페스트 기본값으로 되돌림). 실제 제거됐는지 반환.

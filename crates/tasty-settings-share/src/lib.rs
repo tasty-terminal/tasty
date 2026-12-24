@@ -30,7 +30,7 @@ pub use import::{
     PlanError, SectionChange, check_plugin_rules, import,
 };
 pub use target::{current_platform, desktop_target};
-pub use theme::NewTheme;
+pub use theme::{NewTheme, SelectedTheme};
 
 pub use tasty_account_doc as doc;
 

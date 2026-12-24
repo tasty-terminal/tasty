@@ -315,9 +315,10 @@ impl Screen {
                 SettingsPoll::Ready(SettingsOutcome::Applied { saved: Ok(()), .. }) => {
                     WizardSaveResult::Replaced
                 }
-                SettingsPoll::Ready(
-                    SettingsOutcome::Applied { saved: Err(e), .. } | SettingsOutcome::Rejected(e),
-                ) => WizardSaveResult::Failed(e),
+                SettingsPoll::Ready(SettingsOutcome::Applied { saved: Err(e), .. }) => {
+                    WizardSaveResult::Failed(e.to_string())
+                }
+                SettingsPoll::Ready(SettingsOutcome::Rejected(e)) => WizardSaveResult::Failed(e),
                 SettingsPoll::Ready(SettingsOutcome::Superseded) => WizardSaveResult::Superseded,
                 SettingsPoll::Dropped => WizardSaveResult::Failed("settings worker stopped".into()),
             };

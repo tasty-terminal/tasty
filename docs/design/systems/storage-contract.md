@@ -188,7 +188,7 @@ config snapshot은 같은 load에서 나온 원본 관측값을 공유한다. Ta
 
 **파일 교체.** 여러 파일을 한 번에 바꾸는 파일 시스템 기능은 없으므로 복구 기록을 쓴다.
 
-1. 기록 파일, `config.toml`, `plugins.toml`, 테마 폴더(새 테마가 있을 때)의 순서로 참여 잠금을 얻고 바꿀 내용을 모두 만든다. 링크 때문에 이 가운데 둘이 같은 파일이면 잠그기 전에 거절한다. 여기까지의 실패는 아무 파일도 바꾸지 않는다. 앱이 마지막으로 본 뒤 `config.toml`이 밖에서 바뀌었으면 여기서 거절한다. `plugins.toml`은 가져오기가 단축키를 바꿀 때만 읽고 쓰며, 그때 앱이 아는 단축키와 파일의 단축키를 대조한다. 단축키가 그대로면 이 파일은 대조하지도 바꾸지도 않는다.
+1. 기록 파일의 잠금을 얻고, 앞선 가져오기의 기록이 남아 있으면 먼저 되돌린다. 이어서 `config.toml`, `plugins.toml`의 참여 잠금을 얻고 그때의 파일로 계획을 만든다. 되돌리면 테마와 설정 파일이 달라질 수 있어 그 전에 만든 계획은 쓰지 않는다. 새 테마가 있으면 테마 폴더도 잠그고 계획을 다시 만든 뒤 바꿀 내용을 모두 만든다. 링크 때문에 이 가운데 둘이 같은 파일이면 잠그기 전에 거절한다. 여기까지의 실패는 아무 파일도 바꾸지 않는다. 앱이 마지막으로 본 뒤 `config.toml`이 밖에서 바뀌었으면 여기서 거절한다. `plugins.toml`은 가져오기가 단축키를 바꿀 때와, 가져온 단축키가 지금 쓰는 값과 같아도 저장하지 못한 값이라 파일에 없을 때만 읽고 쓰며, 그때 앱이 아는 단축키와 파일의 단축키를 대조한다. 단축키가 지금 값과도 파일의 값과도 같으면 이 파일은 대조하지도 바꾸지도 않는다.
 2. 바꿀 파일마다 원래 내용과 새 내용의 SHA-256을 `settings-import.json`에 쓴다. 기록에는 경로 대신 파일의 자리(`config`, `plugins`, 테마 id)를 적는다. `files_sha256`은 이 목록 전체의 SHA-256이다. 설정 값이 들어 있으므로 Unix(권한 `0600`)와 Windows(소유자만 허용하는 보안 설명자) 모두 소유자만 읽을 수 있다.
 3. 새 테마, `plugins.toml`, `config.toml` 순서로 바꾼다. 새 테마는 같은 이름이 있으면 실패하는 연산으로 만들어, 1단계 뒤에 생긴 파일도 덮지 않는다(`tasty_utils::file_replace::create_new`). `overwrite` 없는 내보내기도 같은 연산을 쓴다.
 4. 기록을 지운다. 이 시점이 commit이다.
@@ -204,6 +204,8 @@ config snapshot은 같은 load에서 나온 원본 관측값을 공유한다. Ta
 **적용.** 성공한 결과를 거둔 메인 스레드가 파일 관측값과 플러그인 설정 cache를 새 내용으로 옮긴 뒤 모든 창에 적용한다. 관측값을 worker가 옮기지 않는 이유는 결과 불명일 때 옛 값의 저장이 파일을 덮지 못하게 하기 위해서다. 작업 공간 분류를 끄는 값은 구조를 초기화해야 하므로 나머지 값을 먼저 적용하고 그 값만 일반 설정 변경과 같은 길로 보낸다. 초기화의 결과가 나온 뒤에 답하고, 거절됐거나 더 새 변경에 대체됐거나 종료 때까지 끝나지 않았으면 응답의 `not_applied`에 적는다. 대체가 아니면 앱에 적용된 값으로 파일을 다시 저장한다. 그때까지 다른 가져오기는 받지 않는다. 바뀐 플러그인 단축키마다 `command.shortcut_changed`를 한 번 보낸다.
 
 **플러그인의 값.** 앱이 쓰는 방식은 `tasty_settings_share::Policy::APP`이다. 문서에 든 미설치 플러그인의 설정과 단축키는 저장하지 않고 플러그인마다 값의 수를 응답에 적는다. 고른 섹션은 통째로 바뀌지만, 이 기기에 저장된 미설치 플러그인의 값은 그대로 둔다. 설치된 플러그인의 값은 선언에 맞추고, 관계 규칙이 모두 맞을 때까지 어긋난 규칙의 항목만 선언의 기본값으로 돌린다(`tasty_plugin_manifest::reset_broken_relations`). 규칙마다 거짓인 `require`의 항목을 먼저 돌리고 다시 판정하며, 여전히 어긋나면 `when`의 항목도 돌린다. 돌린 값 때문에 다른 규칙이 어긋나면 그 규칙도 같은 순서로 맞춘다. 항목은 한 번만 돌아가고 선언의 기본값 조합은 모든 규칙에 맞으므로 반드시 끝난다. 맞춘 플러그인과 값은 `dry_run`의 응답에도 있다.
+
+**미리보기와의 대조.** 설정 창은 보이고 있던 미리보기를 가져오기 요청과 함께 보낸다(`PreviewUse::Matches`). 작업은 잠금을 얻고 앞선 기록을 되돌린 뒤 같은 미리보기를 다시 만들어, 고른 섹션마다 화면이 보이는 내용(바뀌는 값의 수, 버리는 값, 맞추는 값, 테마, 재시작 여부)과 쓸 값을 견준다. 하나라도 다르면 아무 파일도 바꾸지 않고 `preview_changed`와 새 미리보기, 달라진 섹션의 이름(`changed_sections`)으로 답한다. 고르지 않은 섹션의 차이와, 결과가 같은 파일 내용의 차이는 보지 않는다. 고르지 않은 섹션의 계획을 만들 수 없게 됐으면 고른 섹션만으로 견준다. `settings.import_document`는 미리보기를 받지 않으므로 견주지 않는다.
 
 문서는 4 MiB를 넘으면 상한을 넘는 만큼만 읽고 거절한다. 일반 저장과 달리 기록과 바꾸는 파일을 모두 fsync하고 Unix에서는 폴더도 fsync한다. 파일이 심볼릭 링크면 실제 파일이 있는 폴더를 fsync한다. 그래서 기록이 디스크에 남기 전에 설정 파일이 바뀌지 않는다.
 
@@ -238,6 +240,10 @@ Explorer·포트 즐겨찾기는 프로세스 공용 `SharedList` 원본을 바�
 ### 파일 registry snapshot
 
 `RuntimeRegistries.file_rules`는 `file-handlers.toml`의 읽은 원본·문서·디스크 revision을 소유한다. 부팅은 한 번 읽은 같은 내용으로 detector와 handler를 설치한다. 설정 창 Save는 두 registry의 사용자 contribution과 확장자 우선순위를 하나로 직렬화해 기존 file writer에 제출하며, host/plugin contribution은 저장하지 않는다. 다른 최상위 절은 유지한다. 메모리 적용과 저장 완료는 별개이고 `system.pressure.file_snapshots.file_handlers`가 visible/committed/pending을 표시한다. registry 내부의 effective 값 재계산용 dirty와 디스크 dirty는 다른 상태다.
+
+가져오기·내보내기 전의 질문에서 고른 저장은 창을 닫지 않으며 순서가 반대다(`app::settings::settings_share::window_save`). `config.toml`을 먼저 쓰고, 쓴 뒤에 적용한 다음 플러그인 단축키와 `file-handlers.toml`, 훅 파일을 저장한다. 저장하지 못한 편집은 적용하지 않고 창에 남는다. 저장 오류(`tasty_utils::save_error::SaveError`)는 파일 경로를 담은 전체 글과 경로를 뺀 까닭을 따로 든다. 질문은 까닭만 보이고, 로그·토스트·알림·IPC 응답은 전체 글을 쓴다. 기다리는 동안 창이 닫히면 남길 곳이 없으므로 창 아래의 Save처럼 이번 실행에 적용하고, 종료 전에 다시 저장할 것은 `toast.settings_not_saved` 토스트 하나로 메인 창에 알린다. 파일 규칙이나 훅의 내용을 파일 형식으로 바꾸지 못했거나 파일이 준비되지 않아 접수하지 못했으면 다시 저장할 내용이 없다. 이때는 다시 시도한다고 말하지 않고 창 아래의 Save와 같은 파일 저장 실패 알림을 낸다. 작업 공간 카테고리 끄기만 예외다. 구조를 초기화하지 못하면 적용할 수 없으므로 끄지 않은 채 두고 `toast.settings_not_applied`로 알린다. 앱을 끝내면 설정 파일을 쓰는 중이었어도 창의 편집을 바로 적용하고 다시 저장한다. 종료의 레이아웃 저장이 적용된 설정을 따르기 때문이다. 카테고리 초기화를 기다리는 설정이 있으면 창 아래의 Save로 저장한 것이라도 카테고리를 뺀 나머지를 먼저 적용하고 저장한 다음, 종료의 저널 기한 안에서 초기화를 기다렸다가 레이아웃을 저장한다. 기한까지 끝나지 않으면 카테고리는 켜진 채 남는다.
+
+저장하지 못한 플러그인 단축키는 `PluginFiles.failed_shortcuts`가 들고 있고, 이번 실행에 적용한다. 다른 플러그인 파일 작업이 관리자의 설정을 파일의 값으로 바꾼 뒤에도 다시 적용한다. 설정 창이 열려 있어 편집으로 돌려준 값은 적용하지 않는다. 적용만 한 값은 다음 단축키 저장이나 종료 전의 재저장이 파일의 지금 값과 견주어 함께 쓴다.
 
 worker는 공용 참여자 잠금·fingerprint·링크 대상 검사 뒤 교체한다. 읽기 실패·문법/선언 파싱 실패 원본과 외부 편집은 덮지 않는다. 성공 receipt만 committed를 전진시키며 실패·거절·결과 불명은 표시값을 유지하고 dirty를 남긴다. GUI는 최종 저장 실패를 설정 결과 토스트와 파일명·원인·복구 안내가 있는 알림으로 보여준다. 종료 전에 최신 dirty의 pending이 없으면 한 번 재접수하고 같은 writer를 drain한다. GUI·headless 모두 이 경계를 조립한다. 초기 읽기는 다음 registry 조회의 입력을 정하는 동기 읽기다. 명시적 reload는 파일 worker가 읽고, 메인 루프가 그 결과를 적용한 뒤 응답한다. 둘 다 파일 쓰기는 하지 않는다.
 
@@ -320,7 +326,7 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 - DB 열·TOML·JSON에 남기는 시각은 unix 정수(초나 밀리초)다. memory.db의 `created_at`·`updated_at`·`expires_at`, journal의 `recorded_at_ms`, state.db 최근 파일의 `opened_at`, `webhooks.toml`의 `deadline_unix`, agent task의 시각이 이 꼴이다.
 - 문자열로 남기는 시각은 UTC이고 끝에 `Z`를 붙인다(RFC 3339 꼴). 진단 기록([로그 시각 규칙](../../dev-guide/crash-diagnostics.md#로그-시각-규칙))이 여기에 든다.
 - 파일 이름에 넣는 시각은 정수(`screenshot-<밀리초>.png` 등)이거나 UTC `Z` 문자열이다.
-- 이 컴퓨터의 시간대로 만든 오프셋 없는 문자열은 화면 표시와 사람이 고르는 기본 파일 이름에만 쓰고, 저장했다가 다시 읽어 해석하지 않는다. 키 바인딩 내보내기의 기본 이름 `tasty-keybindings-<로컬 날짜>.toml`은 사람이 저장 대화상자에서 고르는 이름이라 로컬 날짜를 쓴다. 같은 날 여러 번 내보내면 기본 이름이 같고, 시간대를 바꾸면 날짜가 하루 달라질 수 있다. 가져오기는 파일 내용만 읽는다.
+- 이 컴퓨터의 시간대로 만든 오프셋 없는 문자열은 화면 표시와 사람이 고르는 기본 파일 이름에만 쓰고, 저장했다가 다시 읽어 해석하지 않는다. 설정 내보내기의 기본 이름 `tasty-settings-<로컬 날짜>.toml`은 사람이 저장 대화상자에서 고르는 이름이라 로컬 날짜를 쓴다. 같은 날 여러 번 내보내면 기본 이름이 같고, 시간대를 바꾸면 날짜가 하루 달라질 수 있다. 가져오기는 파일 내용만 읽는다.
 
 의존 크레이트가 OS 형식으로 쓰는 시각(휴지통 `.trashinfo`)과 컴퓨터 시계가 바뀔 때 저장된 기한의 동작은 [시각과 시간대](time.md)에 있다.
 
@@ -345,8 +351,7 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 | 파일 | 쓰는 함수 | 스레드 | 원자 교체 | 다른 writer |
 |---|---|---|---|---|
 | `config.toml` | `SettingsStorage::save` → `Settings::save` | file writer(부팅 정규화·셸 확인·테마 조정 포함) | 예(공용 교체, fsync 없음). 해석하지 못한 원본은 저장 직전 백업 | 같은 대상 잠금과 원본 변경 관측 |
-| 사용자 선택 keybinding bundle(`tasty-keybindings-*.toml`) | Settings Export의 소유된 ordered command | 기존 file writer | 예(공용 교체, 기본 fsync 없음) | 대상 참여 잠금. 설정 snapshot과 병합하지 않음 |
-| 사용자가 고른 설정 문서(`.toml`) | `ExportJob::run`의 ordered command | 기존 file writer | 예(공용 교체, fsync 없음) | 없음. 이미 있는 파일은 `overwrite`가 없으면 거절 |
+| 사용자가 고른 설정 문서(`tasty-settings-*.toml`) | 내보내기의 ordered command(`settings_export::ExportJob`) | 기존 file writer | 덮어쓰기는 예(공용 교체, 기본 fsync 없음). 새 파일은 이름을 붙이는 순간에 같은 이름이 있으면 실패하며, 이름을 한 번에 붙이지 못하는 파일 시스템에는 직접 쓴다 | 없음. 설정 snapshot과 병합하지 않음 |
 | `settings-import.json` | `settings_import::commit`(기록·삭제), `settings_import::recovery`(기동 때 복구·삭제) | file writer, 기동 때는 bootstrap 스레드 | 예(공용 안전 교체·sync, 소유자만 읽기) | 기록 파일의 참여 잠금 |
 | `presets/**.toml` | `PresetStore`의 관측값 검사·공용 교체 | 실행 중 명령은 file worker, 초기 읽기·ID 보정은 load 호출 스레드 | 예(fsync 없음) | 저장 이름 선택의 참여자 잠금 + 대상 잠금·관측 충돌 검사 |
 | `port-favorites.toml`·`explorer-favorites.toml`·`remote-force-detached.toml` | `SharedList::update`가 잠금 안에서 snapshot 접수, file writer가 교체 | file writer | 예(공용 교체, fsync 없음) | 참여자 잠금·원본 fingerprint/링크 대상 비교 |
@@ -432,7 +437,7 @@ port 변경과 형식 마이그레이션은 한 번에 교체해
 
 `notify/<surface>.log`의 완료 줄은 플러그인 프로세스가 쓴다. 호스트는 `message.send` 뒤 큐 도착 줄(`[queue]`)만 전용 스레드에서 쓰고, 종료 때 남은 큐 줄은 버린다. 호스트는 IPC 시작 때 디렉터리를 정리한다([큐 도착 줄](../../dev-guide/external-interaction.md#큐-도착-줄--queue)).
 
-Settings Keybindings Export는 현재 draft와 plugin override를 인코딩한 불변 text/path를 기존 file writer의 명령으로 접수한다. 항목·바이트 예산은 receipt 소비까지 유지하며 사용자 Export 명령을 snapshot으로 합치지 않는다. 원래 Settings View의 수명과 요청 identity, bundle draft 지문이 같은 경우에만 완료를 표시한다. Cancel·닫기·새 draft는 표시 observer만 버리고 접수된 쓰기는 취소하지 않는다. 일반 회차와 최종 file drain은 완료를 거두며, 결과 불명은 성공이나 알려진 실패로 바꾸지 않고 자동 재실행하지 않는다. 알려진 성공만 경로 토스트를 표시한다. 거절·저장 실패는 기존 행의 재시도/다른 위치 선택으로, 결과 불명은 대상 확인 안내로 구분한다. 명시적 재시도는 그때의 draft를 한 번 인코딩한다. Import의 파일 읽기·decode는 기존 동기 경로이며 이번 writer 명령이 아니다.
+설정 문서 내보내기는 저장된 설정과 플러그인 단축키 override의 사본을 기존 file writer의 명령으로 접수한다. 항목·바이트 예산은 결과를 거둘 때까지 유지하며 사용자가 부탁한 내보내기를 snapshot으로 합치지 않는다. 설정 창이 닫혀도 접수한 쓰기는 취소하지 않는다. 일반 회차와 종료의 마지막 file drain이 결과를 거두고, 창이 없으면 메인 창의 토스트와 다음에 열 화면의 알림으로 남긴다. 결과를 모르면 성공이나 알려진 실패로 바꾸지 않고 자동으로 다시 실행하지 않는다.
 
 Export는 공용 교체 함수가 지원하는 원본 권한·소유권·native 보안 속성을 보존한다. 지원하지 않는 모든 metadata나 마지막 원본 검사 뒤의 외부 편집 방지, 여러 파일 transaction, 전원 장애 내구성을 약속하지 않는다. 알려진 교체 실패는 대상의 기존 내용을 보존하지만 결과 불명에는 대상 미변경을 주장하지 않는다.
 

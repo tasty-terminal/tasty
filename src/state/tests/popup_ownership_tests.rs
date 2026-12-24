@@ -30,6 +30,7 @@ fn state_with_picker(owner: Option<u64>) -> RequestContext {
         current_dir: "/tmp".to_string(),
         load: FpLoadState::Empty,
         local_query: None,
+        folds_case: false,
         entries: Vec::new(),
         selected: Vec::new(),
         row_focus: Default::default(),

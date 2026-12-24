@@ -1,0 +1,644 @@
+//! 내보내기와 가져오기 화면이 함께 쓰는 조각: 글, 섹션 행, 모두 고르기 상자, 알림, 상세 화면의 틀.
+
+use std::collections::BTreeSet;
+
+use egui::{Align, Color32, Layout, Rect, UiBuilder, pos2, vec2};
+use tasty_type_appearance::theme::Theme;
+use tasty_type_geometry::length::LogicalPx;
+
+use super::{ShareCopy, ShareTone};
+use crate::controls::spinner::{busy_caption_in_ink, busy_caption_width};
+use crate::settings::hub_themes::hub_themes_rule as rule;
+use crate::{
+    Button, ButtonVariant, ControlSize, DrillDown, DrillDownView, Ground, TagVariant,
+    checkbox_mixed, checkbox_wrapping, hover_tooltip_above_end, margin_all, margin_sym, tag,
+    tag_width,
+};
+
+/// 글의 크기와 글꼴.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Face {
+    /// `font-size-max` 제목.
+    Title,
+    Body,
+    Caption,
+    /// 경로·버전·시각처럼 모든 언어에서 고정폭인 caption.
+    Mono,
+}
+
+impl Face {
+    fn size(self, theme: &Theme) -> f32 {
+        match self {
+            Self::Title => theme.font_size_max,
+            Self::Body => theme.font_size_body,
+            Self::Caption | Self::Mono => theme.font_size_caption,
+        }
+        .value()
+    }
+
+    pub(super) fn line(self, theme: &Theme) -> f32 {
+        self.size(theme) * theme.line_height_ui
+    }
+
+    fn job(self, theme: &Theme, text: &str, color: Color32, wrap: f32) -> egui::text::LayoutJob {
+        let mut job = egui::text::LayoutJob::default();
+        job.wrap.max_width = wrap;
+        let size = self.size(theme);
+        job.append(
+            text,
+            0.0,
+            egui::TextFormat {
+                font_id: match self {
+                    Self::Mono => egui::FontId::monospace(size),
+                    _ => egui::FontId::proportional(size),
+                },
+                color,
+                line_height: Some(self.line(theme)),
+                ..Default::default()
+            },
+        );
+        job
+    }
+
+    pub(super) fn width(self, ui: &egui::Ui, theme: &Theme, text: &str) -> f32 {
+        let job = self.job(theme, text, Color32::PLACEHOLDER, f32::INFINITY);
+        ui.fonts_mut(|f| f.layout_job(job)).size().x
+    }
+}
+
+/// 남은 폭에서 줄바꿈하는 글.
+pub(super) fn text(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    words: &str,
+    face: Face,
+    color: Color32,
+) -> egui::Response {
+    let mut job = face.job(theme, words, color, ui.available_width());
+    // 경로와 파일 이름은 띄어쓰기가 없어도 칸 안에서 접힌다.
+    job.wrap.break_anywhere = face == Face::Mono;
+    paint(ui, job)
+}
+
+/// 남은 폭에서 말줄임하는 한 줄.
+pub(super) fn one_line(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    words: &str,
+    face: Face,
+    color: Color32,
+) -> egui::Response {
+    let mut job = face.job(theme, words, color, ui.available_width());
+    job.wrap.max_rows = 1;
+    job.wrap.break_anywhere = true;
+    paint(ui, job)
+}
+
+fn paint(ui: &mut egui::Ui, job: egui::text::LayoutJob) -> egui::Response {
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let (rect, response) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    ui.painter().galley(rect.min, galley, Color32::PLACEHOLDER);
+    response
+}
+
+/// 안쪽 여백 `space-lg`의 본문 칸. 폭은 `settings-content-max-width`까지고 조각 사이는 `gap`이다.
+pub(super) fn column(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    gap: LogicalPx,
+    content: impl FnOnce(&mut egui::Ui),
+) {
+    egui::Frame::new()
+        .inner_margin(margin_all(theme.spacing_lg))
+        .show(ui, |ui| {
+            let width = ui
+                .available_width()
+                .min(theme.settings_content_max_width().value());
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing.y = gap.value();
+            content(ui);
+        });
+}
+
+/// 화면을 바꾸는 버튼을 키보드로 눌렀는지 적어 둔다. 바뀐 화면은 누른 버튼이 사라졌으므로 포커스를 새로 정한다.
+pub(super) fn note_press(ui: &egui::Ui, pressed: &egui::Response) {
+    if pressed.clicked() {
+        remember_keyboard(ui, pressed.has_focus());
+    }
+}
+
+fn keyboard_key() -> egui::Id {
+    egui::Id::unique("tasty::settings_share::keyboard_press")
+}
+
+fn remember_keyboard(ui: &egui::Ui, keyboard: bool) {
+    ui.data_mut(|d| d.insert_temp(keyboard_key(), keyboard));
+}
+
+/// 마지막으로 화면을 바꾼 버튼을 키보드로 눌렀으면 한 번만 참이다.
+pub(super) fn take_keyboard(ui: &egui::Ui) -> bool {
+    ui.is_enabled() && ui.data_mut(|d| d.remove_temp::<bool>(keyboard_key())) == Some(true)
+}
+
+/// 상세 화면의 틀.
+pub(super) struct Screen<'a> {
+    pub(super) id: &'a str,
+    /// 화면을 새로 열 때마다 다른 값. 앞서 연 화면의 스크롤 자리를 이어받지 않는다.
+    pub(super) session: u64,
+    pub(super) title: String,
+    /// 뒤로 가기 줄 오른쪽의 실행 버튼.
+    pub(super) action: Option<ScreenAction>,
+    /// 실행 버튼이 없는 화면에서 뒤로 가기 줄 오른쪽에 두는 진행 문구.
+    pub(super) working: Option<String>,
+    /// 키보드로 누르지 않았어도 뒤로 가기가 포커스를 받는다.
+    pub(super) focus_back: bool,
+}
+
+pub(super) struct ScreenAction {
+    pub(super) label: String,
+    /// 진행 중이면 버튼은 비활성이다.
+    pub(super) busy: bool,
+    /// 버튼 왼쪽의 진행 문구.
+    pub(super) working: Option<String>,
+    /// 고른 섹션이 없으면 그 안내. 버튼은 비활성이고 안내가 tooltip이 된다.
+    pub(super) refused: Option<String>,
+}
+
+/// 진행 중인 일. 버튼은 바로 비활성이 되고, 문구는 `motion-busy-delay`가 지난 뒤에 보인다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShareWait {
+    pub shown: bool,
+}
+
+/// 틀에서 누른 것.
+#[derive(Default)]
+pub(super) struct ScreenPress {
+    pub(super) back: bool,
+    pub(super) action: bool,
+}
+
+impl Screen<'_> {
+    pub(super) fn show(
+        self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        copy: ShareCopy<'_>,
+        content: impl FnOnce(&mut egui::Ui),
+    ) -> ScreenPress {
+        let focus = take_keyboard(ui) || self.focus_back;
+        let pressed = std::cell::Cell::new(false);
+        let (action, waiting) = (self.action, self.working);
+        let actions = |ui: &mut egui::Ui, theme: &Theme| {
+            if let Some(word) = &waiting {
+                working(ui, theme, word);
+            }
+            if let Some(action) = &action
+                && action.show(ui, theme)
+            {
+                pressed.set(true);
+            }
+        };
+        let back = copy.get("settings.share.back");
+        let salt = format!("{}-{}", self.id, self.session);
+        let shown = DrillDown::new(&salt)
+            .view(DrillDownView::Detail)
+            .title(&self.title)
+            .back_label(&back)
+            .focus_back(focus)
+            .show(
+                ui,
+                theme,
+                |_, _| {},
+                |ui, theme| column(ui, theme, theme.spacing_md, content),
+                Some(&actions),
+            );
+        if shown.back_clicked {
+            remember_keyboard(ui, shown.back_focused);
+        }
+        ScreenPress {
+            back: shown.back_clicked,
+            action: pressed.get(),
+        }
+    }
+}
+
+impl ScreenAction {
+    /// 오른쪽부터 채우는 칸에 그린다.
+    fn show(&self, ui: &mut egui::Ui, theme: &Theme) -> bool {
+        let button = Button::new(&self.label)
+            .variant(ButtonVariant::Primary)
+            .size(ControlSize::Sm)
+            .enabled(!self.busy && self.refused.is_none())
+            .show(ui, theme);
+        if let Some(why) = &self.refused {
+            hover_tooltip_above_end(ui, theme, &button, why);
+        }
+        note_press(ui, &button);
+        if let Some(word) = &self.working {
+            working(ui, theme, word);
+        }
+        button.clicked()
+    }
+}
+
+pub(super) fn working_width(ui: &egui::Ui, theme: &Theme, word: &str) -> f32 {
+    busy_caption_width(ui, theme, word, theme.icon_glyph_size_sm.value())
+}
+
+/// 스피너와 진행 문구. 폭은 내용만큼이다.
+pub(super) fn working(ui: &mut egui::Ui, theme: &Theme, word: &str) {
+    let glyph = theme.icon_glyph_size_sm.value();
+    let size = vec2(
+        working_width(ui, theme, word),
+        ControlSize::Sm.height(theme),
+    );
+    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+        let ink = theme.text_secondary().to_egui();
+        busy_caption_in_ink(ui, theme, word, glyph, ink);
+    });
+}
+
+/// 섹션을 마지막으로 저장한 곳과 때.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShareSource {
+    /// 파일에 적힌 플랫폼 이름.
+    pub platform: String,
+    pub version: String,
+    /// 이 기기의 시간대로 적은 시각.
+    pub at: String,
+}
+
+impl ShareSource {
+    fn platform_name(&self) -> &str {
+        match self.platform.as_str() {
+            "linux" => "Linux",
+            "macos" => "macOS",
+            "windows" => "Windows",
+            "android" => "Android",
+            other => other,
+        }
+    }
+
+    fn rest(&self) -> String {
+        format!("{} \u{b7} {}", self.version, self.at)
+    }
+
+    fn width(&self, ui: &egui::Ui, theme: &Theme, tagged: bool) -> f32 {
+        let name = self.platform_name();
+        let name_w = if tagged {
+            tag_width(ui, theme, name)
+        } else {
+            Face::Caption.width(ui, theme, name)
+        };
+        name_w + theme.spacing_xs.value() + Face::Mono.width(ui, theme, &self.rest())
+    }
+
+    fn show(&self, ui: &mut egui::Ui, theme: &Theme, tagged: bool) {
+        ui.spacing_mut().item_spacing.x = theme.spacing_xs.value();
+        let muted = theme.text_muted().to_egui();
+        if tagged {
+            tag(ui, theme, self.platform_name(), TagVariant::Info, false);
+        } else {
+            one_line(ui, theme, self.platform_name(), Face::Caption, muted);
+        }
+        one_line(ui, theme, &self.rest(), Face::Mono, muted);
+    }
+}
+
+/// 섹션 이름 앞에 놓이는 것.
+pub(super) enum Lead<'a> {
+    Pick {
+        id: egui::Id,
+        checked: &'a mut bool,
+        enabled: bool,
+    },
+    /// 읽을 수 없는 섹션. 체크박스 자리에 경고 글리프를 둔다.
+    Unreadable,
+    /// 이 플랫폼에서 쓰지 않는 섹션. 체크박스 자리를 비우고 이름을 흐리게 쓴다.
+    Unused,
+}
+
+/// 섹션 한 행.
+pub(super) struct SectionRow<'a> {
+    pub(super) lead: Lead<'a>,
+    pub(super) name: &'a str,
+    pub(super) tags: &'a [String],
+    /// 마지막으로 저장한 곳과, 그 플랫폼을 Tag에 담을지.
+    pub(super) source: Option<(&'a ShareSource, bool)>,
+    pub(super) reason: Option<&'a str>,
+    pub(super) lines: &'a [String],
+}
+
+impl SectionRow<'_> {
+    pub(super) fn show(self, ui: &mut egui::Ui, theme: &Theme) {
+        let detail_gap = theme.label_detail_gap.value();
+        let indent = theme.checkbox_size().value() + theme.spacing_sm.value();
+        let (pad, width) = (theme.spacing_xs.value(), ui.available_width());
+
+        let name_w = indent + Face::Body.width(ui, theme, self.name);
+        let tags_w: f32 = self
+            .tags
+            .iter()
+            .map(|label| theme.spacing_sm.value() + tag_width(ui, theme, label))
+            .sum();
+        let source_w = self
+            .source
+            .map(|(source, tagged)| source.width(ui, theme, tagged));
+        let beside =
+            source_w.is_none_or(|w| name_w + tags_w + theme.spacing_md.value() + w <= width);
+
+        // 내용을 먼저 그려 높이를 알고, 최소 높이에 못 미치면 가운데로 내린다. 그 높이는 앞 패스의 것을 쓴다.
+        let height_key = ui.scope_id().with(("settings_share_row", self.name));
+        let known: Option<f32> = ui.data(|d| d.get_temp(height_key));
+        let min = theme.settings_row_min_height().value();
+        let one = Face::Body.line(theme);
+        let slack = ((min - pad * 2.0 - known.unwrap_or(one)) * 0.5).max(0.0);
+        ui.add_space(pad + slack);
+        let top = ui.cursor().top();
+        let SectionRow {
+            lead,
+            name,
+            tags,
+            source,
+            reason,
+            lines,
+        } = self;
+        let line = ui
+            .allocate_ui_with_layout(
+                vec2(width, one),
+                Layout::left_to_right(Align::Center),
+                |ui| {
+                    ui.set_min_height(one);
+                    ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+                    show_lead(ui, theme, lead, name);
+                    for label in tags {
+                        tag(ui, theme, label, TagVariant::Default, false);
+                    }
+                },
+            )
+            .response
+            .rect;
+        if let (Some((source, tagged)), Some(source_w)) = (source, source_w) {
+            if beside {
+                let at = Rect::from_min_max(
+                    pos2(ui.max_rect().left() + width - source_w, line.top()),
+                    pos2(ui.max_rect().left() + width, line.bottom()),
+                );
+                let mut right = ui.new_child(
+                    UiBuilder::new()
+                        .max_rect(at)
+                        .layout(Layout::left_to_right(Align::Center)),
+                );
+                source.show(&mut right, theme, tagged);
+            } else {
+                ui.add_space(detail_gap);
+                ui.allocate_ui_with_layout(
+                    vec2(width, Face::Caption.line(theme)),
+                    Layout::left_to_right(Align::Center),
+                    |ui| source.show(ui, theme, tagged),
+                );
+            }
+        }
+        let secondary = theme.text_secondary().to_egui();
+        let muted = theme.text_muted().to_egui();
+        let details = reason
+            .map(|reason| (reason, secondary))
+            .into_iter()
+            .chain(lines.iter().map(|line| (line.as_str(), muted)));
+        for (words, color) in details {
+            ui.add_space(detail_gap);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_space(indent);
+                text(ui, theme, words, Face::Caption, color);
+            });
+        }
+        let height = ui.min_rect().bottom() - top;
+        if known != Some(height) {
+            ui.data_mut(|d| d.insert_temp(height_key, height));
+            ui.request_repaint();
+        }
+        ui.add_space(pad + slack);
+    }
+}
+
+fn show_lead(ui: &mut egui::Ui, theme: &Theme, lead: Lead<'_>, name: &str) {
+    let name_ink = match lead {
+        Lead::Pick {
+            id,
+            checked,
+            enabled,
+        } => {
+            checkbox_wrapping(ui, theme, id, checked, name, enabled, Ground::Panel);
+            return;
+        }
+        Lead::Unreadable => theme.text_primary(),
+        Lead::Unused => theme.text_muted(),
+    };
+    let slot = theme.checkbox_size().value();
+    let (rect, _) = ui.allocate_exact_size(vec2(slot, slot), egui::Sense::hover());
+    if matches!(lead, Lead::Unreadable) {
+        let glyph = theme.icon_glyph_size_sm.value();
+        tasty_icons::ALERT_TRIANGLE
+            .image(glyph, theme.accent_warning_raised().to_egui())
+            .paint_at(
+                ui,
+                Rect::from_center_size(rect.center(), vec2(glyph, glyph)),
+            );
+    }
+    text(ui, theme, name, Face::Body, name_ink.to_egui());
+}
+
+/// `ids` 가운데 골라진 상태: (모두, 일부만).
+pub(super) fn select_state(ids: &[&str], selected: &BTreeSet<String>) -> (bool, bool) {
+    let count = ids.iter().filter(|id| selected.contains(**id)).count();
+    (
+        count > 0 && count == ids.len(),
+        count > 0 && count < ids.len(),
+    )
+}
+
+/// `ids`를 모두 고르거나 모두 푼다. 다른 섹션은 그대로 둔다.
+pub(super) fn select_all(ids: &[&str], on: bool, selected: &mut BTreeSet<String>) {
+    for id in ids {
+        if on {
+            selected.insert((*id).to_owned());
+        } else {
+            selected.remove(*id);
+        }
+    }
+}
+
+/// `ids` 위의 모두 고르기 상자. 일부만 골랐으면 대시를 보인다. 보이는 글이 없는 상자는 `name`을 접근성 이름으로 쓴다.
+pub(super) fn select_all_box(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    ids: &[&str],
+    selected: &mut BTreeSet<String>,
+    (label, name): (&str, &str),
+    enabled: bool,
+) {
+    let id = ui.scope_id().with(("settings_share_all", ids));
+    let (mut checked, mixed) = select_state(ids, selected);
+    let response = checkbox_mixed(
+        ui,
+        theme,
+        id,
+        &mut checked,
+        mixed,
+        label,
+        enabled,
+        Ground::Panel,
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::CheckBox, enabled && ui.is_enabled(), name)
+    });
+    if response.changed() {
+        select_all(ids, checked, selected);
+    }
+}
+
+/// 목록의 머리 줄. 왼쪽은 `lead`, 오른쪽은 `trailing`이고 아래에 구분선이 있다.
+pub(super) fn head_line(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    lead: impl FnOnce(&mut egui::Ui),
+    trailing: &str,
+    face: Face,
+) {
+    let line = theme.border_width.value();
+    let height = theme.settings_row_min_height().value() - line;
+    let size = vec2(ui.available_width(), height);
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+        one_line(ui, theme, trailing, face, theme.text_muted().to_egui());
+        let rest = ui.available_size();
+        ui.allocate_ui_with_layout(rest, Layout::left_to_right(Align::Center), lead);
+    });
+    rule(ui, theme);
+}
+
+/// 색 상자 하나와 그 아래의 버튼.
+pub(super) struct Notice<'a> {
+    pub(super) tone: ShareTone,
+    pub(super) title: &'a str,
+    pub(super) path: Option<&'a str>,
+    /// 한 줄에 한 문장씩 놓는다.
+    pub(super) body: &'a [String],
+    /// 시스템이 준 문구 한 줄.
+    pub(super) detail: Option<&'a str>,
+    /// 첫 버튼은 secondary, 다음은 ghost다.
+    pub(super) buttons: &'a [&'a str],
+    /// 버튼을 누를 수 없는 이유. 버튼의 tooltip이 된다.
+    pub(super) refused: Option<&'a str>,
+    /// 이번 프레임에 이 알림이 보이도록 스크롤한다.
+    pub(super) reveal: bool,
+}
+
+/// 그린 알림.
+pub(super) struct NoticeDrawn {
+    /// 누른 버튼의 순번.
+    pub(super) pressed: Option<usize>,
+    /// 제목이 위아래로 잘리지 않고 화면에 그려졌다.
+    pub(super) title_shown: bool,
+}
+
+impl Notice<'_> {
+    pub(super) fn show(self, ui: &mut egui::Ui, theme: &Theme) -> NoticeDrawn {
+        let (glyph, ink, fill, edge) = match self.tone {
+            ShareTone::Danger => (
+                tasty_icons::ALERT_CIRCLE,
+                theme.accent_danger_raised(),
+                theme.tint_danger_bg(),
+                theme.tint_danger_border(),
+            ),
+            ShareTone::Warning => (
+                tasty_icons::ALERT_TRIANGLE,
+                theme.accent_warning_raised(),
+                theme.tint_warning_bg(),
+                theme.tint_warning_border(),
+            ),
+            ShareTone::Info => (
+                tasty_icons::INFO,
+                theme.accent_info_raised(),
+                theme.tint_info_bg(),
+                theme.tint_info_border(),
+            ),
+        };
+        let ink = ink.to_egui();
+        let body = theme.text_primary().to_egui();
+        let border = theme.border_width.value();
+        let mut title_shown = false;
+        let drawn = ui.scope(|ui| {
+            ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
+            egui::Frame::new()
+                .fill(fill.to_egui())
+                .stroke(egui::Stroke::new(border, edge.to_egui()))
+                .corner_radius(theme.corner_radius.value())
+                .inner_margin(margin_sym(theme.spacing_md, theme.spacing_sm))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_top(|ui| {
+                        ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+                        let size = theme.icon_glyph_size_md.value();
+                        let (rect, _) =
+                            ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
+                        glyph.image(size, ink).paint_at(ui, rect);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
+                            let title = text(ui, theme, self.title, Face::Body, ink).rect;
+                            let clip = ui.clip_rect().y_range();
+                            title_shown = ui.is_visible()
+                                && clip.contains(title.top())
+                                && clip.contains(title.bottom());
+                            if let Some(path) = self.path {
+                                text(ui, theme, path, Face::Mono, body);
+                            }
+                            for words in self.body {
+                                text(ui, theme, words, Face::Caption, body);
+                            }
+                            if let Some(detail) = self.detail {
+                                let line = one_line(ui, theme, detail, Face::Mono, body);
+                                hover_tooltip_above_end(ui, theme, &line, detail);
+                            }
+                        });
+                    });
+                });
+            if self.buttons.is_empty() {
+                return None;
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+                let mut clicked = None;
+                for (at, label) in self.buttons.iter().enumerate() {
+                    let variant = if at == 0 {
+                        ButtonVariant::Secondary
+                    } else {
+                        ButtonVariant::Ghost
+                    };
+                    let button = Button::new(label)
+                        .variant(variant)
+                        .size(ControlSize::Sm)
+                        .enabled(self.refused.is_none())
+                        .show(ui, theme);
+                    if let Some(why) = self.refused {
+                        hover_tooltip_above_end(ui, theme, &button, why);
+                    }
+                    note_press(ui, &button);
+                    if button.clicked() {
+                        clicked = Some(at);
+                    }
+                }
+                clicked
+            })
+            .inner
+        });
+        if self.reveal {
+            drawn.response.scroll_to_me(None);
+        }
+        NoticeDrawn {
+            pressed: drawn.inner,
+            title_shown,
+        }
+    }
+}

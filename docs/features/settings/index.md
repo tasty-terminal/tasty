@@ -145,11 +145,23 @@ General 의 닫기 동작(`close_behavior`: ask · minimize · quit), Terminal �
 - 직렬화·역직렬화에 실패하면 창의 결과를 그대로 쓰고 사유를 같은 warn 로그로 남긴다. 직렬화하지 않는 필드(`serde` skip — 저장 정책 `origin`, 읽은 파일의 관측값 `file_observation`, 레거시 `appearance.markdown_font`·`explorer_font`, 테마 파일의 surface 색 `appearance.theme_file_surfaces`)는 비교에 나타나지 않으므로 `carry_unserialized` 가 잇는다. `theme_file_surfaces` 밖의 필드는 창의 결과를 쓴다. `theme_file_surfaces` 는 창이 연 때와 다른 테마를 골랐으면 창의 값을, 창은 그대로인데 현재의 테마가 바뀌었으면 현재의 값을 쓴다. 테마가 셋 다 같으면 창이 이 값을 바꿨을 때만 창의 값을, 아니면 현재의 값을 쓴다. `tasty-settings` 소스의 skip 사용이 이 목록과 다르면 `serde_skipped_fields_match_the_carried_list` 시험이 실패하므로, 새 skip 필드를 더할 때 목록과 잇는 함수를 함께 고친다.
 - 사용자 입력으로 바꾸는 설정(테마 토글·줌·힌트 위치·마우스 캡처 메뉴 등)은 modal 이 열린 동안 메인 윈도우 입력이 막혀 이 병합에 들어오지 않는다(`src/view/main.rs` `handle_engine_event`). 일부 항목(FileHandler 의 파일 서브탭 → `~/.tasty/file-handlers.toml`, Hook Handlers → `~/.tasty/hook-handlers.toml`)은 Save 시 각 registry commit 후 user TOML 에 직접 atomic write.
 
-**설정 적용 결과도 기존 토스트로 알린다.** Save 한 설정이 검사·admission 에서 거절되면 Error 토스트(`toast.settings_not_applied`), 메모리에는 적용됐지만 `config.toml` 에 저장하지 못하면 Warning 토스트(`toast.settings_not_saved` — 이번 실행에만 적용되고 다시 시작하면 사라진다. 같은 실행에서 새로 여는 창은 마지막으로 제출한 설정으로 시작한다)를 포커스된 main window(없으면 첫 main window)에 띄운다. 두 경우를 다른 종류·문구로 구분한다. 사유는 `t_fmt_fit` 으로 가운데를 줄인다. category 초기화(`workspace_categories_enabled` 끄기)의 journal 실패는 공통 적용 오류 보고가 맡는다. 에이전트·plugin 요청의 같은 결과는 토스트 대신 응답으로 돌려준다 → [완료 의미](../../architecture/data-flows.md#에이전트plugin-설정-변경-요청의-완료-의미)
+**설정 적용 결과도 기존 토스트로 알린다.** Save 한 설정이 검사·admission 에서 거절되면 Error 토스트(`toast.settings_not_applied`), 메모리에는 적용됐지만 `config.toml` 에 저장하지 못하면 Warning 토스트(`toast.settings_not_saved` — 적용됐고, 아직 저장하지 못했으며, 종료할 때 저장을 다시 시도한다고 말한다. 그 저장도 실패하면 로그에만 남는다. 같은 실행에서 새로 여는 창은 마지막으로 제출한 설정으로 시작한다)를 포커스된 main window(없으면 첫 main window)에 띄운다. 플러그인 단축키를 `plugins.toml`에 저장하지 못했을 때와, 창을 닫지 않는 저장이 창이 닫힌 뒤 파일 규칙이나 훅을 저장하지 못했을 때도 같은 Warning 토스트다. 다시 저장할 내용이 없는 파일 규칙과 훅은 파일 저장 실패 알림으로 알린다. 그 편집도 이번 실행에 적용된다. 두 경우를 다른 종류·문구로 구분한다. 사유는 `t_fmt_fit` 으로 가운데를 줄인다. category 초기화(`workspace_categories_enabled` 끄기)의 journal 실패는 공통 적용 오류 보고가 맡는다. 에이전트·plugin 요청의 같은 결과는 토스트 대신 응답으로 돌려준다 → [완료 의미](../../architecture/data-flows.md#에이전트plugin-설정-변경-요청의-완료-의미)
 
 ### 단축키 탭 (Keybindings)
 
 키 조합을 직접 녹화해 바인딩 할당. 충돌 시 확인 팝업으로 수락/거부. (모든 단축키는 `KeybindingSettings` 경유 — 코드 하드코딩 금지.)
+
+### 가져오기 / 내보내기
+
+General 맨 끝의 **Import / Export**는 이 컴퓨터의 설정을 파일 하나(기본 이름 `tasty-settings-<YYYY-MM-DD>.toml`)로 내보내고, 다른 컴퓨터에서 내보낸 파일을 가져온다. 같은 파일을 CLI `tasty settings export`·`import`와 IPC로도 다룬다([API 참조](../../reference/api.md)의 설정 문서 파일).
+
+- 두 동작은 **지금 적용된 설정**을 쓰고 창의 Save를 기다리지 않는다. 파일은 뒤에서 읽고 쓰며, 오래 걸리면 진행 문구가 나온다. 내보내거나 가져오는 동안 그 화면의 버튼은 비활성이다. 미리보기를 만들려고 파일을 읽는 동안에는 버튼이 활성이고, 다른 파일을 고르면 마지막에 고른 파일만 보인다. 저장에 실패해 이번 실행에만 적용된 값도 내보낸다. 저장하지 않은 편집이 있으면 파일을 고르거나 쓰거나 가져오기 전에 저장·버리기·취소를 묻는다. 저장을 고르면 설정이 디스크에 쓰인 뒤에 하던 일을 이어 간다. 저장하지 못하면 질문이 이유를 보이고 하던 일은 멈춘다. 일부만 저장했으면 저장하지 못한 편집(카테고리 끄기, 플러그인 단축키, 확장자 매핑, 파일 감지기, 파일 핸들러, 훅 핸들러) 가운데 실제로 고친 것의 이름을 말한다.
+- 파일은 섹션 17개로 나뉜다. 셸 경로와 시작 명령, 클립보드 읽기 허용, 스크립트와 그 단축키, 파일·훅 핸들러, 프리셋, 원격 프로필과 Passkey는 넣지 않는다. 파일은 암호화하지 않는다.
+- **내보내기**: 넣을 섹션을 고른 뒤 저장할 자리를 정한다. 처음에는 모두 골라져 있고, [단축키 탭](../keybindings/index.md#가져오기--내보내기)에서 오면 단축키만 골라져 있다. 이미 있는 파일은 파일 선택 창이 덮어쓴다고 알린 뒤에만 바꾼다. 내보낼 수 없는 값이 있는 섹션은 빼고, 형식에 맞지 않는 값은 고쳐 쓴 뒤 그 섹션을 알린다.
+- **가져오기**: 파일을 고르면 아무것도 바꾸지 않고 미리보기를 보인다. 섹션을 가져올 수 있는 것, 읽을 수 없는 것, 이 플랫폼에서 쓰지 않는 것으로 나누고 섹션마다 바뀌는 값의 수를 적는다. 고른 섹션은 이 컴퓨터의 값을 대신한다. 그사이 설정이나 파일이 바뀌어 미리보기와 다르면 쓰지 않고 새 미리보기를 보인다. 일부라도 쓰지 못하면 이미 바꾼 파일을 되돌린다. 되돌리지 못하면 결과를 알 수 없다고 경고하고, 남은 복구 기록으로 다음 가져오기나 다음 시작 때 다시 되돌린다([저장 계약](../../design/systems/storage-contract.md#설정-문서-가져오기)).
+- **결과**: 끝난 뒤 알릴 것이 있으면 이 페이지의 첫 화면에 알림으로 남는다. 다른 페이지를 보고 있으면 토스트로도 알린다. 설정 창이 닫혀 있으면 메인 창에 토스트를 띄우고 알림은 창을 다시 열 때 보인다. 알림은 끝난 일마다 하나씩이고 내보내기, 가져오기 순서로 최신이 위에 온다. 닫을 때까지 남고, 본 알림은 같은 방향의 새 일을 시작하거나 설정 창을 닫을 때도 사라진다. 포커스를 가진 설정 창에서 팝업이나 파일 선택 창이 덮지 않은 채 제목이 화면에 그려졌으면 본 것이다. 보지 않은 알림은 다음 일의 결과와 관계없이 남고, Tasty를 끄면 모두 버린다. 끝나지 않은 가져오기는 다시 시작할 때 되돌리므로 그 경고도 사라진다. 시작할 때 되돌리지 못했거나 복구 기록이 손상돼 있었으면 경고가 다시 나온다. 손상된 기록은 옮겨 두므로 그다음 시작에는 나오지 않는다.
+
+화면은 공용 `tasty_ui_widgets::share_*`가 그리고, 상태는 `src/view/settings/ui/settings_share.rs`, 접수와 결과 전달은 `src/app/settings/settings_share.rs`가 맡는다.
 
 ### 플러그인 기여 페이지
 

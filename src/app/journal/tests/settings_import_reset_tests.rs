@@ -37,6 +37,7 @@ fn waiting_import(app: &mut App, home: &std::path::Path) -> Reply {
         path,
         sections: None,
         dry_run: false,
+        preview: Default::default(),
     };
     let reply = app.start_settings_document_import(&current, options);
     let mut stall = StallBudget::new(&app.journal);
@@ -90,6 +91,7 @@ fn an_import_that_turns_categories_off_answers_after_the_reset() {
                 path: home.join_local("document.toml"),
                 sections: None,
                 dry_run: false,
+                preview: Default::default(),
             },
         );
         let busy = busy.poll().expect("answered at once").expect_err("busy");

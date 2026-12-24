@@ -15,7 +15,7 @@ use crate::app::plugins::plugin_settings_conform::test_support::{self as plugin,
 use crate::runtime::engine::engine_session::{EngineSession, EngineSessionSpec};
 
 /// 카테고리가 켜져 있고 `n` 이 범위 밖 `15.5` 인 journal 엔진 하나를 parked 로 둔 App.
-pub(super) fn parked_app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
+pub(crate) fn parked_app(event_loop: &winit::event_loop::EventLoop<crate::AppEvent>) -> App {
     parked_app_with(event_loop, PluginSettingValue::Number(15.5))
 }
 
@@ -68,7 +68,7 @@ fn parked_app_with(
     app
 }
 
-pub(super) fn parked_settings(app: &App) -> crate::settings::Settings {
+pub(crate) fn parked_settings(app: &App) -> crate::settings::Settings {
     let (_, _, engine) = app.engines.parked_sessions().next().expect("parked engine");
     engine.runtime.settings.clone()
 }

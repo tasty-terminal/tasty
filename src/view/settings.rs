@@ -15,7 +15,7 @@ use crate::gpu::GpuState;
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
 use crate::runtime::file_catalog::HandlerCatalog as FileHandlerRegistry;
 use crate::settings::Settings;
-use crate::settings_ui::{self, PluginShortcutSnapshot, SettingsUiState};
+use crate::settings_ui::{self, PluginShortcutDraft, PluginShortcutSnapshot, SettingsUiState};
 use crate::view::ui::{View, sealed};
 use crate::view::{ModalView, ViewAction, ViewBase, ViewCtx};
 
@@ -73,18 +73,105 @@ impl SettingsClose {
 }
 
 impl SettingsView {
-    pub(crate) fn take_file_requests(
+    pub(crate) fn take_share_requests(
         &mut self,
-    ) -> Vec<crate::app::settings::settings_files::SettingsFileRequest> {
-        self.settings_ui_state.take_file_requests()
+    ) -> Vec<crate::app::settings::settings_share::ShareRequest> {
+        self.settings_ui_state.share.take_requests()
     }
 
-    pub(crate) fn accept_file_result(
+    pub(crate) fn accept_share_result(
         &mut self,
-        result: crate::app::settings::settings_files::SettingsFileResult,
+        ticket: u64,
+        result: crate::app::settings::settings_share::ShareResult,
     ) {
-        self.settings_ui_state.accept_file_result(result);
+        self.settings_ui_state.accept_share(ticket, result);
         self.mark_dirty();
+    }
+
+    /// App이 드는 결과 알림을 함께 본다. 첫 프레임 전에 부른다.
+    pub(crate) fn set_share_notices(&mut self, notices: settings_ui::ShareNotices) {
+        self.settings_ui_state.share.set_notices(notices);
+    }
+
+    /// 가져오기가 끝났는지 모른다는 알림이 새로 생겼다.
+    pub(crate) fn share_unfinished_changed(&mut self) {
+        self.settings_ui_state.unfinished_changed();
+        self.mark_dirty();
+    }
+
+    /// 창을 닫지 않는 저장이 끝났다.
+    pub(crate) fn share_saved(&mut self, saved: Result<(), settings_ui::SaveFailure>) {
+        self.settings_ui_state.share.saved(saved);
+        self.mark_dirty();
+    }
+
+    /// 창의 편집본을 저장할 수 있는지 판정한다. 푸터의 Save와 같은 판정이다.
+    pub(crate) fn check_save(
+        &mut self,
+        current: Option<&Settings>,
+    ) -> settings_ui::plugin_rules::SaveCheck {
+        if let Some(draft) = self.settings_ui_state.draft() {
+            self.settings = draft.clone();
+        }
+        settings_ui::plugin_rules::check_save(
+            &self.opened_settings,
+            &self.settings,
+            current,
+            self.plugin_settings_pages(),
+        )
+    }
+
+    /// 창을 닫지 않는 저장에 넘길 편집. 플러그인 단축키 초안과 설정 값이 아닌 편집이다. 저장이 끝날 때까지 창에도
+    /// 남는다.
+    pub(crate) fn begin_save(
+        &mut self,
+    ) -> (
+        PluginShortcutDraft,
+        crate::app::settings::settings_edit::SettingsEdits,
+    ) {
+        let clear_scrollback =
+            self.original_restore_content && !self.settings.general.restore_surface_content;
+        self.settings_ui_state.begin_save(
+            &self.opened_settings,
+            &self.settings,
+            &self.file_format,
+            clear_scrollback,
+        )
+    }
+
+    /// 끝난 저장을 창에 옮긴다. 저장된 편집만 편집에서 빠지고 `current`가 새 기준이 된다. 저장하지 못한 것이 있으면 일부만
+    /// 저장했을 때의 남은 편집을 돌려준다.
+    pub(crate) fn settle_save(
+        &mut self,
+        saved: settings_ui::SavedParts,
+        current: Option<&Settings>,
+    ) -> Result<(), Vec<settings_ui::EditPart>> {
+        self.mark_dirty();
+        let Some((submitted, left)) = self.settings_ui_state.settle_save(&saved) else {
+            return Err(Vec::new());
+        };
+        if saved.settings {
+            let current = current.unwrap_or(&submitted);
+            let mut base = submitted.clone();
+            if !saved.categories {
+                // 끄지 못했으므로 끄기는 아직 편집이다.
+                base.general.workspace_categories_enabled =
+                    current.general.workspace_categories_enabled;
+            }
+            self.rebase_from(&base, current);
+        }
+        if saved.all() { Ok(()) } else { Err(left) }
+    }
+
+    /// 가져오기 / 내보내기 화면에서 이 프레임에 누른 것을 이어 간다.
+    fn settle_share(&mut self) {
+        if self.settings_ui_state.settle_share(
+            &self.opened_settings,
+            &mut self.settings,
+            &self.file_format,
+        ) {
+            self.mark_dirty();
+        }
     }
 
     pub fn new(
@@ -147,11 +234,17 @@ impl SettingsView {
 
     /// 창이 열린 동안 설정 전체가 바뀌었을 때 새 값 위에 다시 세운다. 저장하지 않은 편집은 새 값 위에 남는다.
     pub(crate) fn rebase(&mut self, current: &Settings) {
+        let opened = self.opened_settings.clone();
+        self.rebase_from(&opened, current);
+    }
+
+    /// `base`에서 고친 것만 `current` 위에 남긴다.
+    fn rebase_from(&mut self, base: &Settings, current: &Settings) {
         use tasty_settings::merge::merge_settings_edit;
-        let opened = std::mem::replace(&mut self.opened_settings, current.clone());
-        self.settings = merge_settings_edit(&opened, &self.settings, current).settings;
+        self.opened_settings = current.clone();
+        self.settings = merge_settings_edit(base, &self.settings, current).settings;
         if let Some(draft) = self.settings_ui_state.draft_mut() {
-            *draft = merge_settings_edit(&opened, draft, current).settings;
+            *draft = merge_settings_edit(base, draft, current).settings;
         }
         self.original_restore_content = current.general.restore_surface_content;
         self.mark_dirty();
@@ -176,6 +269,7 @@ impl SettingsView {
     /// 편집본·초안·단축키 초안·부수 편집 초안은 그대로다.
     pub(crate) fn refuse_save(&mut self, blocked: settings_ui::plugin_rules::Blocked) {
         self.close.refuse_save(&mut self.settings_ui_state, blocked);
+        self.settings_ui_state.share.drop_question();
         self.base.state.dirty = true;
         self.base.winit.request_redraw();
     }
@@ -225,11 +319,6 @@ impl SettingsView {
         self.base.state.dirty = true;
         self.base.winit.request_redraw();
         applied
-    }
-
-    /// 단축키 가져오기/내보내기가 쓰는 plugin override 원본 · 설치 plugin 을 주입한다.
-    pub fn set_plugin_bundle_context(&mut self, ctx: crate::settings_ui::PluginBundleContext) {
-        self.settings_ui_state.set_plugin_bundle_context(ctx);
     }
 
     /// 본체 바가 그리는 배지(Plugins 배지 수, 알림 미확인 개수)를 넣는다. App이 창을 열 때와 창 사건마다 부른다.
@@ -400,7 +489,6 @@ impl View for SettingsView {
                 chrome.finish_pass(ctx, &winit, size);
             });
 
-        self.settings_ui_state.invalidate_edited_export();
         self.settings = settings;
         if titlebar_close && let Some(setup) = &mut self.settings_ui_state.setup {
             if setup.busy() {
@@ -412,12 +500,9 @@ impl View for SettingsView {
             setup.cancel();
         }
         self.close.panel_result(action, titlebar_close);
-        if let Some(msg) = self.settings_ui_state.take_import_export_toast() {
-            self.toasts.push(
-                msg,
-                crate::adapters::ui::ToastKind::Success,
-                ToastScope::Window,
-            );
+        self.settle_share();
+        for (message, kind) in self.settings_ui_state.share.take_toasts() {
+            self.toasts.push(message, kind, ToastScope::Window);
             self.mark_dirty();
         }
 
@@ -764,9 +849,13 @@ impl SettingsView {
 impl SettingsView {
     /// Hub 설치가 끝난 테마를 초안에 반영한다. 첫 프레임이 초안을 만들므로 앞뒤로 한 프레임씩 그린다.
     pub(crate) fn end_theme_update_for_test(&mut self, theme: &str) {
-        self.mark_dirty();
-        self.render();
+        self.draw_for_test();
         self.settings_ui_state.end_theme_update(theme);
+        self.draw_for_test();
+    }
+
+    /// 한 프레임을 그린다. 첫 프레임이 초안을 만든다.
+    pub(crate) fn draw_for_test(&mut self) {
         self.mark_dirty();
         self.render();
     }
@@ -774,6 +863,32 @@ impl SettingsView {
     /// 첫 프레임이 만든 초안.
     pub(crate) fn draft_for_test(&mut self) -> &mut Settings {
         self.settings_ui_state.draft_mut().expect("a drawn window")
+    }
+
+    pub(crate) fn share_frame_for_test(&mut self) {
+        self.settle_share();
+    }
+
+    pub(crate) fn press_share_for_test(&mut self, next: settings_ui::ShareNext) {
+        self.settings_ui_state.share.press_for_test(next);
+    }
+
+    /// 저장하지 않은 편집을 묻는 질문에 저장으로 답한다.
+    pub(crate) fn answer_save_for_test(&mut self, next: settings_ui::ShareNext) {
+        self.settings_ui_state.share.answer_save_for_test(next);
+    }
+
+    pub(crate) fn edits_for_test(&mut self) -> &mut SettingsUiState {
+        &mut self.settings_ui_state
+    }
+
+    pub(crate) fn share_for_test(&mut self) -> &mut settings_ui::ShareState {
+        &mut self.settings_ui_state.share
+    }
+
+    pub(crate) fn edited_for_test(&self) -> bool {
+        self.settings_ui_state
+            .has_unsaved_edits(&self.opened_settings, &self.file_format)
     }
 
     /// 푸터의 Save나 Cancel을 눌렀을 때의 결과를 넣는다. 닫기는 App이 한다.

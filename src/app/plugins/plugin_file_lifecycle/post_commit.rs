@@ -21,6 +21,6 @@ pub(crate) fn manager_after_files(
                 serde_json::json!({"files_committed":config_saved,"disabled":true,"removed":true,"cache_updated":false,"partial":true}),
             ),
         };
-        Failure { message:message.into(), saved:Some(saved), applied, details }
+        Failure { message:message.into(), saved:Some(saved), applied, details, cause: None }
     })
 }

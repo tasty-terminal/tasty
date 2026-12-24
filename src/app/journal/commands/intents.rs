@@ -436,6 +436,31 @@ impl JournalApplication {
             .any(|completion| completion.settings.is_some())
     }
 
+    /// 구조 변경의 결과나 적용을 기다리는 설정 가운데 가장 새 변경의 것. 더 새 변경에 밀린 것은 적용되지 않으므로 뺀다.
+    pub(crate) fn waiting_settings(&self) -> Option<&crate::settings::Settings> {
+        let newest = self.commands.settings_generation;
+        let pending = self.commands.pending.values().filter_map(|pending| {
+            let Reply::Settings {
+                settings,
+                generation,
+                ..
+            } = &pending.reply
+            else {
+                return None;
+            };
+            Some((*generation, settings))
+        });
+        let completed = &self.commands.completed_settings;
+        pending
+            .chain(
+                completed
+                    .iter()
+                    .map(|done| (done.generation, &done.settings)),
+            )
+            .find(|(generation, _)| *generation == newest)
+            .and_then(|(_, settings)| settings.as_deref())
+    }
+
     /// 적용을 기다리는 설정 사본(접수됐거나 끝났지만 아직 적용하지 않은 설정 작업)을 고친다. 본체가 설정을 바꾼 뒤
     /// 그 사본이 적용되며 바꾼 값을 되돌리지 않게 할 때 쓴다. `patch` 는 사본과 그 작업의 접수 때 사용자가 바꾼
     /// 플러그인 키를 받는다.

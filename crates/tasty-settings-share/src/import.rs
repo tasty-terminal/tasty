@@ -7,12 +7,10 @@ use tasty_account_doc::{
 };
 use tasty_settings::Settings;
 
-use tasty_themes::ThemeEntry;
-
 use crate::sections::{appearance, bars, general, keybindings, plugin_settings, small};
 use crate::{
-    InstalledPlugins, MissingPlugin, NewTheme, PluginRules, PluginShortcuts, Policy, Source,
-    desktop_target, theme,
+    InstalledPlugins, MissingPlugin, NewTheme, PluginRules, PluginShortcuts, Policy, SelectedTheme,
+    Source, desktop_target, theme,
 };
 
 /// 가져오기 하나의 입력.
@@ -35,6 +33,8 @@ pub struct ImportPlan {
     pub shortcuts: PluginShortcuts,
     /// 새로 만들 테마 파일. 내용이 같은 테마가 있으면 `None`이다.
     pub new_theme: Option<NewTheme>,
+    /// 테마 섹션을 골랐으면 고르는 테마.
+    pub theme: Option<SelectedTheme>,
     /// 고른 섹션마다 바뀌는 값.
     pub sections: Vec<SectionChange>,
     /// 문서에 있지만 저장하지 않는 값.
@@ -46,13 +46,21 @@ pub struct ImportPlan {
     pub adjusted: Vec<AdjustedPlugin>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct SectionChange {
     pub kind: SectionKind,
     /// 바뀌는 값의 경로.
     pub changed: Vec<String>,
+    /// 저장하는 꼴에서 달라지는 자리와 쓸 값. 값을 지우는 자리는 `None`이다.
+    pub written: BTreeMap<String, Option<toml::Value>>,
     /// 문서에 없어 기본값을 쓰는 값의 경로.
     pub defaulted: Vec<String>,
+    /// 설치되지 않은 플러그인의 값. [`ImportPlan::not_installed`] 가운데 이 섹션의 것이다.
+    pub not_installed: Vec<NotInstalledPlugin>,
+    /// 그 밖의 이유로 버린 값의 수.
+    pub unusable: usize,
+    /// [`ImportPlan::dropped`] 가운데 이 섹션의 것이 있는 자리.
+    pub dropped: std::ops::Range<usize>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,6 +136,7 @@ pub fn import(request: &ImportRequest<'_>) -> Result<ImportPlan, PlanError> {
             settings: source.settings.clone(),
             shortcuts: source.shortcuts.clone(),
             new_theme: None,
+            theme: None,
             sections: Vec::new(),
             dropped: Vec::new(),
             not_installed: Vec::new(),
@@ -138,25 +147,47 @@ pub fn import(request: &ImportRequest<'_>) -> Result<ImportPlan, PlanError> {
     for section in read {
         let kind = section.section.kind();
         let before = (draft.plan.settings.clone(), draft.plan.shortcuts.clone());
+        let dropped = draft.plan.dropped.len();
         for value in section.dropped {
             draft.drop_value(value.path, DropCause::Document(value.reason));
         }
         check_plugin_rules(&section.section, request.plugins, request.policy)
             .map_err(ImportError::Unreadable)?;
         draft.apply(section.section)?;
-        let changed = changes(kind, &before.0, &before.1, &draft.plan, source.themes);
+        let written = written(&before.0, &before.1, &draft.plan);
+        // 고친 색을 새 테마로 옮기면 저장 자리만 달라지므로 테마의 변경은 보이는 색으로 견준다.
+        let changed = if kind == SectionKind::Theme {
+            let after = &draft.plan.settings.appearance;
+            theme::changes(&before.0.appearance, after, source.themes)
+        } else {
+            written.keys().cloned().collect()
+        };
         draft.plan.sections.push(SectionChange {
             kind,
             changed,
+            written,
             defaulted: section.defaulted,
+            not_installed: counted(std::mem::take(&mut draft.not_installed)),
+            unusable: draft.plan.dropped[dropped..]
+                .iter()
+                .filter(|value| value.cause != DropCause::PluginNotInstalled)
+                .count(),
+            dropped: dropped..draft.plan.dropped.len(),
         });
     }
-    draft.plan.not_installed = draft
-        .not_installed
+    let mut total = BTreeMap::new();
+    for plugin in draft.plan.sections.iter().flat_map(|s| &s.not_installed) {
+        *total.entry(plugin.id.clone()).or_default() += plugin.values;
+    }
+    draft.plan.not_installed = counted(total);
+    Ok(draft.plan)
+}
+
+fn counted(plugins: BTreeMap<String, usize>) -> Vec<NotInstalledPlugin> {
+    plugins
         .into_iter()
         .map(|(id, values)| NotInstalledPlugin { id, values })
-        .collect();
-    Ok(draft.plan)
+        .collect()
 }
 
 /// 관계 규칙에 어긋난 플러그인의 값이 있어 정책에 따라 읽을 수 없는 섹션이면 그 이유. 가져오기 전에 섹션을 고르게
@@ -189,7 +220,7 @@ pub fn check_plugin_rules(
 struct Draft<'a> {
     request: &'a ImportRequest<'a>,
     plan: ImportPlan,
-    /// 설치되지 않은 플러그인마다 문서에 든 값의 수.
+    /// 지금 섹션에서 설치되지 않은 플러그인마다 문서에 든 값의 수.
     not_installed: BTreeMap<String, usize>,
 }
 
@@ -210,13 +241,15 @@ impl Draft<'_> {
             Section::TerminalInput(s) => small::apply_terminal_input(*s, settings),
             Section::Appearance(s) => appearance::apply(*s, &mut settings.appearance),
             Section::Theme(s) => {
-                self.plan.new_theme = theme::apply(
+                let (selected, new) = theme::apply(
                     &s,
                     self.request.source.themes,
                     self.request.theme_files,
                     &mut settings.appearance,
                 )
                 .map_err(|_| PlanError::NoThemeName)?;
+                self.plan.theme = Some(selected);
+                self.plan.new_theme = new;
             }
             Section::Notification(s) => small::apply_notification(*s, settings),
             Section::Accessibility(s) => small::apply_accessibility(*s, settings),
@@ -305,27 +338,24 @@ impl Draft<'_> {
     }
 }
 
-/// 섹션 하나를 적용해 달라진 값의 경로.
-fn changes(
-    kind: SectionKind,
+/// 섹션 하나를 적용해 저장하는 꼴에서 달라진 자리와 새 값.
+fn written(
     settings: &Settings,
     shortcuts: &PluginShortcuts,
     plan: &ImportPlan,
-    themes: &[ThemeEntry],
-) -> Vec<String> {
-    // 고친 색을 새 테마로 옮기면 저장 자리만 달라지므로 테마는 보이는 색으로 견준다.
-    if kind == SectionKind::Theme {
-        return theme::changes(&settings.appearance, &plan.settings.appearance, themes);
-    }
+) -> BTreeMap<String, Option<toml::Value>> {
     let mut before = leaves(settings, "");
     before.extend(leaves(shortcuts, "plugin_shortcuts"));
     let mut after = leaves(&plan.settings, "");
     after.extend(leaves(&plan.shortcuts, "plugin_shortcuts"));
-    let paths: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
+    let paths: BTreeSet<String> = before.keys().chain(after.keys()).cloned().collect();
     paths
         .into_iter()
-        .filter(|path| before.get(*path) != after.get(*path))
-        .cloned()
+        .filter(|path| before.get(path) != after.get(path))
+        .map(|path| {
+            let value = after.get(&path).cloned();
+            (path, value)
+        })
         .collect()
 }
 

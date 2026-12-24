@@ -311,7 +311,7 @@ fn persist_registry(
                 body["saved"] = json!(true);
                 JsonRpcResponse::success(id, body)
             }
-            Err(error) => save_failed(id, error),
+            Err(error) => save_failed(id, error.to_string()),
         },
     )
 }

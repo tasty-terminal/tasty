@@ -23,6 +23,16 @@ pub struct NewTheme {
     pub toml: String,
 }
 
+/// 가져오기가 고르는 테마.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SelectedTheme {
+    pub id: String,
+    /// 사용자에게 보이는 이름.
+    pub label: String,
+    /// 이 기기에서 고친 색이 지워진다.
+    pub clears_edited_colors: bool,
+}
+
 /// 새 테마 파일을 만들 수 없다. 테마 폴더에 남은 이름이 없는 때다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ThemeRefused;
@@ -128,16 +138,18 @@ fn partial_surface(colors: &SurfaceColors) -> PartialSurfaceTheme {
 /// 화면 종류는 테마 파일과 사용자가 정한 것과 터미널만 담는다. 나머지는 플러그인의 기본색이다.
 pub(crate) fn to_doc(source: &Source<'_>) -> Theme {
     let appearance = &with_theme_file(&source.settings.appearance, source.themes);
-    let id = &appearance.theme;
-    let label = source
-        .themes
+    visible(appearance, label_of(&appearance.theme, source.themes))
+}
+
+/// 테마의 이름. 이름이 없는 테마는 id다.
+fn label_of(id: &str, themes: &[ThemeEntry]) -> String {
+    themes
         .iter()
-        .find(|entry| entry.id == *id)
+        .find(|entry| entry.id == id)
         .map(|entry| entry.label.clone())
         .or_else(|| embedded(id).and_then(|file| file.label))
         .filter(|label| !label.is_empty())
-        .unwrap_or_else(|| id.clone());
-    visible(appearance, label)
+        .unwrap_or_else(|| id.to_owned())
 }
 
 /// 테마 파일을 아직 합치지 않은 설정(화면 없이 실행한 앱)에 파일의 색을 합친다. 화면이 있는 앱이 기동할 때 하는
@@ -190,13 +202,13 @@ fn visible(appearance: &AppearanceSettings, label: String) -> Theme {
     }
 }
 
-/// 가져온 테마를 고르고, 같은 테마가 없으면 새로 만들 파일을 돌려준다. `files`는 테마 폴더에 있는 파일의 id다.
+/// 가져온 테마를 고르고, 고른 테마와 새로 만들 파일을 돌려준다. 같은 테마가 있으면 새 파일은 없다. `files`는 테마 폴더에 있는 파일의 id다.
 pub(crate) fn apply(
     theme: &Theme,
     themes: &[ThemeEntry],
     files: &BTreeSet<String>,
     appearance: &mut AppearanceSettings,
-) -> Result<Option<NewTheme>, ThemeRefused> {
+) -> Result<(SelectedTheme, Option<NewTheme>), ThemeRefused> {
     let colors = partial_colors(theme);
     let existing = same_theme(theme, themes);
     let (id, new) = match existing {
@@ -213,6 +225,14 @@ pub(crate) fn apply(
             (id, Some(new))
         }
     };
+    let selected = SelectedTheme {
+        label: match &new {
+            Some(_) => theme.label.clone(),
+            None => label_of(&id, themes),
+        },
+        id: id.clone(),
+        clears_edited_colors: !appearance.theme_overrides.is_empty(),
+    };
     appearance.theme = id;
     appearance.theme_base.apply_partial(&colors);
     // 문서에 없으면 앞 테마의 값을 남기지 않고 화면이 도출하게 한다.
@@ -220,7 +240,7 @@ pub(crate) fn apply(
     appearance.theme_is_light = theme.is_light;
     appearance.theme_file_surfaces = Some(colors.surface_themes);
     appearance.theme_overrides.clear();
-    Ok(new)
+    Ok((selected, new))
 }
 
 /// `theme`과 내용이 같은 테마. 빠진 색은 앞 테마의 색이 남으므로 색이 다 있는 테마만 견준다. 화면 종류는 어느 것도
