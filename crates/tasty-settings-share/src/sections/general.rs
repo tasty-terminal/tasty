@@ -104,7 +104,7 @@ pub(crate) fn to_doc(
             repaired,
         ),
         #[cfg(target_os = "macos")]
-        option_as_meta: Some(*option_as_meta),
+        option_as_meta: (platform == Platform::Macos).then_some(*option_as_meta),
         #[cfg(not(target_os = "macos"))]
         option_as_meta: None,
     }
