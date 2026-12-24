@@ -109,7 +109,7 @@ pub const OS_MACOS_MIN: HexColor = HexColor::from_rgb(0xf4, 0xbf, 0x4f);
 #[allow(clippy::disallowed_methods)] // reason: OS 고정 리터럴 색 — 테마 무관
 pub const OS_MACOS_ZOOM: HexColor = HexColor::from_rgb(0x61, 0xc5, 0x54);
 
-/// 사이트 강조색. OS 신호등처럼 테마 불변 브랜드 고정 리터럴
+/// 이전 수박 로고를 사용하는 소비자와의 호환용 고정색.
 /// (`--tasty-color-melon-flesh` = `#f25d6b`, primitives.css). mocha/latte 동일값.
 #[allow(clippy::disallowed_methods)] // reason: 브랜드 고정 리터럴 색 — 테마 무관
 pub const BRAND_MELON_FLESH: HexColor = HexColor::from_rgb(0xf2, 0x5d, 0x6b);
@@ -1669,7 +1669,7 @@ impl Theme {
         OS_MACOS_ZOOM
     }
 
-    /// 사이트 강조색 (테마 불변 브랜드 리터럴).
+    /// 이전 수박 로고의 고정색.
     #[inline]
     pub fn brand_melon_flesh(&self) -> HexColor {
         BRAND_MELON_FLESH

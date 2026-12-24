@@ -261,6 +261,18 @@
       "$type": "color",
       "$value": "rgba(0, 0, 0, 0.5)"
     },
+    "color-keycap-face": {
+      "$type": "color",
+      "$value": "#ffa729"
+    },
+    "color-keycap-ink": {
+      "$type": "color",
+      "$value": "#351e26"
+    },
+    "color-keycap-face-deep": {
+      "$type": "color",
+      "$value": "#894000"
+    },
     "color-melon-flesh": {
       "$type": "color",
       "$value": "#f25d6b"
@@ -1879,40 +1891,40 @@
     },
     "brand-ink": {
       "$type": "color",
-      "$value": "{primitive.color-melon-flesh}",
+      "$value": "{primitive.color-keycap-face}",
       "$extensions": {
         "com.tasty.mode": {
-          "latte": "{primitive.color-melon-flesh-deep}"
+          "latte": "{primitive.color-keycap-face-deep}"
         }
       }
     },
     "brand-fill": {
       "$type": "color",
-      "$value": "{primitive.color-melon-flesh}"
+      "$value": "{primitive.color-keycap-face}"
     },
     "brand-fill-hover": {
       "$type": "color",
-      "$value": "color-mix(in srgb, var(--tasty-color-melon-flesh) 92%, var(--tasty-color-white))"
+      "$value": "color-mix(in srgb, var(--tasty-color-keycap-face) 92%, var(--tasty-color-white))"
     },
     "brand-fill-press": {
       "$type": "color",
-      "$value": "color-mix(in srgb, var(--tasty-color-melon-flesh) 88%, var(--tasty-color-white))"
+      "$value": "color-mix(in srgb, var(--tasty-color-keycap-face) 88%, var(--tasty-color-white))"
     },
     "brand-on-fill": {
       "$type": "color",
-      "$value": "{primitive.color-melon-seed}"
+      "$value": "{primitive.color-keycap-ink}"
     },
     "brand-wash": {
       "$type": "color",
-      "$value": "color-mix(in srgb, var(--tasty-color-melon-flesh) 6%, transparent)"
+      "$value": "color-mix(in srgb, var(--tasty-color-keycap-face) 6%, transparent)"
     },
     "brand-tint": {
       "$type": "color",
-      "$value": "color-mix(in srgb, var(--tasty-color-melon-flesh) 14%, transparent)"
+      "$value": "color-mix(in srgb, var(--tasty-color-keycap-face) 14%, transparent)"
     },
     "brand-glow": {
       "$type": "color",
-      "$value": "color-mix(in srgb, var(--tasty-color-melon-flesh) 12%, transparent)"
+      "$value": "color-mix(in srgb, var(--tasty-color-keycap-face) 12%, transparent)"
     },
     "code-fixed-bg": {
       "$type": "color",
@@ -7841,11 +7853,11 @@
     },
     "site-wordmark-dot": {
       "$type": "color",
-      "$value": "{semantic.brand-melon-flesh}"
+      "$value": "{semantic.brand-fill}"
     },
     "site-eyebrow-dot": {
       "$type": "color",
-      "$value": "{semantic.brand-melon-flesh}"
+      "$value": "{semantic.brand-fill}"
     },
     "site-quote-bg": {
       "$type": "color",
