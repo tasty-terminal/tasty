@@ -1477,7 +1477,7 @@ pub fn pages() -> Vec<Page> {
                         "tutorial-callout", "Callout bubble — guidance pinned to a marker", widgets::tutorial::draw_callout =>
                             "244px fixed · step/total + dot rail · Topics·Back·Next · 4-way tail · edge-avoidance";
                         "tutorial-topics", "Topic-list popup — the entry surface", widgets::tutorial::draw_topics =>
-                            "360px CenteredFocused + scrim · scrollable list · selected / done states · 진행";
+                            "510 × 510px CenteredFocused + scrim · scrollable list · selected / done states · 진행";
                         "tutorial-composite", "Composite — a tutorial step in place", widgets::tutorial::draw_composite =>
                             Some(widgets::tutorial::COMPOSITE_WHEN);
                     },

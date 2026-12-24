@@ -80,6 +80,12 @@ pub const CLIPBOARD_CENTER_ICON_SIZE: f32 = 28.0;
 /// `tasty-tutorial`의 주제 목록 와 갤러리 specimen 이 같이 읽는다.
 pub const TUTORIAL_STEP_GAP_X: f32 = 10.0;
 
+/// 튜토리얼 목록 팝업의 처음 폭과 높이(2026-12-24 결정). 같은 값의 디자인 토큰이 없다.
+/// UI 배율은 팝업 등록이 곱한다. `tasty-tutorial`과 갤러리 specimen 이 같이 읽는다.
+pub const TUTORIAL_TOPICS_WIDTH: LogicalPx = LogicalPx(510.0);
+/// [`TUTORIAL_TOPICS_WIDTH`]와 짝인 높이.
+pub const TUTORIAL_TOPICS_HEIGHT: LogicalPx = LogicalPx(510.0);
+
 // 대응하는 디자인 반경 토큰이 없는 값이다. 가까운 토큰으로 바꾸면 화면이 달라지므로 그대로 유지한다.
 // 이 상수는 UI 배율을 적용하지 않아 Theme의 모서리 반경과 배율 동작이 다르다.
 

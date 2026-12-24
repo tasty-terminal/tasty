@@ -11,9 +11,8 @@ use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, Ground, vspace};
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 const CALLOUT_W: LogicalPx = LogicalPx(244.0);
-const POPUP_W: LogicalPx = LogicalPx(360.0);
-/// 중앙 topic 팝업 주위의 scrim을 보여 주는 데모 무대 높이. marker 링 크기가 아니다.
-const TOPIC_STAGE_H: LogicalPx = LogicalPx(300.0);
+/// 중앙 topic 팝업 주위의 scrim을 보여 주는 데모 무대 여백. marker 링 크기가 아니다.
+const TOPIC_STAGE_MARGIN: LogicalPx = LogicalPx(16.0);
 const TAIL: LogicalPx = LogicalPx(12.0); // 12px diamond → 삼각 tail
 // 네 방향 말풍선이 디자인의 가로·세로 꼬리 오프셋을 공유한다.
 const TAIL_OFFSET_X: LogicalPx = LogicalPx(28.0);
@@ -345,7 +344,9 @@ fn topic_popup(ui: &mut egui::Ui, theme: &Theme, advanced: bool) {
         .corner_radius(theme.corner_radius_lg.value())
         .shadow(theme.shadow_modal().to_egui())
         .show(ui, |ui| {
-            ui.set_width(POPUP_W.value());
+            let size = tasty_tutorial::tutorial_topics_default_size();
+            ui.set_width(size.x);
+            ui.set_height(size.y);
             let mut tutorial = tasty_tutorial::TutorialRuntime::default();
             if advanced {
                 let track = tasty_tutorial::Track::Advanced;
@@ -555,7 +556,8 @@ pub fn draw_callout(ui: &mut egui::Ui, theme: &Theme) {
 
 fn topic_stage(ui: &mut egui::Ui, theme: &Theme, scaled: bool) {
     let (rect, _) = ui.allocate_exact_size(
-        egui::vec2(392.0, TOPIC_STAGE_H.value()),
+        tasty_tutorial::tutorial_topics_default_size()
+            + egui::Vec2::splat(TOPIC_STAGE_MARGIN.value() * 2.0),
         egui::Sense::hover(),
     );
     let p = ui.painter_at(rect);
@@ -566,6 +568,7 @@ fn topic_stage(ui: &mut egui::Ui, theme: &Theme, scaled: bool) {
     ));
     child.set_clip_rect(rect);
     child.vertical_centered(|ui| {
+        ui.add_space(TOPIC_STAGE_MARGIN.value());
         topic_popup(ui, theme, scaled);
     });
     ui.painter().rect_stroke(
@@ -594,8 +597,11 @@ pub fn draw_topics(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         &[
             ("type", "CenteredFocused popup + scrim"),
-            ("width", "360px"),
-            ("list", "max-height 200px → internal scroll"),
+            ("size", "510 × 510px"),
+            (
+                "list",
+                "fills the height above the footer → internal scroll",
+            ),
             (
                 "row states",
                 "hover · selected = surface-active + accent cap · done = ✓",

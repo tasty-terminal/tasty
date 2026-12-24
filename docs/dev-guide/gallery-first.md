@@ -76,7 +76,7 @@ gallery-first 이전에 만들어져 본체 binary 에만 있는 view 는 갤러
 
 갤러리의 nudge·열 정렬선·데모 anchor·겹침 영역은 해당 역할의 `LogicalPx` 상수와
 바로 옆 사유로 표현한다. 예를 들어 `switch_overlay`의 이름/설명 줄 간격은 행 높이와
-설명 중심 계산이 같은 상수를 읽고, `tutorial`의 topic 목록 상한과 topic 무대 높이는
+설명 중심 계산이 같은 상수를 읽고, `tutorial`의 topic 팝업 크기와 topic 무대 여백은
 서로 다른 역할로 둔다. 타일 nudge를 선 굵기 토큰에, 줄번호 정렬선을 행 높이 토큰에
 연결하지 않는다. 수가 같다는 것은 역할이 같다는 근거가 아니다.
 

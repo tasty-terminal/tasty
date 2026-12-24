@@ -1877,11 +1877,6 @@ impl Theme {
     pub fn remote_tool_header_min_height(&self) -> LogicalPx {
         LogicalPx((26.0 * self.ui_zoom).round())
     }
-    /// 튜토리얼 토픽 팝업 본문 스크롤 최대 높이 (200px).
-    #[inline]
-    pub fn tutorial_topic_body_max_height(&self) -> LogicalPx {
-        LogicalPx((200.0 * self.ui_zoom).round())
-    }
     /// 파일 선택 팝업의 설명문 최대 폭 (340px) — 이 폭에서 줄바꿈한다.
     #[inline]
     pub fn file_picker_note_max_width(&self) -> LogicalPx {
@@ -2531,11 +2526,6 @@ pub(crate) mod tests {
                 "remote_tool_header_min_height",
             ),
             (
-                Theme::tutorial_topic_body_max_height,
-                200.0,
-                "tutorial_topic_body_max_height",
-            ),
-            (
                 Theme::file_picker_note_max_width,
                 340.0,
                 "file_picker_note_max_width",
@@ -2772,7 +2762,6 @@ pub(crate) mod tests {
         assert_eq!(t.port_state_menu_min_width().value(), 216.0);
         assert_eq!(t.port_state_menu_max_height().value(), 168.0);
         assert_eq!(t.remote_tool_header_min_height().value(), 26.0);
-        assert_eq!(t.tutorial_topic_body_max_height().value(), 200.0);
         assert_eq!(t.plugins_header_height().value(), 48.0);
         assert_eq!(t.file_picker_note_max_width().value(), 340.0);
         assert_eq!(t.button_gap().value(), t.spacing_sm.value()); // button gap

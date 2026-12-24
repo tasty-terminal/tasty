@@ -2,14 +2,19 @@
 use crate::{TutorialRuntime, catalog::TRACKS};
 use tasty_i18n::t;
 use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::tokens::{STRUCT_GAP_2, TUTORIAL_STEP_GAP_X};
+use tasty_ui_widgets::tokens::{
+    STRUCT_GAP_2, TUTORIAL_STEP_GAP_X, TUTORIAL_TOPICS_HEIGHT, TUTORIAL_TOPICS_WIDTH,
+};
 use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, margin_all,
 };
 
-/// 기본 크기(360 × 헤더+리스트+푸터). 리스트는 내부 스크롤(max 200).
+/// 기본 크기(510 × 510). 리스트는 헤더·탭과 푸터 사이 남는 높이를 채우고 넘치면 내부 스크롤한다.
 pub fn tutorial_topics_default_size() -> egui::Vec2 {
-    egui::vec2(360.0, 360.0)
+    egui::vec2(
+        TUTORIAL_TOPICS_WIDTH.value(),
+        TUTORIAL_TOPICS_HEIGHT.value(),
+    )
 }
 
 #[derive(Default)]
@@ -126,55 +131,68 @@ pub fn draw_topics(
         position
     };
     tutorial.popup_selected = rows[position];
-    egui::Frame::new()
-        .inner_margin(egui::Margin::same(th.spacing_sm.value() as i8))
-        .show(ui, |ui| {
-            egui::ScrollArea::vertical()
-                .max_height(th.tutorial_topic_body_max_height().value())
-                .auto_shrink([false, true])
-                .scroll_source(egui::scroll_area::ScrollSource {
-                    drag: egui::scroll_area::DragScroll::Never,
-                    ..Default::default()
-                })
-                .show(ui, |ui| {
-                    ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
-                    for (number, &i) in rows.iter().enumerate() {
-                        let topic = tutorial.entry(i);
-                        let sel = tutorial.popup_selected == i;
-                        let status = if tutorial.progress[i].completed {
-                            (
-                                t("tutorial.status_done"),
-                                tasty_ui_widgets::TagVariant::Success,
-                            )
-                        } else if tutorial.progress[i].started {
-                            (
-                                t("tutorial.status_progress"),
-                                tasty_ui_widgets::TagVariant::Accent,
-                            )
+    let save_error = tutorial.save_error.then(|| {
+        egui::WidgetText::from(t("tutorial.save_error")).into_galley(
+            ui,
+            None,
+            width,
+            egui::TextStyle::Body,
+        )
+    });
+    // 리스트 아래에 그리는 구분선·푸터·저장 실패 문구의 높이를 먼저 빼서, 팝업이 작아져도 푸터가 바닥에 보인다.
+    let below_list = th.border_width.value()
+        + footer_height(ui, th)
+        + save_error.as_ref().map_or(0.0, |galley| galley.size().y);
+    let list_margin = egui::Margin::same(th.spacing_sm.value() as i8);
+    let list_height = (ui.available_height() - below_list - list_margin.sum().y).max(0.0);
+    egui::Frame::new().inner_margin(list_margin).show(ui, |ui| {
+        egui::ScrollArea::vertical()
+            .max_height(list_height)
+            .min_scrolled_height(0.0)
+            .auto_shrink([false, false])
+            .scroll_source(egui::scroll_area::ScrollSource {
+                drag: egui::scroll_area::DragScroll::Never,
+                ..Default::default()
+            })
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
+                for (number, &i) in rows.iter().enumerate() {
+                    let topic = tutorial.entry(i);
+                    let sel = tutorial.popup_selected == i;
+                    let status = if tutorial.progress[i].completed {
+                        (
+                            t("tutorial.status_done"),
+                            tasty_ui_widgets::TagVariant::Success,
+                        )
+                    } else if tutorial.progress[i].started {
+                        (
+                            t("tutorial.status_progress"),
+                            tasty_ui_widgets::TagVariant::Accent,
+                        )
+                    } else {
+                        (
+                            t("tutorial.status_new"),
+                            tasty_ui_widgets::TagVariant::Default,
+                        )
+                    };
+                    let row = TopicRow {
+                        number: number + 1,
+                        title: t(topic.title_key),
+                        description: if topic.plugin.is_some() {
+                            topic.description
                         } else {
-                            (
-                                t("tutorial.status_new"),
-                                tasty_ui_widgets::TagVariant::Default,
-                            )
-                        };
-                        let row = TopicRow {
-                            number: number + 1,
-                            title: t(topic.title_key),
-                            description: if topic.plugin.is_some() {
-                                topic.description
-                            } else {
-                                t(topic.description)
-                            },
-                            provider: topic.plugin.is_some(),
-                            selected: sel,
-                            status,
-                        };
-                        if ui.push_id(topic.id, |ui| topic_row(ui, th, row)).inner {
-                            tutorial.popup_selected = i;
-                        }
+                            t(topic.description)
+                        },
+                        provider: topic.plugin.is_some(),
+                        selected: sel,
+                        status,
+                    };
+                    if ui.push_id(topic.id, |ui| topic_row(ui, th, row)).inner {
+                        tutorial.popup_selected = i;
                     }
-                });
-        });
+                }
+            });
+    });
     hsep(ui, th, width);
 
     egui::Frame::new()
@@ -231,10 +249,16 @@ pub fn draw_topics(
         tutorial.request_start(tutorial.popup_selected);
         close = true;
     }
-    if tutorial.save_error {
-        ui.label(t("tutorial.save_error"));
+    if let Some(galley) = save_error {
+        ui.label(galley);
     }
     close
+}
+
+/// 푸터 높이: 위아래 여백과 단추 줄. 단추 줄은 작은 단추와 egui 가로 줄의 최소 높이 중 큰 쪽이다.
+fn footer_height(ui: &egui::Ui, th: &Theme) -> f32 {
+    let margin = f32::from(th.spacing_md.value() as i8);
+    margin * 2.0 + ControlSize::Sm.height(th).max(ui.spacing().interact_size.y)
 }
 
 /// 주제 행 — 인덱스 캡 + 제목/설명. 클릭되면 `true`(선택). 선택 시 surface-active
@@ -351,6 +375,71 @@ fn hsep(ui: &mut egui::Ui, th: &tasty_type_appearance::theme::Theme, width: f32)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `size` 팝업 본문을 두 프레임 그려 시작 단추 글자의 가운데 y를 돌려준다.
+    fn start_label_center_y(track: crate::Track, size: egui::Vec2, save_error: bool) -> f32 {
+        fn find(shape: &egui::Shape, label: &str, out: &mut Vec<f32>) {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    out.push(text.visual_bounding_rect().center().y);
+                }
+                egui::Shape::Vec(v) => v.iter().for_each(|s| find(s, label, out)),
+                _ => {}
+            }
+        }
+        let th = tasty_themes::mocha_fallback();
+        let ctx = egui::Context::default();
+        let mut tutorial = TutorialRuntime::default();
+        tutorial.track = track;
+        tutorial.save_error = save_error;
+        let mut found = Vec::new();
+        for _ in 0..2 {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let mut out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|ui| {
+                    draw_topics(ui, &th, &mut tutorial, TopicKeys::default());
+                });
+            });
+            out.textures_delta.clear();
+            found.clear();
+            out.shapes
+                .iter()
+                .for_each(|c| find(&c.shape, t("tutorial.btn_start"), &mut found));
+        }
+        assert_eq!(found.len(), 1, "{track:?} {size:?}: 시작 단추 수");
+        found[0]
+    }
+
+    /// 푸터는 기본 크기에서도 작은 창에 맞춰 줄인 크기에서도 바닥에 붙는다. 저장 실패 문구는 그 아래에 보인다.
+    #[test]
+    fn footer_stays_at_the_bottom_at_every_popup_height() {
+        /// 글자 가운데와 단추 가운데의 글꼴 차이 허용값.
+        const TOLERANCE: f32 = 2.0;
+        let th = tasty_themes::mocha_fallback();
+        let from_bottom = th.spacing_md.value() + ControlSize::Sm.height(&th) / 2.0;
+        for size in [tutorial_topics_default_size(), egui::vec2(478.0, 366.0)] {
+            for track in [
+                crate::Track::Basic,
+                crate::Track::Advanced,
+                crate::Track::InDepth,
+            ] {
+                let y = start_label_center_y(track, size, false);
+                assert!(
+                    (size.y - from_bottom - y).abs() <= TOLERANCE,
+                    "{track:?} {size:?}: 시작 단추 가운데 y {y}"
+                );
+                let raised = start_label_center_y(track, size, true);
+                assert!(
+                    raised < y,
+                    "{track:?} {size:?}: 저장 실패 문구 자리만큼 올라간다 ({raised} < {y})"
+                );
+            }
+        }
+    }
+
     /// 선택한 주제 행(surface-active 채움)의 테두리가 정본 토큰 색인지 그린 도형으로 본다. 반투명 accent
     /// 테마도 그려, 불투명에서는 같은 값이 되는 고정 알파와 갈리게 한다.
     #[test]
