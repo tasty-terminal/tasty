@@ -21,6 +21,7 @@ use tasty_plugin_manifest::{
     judge_relations,
 };
 use tasty_type_appearance::theme::Theme;
+use tasty_type_geometry::length::LogicalPx;
 
 use super::{AppearanceSubTab, PluginSubTab, SettingsTab, SettingsUiState};
 use crate::i18n::{t, t_count};
@@ -490,8 +491,34 @@ impl SettingsUiState {
 
 /// 푸터의 Cancel 왼쪽 알림. 막힌 Save 뒤 어긋남이 남아 있는 동안 그린다.
 pub(super) fn draw_footer_notice(ui: &mut egui::Ui, th: &Theme, ui_state: &mut SettingsUiState) {
+    let show = with_footer_notice(ui_state, |notice| {
+        tasty_ui_widgets::save_blocked_notice(ui, th, notice)
+    });
+    if show == Some(true) {
+        ui_state.show_next_mismatch();
+        ui.ctx().request_repaint();
+    }
+}
+
+/// `width`에 그릴 푸터 알림의 높이. 알림이 없으면 `None`.
+pub(super) fn footer_notice_height(
+    ui: &egui::Ui,
+    th: &Theme,
+    ui_state: &SettingsUiState,
+    width: LogicalPx,
+) -> Option<LogicalPx> {
+    with_footer_notice(ui_state, |notice| {
+        tasty_ui_widgets::save_blocked_notice_height(ui, th, notice, width)
+    })
+}
+
+/// 푸터에 보일 알림을 만들어 넘긴다. 보일 것이 없으면 부르지 않는다.
+fn with_footer_notice<R>(
+    ui_state: &SettingsUiState,
+    read: impl FnOnce(&tasty_ui_widgets::SaveBlockedNotice<'_>) -> R,
+) -> Option<R> {
     if !ui_state.relation.notice || ui_state.relation.notice_items.is_empty() {
-        return;
+        return None;
     }
     let count = ui_state.relation.notice_items.len();
     let message = t_count(
@@ -500,17 +527,13 @@ pub(super) fn draw_footer_notice(ui: &mut egui::Ui, th: &Theme, ui_state: &mut S
         &[&count.to_string()],
     );
     let any_outside = ui_state.relation.notice_outside;
-    let notice = tasty_ui_widgets::SaveBlockedNotice {
+    Some(read(&tasty_ui_widgets::SaveBlockedNotice {
         message: &message,
         outside: any_outside.then(|| t("settings.relation.save_blocked_outside")),
         // ja·zh-Hans 는 마침표(。) 뒤에 띄우지 않는다.
         joiner: if message.ends_with('。') { "" } else { " " },
         show: t("settings.relation.show"),
-    };
-    if tasty_ui_widgets::save_blocked_notice(ui, th, &notice) {
-        ui_state.show_next_mismatch();
-        ui.ctx().request_repaint();
-    }
+    }))
 }
 
 /// L2 항목마다 표지를 붙이는가(플러그인 페이지에 어긋난 항목이 있을 때).
@@ -571,3 +594,7 @@ pub(super) mod save_tests;
 #[cfg(test)]
 #[path = "tests/plugin_rules_nan_tests.rs"]
 mod nan_tests;
+
+#[cfg(test)]
+#[path = "tests/footer_height_tests.rs"]
+mod footer_height_tests;

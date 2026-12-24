@@ -377,7 +377,7 @@ pub use settings::settings_display::{
 pub use settings::settings_frame_rate::{FpsField, FrameRateCopy, frame_rate_section};
 pub use settings::settings_relation::{
     SaveBlockedNotice, elided_line, paint_relation_mark, relation_l2_title_width,
-    relation_mark_width, save_blocked_notice,
+    relation_mark_width, save_blocked_notice, save_blocked_notice_height,
 };
 pub use settings::settings_row::{
     RowLine, RowLineTone, SettingsRow, settings_apply_note, settings_label_cell,

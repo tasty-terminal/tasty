@@ -305,14 +305,19 @@ pub fn draw_callout(
                         - theme.item_height_interactive.value() * 3.0
                         - theme.spacing_lg.value() * 2.0)
                         .max(theme.font_size_body.value());
+                    // 제목 위 간격을 스크롤 영역 안에 둔다. 한자와 가나는 대체 글꼴에서 줄 위로 나오므로, 잘림 경계가
+                    // 제목 줄과 붙으면 글자 윗부분이 잘린다.
+                    let title_gap = theme.spacing_xs.value();
+                    ui.add_space(-title_gap);
                     egui::ScrollArea::vertical()
                         .id_salt("tutorial_body")
-                        .max_height(body_height)
+                        .max_height(body_height + title_gap)
                         .scroll_source(egui::scroll_area::ScrollSource {
                             drag: egui::scroll_area::DragScroll::Never,
                             ..Default::default()
                         })
                         .show(ui, |ui| {
+                            ui.add_space(title_gap);
                             ui.label(
                                 egui::RichText::new(props.title)
                                     .size(theme.font_size_body.value())
@@ -734,6 +739,84 @@ mod tests {
             assert_eq!(ground, theme.surface_raised().to_egui(), "{name}");
             let ratio = contrast(ink, ground);
             assert!(ratio >= 4.5, "{name}: {topics} {ratio:.2}:1");
+        }
+    }
+
+    /// 줄 위로 나오는 대체 글꼴의 글자. 줄 간격까지 든 면 높이 1.5em을 1.16em 줄의 가운데에 맞추면 이만큼 올라간다.
+    const GLYPH_OVERHANG_EM: f32 = 0.17;
+
+    /// 제목은 스크롤 영역의 첫 줄이다. 줄 위로 나온 글자가 잘리지 않게 잘림 경계가 줄보다 위에 있고, 단계 글자와의
+    /// 간격과 카드 크기는 그대로다. 글꼴 파일에 기대지 않게 글자가 아니라 경계를 잰다.
+    #[test]
+    fn the_title_row_leaves_room_above_for_tall_glyphs() {
+        // 잘림 경계를 올리기 전에 잰 카드 높이.
+        for (zoom, height) in [(0.8, 94.0), (1.0, 116.0), (1.3, 146.0)] {
+            let theme =
+                Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, zoom);
+            let ctx = egui::Context::default();
+            ctx.global_style_mut(|s| s.animation_time = 0.0);
+            let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+            let mut card = egui::Rect::NOTHING;
+            let mut size = egui::Vec2::ZERO;
+            let mut rows = Vec::new();
+            for _ in 0..2 {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_pass(input, |ctx| {
+                    size = measure_callout(ctx, &theme, "Title", "Body", screen.size());
+                    let placement = Placement {
+                        pos: egui::pos2(100.0, 100.0),
+                        tail: Tail::Up,
+                        tail_offset: TAIL,
+                    };
+                    let props = CalloutProps {
+                        screenshot: None,
+                        step: 1,
+                        total: 11,
+                        dots: false,
+                        title: "Title",
+                        body: "Body",
+                        first: true,
+                        last: false,
+                        ready: true,
+                        prepare: false,
+                        size,
+                        focus_next: false,
+                        anchored: false,
+                    };
+                    card = draw_callout(ctx, &theme, placement, props).rect;
+                });
+                out.textures_delta.clear();
+                rows = out
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| match &shape.shape {
+                        egui::Shape::Text(text) => Some((
+                            text.galley.text().to_owned(),
+                            egui::Rect::from_min_size(text.pos, text.galley.size()),
+                            shape.clip_rect,
+                        )),
+                        _ => None,
+                    })
+                    .collect();
+            }
+            let row = |wanted: &str| {
+                rows.iter()
+                    .find(|(text, ..)| text == wanted)
+                    .unwrap_or_else(|| panic!("{wanted} is not drawn: {rows:?}"))
+            };
+            let (_, step, _) = row("1 / 11");
+            let (_, title, clip) = row("Title");
+            let (_, body, _) = row("Body");
+            let gap = theme.spacing_xs.value();
+            let room = title.top() - clip.top();
+            let overhang = theme.font_size_body.value() * GLYPH_OVERHANG_EM;
+            assert!(room >= overhang, "{zoom}: {room} above the title row");
+            assert!((title.top() - step.bottom() - gap).abs() < 0.5, "{zoom}");
+            assert!((body.top() - title.bottom() - gap).abs() < 0.5, "{zoom}");
+            assert!((card.height() - height).abs() < 0.5, "{zoom}: {card:?}");
         }
     }
 }

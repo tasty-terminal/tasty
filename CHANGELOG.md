@@ -106,6 +106,9 @@
 
 ### Fixed
 
+- [설정 창](docs/features/settings/index.md)을 연 채 화면 배율이 줄면 아래 버튼 줄이 전의 큰 높이로 남던 문제를 고쳤다.
+- macOS의 일본어·중국어 화면에서 [튜토리얼](docs/features/tutorial/index.md) 말풍선 제목의 윗부분이 잘리던 문제를 고쳤다.
+- [튜토리얼](docs/features/tutorial/index.md) 목록에서 진행 중인 주제의 처음부터와 이어하기 버튼이 붙어 있던 것을 떼고, 이어하기를 오른쪽 끝에 둔다.
 - 상대 머신의 디스크가 느리고 터미널이 많으면, [원격 workspace 만들기](docs/features/remote-attach/index.md)가 상대에는 workspace를 만들고도 답을 받지 못해 실패로 끝나는 일을 줄였다.
 - 헤드리스 Tasty의 workspace를 다른 머신에서 열었을 때 그 머신의 [workflow 실행과 러너 상태](docs/dev-guide/attach-behavior.md#자식-그래프와-workflow-조회)가 5초 뒤 시간 초과로 보이지 않던 문제를 고쳤다.
 - Windows에서 셸이 끝난 뒤에도 탭이나 분할 화면이 10초 넘게 남던 문제를 고쳤다.

@@ -8,7 +8,10 @@
 //! 알림: alertCircle `icon-size-sm` `accent-danger` · caption `text-primary` 문장(창 밖 변경 문장은
 //! `text-secondary`) · Show(ghost sm). 사이 간격 `space-sm`, 문장은 남은 폭에서 줄을 바꾼다.
 
+use std::sync::Arc;
+
 use tasty_type_appearance::theme::Theme;
+use tasty_type_geometry::length::LogicalPx;
 
 use crate::controls::button::{Button, ButtonVariant};
 use crate::controls::control::ControlSize;
@@ -79,6 +82,34 @@ pub struct SaveBlockedNotice<'a> {
     pub show: &'a str,
 }
 
+impl SaveBlockedNotice<'_> {
+    fn show_button(&self) -> Button<'_> {
+        Button::new(self.show)
+            .variant(ButtonVariant::Ghost)
+            .size(ControlSize::Sm)
+    }
+
+    /// `width`에서 아이콘·Show·간격을 뺀 자리에 줄바꿈한 문장.
+    fn text(&self, ui: &egui::Ui, theme: &Theme, width: LogicalPx) -> Arc<egui::Galley> {
+        let show = self.show_button().desired_width(ui, theme);
+        let text = width - theme.icon_glyph_size_sm - show - theme.spacing_sm * 2.0;
+        let job = notice_job(theme, self, text.value().max(1.0));
+        ui.fonts_mut(|f| f.layout_job(job))
+    }
+}
+
+/// [`save_blocked_notice`]가 `width`에서 차지할 높이. 알림을 담는 줄의 높이를 그리기 전에 정하려고 잰다.
+pub fn save_blocked_notice_height(
+    ui: &egui::Ui,
+    theme: &Theme,
+    notice: &SaveBlockedNotice<'_>,
+    width: LogicalPx,
+) -> LogicalPx {
+    LogicalPx(notice.text(ui, theme, width).size().y)
+        .max(LogicalPx(ControlSize::Sm.height(theme)))
+        .max(theme.icon_glyph_size_sm)
+}
+
 /// 남은 폭에 알림을 그리고 Show 를 눌렀는지 돌려준다.
 pub fn save_blocked_notice(
     ui: &mut egui::Ui,
@@ -87,19 +118,15 @@ pub fn save_blocked_notice(
 ) -> bool {
     let gap = theme.spacing_sm.value();
     let icon = theme.icon_glyph_size_sm.value();
-    let show = Button::new(notice.show)
-        .variant(ButtonVariant::Ghost)
-        .size(ControlSize::Sm);
-    let show_w = show.desired_width(ui, theme).value();
+    let show = notice.show_button();
     let mut clicked = false;
     ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = gap;
-        let text_w = (ui.available_width() - icon - show_w - gap * 2.0).max(1.0);
+        let galley = notice.text(ui, theme, LogicalPx(ui.available_width()));
         let (rect, _) = ui.allocate_exact_size(egui::vec2(icon, icon), egui::Sense::hover());
         tasty_icons::ALERT_CIRCLE
             .image(icon, theme.accent_danger().to_egui())
             .paint_at(ui, rect);
-        let galley = ui.fonts_mut(|f| f.layout_job(notice_job(theme, notice, text_w)));
         let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
         ui.painter()
             .galley(rect.min, galley, theme.text_primary().to_egui());

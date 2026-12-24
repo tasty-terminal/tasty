@@ -78,7 +78,7 @@ use tasty_plugin_manifest::SettingsCategory;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::vspace;
-use tasty_ui_widgets::{Button, ButtonVariant};
+use tasty_ui_widgets::{Button, ButtonVariant, ControlSize};
 
 /// L2 사이드바 폭. 디자인 `--tasty-settings-sidebar-width` = 200.
 const SETTINGS_SIDEBAR_WIDTH: LogicalPx = LogicalPx(200.0);
@@ -825,22 +825,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE.fill(th.bg_panel().to_egui()))
                     .show(ui, |ui| {
-                        // footer (디자인 border-top / justify-flex-end / Cancel ghost + Save primary)
-                        let footer = egui::Panel::bottom("settings_footer")
-                            .resizable(false)
-                            .show_separator_line(false)
-                            .frame(
-                                egui::Frame::NONE
-                                    .fill(th.bg_panel().to_egui())
-                                    .inner_margin(egui::Margin::symmetric(
-                                        SETTINGS_FOOTER_PAD_X,
-                                        th.spacing_md.value() as i8,
-                                    )),
-                            )
-                            .show(ui, |ui| {
-                                draw_settings_footer(ui, &th, settings, ui_state, &mut result);
-                            });
-                        let fr = footer.response.rect;
+                        let fr = draw_footer_panel(ui, &th, settings, ui_state, &mut result);
                         ui.painter().hline(fr.x_range(), fr.top() + 0.5, sep);
 
                         egui::CentralPanel::default()
@@ -1749,6 +1734,54 @@ fn sidebar_row(
 
 // ── 푸터 ──────────────────────────────────────────────────────────────────
 
+/// 콘텐츠 아래의 고정 푸터(디자인 border-top / justify-flex-end / Cancel ghost + Save primary). 차지한 자리를 돌려준다.
+fn draw_footer_panel(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    settings: &mut Settings,
+    ui_state: &mut SettingsUiState,
+    result: &mut Option<bool>,
+) -> egui::Rect {
+    let pad_y = th.spacing_md.value() as i8;
+    let row = footer_row_height(ui, th, ui_state);
+    egui::Panel::bottom("settings_footer")
+        // 패널은 지난 패스의 높이를 내용에 주고 가운데 정렬 줄은 받은 높이를 다 채운다. 높이를 매번 정해 주지 않으면
+        // 한 번 커진 푸터가 줄지 않는다.
+        .exact_size(row.value() + f32::from(pad_y) * 2.0)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(
+            egui::Frame::NONE
+                .fill(th.bg_panel().to_egui())
+                .inner_margin(egui::Margin::symmetric(SETTINGS_FOOTER_PAD_X, pad_y)),
+        )
+        .show(ui, |ui| {
+            draw_settings_footer(ui, th, settings, ui_state, result);
+        })
+        .response
+        .rect
+}
+
+fn save_button() -> Button<'static> {
+    Button::new(t("button.save")).variant(ButtonVariant::Primary)
+}
+
+fn cancel_button() -> Button<'static> {
+    Button::new(t("button.cancel")).variant(ButtonVariant::Ghost)
+}
+
+/// 푸터 한 줄의 높이. 저장 안내가 줄을 바꾸면 버튼보다 높다.
+fn footer_row_height(ui: &egui::Ui, th: &Theme, ui_state: &SettingsUiState) -> LogicalPx {
+    let buttons = save_button().desired_width(ui, th) + cancel_button().desired_width(ui, th);
+    let width = LogicalPx(ui.available_width())
+        - LogicalPx(f32::from(SETTINGS_FOOTER_PAD_X)) * 2.0
+        - buttons
+        - th.spacing_sm * 2.0;
+    let button = LogicalPx(ControlSize::Md.height(th));
+    plugin_rules::footer_notice_height(ui, th, ui_state, width)
+        .map_or(button, |notice| notice.max(button))
+}
+
 /// 콘텐츠 아래의 Cancel과 Save 버튼.
 fn draw_settings_footer(
     ui: &mut egui::Ui,
@@ -1760,22 +1793,14 @@ fn draw_settings_footer(
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = th.spacing_sm.value();
         // RTL: 먼저 추가한 위젯이 가장 우측. 디자인 [Cancel] [Save] (Save 우측).
-        if Button::new(t("button.save"))
-            .variant(ButtonVariant::Primary)
-            .show(ui, th)
-            .clicked()
-        {
+        if save_button().show(ui, th).clicked() {
             if ui_state.removes_picked_theme() {
                 ui_state.wait_to_save(ui.ctx());
             } else {
                 commit_settings_save(settings, ui_state, result);
             }
         }
-        if Button::new(t("button.cancel"))
-            .variant(ButtonVariant::Ghost)
-            .show(ui, th)
-            .clicked()
-        {
+        if cancel_button().show(ui, th).clicked() {
             discard_settings_draft(ui_state, result);
         }
         plugin_rules::draw_footer_notice(ui, th, ui_state);

@@ -3,9 +3,10 @@ use crate::{TutorialRuntime, catalog::TRACKS};
 use tasty_design_tokens::generated::component::tutorial::PICKER_SIZE;
 use tasty_i18n::t;
 use tasty_type_appearance::theme::Theme;
+use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::tokens::{STRUCT_GAP_2, TUTORIAL_STEP_GAP_X};
 use tasty_ui_widgets::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, margin_all,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, hspace, margin_all,
 };
 
 /// 기본 크기(510 × 510). 리스트는 헤더·탭과 푸터 사이 남는 높이를 채우고 넘치면 내부 스크롤한다.
@@ -216,35 +217,41 @@ pub fn draw_topics(
                         .size(th.font_size_micro.value())
                         .color(th.text_muted().to_egui()),
                 );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let selected = tutorial.popup_selected;
-                    let resume = tutorial.progress[selected].resume > 0
-                        || (tutorial.progress[selected].started
-                            && !tutorial.progress[selected].completed);
-                    if resume
-                        && Button::new(t("tutorial.btn_restart"))
-                            .variant(ButtonVariant::Secondary)
-                            .size(ControlSize::Sm)
-                            .show(ui, th)
-                            .clicked()
-                    {
-                        tutorial.progress[selected].resume = 0;
-                        tutorial.request_start(selected);
-                        close = true;
+                let selected = tutorial.popup_selected;
+                let progress = &tutorial.progress[selected];
+                let resume = progress.resume > 0 || (progress.started && !progress.completed);
+                let start = Button::new(t(if resume {
+                    "tutorial.btn_resume"
+                } else if progress.completed {
+                    "tutorial.btn_replay"
+                } else {
+                    "tutorial.btn_start"
+                }))
+                .variant(ButtonVariant::Primary)
+                .size(ControlSize::Sm);
+                let restart = resume.then(|| {
+                    Button::new(t("tutorial.btn_restart"))
+                        .variant(ButtonVariant::Secondary)
+                        .size(ControlSize::Sm)
+                });
+                // Tab 순서가 화면 순서와 같도록 왼쪽부터 만든다.
+                let used = start.desired_width(ui, th)
+                    + restart.as_ref().map_or(LogicalPx(0.0), |button| {
+                        button.desired_width(ui, th) + th.spacing_sm
+                    });
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    let free = LogicalPx(ui.available_width()) - used;
+                    hspace(ui, free.max(LogicalPx(0.0)));
+                    if let Some(restart) = restart {
+                        if restart.show(ui, th).clicked() {
+                            tutorial.progress[selected].resume = 0;
+                            tutorial.request_start(selected);
+                            close = true;
+                        }
+                        hspace(ui, th.spacing_sm);
                     }
-                    if Button::new(t(if resume {
-                        "tutorial.btn_resume"
-                    } else if tutorial.progress[selected].completed {
-                        "tutorial.btn_replay"
-                    } else {
-                        "tutorial.btn_start"
-                    }))
-                    .variant(ButtonVariant::Primary)
-                    .size(ControlSize::Sm)
-                    .show(ui, th)
-                    .clicked()
-                    {
-                        tutorial.request_start(tutorial.popup_selected);
+                    if start.show(ui, th).clicked() {
+                        tutorial.request_start(selected);
                         close = true;
                     }
                 });
@@ -480,6 +487,105 @@ mod tests {
             clipped += usize::from(row.height() * rows as f32 > clip.height());
         }
         assert!(clipped > 0, "목록이 다 보이면 스크롤을 가리지 못한다");
+    }
+
+    /// 진행 중인 주제의 두 버튼은 화면에서도 Tab 순서에서도 Restart, Resume이고 사이가 `space-sm`이다. Resume은
+    /// 푸터의 오른쪽 여백에 닿는다.
+    #[test]
+    fn restart_comes_before_resume_with_the_design_gap() {
+        fn fills(shape: &egui::Shape, out: &mut Vec<egui::epaint::RectShape>) {
+            match shape {
+                egui::Shape::Rect(rect) => out.push(rect.clone()),
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| fills(shape, out)),
+                _ => {}
+            }
+        }
+        fn labels(shape: &egui::Shape, out: &mut Vec<(String, egui::Rect)>) {
+            match shape {
+                egui::Shape::Text(text) => {
+                    out.push((text.galley.text().to_owned(), text.visual_bounding_rect()));
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|shape| labels(shape, out)),
+                _ => {}
+            }
+        }
+        let th = tasty_themes::mocha_fallback();
+        let ctx = egui::Context::default();
+        ctx.global_style_mut(|style| style.animation_time = 0.0);
+        let mut tutorial = TutorialRuntime::default();
+        tutorial.progress[tutorial.popup_selected].started = true;
+        let size = tutorial_topics_default_size();
+        let mut draw = |events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                focused: true,
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|ui| {
+                    draw_topics(ui, &th, &mut tutorial, TopicKeys::default());
+                });
+            });
+            out.textures_delta.clear();
+            let (mut rects, mut texts) = (Vec::new(), Vec::new());
+            for shape in &out.shapes {
+                fills(&shape.shape, &mut rects);
+                labels(&shape.shape, &mut texts);
+            }
+            // 버튼 바탕: 글자 가운데를 덮는 버튼 높이의 채움.
+            let button = |key: &str| {
+                let label = t(key);
+                let (_, text) = texts
+                    .iter()
+                    .find(|(text, _)| text == label)
+                    .unwrap_or_else(|| panic!("{label} is not drawn: {texts:?}"));
+                rects
+                    .iter()
+                    .map(|rect| rect.rect)
+                    .find(|rect| {
+                        rect.contains(text.center())
+                            && (rect.height() - ControlSize::Sm.height(&th)).abs() < 0.5
+                    })
+                    .unwrap_or_else(|| panic!("{label} has no button: {rects:?}"))
+            };
+            (
+                button("tutorial.btn_restart"),
+                button("tutorial.btn_resume"),
+            )
+        };
+        draw(Vec::new());
+        let (restart, resume) = draw(Vec::new());
+        assert!(
+            (resume.left() - restart.right() - th.spacing_sm.value()).abs() < 0.5,
+            "{restart:?} {resume:?}"
+        );
+        let edge = size.x - th.spacing_lg.value();
+        assert!((resume.right() - edge).abs() < 1.0, "{resume:?} {edge}");
+
+        // 포커스가 없을 때 Shift+Tab은 마지막 위젯부터 거꾸로 간다.
+        let tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::SHIFT,
+        };
+        let mut order = Vec::new();
+        for _ in 0..2 {
+            draw(vec![tab.clone()]);
+            draw(Vec::new());
+            let focused = ctx
+                .memory(|memory| memory.focused())
+                .and_then(|id| ctx.read_response(id))
+                .map(|response| response.rect.center());
+            for (name, rect) in [("restart", restart), ("resume", resume)] {
+                if focused.is_some_and(|at| rect.contains(at)) {
+                    order.push(name);
+                }
+            }
+        }
+        assert_eq!(order, ["resume", "restart"]);
     }
 
     /// 푸터는 기본 크기에서도 작은 창에 맞춰 줄인 크기에서도 바닥에 붙는다. 저장 실패 문구는 그 아래에 보인다.
