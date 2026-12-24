@@ -24,7 +24,7 @@ runner의 성공 판정과 부모 대기열 수락은 서로 다른 증거다.
 | `crates/tasty-task-runtime/src/service.rs` | `TaskService` — `AppServices.tasks` 로 조립되는 작업 실행 서비스. `RunnerRegistry`·`HookTaskWaits` 를 소유하고 `RunnerContext` 를 만든다. engine별 자원(완료 대기 허브·사건 큐)은 `EngineSession.task_scope` 의 `TaskScope` 로 받는다. `TaskAwaiter` 는 대기자 등록 → 저장소 조회 → 대기 순서의 완료 대기 계약이다 |
 | `crates/tasty-task-runtime/src/task.rs` | `TaskService` 의 실행 조작 API(조회·취소·재시도·상태 기록·완료 기록·reducer 입력 수집, 훅 완료 반영 `resolve_hook_task_wait`). 연산 본문은 `task_tx.rs` 의 `TaskTx` 가 writer 복합 연산 하나 안에서 실행하고, 대기자 깨우기·정리 시작 같은 효과는 `TaskEffects` 로 모으며, `terminal_recovery.rs` 가 commit 후 또는 결과 불명 뒤의 확인 읽기로 종결 의무를 전달한다 |
 | `crates/tasty-task-runtime/src/task_runs.rs` | `TaskRunDesk` — 저장된 task 정의의 실행을 요청받는 창구(아래 [task 실행 요청](#task-실행-요청)) |
-| `crates/tasty-task-runtime/src/run_card.rs` | `TaskRunCard`·`CardReader` — 화면과 조회가 쓰는 실행의 보기와 report. `placed_on` 은 실행을 맡긴 머신의 이름과 기기 ID 로, 접수 응답에서 읽는다. `for_remote` 는 다른 머신으로 보낼 사본에서 명령의 인자를 뺀다 |
+| `crates/tasty-task-runtime/src/run_card.rs` | `TaskRunCard`·`CardReader` — 화면과 조회가 쓰는 실행의 보기와 report. `placed_on` 은 실행을 맡긴 머신의 이름과 기기 ID 로, 접수 응답에서 읽는다. 맡긴 실행은 정의의 원래 명령으로 보이고, 함께 맡긴 task 는 `together` 에 자리마다 보인다. `for_remote` 는 다른 머신으로 보낼 사본에서 명령의 인자를 뺀다 |
 | `crates/tasty-task-runtime/src/run_watch.rs` | `RunWatcher` — 끝난 실행을 알리는 자리(아래 "실행이 끝났다는 알림") |
 | `crates/tasty-ipc/src/host_call.rs` | `HostIpcInjector` — runner thread 가 plugin IPC 를 동기 호출하는 통로 |
 | `src/adapters/ipc/handler/agent/` | `task`/`barrier`/`pool`/`ratelimit` IPC 핸들러 |
@@ -957,7 +957,7 @@ custom 의 최종 응답과 agent 의 실행 보고(`raw.execution`)에도 같�
 - 직렬화한 응답이 64 KiB(`EXECUTION_RESPONSE_CAP`, 접수 응답과 같다)를 넘으면 `raw.execution` 을 비우고 `raw.execution_truncated` 에 `{"text": <JSON 앞부분>, "truncated": true, "dropped_bytes": <버린 바이트 수>}` 를 둔다. 자르는 자리는 UTF-8 문자 경계다. 상한 안이면 `execution_truncated` 는 없다.
 - 응답이 출력이 되는 custom 과 최종 답변·제출이 출력이 되는 agent 는 출력 값 상한(256 KiB, `MAX_VALUE_BYTES`)을 넘으면 `output_validation` 실패로 끝난다. raw 는 잘린 앞부분만 남으므로 응답이 memory 값 상한(1 MiB)보다 커도 결과를 저장한다. agent 의 출력이 제출이면 최종 답변이 아무리 길어도 출력은 그대로다.
 - 후처리가 있는 custom·agent 는 응답(agent 는 실행 보고)을 회차에 저장해 후처리 입력(`raw.execution`)으로 쓴다. 입력은 자를 수 없으므로 응답이 출력 값 상한을 넘으면 후처리를 실행하지 않고 같은 `output_validation` 실패로 끝낸다.
-- 다른 종류의 `raw.execution` 은 자르지 않는다. run 은 실행기가 stdout·stderr 를 각 64 KiB 꼬리로 모은다.
+- 다른 종류의 `raw.execution` 은 자르지 않는다. run 은 실행기가 stdout·stderr 를 각 64 KiB 꼬리로 모은다. 다른 머신에 맡긴 task 의 실패는 custom 으로 저장하지만 이 출력을 그대로 싣고 자르지 않는다.
 
 보고된 결과는 계약에 맞춰 확정하고, 유효한 출력 없이 성공으로 가려는 task 는 Failed 로 끝낸다. 러너·재시작 복구·훅 완료·훅 만료·IPC `task_set_result` 가 모두 같은 완료 경로(아래 §실행 회차와 완료)를 지나므로 완료 경로마다 따로 검사하지 않는다. 비즈니스 값(`"revise"`, `false`)은 정상 출력이다. 출력 타입에 맞지 않는 값만 `output_validation` 실패가 된다. `retry` 는 `typed_result` 를 지운다.
 
@@ -1232,7 +1232,7 @@ workflow 정의의 형식, 제출, 자리와 job 의 판정, 하위 workflow 호
 
 #### 다른 머신에 맡기는 실행
 
-[네트워크](../features/network-nodes/index.md)의 마스터는 `local` 이 아닌 workflow 의 `run`·`agent` task 를 머신 하나에 맡기고 출력만 돌려받는다. `reduce` 는 마스터의 runner 가 직접 돌린다. `local` workflow 의 task 와, 네트워크가 이 머신에 맡긴 제출의 task 는 이 머신의 runner 가 바로 실행한다. 마스터가 아닌 Tasty 는 `local` 이 아닌 workflow 의 실행을 만들지 않으므로 맡기지도 않는다. `labels: [..]` 는 고를 머신이 모두 가져야 하는 라벨이고, 이 머신에서 도는 실행에서는 보지 않는다. 코드: 정의 고쳐 쓰기 `crates/tasty-agent/src/task/placed.rs`, 맡기기와 회수 `crates/tasty-task-runtime/src/runner_host/network.rs`·`runner_host/network/`.
+[네트워크](../features/network-nodes/index.md)의 마스터는 `local` 이 아닌 workflow 의 `run`·`agent` task 를 머신 하나에 맡기고 출력 값과 종료 코드를 돌려받는다. 실패했으면 사유, 실패한 단계와 코드, stdout·stderr 의 끝부분도 돌려받는다. 끝부분은 맡은 머신의 실행 기록에 있는 것(스트림마다 마지막 64 KiB)이고, 사유에 붙은 출력은 떼어 따로 올린다(`crates/tasty-task-runtime/src/reason.rs`). 마스터는 그것을 이 머신에서 실패한 run 처럼 `raw.execution` 에, 함께 맡긴 task 의 것은 자리마다의 상태에 저장한다. 출력에는 비밀 값이 섞일 수 있으므로 실패한 명령의 출력이 마스터의 기록에 남는다는 것을 고려해야 한다. 기록이나 항목의 상한을 넘으면 끝부분부터 버리고 상태와 종료 코드는 지킨다. 성공하거나 취소된 실행의 stdout·stderr 는 맡은 머신에만 남는다. `reduce` 는 마스터의 runner 가 직접 돌린다. `local` workflow 의 task 와, 네트워크가 이 머신에 맡긴 제출의 task 는 이 머신의 runner 가 바로 실행한다. 마스터가 아닌 Tasty 는 `local` 이 아닌 workflow 의 실행을 만들지 않으므로 맡기지도 않는다. `labels: [..]` 는 고를 머신이 모두 가져야 하는 라벨이고, 이 머신에서 도는 실행에서는 보지 않는다. 코드: 정의 고쳐 쓰기 `crates/tasty-agent/src/task/placed.rs`, 맡기기와 회수 `crates/tasty-task-runtime/src/runner_host/network.rs`·`runner_host/network/`.
 
 - 맡기는 실행은 요청받은 그 실행만 `ipc_method` 가 `machines.run` 인 custom 실행으로 바꿔 저장하고, 맡은 머신에 낼 정의를 `params.definition` 에 넣는다. 저장된 task 정의와 같은 정의를 쓰는 다른 실행은 바뀌지 않는다. 사용자가 적은 정의의 `ipc_method` 가 `machines.run` 이면 제출할 때와 task 를 저장할 때 `/command/ipc_method` 위치로 거절한다.
 - 바꾼 실행은 라벨과 정의를 함께 실어 원래 내용보다 크다. `local` 이 아닌 workflow 는 제출할 때 task 마다 바꾼 모양의 크기를 보고, 실행 기록의 상한을 넘으면 그 task 의 위치로 거절한다.

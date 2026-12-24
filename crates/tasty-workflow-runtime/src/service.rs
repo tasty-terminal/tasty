@@ -12,7 +12,7 @@ use tasty_memory::writer::MemoryAccess;
 use tasty_utils::poison::recover_mutex;
 use tasty_workflow::{
     Cancel, Engine, Error, FinishedRun, Host, KeepOptions, Prepared, RanOn, Report, RunState,
-    RunView, Runners, SlotReport, StartOptions, Submitted, TaskRuns,
+    RunView, Runners, SlotReport, SlotState, StartOptions, Submitted, TaskRuns,
 };
 
 use crate::store::MemoryRuns;
@@ -77,10 +77,13 @@ pub struct RunChange {
     pub state: RunState,
     /// 끝났으면 job id 마다 굳힌 결과 문서 `{state, outputs, output_missing}`. 끝나지 않았으면 비어 있다.
     pub jobs: BTreeMap<String, Value>,
-    /// 이 실행이 돌리는 자리마다의 지금 상태. 그런 자리가 하나뿐이면 비어 있다. 끝난 모양만 받는 자리는 없다.
+    /// 이 실행이 돌리는 자리마다의 지금 상태. 그런 자리가 하나뿐이면 끝났을 때만 있고, 출력은 [`Self::jobs`] 에
+    /// 있으므로 싣지 않는다. 끝난 모양만 받는 자리는 없다.
     pub slots: BTreeMap<String, SlotReport>,
     /// [`Self::slots`] 가운데 맡긴 쪽이 출력을 읽는 자리.
     pub read_outside: BTreeSet<String>,
+    /// [`Self::slots`] 가운데 실패한 자리의 task 실행 id. 실행을 요청하지 않고 실패한 자리는 없다.
+    pub failed_runs: BTreeMap<String, String>,
 }
 
 impl RunChange {
@@ -88,17 +91,27 @@ impl RunChange {
         let results = view.jobs.iter();
         let own = view.run.jobs.iter().flat_map(|job| &job.slots);
         let mut own: Vec<_> = own.filter(|slot| !slot.is_given()).collect();
-        if own.len() < 2 {
+        let alone = own.len() < 2;
+        if alone && view.run.state == RunState::Open {
             own.clear();
         }
         let read = own.iter().filter(|slot| slot.read_outside);
+        let failed_run = |id: &String| {
+            let slot = view.slots.get(id)?;
+            let failed = slot.state == SlotState::Failed;
+            Some((id.clone(), slot.task_run.clone().filter(|_| failed)?))
+        };
         Self {
+            failed_runs: own.iter().filter_map(|slot| failed_run(&slot.id)).collect(),
             read_outside: read.map(|slot| slot.id.clone()).collect(),
             slots: own
                 .iter()
                 .filter_map(|slot| {
-                    let record = view.slots.get(&slot.id)?;
-                    Some((slot.id.clone(), SlotReport::of(record)))
+                    let mut seen = SlotReport::of(view.slots.get(&slot.id)?);
+                    if alone {
+                        seen.output = None;
+                    }
+                    Some((slot.id.clone(), seen))
                 })
                 .collect(),
             run_id: view.run.run_id.clone(),
@@ -418,6 +431,7 @@ impl Worker {
             jobs: BTreeMap::new(),
             slots: BTreeMap::new(),
             read_outside: BTreeSet::new(),
+            failed_runs: BTreeMap::new(),
         });
         self.tell(&submitted.report);
         Ok(submitted)

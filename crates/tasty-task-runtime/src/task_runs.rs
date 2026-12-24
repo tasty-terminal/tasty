@@ -21,7 +21,7 @@ use tasty_agent::task::{Completion, placed};
 use tasty_agent::task_def::{TaskDefError, files};
 use tasty_agent::{AgentError, Task, TaskCommand, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
-use tasty_network_nodes::results::split_slots;
+use tasty_network_nodes::results::{STREAMS, split_slots};
 use tasty_network_nodes::upward::REPORT_BYTES;
 
 use crate::pool::{MovedAll, NotReleased, Owner, PoolManager};
@@ -439,7 +439,11 @@ impl TaskRunDesk {
                     return Ok(None);
                 };
                 let attempt = task.attempt.as_ref().map(|a| a.id.as_str());
-                let slots = crate::runner_host::store_keys::read_slots(&*mem, &id, attempt)?;
+                let mut slots = crate::runner_host::store_keys::read_slots(&*mem, &id, attempt)?;
+                // 실패한 명령의 출력은 실행의 보기에만 있다. 엔진의 기록에는 넣지 않는다.
+                for slot in slots.values_mut().filter_map(Value::as_object_mut) {
+                    slot.remove(STREAMS);
+                }
                 Ok(Some((task, slots)))
             })?;
         let (task, slots) = found.ok_or_else(|| Unanswered(format!("no task run {task_run}")))?;
@@ -465,9 +469,10 @@ impl TaskRunDesk {
                 .filter(|r| r.has_output && task.state == TaskState::Succeeded)
                 .map(|r| r.output.to_internal()),
             session,
-            exit_code: typed
-                .and_then(|r| r.raw.exit_code)
-                .filter(|_| matches!(task.command, TaskCommand::Run { .. })),
+            exit_code: typed.and_then(|r| r.raw.exit_code).filter(|_| {
+                matches!(task.command, TaskCommand::Run { .. })
+                    || placed::params_of(&task.command).is_some()
+            }),
             error,
             slots,
             state: task.state,

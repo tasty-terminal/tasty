@@ -14,6 +14,7 @@ use super::engine_call::{not_seen, reply_read};
 use super::now_ms;
 use super::task::runner_status_value;
 use crate::adapters::ipc::handler::pipeline::params::optional_u32;
+use crate::adapters::workflow_reports;
 use crate::app::services::AppServices;
 use crate::runtime::engine::engine_access::EngineMut;
 
@@ -137,10 +138,12 @@ pub fn handle_workflow_get(
             params,
             move |mem| {
                 let change = read::change(&*mem, &run_id)?;
-                Ok(change.ok_or_else(|| Error::RunNotFound(run_id.clone()))?)
+                let change = change.ok_or_else(|| Error::RunNotFound(run_id.clone()))?;
+                let streams = workflow_reports::streams(&*mem, &change);
+                Ok((change, streams))
             },
-            |_, id, change| {
-                let report = crate::adapters::workflow_reports::asked(change);
+            |_, id, (change, streams)| {
+                let report = workflow_reports::asked(change, streams);
                 JsonRpcResponse::success(id, json!({ "report": report }))
             },
         );
@@ -215,7 +218,8 @@ pub fn handle_workflow_report(
                     let Some(task_run) = &at.task_run else {
                         continue;
                     };
-                    let report = cards.report(mem, task_run, attempt, include_raw, now_ms())?;
+                    let report =
+                        cards.report(mem, task_run, &at.id, attempt, include_raw, now_ms())?;
                     if let Some(Value::Object(mut report)) = report {
                         report.insert("slot".into(), json!(at.id));
                         report.insert("job".into(), json!(job.id));

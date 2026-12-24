@@ -90,6 +90,9 @@ pub struct SlotView {
     pub task_run: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt_id: Option<String>,
+    /// 끝난 명령의 종료 코드. 다른 머신에서 돈 것도 있다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skip: Option<SkipReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -485,7 +485,7 @@ mod runner_on_the_machine {
             });
             seen
         };
-        let done = Err(Status::Done(json!(7), Remote::Gone));
+        let done = Err(Status::Done(json!(7), None, Remote::Gone));
         assert_eq!(taken_up("first", true), (done, vec![]));
         assert_eq!(taken_up("first", false), (Ok(None), vec![ASKED.into()]));
         let started = Ok(Some(Stand::At(on("second"))));

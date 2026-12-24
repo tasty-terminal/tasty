@@ -121,6 +121,8 @@ pub struct TaskRunReport {
     pub state: TaskRunState,
     /// 지금 회차.
     pub attempt_id: Option<String>,
+    /// 명령이 낸 종료 코드. 명령을 돌리지 않는 task 에는 없다.
+    pub exit_code: Option<i32>,
     /// 확정된 출력. unit 출력은 `Some(null)` 이다. int64 는 JSON 숫자다.
     pub output: Option<Value>,
     /// 실행이 쓴 세션 값. 실패한 실행도 세션에 닿았으면 싣는다.

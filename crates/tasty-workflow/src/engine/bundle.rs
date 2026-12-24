@@ -125,6 +125,7 @@ fn copy(rec: &mut SlotRecord, seen: &SlotReport, task_run: &str, now: u64) {
         return;
     }
     rec.attempt_id = seen.attempt_id.clone();
+    rec.exit_code = seen.exit_code;
     rec.output = seen.output.clone();
     rec.session = seen.session.clone();
     rec.route = seen.route.clone();

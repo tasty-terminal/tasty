@@ -17,8 +17,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value, json};
 
-use super::contract::{FailureStage, TaskFailure};
+use super::contract::{FailureCode, FailureStage, TaskFailure};
 use super::task_run::{ElementOrigin, RunOrigin};
+use super::{Task, TaskCommand};
 
 /// 배치를 맡기는 실행이 부르는 IPC 메서드 이름. runner 가 이 이름을 보고 IPC 를 부르는 대신 머신을
 /// 골라 맡긴다.
@@ -441,6 +442,81 @@ pub fn read_outside(params: &Value) -> BTreeSet<String> {
         .filter(|slot| slot["read_outside"] == true)
         .filter_map(|slot| slot["id"].as_str().map(str::to_string))
         .collect()
+}
+
+/// 맡긴 실행이 맡은 머신에서 돌리는 task 하나.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RemoteTask {
+    /// 맡은 머신에 낸 정의에서 그 자리의 id.
+    pub id: String,
+    pub command: TaskCommand,
+    /// 출력이 종료 코드다.
+    pub returns_exit_code: bool,
+}
+
+/// 배치를 맡기는 실행의 params. 다른 명령이면 없다.
+pub fn params_of(command: &TaskCommand) -> Option<&Value> {
+    match command {
+        TaskCommand::Custom {
+            ipc_method, params, ..
+        } if ipc_method == RUN_METHOD => Some(params),
+        _ => None,
+    }
+}
+
+/// 맡긴 실행의 결과가 명령이 남긴 출력이 아니라 출력 값인가. 실패한 것만 출력을 돌려받는다.
+pub fn returns_a_value(task: &Task) -> bool {
+    let failed = task
+        .typed_result
+        .as_ref()
+        .is_some_and(|r| r.error.is_some());
+    params_of(&task.command).is_some() && !failed
+}
+
+/// 맡긴 task 의 실패 보고에서 어느 단계의 실패인지 싣는 칸. 값은 `{stage, code?, location?}` 이고, 나머지 칸은 명령이
+/// 남긴 출력이다.
+pub const FAILURE: &str = "failure";
+
+/// 맡긴 task 의 실패 보고(`output`)를 `why` 의 실패와 명령이 남긴 출력으로 나눈다. 단계를 읽을 수 없으면 실행 단계다.
+pub(super) fn failed_there(output: Option<&Value>, why: &str) -> (TaskFailure, Option<Value>) {
+    let mut streams = output.and_then(Value::as_object).cloned();
+    let said = streams.as_mut().and_then(|all| all.remove(FAILURE));
+    let said = said.unwrap_or_default();
+    let read = |key: &str| said.get(key).cloned().unwrap_or_default();
+    let stage = serde_json::from_value(read("stage")).unwrap_or(FailureStage::Execution);
+    let code: Option<FailureCode> = serde_json::from_value(read("code")).unwrap_or_default();
+    let failure = TaskFailure {
+        // 이 머신에서 그 코드는 아직 시작하지 않았다는 뜻이다.
+        code: code.filter(|code| *code != FailureCode::AdmissionBusy),
+        location: said["location"].as_str().map(str::to_string),
+        ..TaskFailure::new(stage, why)
+    };
+    let streams = streams.filter(|streams| !streams.is_empty());
+    (failure, streams.map(Value::Object))
+}
+
+/// 맡은 머신에서 도는 task. 정의에 적힌 순서다. `params` 는 [`RUN_METHOD`] 실행의 params 다.
+pub fn remote_tasks(params: &Value) -> Vec<RemoteTask> {
+    let slots = params.pointer("/definition/jobs/0/graph/tasks");
+    let slots = slots.and_then(Value::as_array).into_iter().flatten();
+    slots
+        .filter_map(|slot| {
+            let content = slot.get("task")?;
+            let command = serde_json::from_value(content.get("command")?.clone()).ok()?;
+            Some(RemoteTask {
+                id: slot["id"].as_str()?.to_string(),
+                returns_exit_code: matches!(command, TaskCommand::Run { .. })
+                    && content.get("postprocess").is_none(),
+                command,
+            })
+        })
+        .collect()
+}
+
+/// 혼자 맡긴 task. 이 머신에서 도는 명령이거나 여럿을 함께 맡긴 실행이면 없다.
+pub fn sole_task(command: &TaskCommand) -> Option<RemoteTask> {
+    let params = params_of(command).filter(|params| !is_bundle(params))?;
+    remote_tasks(params).pop()
 }
 
 /// 맡은 머신에 낼 제출 요청(`agent.workflow_submit` 의 params). `params` 는 [`RUN_METHOD`] 실행의

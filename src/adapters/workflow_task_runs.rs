@@ -555,6 +555,7 @@ impl TaskRuns for EngineTasks {
         Ok(TaskRunReport {
             state: state(&found.state),
             attempt_id: found.attempt_id,
+            exit_code,
             output: found.output,
             session: found.session,
             error: found.error.map(|why| failure(why, exit_code)),

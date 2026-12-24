@@ -58,7 +58,7 @@ surface activation 변경·숨김·닫힘은 진행 중인 수신 핸들을 버�
 ## headless·원격 제약
 
 - **headless**: host 내장 kind 라 헤드리스에도 등록된다. 생성·조회(`tasty list surfaces`)·닫기·저장·복원은 모델만으로 동작한다. workflow 조회는 View 가 보일 때만 시작하므로 헤드리스에서는 조회 워커가 이 surface 때문에 돌지 않는다. workflow 데이터는 `agent.*` 로 직접 읽는다.
-- **attach mirror**: 서버는 mirror workspace 의 `workflow_graph` surface 를 placeholder descriptor 로 보내면서 생성 인자(`workflow_id`·`direction`)를 `graph`에 싣는다. 클라이언트의 surface 는 자기가 속한 mirror workspace 의 원격 호스트를 graph-hop 의 원격 workflow 조회로 읽는다(`src/runtime/workflow_query.rs`). 사본은 로컬과 같은 job 층을 갖고, 실행의 입력 값과 job 의 결과, 명령의 인자는 싣지 않는다. 자리가 2048개를 넘는 호스트는 한도 초과로 보인다. 서버가 `ipc.stream.graph-hop.workflow` 를 싣지 않으면 workflow 조회는 `unsupported` 로 보인다([attach 동작 — 자식 그래프와 workflow 조회](../../dev-guide/attach-behavior.md#자식-그래프와-workflow-조회)).
+- **attach mirror**: 서버는 mirror workspace 의 `workflow_graph` surface 를 placeholder descriptor 로 보내면서 생성 인자(`workflow_id`·`direction`)를 `graph`에 싣는다. 클라이언트의 surface 는 자기가 속한 mirror workspace 의 원격 호스트를 graph-hop 의 원격 workflow 조회로 읽는다(`src/runtime/workflow_query.rs`). 사본은 로컬과 같은 job 층을 갖고, 실행의 입력 값과 job 의 결과, 명령의 인자는 싣지 않는다. 한 번에 보낼 수 있는 크기를 넘으면 명령이 남긴 출력을 큰 것부터 빼고 보낸다. 자리가 2048개를 넘거나 출력을 모두 빼도 크기를 넘는 호스트는 한도 초과로 보인다. 서버가 `ipc.stream.graph-hop.workflow` 를 싣지 않으면 workflow 조회는 `unsupported` 로 보인다([attach 동작 — 자식 그래프와 workflow 조회](../../dev-guide/attach-behavior.md#자식-그래프와-workflow-조회)).
 
 ## 화면
 

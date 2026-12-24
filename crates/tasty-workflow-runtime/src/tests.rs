@@ -35,6 +35,7 @@ fn report(state: TaskRunState, output: Option<Value>) -> TaskRunReport {
     TaskRunReport {
         state,
         attempt_id: None,
+        exit_code: None,
         output,
         session: None,
         error: None,
@@ -61,6 +62,7 @@ impl Tasks {
         let of = |state| SlotReport {
             state,
             attempt_id: None,
+            exit_code: None,
             output: None,
             session: None,
             route: None,
@@ -442,10 +444,12 @@ fn a_run_of_several_tasks_announces_every_task_as_it_moves() {
     assert_eq!(next().run_id, alone);
     w.finish(&service, &alone, "a", TaskRunState::Succeeded);
     let ended = next();
+    // 하나뿐인 자리는 끝난 모양만 싣는다. 출력은 job 의 결과에 있다.
     assert_eq!(
         (ended.state, states(&ended)),
-        (RunState::Finished, String::new())
+        (RunState::Finished, "a=succeeded".into())
     );
+    assert_eq!(ended.slots["a"].output, None);
     assert!(changes.try_recv().is_err());
     stop(&service);
 }

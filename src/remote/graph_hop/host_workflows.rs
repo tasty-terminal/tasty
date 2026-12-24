@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use tasty_ipc::graph_hop::{Gap, MAX_NODES};
+use tasty_ipc::graph_hop::{Gap, GraphHopMsg, MAX_BYTES, MAX_NODES, RemoteWorkflows};
 use tasty_task_runtime::run_card::{CardReader, TaskDefCard, TaskRunCard};
 use tasty_workflow::PinnedTask;
 use tasty_workflow_runtime::view::{SlotWork, WorkflowRun};
@@ -82,7 +82,7 @@ impl HostWorkflows {
         self
     }
 
-    /// mirror 로 보낼 사본. 실행의 입력 값과 job 의 결과, 명령의 인자를 뺀다.
+    /// mirror 로 보낼 사본. 실행의 입력 값과 job 의 결과, 명령의 인자를 빼고, 한 프레임에 들도록 출력을 줄인다.
     pub(super) fn for_remote(mut self) -> Result<Self, Gap> {
         let slots: usize = self
             .runs
@@ -109,8 +109,60 @@ impl HostWorkflows {
             .into_iter()
             .map(|(key, card)| (key, card.for_remote()))
             .collect();
+        self.fit_a_frame();
         Ok(self)
     }
+
+    /// 답이 한 프레임에 들 때까지 출력의 끝부분을 큰 것부터 비운다. 비운 양은 `output_dropped` 에 있다. 다 비워도
+    /// 넘으면 답을 보낼 때 [`Gap::Limit`] 이 된다.
+    fn fit_a_frame(&mut self) {
+        let mut size = self.answer_bytes();
+        if size <= MAX_BYTES {
+            return;
+        }
+        let cards = self.task_runs.values_mut();
+        let mut outputs: Vec<_> = cards
+            .flat_map(TaskRunCard::outputs)
+            .map(|output| (output.bytes(), output))
+            .collect();
+        outputs.sort_by_key(|(bytes, _)| std::cmp::Reverse(*bytes));
+        for (bytes, mut output) in outputs {
+            if size <= MAX_BYTES {
+                return;
+            }
+            output.empty();
+            size = size.saturating_sub(bytes).saturating_add(output.bytes());
+        }
+    }
+
+    /// 이것을 실은 답의 크기. 번호는 가장 긴 것으로 센다.
+    fn answer_bytes(&self) -> usize {
+        let empty = GraphHopMsg::GraphWorkflowResult {
+            request_id: u64::MAX,
+            instance: tasty_ipc::instance::instance_id().into(),
+            result: Ok(RemoteWorkflows {
+                workspace: u32::MAX,
+                runs: serde_json::Value::Null,
+                unreadable: Vec::new(),
+                task_runs: serde_json::Value::Null,
+                task_defs: serde_json::Value::Null,
+                runner: (false, false),
+            }),
+        };
+        [
+            json_bytes(&empty),
+            json_bytes(&self.runs),
+            json_bytes(&self.unreadable),
+            json_bytes(&self.task_runs),
+            json_bytes(&self.task_defs),
+        ]
+        .into_iter()
+        .fold(0, usize::saturating_add)
+    }
+}
+
+fn json_bytes(value: &impl serde::Serialize) -> usize {
+    serde_json::to_vec(value).map_or(usize::MAX, |bytes| bytes.len())
 }
 
 /// 시각의 epoch ms. 표현할 수 없으면 0 이다.

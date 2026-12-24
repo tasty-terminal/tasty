@@ -54,6 +54,10 @@ pub const WORKFLOW_KIND: &str = "workflow";
 /// 그 노드의 "위로 올릴 목록"에 요청 키 `key`의 항목이 남아 있는지 묻는 메서드. 답은 `{held}`다.
 pub const HOLDS_METHOD: &str = "network.holds";
 
+/// 자리의 상태에서, 실패한 명령이 남긴 표준 출력과 표준 오류의 끝부분을 싣는 칸. 값은 `{stdout?, stderr?}`이고 각각
+/// `{text, truncated, dropped_bytes}`다.
+pub const STREAMS: &str = "streams";
+
 /// 맡은 workflow 하나의 상태.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
@@ -70,14 +74,50 @@ pub struct Report {
     /// 출력을 다 비워도 한 번에 보낼 수 없어 `jobs`를 통째로 비웠으면 원래의 직렬화한 크기(바이트).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub too_large: Option<u64>,
-    /// 자리 id마다의 지금 상태 `{state, attempt_id?, output?, session?, route?, skip?, error?}`. 자리가 둘 이상인
-    /// workflow만 싣는다. 이 crate는 크기를 줄일 때 `output`을 뺄 뿐 해석하지 않는다.
+    /// 자리 id마다의 지금 상태 `{state, attempt_id?, exit_code?, output?, session?, route?, skip?, error?, streams?}`.
+    /// 자리가 하나뿐인 workflow는 끝났을 때만 `output` 없이 싣는다. 이 crate는 크기를 줄일 때 [`STREAMS`]와 `output`을
+    /// 뺄 뿐 해석하지 않는다.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub slots: BTreeMap<String, Value>,
 }
 
 fn bytes_of(value: &impl Serialize) -> u64 {
     serde_json::to_vec(value).map_or(u64::MAX, |bytes| bytes.len() as u64)
+}
+
+/// 출력의 끝부분([`STREAMS`])을 큰 것부터 `over`바이트 넘게 줄 때까지 비운다. 비운 것은 `truncated`와
+/// `dropped_bytes`로 알 수 있다. 모두 비워도 모자라면 칸째 뺀다.
+fn drop_streams(slots: &mut BTreeMap<String, Value>, over: u64) {
+    let mut found: Vec<(u64, String, &str)> = Vec::new();
+    for (id, slot) in slots.iter() {
+        for name in ["stdout", "stderr"] {
+            let text = &slot[STREAMS][name]["text"];
+            if text.as_str().is_some_and(|text| !text.is_empty()) {
+                found.push((bytes_of(text), id.clone(), name));
+            }
+        }
+    }
+    found.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| (&a.1, a.2).cmp(&(&b.1, b.2))));
+    let mut dropped = 0;
+    for (_, id, name) in found {
+        if dropped >= over {
+            return;
+        }
+        let Some(slot) = slots.get_mut(&id) else {
+            continue;
+        };
+        let stream = &mut slot[STREAMS][name];
+        let lost = stream["text"].as_str().map_or(0, str::len) as u64;
+        let lost = lost + stream["dropped_bytes"].as_u64().unwrap_or(0);
+        let whole = bytes_of(stream);
+        *stream = json!({"text": "", "truncated": true, "dropped_bytes": lost});
+        dropped += whole.saturating_sub(bytes_of(stream));
+    }
+    if dropped < over {
+        for slot in slots.values_mut().filter_map(Value::as_object_mut) {
+            slot.remove(STREAMS);
+        }
+    }
 }
 
 /// 자리의 상태(`slots`)에서 `needed`에 든 자리의 것이거나(`read`) 아닌 출력을, 큰 것부터 `over`바이트를 넘게 비울
@@ -105,13 +145,17 @@ fn drop_outputs(
     dropped
 }
 
-/// 자리 id마다의 상태를 직렬화한 크기가 `limit` 안에 들도록 출력을 뺀다. `needed`에 없는 자리의 큰 것부터, 그다음
+/// 자리 id마다의 상태를 직렬화한 크기가 `limit` 안에 들도록 줄인다. [`STREAMS`]를 먼저 비우고 출력을 뺀다. `needed`에 없는 자리의 큰 것부터, 그다음
 /// `needed`에 든 자리의 큰 것부터다. 다 빼도 넘으면 거짓이다.
 pub fn shrink_slots(
     slots: &mut BTreeMap<String, Value>,
     needed: &BTreeSet<String>,
     limit: u64,
 ) -> bool {
+    let over = bytes_of(slots).saturating_sub(limit);
+    if over > 0 {
+        drop_streams(slots, over);
+    }
     for read in [false, true] {
         let over = bytes_of(slots).saturating_sub(limit);
         drop_outputs(slots, needed, read, over);
@@ -156,7 +200,7 @@ impl Report {
         self.ended && seen.values().any(|one| one["state"] == "cancelled")
     }
 
-    /// 직렬화한 크기가 `limit` 안에 들도록 큰 출력부터 `null`로 비우고, 그 job의 `output_missing`에
+    /// 직렬화한 크기가 `limit` 안에 들도록 줄인다. [`STREAMS`]를 가장 먼저 비우고, 그래도 넘으면 큰 출력부터 `null`로 비우고, 그 job의 `output_missing`에
     /// `{name, reason: "too_large", bytes}`를 남긴다. 크기가 같으면 job과 출력의 이름 순서다. 출력을 다
     /// 비워도 넘으면 `jobs`와 `slots`를 통째로 비우고 원래 크기를 [`Report::too_large`]에 적는다.
     ///
@@ -167,7 +211,9 @@ impl Report {
         if whole <= limit {
             return;
         }
-        drop_outputs(&mut self.slots, needed, false, whole - limit);
+        drop_streams(&mut self.slots, whole - limit);
+        let over = bytes_of(self).saturating_sub(limit);
+        drop_outputs(&mut self.slots, needed, false, over);
         let mut size = bytes_of(self);
         let mut outputs: Vec<(u64, String, String)> = Vec::new();
         for (job, doc) in &self.jobs {

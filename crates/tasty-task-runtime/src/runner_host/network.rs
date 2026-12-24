@@ -229,12 +229,23 @@ fn forgets_the_machine(stored: &Stand, status: &Value) -> bool {
 enum Status {
     /// 진행 중. 값은 조회에 보일 상태다.
     Working(Value),
-    Done(Value, Remote),
-    Failed(String, Remote),
+    /// 출력과 종료 코드.
+    Done(Value, Option<i32>, Remote),
+    /// 까닭과, 맡은 머신의 task 가 실패한 것이면 그 끝난 모양.
+    Failed(String, Option<Exit>, Remote),
     /// 실행했을 수 있는데 확인할 수 없고, 다시 맡길 수도 없다.
     Lost(String),
     /// 맡긴 실행을 확인할 수 없다. 이 회차를 실패로 적고 다음 회차를 연다.
     Unconfirmed(UnconfirmedRun),
+}
+
+/// 맡은 머신에서 실패한 명령이 끝난 모양.
+#[derive(Debug, Clone, PartialEq)]
+struct Exit {
+    /// 신호로 끝났으면 없다.
+    code: Option<i32>,
+    /// 표준 출력과 표준 오류의 끝부분 `{stdout?, stderr?}` 에 실패한 단계([`placed::FAILURE`])를 더한 것.
+    report: Value,
 }
 
 /// 이 task 를 끝낼 때 맡은 머신에 남은 것.
@@ -483,19 +494,6 @@ fn not_admitted(view: &Value) -> Option<String> {
     })
 }
 
-/// 실패한 결과 문서에서 사유로 보일 앞부분.
-fn detail_of(result: &Value) -> String {
-    let mut detail = result.to_string();
-    if detail.len() > 600 {
-        let mut cut = 600;
-        while !detail.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        detail.truncate(cut);
-    }
-    detail
-}
-
 /// 맡은 머신의 task 가 결과 불명으로 끝난 사유. 사람이 그 머신에서 손대기 전에는 실행이 끝나지 않는다.
 fn unknown_reason(view: &Value) -> Option<&str> {
     let unknown = task_states(view).find(|state| state["kind"] == "unknown")?;
@@ -604,7 +602,7 @@ impl Pilot<'_> {
     fn choose(&self) -> Result<Option<Stand>, Status> {
         let key = self.next_key();
         let choice = place(&key, self.params, self.nodes, &|sent| self.announce(sent));
-        match choice.map_err(|why| Status::Failed(why, Remote::Gone))? {
+        match choice.map_err(|why| Status::Failed(why, None, Remote::Gone))? {
             Choice::Stand(stand) => Ok(Some(self.settle_at(stand))),
             Choice::Wait(reason) => {
                 self.wait(&key, reason);
@@ -709,6 +707,7 @@ impl Pilot<'_> {
             }
             Handed::Refused(why) => Err(Status::Failed(
                 format!("machine {machine} refused the task: {why}"),
+                None,
                 Remote::Gone,
             )),
         }
@@ -933,19 +932,27 @@ impl HostExecutor {
                 );
                 return PollOutcome::Active;
             }
-            Status::Done(_, remote) if kept.is_err() => {
+            Status::Done(_, _, remote) if kept.is_err() => {
                 let why = format!("{}", SlotsNotKept::TooLarge);
                 (PollOutcome::Failed(why), remote)
             }
-            Status::Done(output, remote) => {
+            Status::Done(output, exit_code, remote) => {
                 let result = TaskResult {
-                    exit_code: None,
+                    exit_code,
                     output: Some(output),
                     error: None,
                 };
                 (PollOutcome::Done(result), remote)
             }
-            Status::Failed(why, remote) => (PollOutcome::Failed(why), remote),
+            Status::Failed(why, None, remote) => (PollOutcome::Failed(why), remote),
+            Status::Failed(why, Some(exit), remote) => {
+                let result = TaskResult {
+                    exit_code: exit.code,
+                    output: Some(exit.report),
+                    error: Some(why),
+                };
+                (PollOutcome::Exited(result), remote)
+            }
             Status::Lost(why) => {
                 let reason = format!("{DISPATCH_OUTCOME_UNKNOWN}: {why}");
                 (PollOutcome::Lost(reason), Remote::MayRemain)

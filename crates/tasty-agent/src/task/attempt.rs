@@ -145,7 +145,7 @@ const TRUNCATED_MARK: &str = "...(truncated)";
 
 /// `text` 가 `cap` 바이트를 넘으면 표시를 포함해 `cap` 안으로 자른다. 자르는 자리는 UTF-8 문자
 /// 경계다.
-fn head_within(text: &str, cap: usize) -> String {
+pub fn head_within(text: &str, cap: usize) -> String {
     if text.len() <= cap {
         return text.to_owned();
     }

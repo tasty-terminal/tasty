@@ -6,11 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tasty_agent::budget::{TaskWait, task_waits};
 use tasty_agent::task::UnconfirmedAttempt;
-use tasty_agent::task::contract::TypedResult;
+use tasty_agent::task::contract::RUN_EXIT_CODE;
 use tasty_agent::task::input_wait::{InputWait, WaitClosed, answer_command};
-use tasty_agent::task::placed;
+use tasty_agent::task::placed::{self, RemoteTask};
 use tasty_agent::task::postprocess::PostprocessPhase;
 use tasty_agent::task::report::project_task;
 use tasty_agent::task::task_run::RunDefinition;
@@ -18,14 +19,48 @@ use tasty_agent::task::timing::Activity;
 use tasty_agent::task_def::{Refusal, TaskDefError, files};
 use tasty_agent::{ReducerStrategy, Task, TaskCommand, TaskState, TaskStore};
 use tasty_memory::MemoryStorage;
+use tasty_network_nodes::results::STREAMS;
 
 use crate::TaskService;
+use crate::reason::streams_in;
+use crate::runner_host::store_keys::read_slots;
 
 /// 실행을 맡긴 네트워크의 머신.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PlacedOn {
     pub machine: String,
     pub device_id: String,
+}
+
+/// 한 머신에 함께 맡긴 task 하나.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TogetherTask {
+    pub command_kind: String,
+    pub command_text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error_tail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_tail: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_dropped: Option<u64>,
+}
+
+impl TogetherTask {
+    /// `seen` 은 맡은 머신이 올린 그 task 의 상태다.
+    fn new(task: &RemoteTask, seen: Option<&Value>) -> Self {
+        let code = seen.and_then(|seen| seen["exit_code"].as_i64());
+        let why = seen.and_then(|seen| seen["error"]["message"].as_str());
+        Self {
+            command_kind: command_kind(&task.command).to_string(),
+            command_text: command_text(&task.command, None),
+            exit_code: code.and_then(|code| code.try_into().ok()),
+            error_tail: why.filter(|why| !why.is_empty()).map(str::to_string),
+            output_tail: seen.and_then(|seen| output_tail(&seen[STREAMS])),
+            output_dropped: seen.and_then(|seen| output_dropped(&seen[STREAMS])),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -37,7 +72,8 @@ pub struct TaskRunCard {
     pub workspace_id: u32,
     pub name: String,
     pub state: TaskState,
-    /// `run`·`custom`·`reduce`·`wait_barrier`·`agent`·`human_input`.
+    /// `run`·`custom`·`reduce`·`wait_barrier`·`agent`·`human_input`. 다른 머신에 맡긴 task 는 거기서 도는 명령의
+    /// 것이다. 여럿을 함께 맡긴 실행은 [`Self::together`] 에 task 마다 있다.
     pub command_kind: String,
     /// 사람이 읽는 명령. 다른 머신으로 보낼 때는 [`Self::for_remote`] 가 줄인 것으로 바뀐다.
     pub command_text: String,
@@ -56,8 +92,16 @@ pub struct TaskRunCard {
     pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_tail: Option<String>,
+    /// 프로세스가 남긴 stdout·stderr 의 끝부분. 다른 머신에서 돈 것은 실패했을 때만 있다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output_tail: Option<String>,
+    /// 잘려서 [`Self::output_tail`] 에 없는 앞부분의 바이트 수. 두 스트림의 합이다. 크기 상한 때문에 끝부분까지
+    /// 비웠으면 이것만 있다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output_dropped: Option<u64>,
+    /// 확정된 출력 값의 글. 종료 코드가 곧 출력이면 [`Self::exit_code`] 에만 있다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
     /// agent task 의 provider 와 지금 회차의 세션.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub provider: Option<String>,
@@ -83,13 +127,19 @@ pub struct TaskRunCard {
     /// 기다리는 동안에는 제출을 보낸 머신이다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placed_on: Option<PlacedOn>,
+    /// 한 머신에 함께 맡긴 task. workflow 의 자리 id 로 찾는다.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub together: BTreeMap<String, TogetherTask>,
     /// 맡은 머신에서 확인하지 못해 실패로 적은 앞 회차. 오래된 것부터다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unconfirmed: Vec<UnconfirmedAttempt>,
 }
 
 impl TaskRunCard {
-    fn new(task: Task, budget_wait: Option<TaskWait>) -> Self {
+    /// `slots` 는 함께 맡긴 task 마다 맡은 머신이 올린 상태다.
+    fn new(task: Task, budget_wait: Option<TaskWait>, slots: &BTreeMap<String, Value>) -> Self {
+        let sole = placed::sole_task(&task.command);
+        let command = sole.as_ref().map_or(&task.command, |sole| &sole.command);
         let attempt = task.attempt.as_ref();
         let agent = attempt.and_then(|a| a.agent.as_ref());
         let running = task.state == TaskState::Running;
@@ -98,14 +148,17 @@ impl TaskRunCard {
             .and_then(|a| a.input_wait.clone());
         let unsuccessful = matches!(task.state, TaskState::Failed { .. } | TaskState::Cancelled);
         TaskRunCard {
-            command_kind: command_kind(&task.command).to_string(),
-            command_text: command_text(&task.command, task.barrier_name()),
+            command_kind: command_kind(command).to_string(),
+            command_text: command_text(command, task.barrier_name()),
             activity: task.activity(),
             attempt: attempt.map(|a| a.number),
             attempt_id: attempt.map(|a| a.id.clone()),
             exit_code: task.typed_result.as_ref().and_then(|r| r.raw.exit_code),
             error_tail: error_tail(&task),
-            output_tail: task.typed_result.as_ref().and_then(output_tail),
+            output_tail: raw_execution(&task).and_then(output_tail),
+            output_dropped: raw_execution(&task).and_then(output_dropped),
+            output: output_text(&task, sole.as_ref()),
+            together: together(&task, slots),
             provider: match &task.command {
                 TaskCommand::Agent { provider, .. } => Some(provider.clone()),
                 _ => None,
@@ -142,12 +195,55 @@ impl TaskRunCard {
     /// 않는다. 맡긴 머신의 이름과 기기 ID 는 사용자가 적은 명령이나 입력이 아니므로 그대로 보낸다.
     pub fn for_remote(mut self) -> Self {
         self.command_text = remote_text(&self.command_kind, self.command_text);
+        for task in self.together.values_mut() {
+            let text = std::mem::take(&mut task.command_text);
+            task.command_text = remote_text(&task.command_kind, text);
+        }
         self
+    }
+
+    /// 이 보기에 실린 출력의 끝부분. 함께 맡긴 task 의 것도 있다.
+    pub fn outputs(&mut self) -> impl Iterator<Item = ShownOutput<'_>> {
+        let own = (&mut self.output_tail, &mut self.output_dropped);
+        let each = self.together.values_mut();
+        let each = each.map(|one| (&mut one.output_tail, &mut one.output_dropped));
+        std::iter::once(own)
+            .chain(each)
+            .filter(|(tail, _)| tail.is_some())
+            .map(|(tail, dropped)| ShownOutput { tail, dropped })
     }
 }
 
+/// 보기에 실린 출력의 끝부분 하나.
+pub struct ShownOutput<'a> {
+    tail: &'a mut Option<String>,
+    dropped: &'a mut Option<u64>,
+}
+
+impl ShownOutput<'_> {
+    /// 직렬화한 크기(바이트).
+    pub fn bytes(&self) -> usize {
+        field_bytes("output_tail", self.tail) + field_bytes("output_dropped", self.dropped)
+    }
+
+    /// 끝부분을 비우고 그 글의 바이트 수를 잘린 양에 더한다.
+    pub fn empty(&mut self) {
+        let lost = self.tail.take().map_or(0, |tail| tail.len() as u64);
+        *self.dropped = Some(self.dropped.unwrap_or(0) + lost);
+    }
+}
+
+/// 객체의 칸 `"name":value,` 의 크기. 값이 없으면 칸도 없다.
+fn field_bytes(name: &str, value: &Option<impl Serialize>) -> usize {
+    value.as_ref().map_or(0, |value| {
+        let value = serde_json::to_vec(value).map_or(0, |bytes| bytes.len());
+        // 이름의 따옴표 둘과 콜론, 쉼표.
+        name.len() + 4 + value
+    })
+}
+
 /// 저장된 task 정의의 판 하나의 보기. 아직 실행을 요청하지 않은 task 를 보일 때 쓴다. 이름과 명령을 적는
-/// 규칙은 [`TaskRunCard`] 와 같다. 다만 다른 머신에 맡기는 정의도 원래 명령을 보인다.
+/// 규칙은 [`TaskRunCard`] 와 같다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskDefCard {
     /// 정의에 이름이 없으면 task id.
@@ -241,12 +337,7 @@ fn strategy_name(strategy: &ReducerStrategy) -> &'static str {
 
 /// 접수 응답에 적힌 맡긴 머신. 끝난 실행의 접수 응답은 결과의 raw 에 있다.
 fn placed_on(task: &Task) -> Option<PlacedOn> {
-    let TaskCommand::Custom { ipc_method, .. } = &task.command else {
-        return None;
-    };
-    if ipc_method != placed::RUN_METHOD {
-        return None;
-    }
+    placed::params_of(&task.command)?;
     let ended = task.typed_result.as_ref();
     let accepted = ended
         .and_then(|result| result.raw.accepted.as_ref())
@@ -273,10 +364,43 @@ fn error_tail(task: &Task) -> Option<String> {
         .filter(|message| !message.is_empty())
 }
 
-/// 프로세스가 남긴 stdout·stderr 의 끝부분. 그런 글이 없으면 출력 값이다.
-fn output_tail(result: &TypedResult) -> Option<String> {
+fn together(task: &Task, slots: &BTreeMap<String, Value>) -> BTreeMap<String, TogetherTask> {
+    let params = placed::params_of(&task.command).filter(|params| placed::is_bundle(params));
+    let tasks = params.map(placed::remote_tasks).unwrap_or_default();
+    let shown = |task: RemoteTask| {
+        let seen = TogetherTask::new(&task, slots.get(&task.id));
+        (task.id, seen)
+    };
+    tasks.into_iter().map(shown).collect()
+}
+
+/// 확정된 출력 값의 글. `sole` 은 혼자 맡긴 task 다. 함께 맡긴 task 의 출력은 이 실행의 출력이 아니다.
+fn output_text(task: &Task, sole: Option<&RemoteTask>) -> Option<String> {
+    let result = task.typed_result.as_ref().filter(|r| r.has_output)?;
+    let is_exit_code = match sole {
+        Some(sole) => sole.returns_exit_code,
+        None => {
+            placed::params_of(&task.command).is_some()
+                || result.provenance.output_source == RUN_EXIT_CODE
+        }
+    };
+    (!is_exit_code).then(|| {
+        let wire = result.output.to_wire();
+        serde_json::to_string_pretty(&wire).unwrap_or_else(|_| wire.to_string())
+    })
+}
+
+/// 프로세스가 남긴 출력이 있을 수 있는 실행 결과.
+fn raw_execution(task: &Task) -> Option<&Value> {
+    let result = task.typed_result.as_ref()?;
+    let execution = result.raw.execution.as_ref()?;
+    (!placed::returns_a_value(task)).then_some(execution)
+}
+
+/// 프로세스가 남긴 `{stdout, stderr}` 의 끝부분.
+fn output_tail(execution: &Value) -> Option<String> {
     let stream = |key: &str| {
-        let text = result.raw.execution.as_ref()?.get(key)?.get("text")?;
+        let text = execution.get(key)?.get("text")?;
         text.as_str().filter(|text| !text.is_empty())
     };
     let texts: Vec<&str> = [stream("stdout"), stream("stderr")]
@@ -288,13 +412,15 @@ fn output_tail(result: &TypedResult) -> Option<String> {
     {
         return Some(format!("{out}\n{err}"));
     }
-    if !texts.is_empty() {
-        return Some(texts.concat());
-    }
-    result.has_output.then(|| {
-        let wire = result.output.to_wire();
-        serde_json::to_string_pretty(&wire).unwrap_or_else(|_| wire.to_string())
-    })
+    (!texts.is_empty()).then(|| texts.concat())
+}
+
+/// `{stdout, stderr}` 에서 잘린 바이트 수의 합. 잘린 것이 없으면 없다.
+fn output_dropped(execution: &Value) -> Option<u64> {
+    let streams =
+        ["stdout", "stderr"].map(|key| execution.get(key)?.get("dropped_bytes")?.as_u64());
+    let sum: u64 = streams.into_iter().flatten().sum();
+    (sum > 0).then_some(sum)
 }
 
 /// 보기를 읽는 도구. memory 요청의 본문 안에서 부르며, 같은 요청에서 읽은 다른 기록과 한 시점의 것이다.
@@ -315,7 +441,7 @@ impl CardReader {
         for id in ids {
             found.extend(TaskStore::locate(&*mem, id)?.map(|(task, _)| task));
         }
-        Ok(self.cards(mem, found, now_ms))
+        self.cards(mem, found, now_ms)
     }
 
     /// 이 호스트의 실행 전부.
@@ -325,7 +451,7 @@ impl CardReader {
         now_ms: u64,
     ) -> tasty_agent::Result<BTreeMap<String, TaskRunCard>> {
         let found = TaskStore::read_runs(&*mem)?;
-        Ok(self.cards(mem, found, now_ms))
+        self.cards(mem, found, now_ms)
     }
 
     fn cards(
@@ -333,7 +459,7 @@ impl CardReader {
         mem: &mut dyn MemoryStorage,
         found: Vec<Task>,
         now_ms: u64,
-    ) -> BTreeMap<String, TaskRunCard> {
+    ) -> tasty_agent::Result<BTreeMap<String, TaskRunCard>> {
         let mut waits = BTreeMap::new();
         if found.iter().any(|task| task.state == TaskState::Ready)
             && let Some(view) = self.tasks.budget_runtime.ledger_view(mem, now_ms)
@@ -349,16 +475,19 @@ impl CardReader {
             .into_iter()
             .map(|task| {
                 let wait = waits.remove(&task.id);
-                (task.id.clone(), TaskRunCard::new(task, wait))
+                let slots = reported(mem, &task)?;
+                Ok((task.id.clone(), TaskRunCard::new(task, wait, &slots)))
             })
             .collect()
     }
 
-    /// 실행 하나의 report. `attempt` 는 회차 하나만 고른다. 그런 실행이 없으면 없다.
+    /// 실행 하나의 report. `attempt` 는 회차 하나만 고른다. 그런 실행이 없으면 없다. 여럿을 함께 맡긴 실행의 지금
+    /// 회차는 자리 `slot` 의 명령과 끝난 모양으로 보인다.
     pub fn report(
         &self,
         mem: &mut dyn MemoryStorage,
         task_run: &str,
+        slot: &str,
         attempt: Option<u32>,
         include_raw: bool,
         now_ms: u64,
@@ -366,17 +495,68 @@ impl CardReader {
         let Some((task, _)) = TaskStore::locate(&*mem, &task_run.to_string())? else {
             return Ok(None);
         };
+        let slots = reported(mem, &task)?;
         let store = TaskStore::new(mem, tasty_memory::HOST_OWNER);
         let blocks = store.report_blocks(&task)?;
         let sealed = store.sealed_autos(&task)?;
-        Ok(Some(project_task(
-            &task,
-            &blocks,
-            &sealed,
-            attempt,
-            include_raw,
-            now_ms,
-        )))
+        let mut report = project_task(&task, &blocks, &sealed, attempt, include_raw, now_ms);
+        let now = task.attempt.as_ref().map(|a| a.number);
+        let closed = sealed.iter().any(|(number, _)| Some(*number) == now);
+        if !closed
+            && (attempt.is_none() || attempt == now)
+            && let Some(one) = together(&task, &slots).remove(slot)
+        {
+            show_one(&mut report["auto"], one, slots.get(slot), include_raw);
+        }
+        Ok(Some(report))
+    }
+}
+
+/// 함께 맡긴 task 마다 맡은 머신이 지금 회차에 올린 상태. 다른 실행에는 없다.
+fn reported(mem: &dyn MemoryStorage, task: &Task) -> tasty_agent::Result<BTreeMap<String, Value>> {
+    if !placed::params_of(&task.command).is_some_and(placed::is_bundle) {
+        return Ok(BTreeMap::new());
+    }
+    let attempt = task.attempt.as_ref().map(|a| a.id.as_str());
+    Ok(read_slots(mem, &task.id, attempt)?)
+}
+
+/// 함께 맡긴 실행의 자동 항목(`auto`)을 그 가운데 `one` 의 것으로 바꾼다. `seen` 은 맡은 머신이 올린 상태다.
+fn show_one(auto: &mut Value, one: TogetherTask, seen: Option<&Value>, include_raw: bool) {
+    let Some(auto) = auto.as_object_mut() else {
+        return;
+    };
+    auto.remove("ipc_method");
+    if one.command_kind == RUN_KIND {
+        auto.insert("exit_code".into(), one.exit_code.into());
+    }
+    auto.insert("kind".into(), one.command_kind.into());
+    let Some(seen) = seen else {
+        return;
+    };
+    if include_raw && let Some(streams) = streams_in(&seen[STREAMS]) {
+        auto.insert("raw".into(), streams);
+    }
+    match (seen["state"].as_str(), one.error_tail) {
+        (Some("failed"), why) => {
+            let error = why.unwrap_or_default();
+            auto.insert(
+                "state".into(),
+                serde_json::json!({"kind": "failed", "error": error}),
+            );
+        }
+        (Some(ended @ ("succeeded" | "cancelled")), _) => {
+            auto.insert("state".into(), serde_json::json!({"kind": ended}));
+        }
+        _ => {}
+    }
+    if let Some(error) = seen["error"].as_object() {
+        let part = |key: &str| error.get(key).cloned().unwrap_or_default();
+        auto.insert(
+            "failure".into(),
+            serde_json::json!({"stage": part("stage"), "location": part("location"),
+                "message": part("message")}),
+        );
     }
 }
 
@@ -384,7 +564,7 @@ impl CardReader {
 mod tests {
     use serde_json::json;
     use tasty_agent::TaskResult;
-    use tasty_agent::task::contract::{AcceptedResponse, finalize_result};
+    use tasty_agent::task::contract::{AcceptedResponse, FailureCode, finalize_result};
 
     use super::*;
     use crate::test_runs::run_of;
@@ -395,7 +575,7 @@ mod tests {
         tasty_test_support::namespace_owners::publish_fixture();
         let run = run_of("tr-card", content);
         assert_eq!(run.run.refused, None);
-        TaskRunCard::new(run, None)
+        TaskRunCard::new(run, None, &BTreeMap::new())
     }
 
     #[test]
@@ -438,7 +618,7 @@ mod tests {
             },
             failure: None,
         });
-        let here = TaskRunCard::new(run, None);
+        let here = TaskRunCard::new(run, None, &BTreeMap::new());
         assert_eq!(here.command_text, format!("barrier: {SECRET}"));
         let copy = here.for_remote();
         assert_eq!(copy.command_text, "barrier");
@@ -466,7 +646,7 @@ mod tests {
             device_id: "d1".into(),
         });
         let mut run = place(status);
-        let shown = TaskRunCard::new(run.clone(), None);
+        let shown = TaskRunCard::new(run.clone(), None, &BTreeMap::new());
         assert_eq!(shown.placed_on, expected);
         // 다른 머신으로 보내는 사본에도 있고, 제출의 요청 키는 어디에도 없다.
         let sent = shown.for_remote();
@@ -481,17 +661,161 @@ mod tests {
         };
         run.typed_result = Some(finalize_result(&run, &ended));
         run.accepted = None;
-        assert_eq!(TaskRunCard::new(run, None).placed_on, expected);
+        assert_eq!(
+            TaskRunCard::new(run, None, &BTreeMap::new()).placed_on,
+            expected
+        );
 
         let waiting = place(json!({"state": "waiting", "reason": "none is free"}));
-        assert_eq!(TaskRunCard::new(waiting, None).placed_on, None);
+        assert_eq!(
+            TaskRunCard::new(waiting, None, &BTreeMap::new()).placed_on,
+            None
+        );
         // 이 머신이 부르는 다른 메서드의 접수 응답은 머신 이름으로 읽지 않는다.
         let mut here = run_of(
             "tr-here",
             json!({"command": {"kind": "custom", "ipc_method": "plugin.go", "params": {}}}),
         );
         here.accepted = Some(AcceptedResponse::capture(&json!({"machine": "leaf-a"})));
-        assert_eq!(TaskRunCard::new(here, None).placed_on, None);
+        assert_eq!(
+            TaskRunCard::new(here, None, &BTreeMap::new()).placed_on,
+            None
+        );
+    }
+
+    fn command(word: &str) -> Value {
+        json!({"kind": "run", "command": [word, SECRET]})
+    }
+
+    /// 맡긴 실행은 맡은 머신에서 도는 명령을 보이고, 종료 코드뿐인 출력을 표준 출력처럼 보이지 않는다.
+    #[test]
+    fn a_placed_run_shows_the_command_that_runs_there() {
+        for (post, output) in [(None, None), (Some(json!({"command": ["x"]})), Some("0"))] {
+            let mut task = json!({"command": command("deploy")});
+            if let Some(post) = post {
+                task["postprocess"] = post;
+            }
+            let params = json!({"definition": {"jobs": [{"graph": {"tasks": [
+                {"id": placed::REMOTE_TASK, "task": task}]}}]}});
+            let mut run = run_of(
+                "tr-card",
+                json!({"command": {"kind": "custom",
+                    "ipc_method": placed::RUN_METHOD, "params": params}}),
+            );
+            let ended = TaskResult {
+                exit_code: Some(0),
+                output: Some(json!(0)),
+                error: None,
+            };
+            run.typed_result = Some(finalize_result(&run, &ended));
+            let card = TaskRunCard::new(run, None, &BTreeMap::new());
+            assert_eq!(card.command_kind, "run");
+            assert_eq!(card.command_text, format!("deploy {SECRET}"));
+            assert_eq!((card.exit_code, &card.output_tail), (Some(0), &None));
+            assert_eq!(card.output.as_deref(), output);
+            assert_eq!(card.for_remote().command_text, "deploy");
+        }
+    }
+
+    /// 성공한 실행의 출력 값은 모양이 `{stdout, stderr}` 여도 표준 출력이 아니다.
+    #[test]
+    fn a_placed_run_that_succeeded_does_not_show_its_value_as_streams() {
+        let params = json!({"definition": {"jobs": [{"graph": {"tasks": [
+            {"id": placed::REMOTE_TASK, "task": {"command": command("deploy"),
+                "postprocess": {"command": ["x"]}}}]}}]}});
+        let mut run = run_of(
+            "tr-card",
+            json!({"command": {"kind": "custom",
+                "ipc_method": placed::RUN_METHOD, "params": params}}),
+        );
+        let value = json!({"stdout": {"text": "declared", "dropped_bytes": 7}});
+        let ended = TaskResult {
+            exit_code: Some(0),
+            output: Some(value.clone()),
+            error: None,
+        };
+        run.typed_result = Some(finalize_result(&run, &ended));
+        run.result = Some(ended);
+        let report = project_task(&run, &[], &[], None, true, 0);
+        let none = json!({"stdout": null, "stderr": null});
+        assert_eq!(report["auto"]["raw"], none);
+        assert_eq!(report["auto"]["output"], value);
+        let card = TaskRunCard::new(run, None, &BTreeMap::new());
+        assert_eq!((card.output_tail, card.output_dropped), (None, None));
+        let shown: Value = serde_json::from_str(&card.output.unwrap()).unwrap();
+        assert_eq!(shown, value);
+    }
+
+    /// 실패한 명령의 출력은 이스케이프가 많아 custom 응답의 상한을 넘어도 온전히 보인다.
+    #[test]
+    fn a_placed_run_that_failed_shows_what_it_printed() {
+        let params = json!({"definition": {"jobs": [{"graph": {"tasks": [
+            {"id": placed::REMOTE_TASK, "task": {"command": command("deploy")}}]}}]}});
+        let mut run = run_of(
+            "tr-card",
+            json!({"command": {"kind": "custom",
+                "ipc_method": placed::RUN_METHOD, "params": params}}),
+        );
+        let text = "\u{1b}".repeat(64 * 1024);
+        let stream = json!({"text": text, "truncated": true, "dropped_bytes": 9});
+        let ended = TaskResult {
+            exit_code: Some(3),
+            output: Some(json!({"stdout": stream, "stderr": stream,
+                "failure": {"stage": "postprocess", "code": "timed_out", "location": "/a"}})),
+            error: Some("Run exited with code 3".into()),
+        };
+        run.typed_result = Some(finalize_result(&run, &ended));
+        let failure = run.typed_result.as_ref().unwrap().error.clone().unwrap();
+        assert_eq!(failure.code, Some(FailureCode::TimedOut));
+        let report = project_task(&run, &[], &[], None, true, 0);
+        let raw = json!({"stdout": stream, "stderr": stream});
+        assert_eq!(report["auto"]["raw"], raw);
+        assert_eq!(report["auto"]["failure"]["stage"], "postprocess");
+        assert_eq!(report["auto"]["failure"]["location"], "/a");
+        let card = TaskRunCard::new(run, None, &BTreeMap::new());
+        assert_eq!(card.output_tail, Some(format!("{text}\n{text}")));
+        assert_eq!(card.output_dropped, Some(18));
+        assert_eq!(card.error_tail.as_deref(), Some("Run exited with code 3"));
+        assert_eq!(card.output, None);
+    }
+
+    #[test]
+    fn a_run_of_several_placed_tasks_shows_each_of_them() {
+        let params = json!({"inputs": {}, "definition": {"jobs": [{"graph": {"tasks": [
+            {"id": "x", "given": {}},
+            {"id": "a", "task": {"command": command("make")}},
+            {"id": "b", "task": {"command": command("check")}}]}}]}});
+        let run = run_of(
+            "tr-card",
+            json!({"command": {"kind": "custom",
+                "ipc_method": placed::RUN_METHOD, "params": params}}),
+        );
+        let slots = BTreeMap::from([(
+            "b".to_string(),
+            json!({"state": "failed", "exit_code": 3,
+                "error": {"stage": "execution", "message": "Run exited with code 3"},
+                STREAMS: {"stdout": {"text": "out", "dropped_bytes": 0},
+                    "stderr": {"text": "err", "dropped_bytes": 7}}}),
+        )]);
+        let card = TaskRunCard::new(run, None, &slots);
+        let shown = |id: &str| {
+            let one = &card.together[id];
+            (
+                one.command_text.clone(),
+                one.exit_code,
+                one.error_tail.clone(),
+            )
+        };
+        assert_eq!(card.together.len(), 2);
+        assert_eq!(shown("a"), (format!("make {SECRET}"), None, None));
+        let why = Some("Run exited with code 3".to_string());
+        assert_eq!(shown("b"), (format!("check {SECRET}"), Some(3), why));
+        assert_eq!(card.together["a"].output_tail, None);
+        assert_eq!(card.together["b"].output_tail.as_deref(), Some("out\nerr"));
+        assert_eq!(card.together["b"].output_dropped, Some(7));
+        let sent = card.for_remote();
+        assert_eq!(sent.together["a"].command_text, "make");
+        assert!(!serde_json::to_string(&sent).unwrap().contains(SECRET));
     }
 
     #[test]

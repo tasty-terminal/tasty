@@ -398,8 +398,11 @@ fn without_raw(auto: &Value, include_raw: bool) -> Value {
 
 pub(super) fn project_auto(task: &Task, include_raw: bool, now_ms: u64) -> Value {
     let typed = task.typed_result.as_ref();
+    // 다른 머신에 맡긴 task 는 원래 명령으로 보인다.
+    let placed = super::placed::sole_task(&task.command);
+    let command = placed.as_ref().map_or(&task.command, |sole| &sole.command);
     let mut auto = json!({
-        "kind": super::contract::command_kind(&task.command),
+        "kind": super::contract::command_kind(command),
         "state": task.state,
         "started_at": task.started_at,
         "activity": task.activity_phase(),
@@ -420,7 +423,7 @@ pub(super) fn project_auto(task: &Task, include_raw: bool, now_ms: u64) -> Value
     let exit_code = typed
         .and_then(|t| t.raw.exit_code)
         .or_else(|| task.result.as_ref().and_then(|r| r.exit_code));
-    let detail = match &task.command {
+    let detail = match command {
         TaskCommand::Run { .. } => json!({ "exit_code": exit_code }),
         TaskCommand::Agent { provider, .. } => {
             let link = task.attempt.as_ref().and_then(|a| a.agent.as_ref());
@@ -443,7 +446,8 @@ pub(super) fn project_auto(task: &Task, include_raw: bool, now_ms: u64) -> Value
         if include_raw {
             let execution = typed
                 .and_then(|t| t.raw.execution.as_ref())
-                .or_else(|| task.result.as_ref().and_then(|r| r.output.as_ref()));
+                .or_else(|| task.result.as_ref().and_then(|r| r.output.as_ref()))
+                .filter(|_| !super::placed::returns_a_value(task));
             let stream = |name: &str| execution.and_then(|e| e.get(name)).cloned();
             map.insert(
                 "raw".into(),

@@ -368,6 +368,7 @@ impl Batch<'_> {
             return Ok(());
         }
         rec.attempt_id = seen.attempt_id;
+        rec.exit_code = seen.exit_code;
         rec.session = seen.session;
         // 받을 요소를 넘겨받기 전에 끝난 실행일 수 있다. 앞 실행에 남은 것이 있으면 풀로 돌아가게 한다.
         let received = rec.input.take().map(|i| i.elements).unwrap_or_default();

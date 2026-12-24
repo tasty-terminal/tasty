@@ -21,8 +21,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tasty_agent::TaskId;
 use tasty_agent::task::placed;
+use tasty_network_nodes::Progress;
 use tasty_network_nodes::placement::Failure;
-use tasty_network_nodes::{Progress, Report};
 
 use super::keyed::{POLL_EVERY, let_go};
 use super::machine::{
@@ -365,20 +365,6 @@ fn tidied(node: &Node, at: &Placed) -> Step {
     }
 }
 
-/// 끝난 실행의 조회(`view`)에서 읽은 결과.
-pub(super) fn finished_report(at: &Placed, view: &Value) -> Report {
-    let jobs = view["workflow"]["jobs"].as_array().into_iter().flatten();
-    Report {
-        key: at.key.clone(),
-        state: "finished".into(),
-        ended: true,
-        jobs: jobs
-            .filter_map(|job| Some((job["id"].as_str()?.to_string(), job["result"].clone())))
-            .collect(),
-        ..Report::default()
-    }
-}
-
 /// job 의 조회에서 그 실행이 돌리는 자리. 끝난 모양만 받는 자리는 뺀다.
 fn own_slots(job: &Value) -> impl Iterator<Item = &Value> {
     let slots = job["slots"].as_array().into_iter().flatten();
@@ -403,7 +389,7 @@ pub(super) fn others_may_run(view: &Value) -> bool {
     view["workflow"]["state"] != "finished" && !states_together(view).is_empty()
 }
 
-/// 끝난 실행의 조회(`view`)가 취소로 끝난 것인가. [`Report::was_cancelled`]와 같은 판정이다.
+/// 끝난 실행의 조회(`view`)가 취소로 끝난 것인가. [`tasty_network_nodes::Report::was_cancelled`]와 같은 판정이다.
 pub(super) fn was_cancelled(view: &Value) -> bool {
     let jobs = view["workflow"]["jobs"].as_array().into_iter().flatten();
     jobs.into_iter().any(|job| {

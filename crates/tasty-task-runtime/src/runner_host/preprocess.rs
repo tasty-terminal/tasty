@@ -29,6 +29,7 @@ use tasty_memory::HOST_OWNER;
 use super::dispatch::DispatchFailure;
 use super::postprocess::process;
 use super::{DISPATCH_OUTCOME_UNKNOWN, HostExecutor, RunProc, dispatch_attempt, run_group};
+use crate::reason::PREPROCESS_STDERR;
 
 /// 러너가 드는 handle 의 `ipc_method` 자리에 적는 이름.
 pub(super) const HANDLE_METHOD: &str = "preprocess";
@@ -165,7 +166,10 @@ fn failure(report: &PostprocessReport) -> String {
     while !stderr.is_char_boundary(from) {
         from += 1;
     }
-    format!("{PREPROCESS_FAILED}: {what}; stderr: {}", &stderr[from..])
+    format!(
+        "{PREPROCESS_FAILED}: {what}{PREPROCESS_STDERR}{}",
+        &stderr[from..]
+    )
 }
 
 #[cfg(all(test, unix))]

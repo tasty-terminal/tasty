@@ -19,9 +19,13 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
+use serde_json::Value;
+use tasty_memory::MemoryStorage;
 use tasty_memory::writer::MemoryAccess;
+use tasty_network_nodes::results::STREAMS;
 use tasty_network_nodes::upward::REPORT_BYTES;
 use tasty_network_nodes::{Report, WorkflowReports};
+use tasty_task_runtime::reason::{failed_streams, without_streams};
 use tasty_workflow::{RunState, SlotReport};
 use tasty_workflow_runtime::{RunChange, RunObserver, read};
 
@@ -111,8 +115,27 @@ impl Drop for Deciding {
     }
 }
 
-/// 위로 올리는 모양. 자리의 상태를 글로 바꾸지 못하는 일은 없지만, 그러면 그 자리는 없는 것으로 올린다.
-fn report(key: String, change: RunChange) -> Report {
+/// 실패한 자리마다 그 명령이 남긴 출력의 끝부분. 실행 기록을 해석하지 못한 자리는 없다. 상태와 종료 코드는 출력 없이도
+/// 올려야 한다.
+pub fn streams(mem: &dyn MemoryStorage, change: &RunChange) -> Streams {
+    let failed = change.failed_runs.iter();
+    failed
+        .filter_map(|(slot, run)| {
+            let attempt = change.slots.get(slot)?.attempt_id.as_deref();
+            let found = failed_streams(mem, run, attempt).unwrap_or_else(|why| {
+                tracing::warn!(%run, %why, "the output of a failed task is not reported");
+                None
+            });
+            Some((slot.clone(), found?))
+        })
+        .collect()
+}
+
+/// 자리 id마다의 [`STREAMS`].
+type Streams = BTreeMap<String, Value>;
+
+/// 위로 올리는 모양. 실패한 까닭에 붙은 표준 출력과 표준 오류는 떼고 `streams`로 따로 싣는다. 자리의 상태를 글로 바꾸지 못하는 일은 없지만, 그러면 그 자리는 없는 것으로 올린다.
+fn report(key: String, change: RunChange, mut streams: Streams) -> Report {
     let slots = change.slots.into_iter();
     let ended = change.state == RunState::Finished;
     Report {
@@ -122,15 +145,28 @@ fn report(key: String, change: RunChange) -> Report {
         jobs: change.jobs,
         too_large: None,
         slots: slots
-            .filter_map(|(id, slot)| Some((id, serde_json::to_value(slot).ok()?)))
+            .filter_map(|(id, mut slot)| {
+                if let Some(error) = &mut slot.error {
+                    error.message = without_streams(&error.message);
+                }
+                let mut slot = serde_json::to_value(slot).ok()?;
+                if let Some(streams) = streams.remove(&id) {
+                    slot[STREAMS] = streams;
+                }
+                Some((id, slot))
+            })
             .collect(),
     }
 }
 
 /// 맡긴 쪽이 직접 물었을 때의 답. 위로 올리는 것과 같은 모양이고 같은 크기 안에 든다.
-pub fn asked(change: RunChange) -> Report {
+pub fn asked(change: RunChange, streams: Streams) -> Report {
     let read = change.read_outside.clone();
-    let mut report = report(change.request_key.clone().unwrap_or_default(), change);
+    let mut report = report(
+        change.request_key.clone().unwrap_or_default(),
+        change,
+        streams,
+    );
     report.shrink(REPORT_BYTES, &read);
     report
 }
@@ -364,7 +400,15 @@ impl Worker {
         if change.state == RunState::Finished && failed && (self.not_admitted)(&change.run_id)? {
             return self.reports.not_taken(key, &change.run_id);
         }
-        let report = report(key.to_string(), change.clone());
+        let mut found = Streams::new();
+        if !change.failed_runs.is_empty() {
+            let change = change.clone();
+            let read = self
+                .memory
+                .run_blocking(0, move |mem| streams(&*mem, &change));
+            found = read.map_err(|error| error.to_string())?;
+        }
+        let report = report(key.to_string(), change.clone(), found);
         self.reports.report(report, &change.read_outside)?;
         if change.state == RunState::Open && !change.slots.is_empty() {
             let mut told = self.told.borrow_mut();

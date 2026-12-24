@@ -1122,6 +1122,19 @@ mod tests {
     }
 
     #[test]
+    fn drain_capped_does_not_keep_a_part_of_a_character() {
+        let whole = "가".repeat(CAPTURE_TAIL_CAP / 3 + 10);
+        let kept = drain_capped(whole.as_bytes());
+        assert!(kept.truncated);
+        assert!(kept.data.len() <= CAPTURE_TAIL_CAP);
+        assert_eq!(
+            kept.data.len() as u64 + kept.dropped_bytes,
+            whole.len() as u64
+        );
+        assert!(kept.text().chars().all(|c| c == '가'));
+    }
+
+    #[test]
     fn drain_capped_truncates_to_tail_and_tracks_dropped_bytes() {
         let total = CAPTURE_TAIL_CAP + 100;
         let mut input = vec![b'a'; total];

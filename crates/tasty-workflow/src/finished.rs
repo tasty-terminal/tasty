@@ -62,6 +62,7 @@ impl FinishedRun {
         let slots = view.slots.iter().map(|(id, slot)| {
             let kept = SlotRecord {
                 round: slot.round,
+                exit_code: slot.exit_code,
                 output: slot.output.clone(),
                 route: slot.route.clone(),
                 skip: slot.skip.clone(),

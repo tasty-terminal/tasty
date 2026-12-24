@@ -612,6 +612,9 @@ fn check_reduce(
 
 // ── 결과 확정 ────────────────────────────────────────────────────────────────
 
+/// 종료 코드를 출력으로 삼은 결과의 [`Provenance::output_source`].
+pub const RUN_EXIT_CODE: &str = "run.exit_code";
+
 /// 실행이 보고한 결과를 계약으로 확정한다. 출력 검증에 실패하면
 /// `has_output: false` 와 `output_validation` 실패를 담는다.
 pub fn finalize_result(task: &Task, reported: &TaskResult) -> TypedResult {
@@ -622,7 +625,15 @@ pub fn finalize_result(task: &Task, reported: &TaskResult) -> TypedResult {
         kind: kind.to_string(),
         output_source: source.to_string(),
     };
-    let (execution, execution_truncated) = raw_execution(&task.command, reported.output.as_ref());
+    let is_placed = super::placed::params_of(&task.command).is_some();
+    let failed_there = reported.error.as_ref().filter(|_| is_placed);
+    let failed_there =
+        failed_there.map(|why| super::placed::failed_there(reported.output.as_ref(), why));
+    let (execution, execution_truncated) = match &failed_there {
+        // 다른 머신에서 실패한 명령의 출력은 그 머신의 실행기가 이미 상한을 두었다.
+        Some((_, streams)) => (streams.clone(), None),
+        None => raw_execution(&task.command, reported.output.as_ref()),
+    };
     let raw = RawResult {
         exit_code: reported.exit_code,
         execution,
@@ -638,6 +649,9 @@ pub fn finalize_result(task: &Task, reported: &TaskResult) -> TypedResult {
         provenance: provenance(source),
     };
 
+    if let Some((failure, _)) = failed_there {
+        return failed(failure.stage, failure, "none");
+    }
     if let Some(error) = &reported.error {
         let code = match task.command {
             TaskCommand::Agent { .. } => FailureCode::parse_message(error),
@@ -667,7 +681,7 @@ pub fn finalize_result(task: &Task, reported: &TaskResult) -> TypedResult {
 
     let (candidate, source) = match &task.command {
         TaskCommand::Run { .. } => match reported.exit_code {
-            Some(code) => (Value::from(code), "run.exit_code"),
+            Some(code) => (Value::from(code), RUN_EXIT_CODE),
             None => {
                 return failed(
                     FailureStage::Execution,
@@ -675,7 +689,7 @@ pub fn finalize_result(task: &Task, reported: &TaskResult) -> TypedResult {
                         FailureStage::Execution,
                         "run finished without a numeric exit code",
                     ),
-                    "run.exit_code",
+                    RUN_EXIT_CODE,
                 );
             }
         },

@@ -101,11 +101,12 @@ fn a_run_that_ended_before_its_machine_is_released_gives_its_result() {
         false,
         FakeNetwork {
             reads: answers(vec![finished(success())]),
+            reports: answers(vec![Ok(Some(report(success())))]),
             leaving: true.into(),
             ..Default::default()
         },
     );
-    let done = Err(Status::Done(json!(7), Remote::Gone));
+    let done = Err(Status::Done(json!(7), None, Remote::Gone));
     let at = Stand::At(accepted_on("a"));
     assert_eq!(stopped_first(&network, &at), Some(done));
 }
@@ -166,14 +167,18 @@ fn a_run_that_ended_before_it_had_to_stop_gives_its_result() {
         false,
         FakeNetwork {
             reads: answers(vec![finished(success())]),
+            reports: answers(vec![Ok(Some(report(success())))]),
             ..Default::default()
         },
     );
-    let done = Err(Status::Done(json!(7), Remote::Gone));
+    let done = Err(Status::Done(json!(7), None, Remote::Gone));
     let at = Stand::At(accepted_on("a"));
     assert_eq!(stopped_first(&network, &at), Some(done));
     // 결과가 올라오는 중인지는 보지 않는다. 기다리는 사이에 멈춘 것으로 정해지면 끝난 일을 다시 한다.
-    assert_eq!(network.calls(), ["read id-a k", "settled id-a k"]);
+    assert_eq!(
+        network.calls(),
+        ["read id-a k", "report id-a k", "settled id-a k"]
+    );
 }
 
 #[test]
@@ -182,6 +187,7 @@ fn a_run_that_ends_by_itself_before_the_cancel_reaches_it_gives_its_result() {
         false,
         FakeNetwork {
             reads: answers(vec![running(), finished(success()), finished(success())]),
+            reports: answers(vec![Ok(Some(report(success())))]),
             cancels: answers(vec![Err(answered(-32025, None))]),
             ..Default::default()
         },
@@ -189,7 +195,7 @@ fn a_run_that_ends_by_itself_before_the_cancel_reaches_it_gives_its_result() {
     let at = Stand::At(accepted_on("a"));
     assert_eq!(stopped_first(&network, &at), Some(Ok(Some(at.clone()))));
     assert!(!*network.stopped.lock().unwrap());
-    let done = Err(Status::Done(json!(7), Remote::Gone));
+    let done = Err(Status::Done(json!(7), None, Remote::Gone));
     assert_eq!(stopped_first(&network, &at), Some(done));
 }
 
@@ -215,6 +221,7 @@ fn a_result_that_is_nowhere_on_the_way_is_read_on_its_machine() {
             finished(success()),
             finished(success()),
         ]),
+        reports: answers(vec![Ok(Some(report(success())))]),
         on_the_way: answers(vec![Ok(true), Err(no_answer()), Ok(false)]),
         ..Default::default()
     });
@@ -223,7 +230,7 @@ fn a_result_that_is_nowhere_on_the_way_is_read_on_its_machine() {
         [
             Ok(None),
             Ok(None),
-            Err(Status::Done(json!(7), Remote::Gone))
+            Err(Status::Done(json!(7), None, Remote::Gone))
         ]
     );
 }
@@ -243,6 +250,7 @@ fn a_run_with_a_cancelled_task_may_have_been_stopped_even_when_another_failed() 
         };
         let network = Arc::new(FakeNetwork {
             reads: answers(vec![seen(), seen()]),
+            reports: answers((0..2).map(|_| Ok(Some(report(job.clone())))).collect()),
             on_the_way: answers(vec![Ok(false), Ok(false)]),
             ..Default::default()
         });

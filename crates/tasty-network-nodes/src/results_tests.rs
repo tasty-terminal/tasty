@@ -416,3 +416,61 @@ fn values_are_split_into_parts_that_fit_without_losing_an_output() {
     assert_eq!(parts["a"], json!({"state": "succeeded"}));
     assert_eq!(parts["b"], small);
 }
+
+/// 실패한 명령의 출력은 상한을 넘으면 가장 먼저 비운다. 상태와 종료 코드, 출력 값은 남는다.
+#[test]
+fn the_streams_of_failed_tasks_go_before_any_output() {
+    let stream = |bytes: usize| json!({"text": "\u{1b}".repeat(bytes), "truncated": false, "dropped_bytes": 0});
+    let failed = |out: usize, err: usize| {
+        json!({"state": "failed", "exit_code": 3,
+            STREAMS: {"stdout": stream(out), "stderr": stream(err)}})
+    };
+    let whole = Report {
+        slots: [
+            ("a".to_string(), failed(300, 100)),
+            ("b".to_string(), failed(200, 0)),
+            (
+                "good".to_string(),
+                json!({"state": "succeeded", "output": "x".repeat(50)}),
+            ),
+        ]
+        .into(),
+        ..report("k", false)
+    };
+    let all = bytes_of(&whole);
+    let left = |limit: u64| {
+        let mut cut = whole.clone();
+        cut.shrink(limit, &BTreeSet::new());
+        assert!(bytes_of(&cut) <= limit, "{limit}");
+        let mut alone = whole.slots.clone();
+        let room = bytes_of(&whole) - bytes_of(&whole.slots);
+        assert!(shrink_slots(&mut alone, &BTreeSet::new(), limit - room));
+        assert_eq!(alone, cut.slots);
+        assert_eq!(cut.too_large, None);
+        for id in ["a", "b"] {
+            let slot = &cut.slots[id];
+            assert_eq!(
+                (&slot["state"], &slot["exit_code"]),
+                (&json!("failed"), &json!(3))
+            );
+        }
+        assert_eq!(cut.slots["good"], whole.slots["good"]);
+        cut.slots
+    };
+    assert_eq!(left(all), whole.slots);
+    let one = left(all - 1);
+    let gone = |bytes: u64| json!({"text": "", "truncated": true, "dropped_bytes": bytes});
+    assert_eq!(
+        one["a"][STREAMS],
+        json!({"stdout": gone(300), "stderr": stream(100)})
+    );
+    assert_eq!(one["b"], whole.slots["b"]);
+    let most = left(all - 6 * 600 + 200);
+    assert_eq!(
+        most["a"][STREAMS],
+        json!({"stdout": gone(300), "stderr": gone(100)})
+    );
+    // 비운 표시도 들지 않으면 칸째 뺀다.
+    let none = left(all - 6 * 600 - 100);
+    assert!(none.values().all(|slot| slot.get(STREAMS).is_none()));
+}

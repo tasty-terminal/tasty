@@ -97,11 +97,14 @@ fn detail_at(result: &Value, now_ms: u64) -> Vec<String> {
     lines.extend(text(card, "attempt_id").map(|id| format!("attempt: {id}")));
     let revision = result.get("revision").and_then(Value::as_u64);
     lines.extend(revision.map(|revision| format!("revision: {revision}")));
-    lines.push(format!(
-        "command: {}: {}",
-        text(card, "command_kind").unwrap_or("?"),
-        text(card, "command_text").unwrap_or("")
-    ));
+    let command = |of: &Value| {
+        let kind = text(of, "command_kind").unwrap_or("?");
+        format!("{kind}: {}", text(of, "command_text").unwrap_or(""))
+    };
+    if together(card).next().is_none() {
+        lines.push(format!("command: {}", command(card)));
+    }
+    lines.extend(together(card).map(|(id, one)| format!("command: {id}: {}", command(one))));
     lines.extend(machine_line(card));
     lines.extend(budget_line(card));
     lines.extend(session_line(card));
@@ -109,6 +112,10 @@ fn detail_at(result: &Value, now_ms: u64) -> Vec<String> {
     lines.extend(text(card, "wait_closed").map(|why| format!("input wait closed: {why}")));
     let exit_code = card.get("exit_code").and_then(Value::as_i64);
     lines.extend(exit_code.map(|code| format!("exit_code: {code}")));
+    lines.extend(together(card).filter_map(|(id, one)| {
+        let code = one.get("exit_code").and_then(Value::as_i64)?;
+        Some(format!("exit_code: {id}: {code}"))
+    }));
     for key in ["output", "session"] {
         let value = result.get(key).filter(|v| !v.is_null());
         lines.extend(value.map(|value| format!("{key}: {value}")));
@@ -117,12 +124,37 @@ fn detail_at(result: &Value, now_ms: u64) -> Vec<String> {
         ("output_tail", "standard output"),
         ("error_tail", "standard error"),
     ] {
-        if let Some(tail) = text(card, key) {
+        // 잘린 것은 출력에만 있다. 끝부분까지 비웠어도 그 표시는 보인다.
+        let cut = |of: &Value| {
+            let of = Some(of).filter(|_| key == "output_tail")?;
+            let dropped = of.get("output_dropped")?.as_u64()?;
+            Some(format!("(truncated, {dropped} bytes dropped)"))
+        };
+        let (tail, mark) = (text(card, key), cut(card));
+        if tail.is_some() || mark.is_some() {
+            let mark = mark.map_or(String::new(), |mark| format!(" {mark}"));
+            lines.push(format!("{label}{mark}:"));
+            let shown = tail.unwrap_or_default().lines();
+            lines.extend(shown.map(|line| format!("  {line}")));
+        }
+        let mut each = Vec::new();
+        for (id, one) in together(card) {
+            each.extend(cut(one).map(|mark| format!("  {id}: {mark}")));
+            let shown = text(one, key).unwrap_or_default().lines();
+            each.extend(shown.map(|line| format!("  {id}: {line}")));
+        }
+        if !each.is_empty() {
             lines.push(format!("{label}:"));
-            lines.extend(tail.lines().map(|line| format!("  {line}")));
+            lines.extend(each);
         }
     }
     lines
+}
+
+/// 한 머신에 함께 맡긴 실행이면 그 안의 task 마다의 보기.
+fn together(card: &Value) -> impl Iterator<Item = (&String, &Value)> {
+    let tasks = card.get("together").and_then(Value::as_object);
+    tasks.into_iter().flatten()
 }
 
 fn read<T: serde::de::DeserializeOwned>(card: &Value, key: &str) -> Option<T> {
@@ -283,6 +315,67 @@ mod tests {
         assert!(
             lines.contains(&"machine: leaf-a (device d1)".to_string()),
             "{lines:?}"
+        );
+    }
+
+    /// 함께 맡긴 실행은 맡기는 명령 대신 task 마다의 명령과 끝난 모양을 보인다.
+    /// 잘린 출력은 얼마나 잘렸는지 보이고, 모두 비웠어도 줄이 남는다.
+    #[test]
+    fn detail_says_how_much_of_the_output_was_dropped() {
+        for (tail, dropped, shown) in [
+            (Some("end\n"), None, vec!["standard output:", "  end"]),
+            (
+                Some("end\n"),
+                Some(9),
+                vec!["standard output (truncated, 9 bytes dropped):", "  end"],
+            ),
+            (
+                None,
+                Some(9),
+                vec!["standard output (truncated, 9 bytes dropped):"],
+            ),
+            (None, None, vec![]),
+        ] {
+            let mut run = card(json!({"kind": "failed", "error": "e"}), "failed");
+            run["output_tail"] = json!(tail);
+            run["output_dropped"] = json!(dropped);
+            let lines = detail_at(&json!({"task": run}), 0);
+            let command = lines.iter().position(|line| line.starts_with("command:"));
+            assert_eq!(lines[command.unwrap() + 1..], shown);
+        }
+    }
+
+    #[test]
+    fn detail_shows_each_task_of_a_run_that_was_placed_together() {
+        let mut run = card(json!({"kind": "succeeded"}), "finished");
+        run["command_kind"] = json!("custom");
+        run["command_text"] = json!("ipc: machines.run");
+        run["together"] = json!({
+            "a": {"command_kind": "run", "command_text": "make", "exit_code": 0},
+            "b": {"command_kind": "run", "command_text": "make test", "exit_code": 3,
+                "error_tail": "Run exited with code 3", "output_tail": "one\ntwo\n",
+                "output_dropped": 5},
+            "c": {"command_kind": "run", "command_text": "make doc", "exit_code": 1,
+                "output_dropped": 80}});
+        let lines = detail_at(&json!({"task": run}), 0);
+        let from = lines.iter().position(|line| line.starts_with("command:"));
+        assert_eq!(
+            lines[from.unwrap()..],
+            [
+                "command: a: run: make",
+                "command: b: run: make test",
+                "command: c: run: make doc",
+                "exit_code: a: 0",
+                "exit_code: b: 3",
+                "exit_code: c: 1",
+                "standard output:",
+                "  b: (truncated, 5 bytes dropped)",
+                "  b: one",
+                "  b: two",
+                "  c: (truncated, 80 bytes dropped)",
+                "standard error:",
+                "  b: Run exited with code 3",
+            ]
         );
     }
 

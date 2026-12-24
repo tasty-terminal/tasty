@@ -240,9 +240,74 @@ fn a_result_that_arrived_ends_the_run_without_reading_it() {
             ..Default::default()
         });
         let (next, _) = watched(&network, &params());
-        assert_eq!(next, Err(Status::Done(json!(7), remote)));
+        assert_eq!(next, Err(Status::Done(json!(7), None, remote)));
         assert_eq!(network.calls(), ["expect id-a k", "settled id-a k"]);
     }
+}
+
+/// 실패한 까닭과 종료 코드, 출력의 끝부분은 이 머신에서 돈 것과 같게 적는다. 까닭에는 출력을 섞지 않는다.
+#[test]
+fn a_task_that_ended_there_keeps_its_exit_code_and_its_reason() {
+    let ending = |job: Report, slot: Value| Report {
+        slots: [(placed::REMOTE_TASK.to_string(), slot)].into(),
+        ..job
+    };
+    let failed = report(json!({"state": "failed", "outputs": {"output": null},
+        "output_missing": [{"name": "output", "reason": "not_succeeded"}]}));
+    let error = json!({"stage": "execution", "exit_code": 3,
+        "message": "Run exited with code 3\n--- stdout ---\nout\n--- stderr ---\nerr"});
+    let streams = json!({"stdout": {"text": "out", "truncated": true, "dropped_bytes": 4},
+        "stderr": {"text": "err", "truncated": false, "dropped_bytes": 0}});
+    let slot = json!({"state": "failed", "exit_code": 3, "error": error, "streams": streams});
+    let killed = json!({"state": "failed", "error": error, "streams": streams});
+    let exit = |code| {
+        let mut report = streams.clone();
+        report["failure"] = json!({"stage": "execution", "code": null, "location": null});
+        Some(Exit { code, report })
+    };
+    let why = "Run exited with code 3".to_string();
+    let unsaid = "task on a: the run ended there as failed".to_string();
+    for (sent, expected) in [
+        (
+            ending(succeeded(), json!({"state": "succeeded", "exit_code": 7})),
+            Status::Done(json!(7), Some(7), Remote::Gone),
+        ),
+        (
+            ending(failed.clone(), slot),
+            Status::Failed(why.clone(), exit(Some(3)), Remote::Gone),
+        ),
+        (
+            ending(failed.clone(), killed),
+            Status::Failed(why, exit(None), Remote::Gone),
+        ),
+        (failed, Status::Failed(unsaid, None, Remote::Gone)),
+    ] {
+        let network = Arc::new(FakeNetwork {
+            ended: Mutex::new(Some(sent)),
+            ..Default::default()
+        });
+        assert_eq!(watched(&network, &params()).0, Err(expected));
+    }
+}
+
+/// 함께 맡긴 task 의 이름은 사용자가 정한다. 혼자 맡긴 task 의 이름과 같아도 그 종료 코드는 실행 전체의 것이 아니다.
+#[test]
+fn a_run_of_several_tasks_has_no_exit_code_of_its_own() {
+    let slots = json!({
+        "task": {"state": "succeeded", "exit_code": 0},
+        "bad": {"state": "failed", "exit_code": 3,
+            "error": {"stage": "execution", "message": "Run exited with code 3"}}});
+    let network = Arc::new(FakeNetwork {
+        ended: Mutex::new(Some(Report {
+            slots: serde_json::from_value(slots).unwrap(),
+            ..report(json!({"state": "failed", "outputs": {}, "output_missing": []}))
+        })),
+        ..Default::default()
+    });
+    let mut bundle = params();
+    bundle["inputs"] = json!({});
+    let ended = Status::Done(Value::Null, None, Remote::Gone);
+    assert_eq!(watched(&network, &bundle).0, Err(ended));
 }
 
 /// 비워져 온 출력은 null 이라는 성공이 아니다.
@@ -262,7 +327,7 @@ fn a_result_that_was_too_large_to_send_is_a_failure_with_its_size() {
     let null = json!({"state": "succeeded", "outputs": {"output": null}, "output_missing": []});
     assert_eq!(keyed::reported(&report(null), false), Ok(Value::Null));
     let failed = keyed::reported(&report(json!({"state": "failed", "outputs": {}})), false);
-    assert!(failed.is_err_and(|why| why.starts_with("failed: ")));
+    assert!(failed.is_err_and(|why| why == "the run ended there as failed"));
     let nothing = Report {
         jobs: Default::default(),
         ..succeeded()

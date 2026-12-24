@@ -43,6 +43,8 @@ pub(crate) fn card(run_id: &str, state: TaskState) -> TaskRunCard {
         exit_code: None,
         error_tail: None,
         output_tail: None,
+        output_dropped: None,
+        output: None,
         provider: None,
         surface_id: None,
         awaiting_input_since: None,
@@ -52,6 +54,7 @@ pub(crate) fn card(run_id: &str, state: TaskState) -> TaskRunCard {
         wait_closed: None,
         budget_wait: None,
         placed_on: None,
+        together: Default::default(),
         unconfirmed: Vec::new(),
     }
 }
@@ -68,6 +71,7 @@ pub(crate) fn slot_in(id: &str, state: SlotState) -> SlotView {
         state,
         task_run: None,
         attempt_id: None,
+        exit_code: None,
         skip: None,
         error: None,
         finished_at: None,

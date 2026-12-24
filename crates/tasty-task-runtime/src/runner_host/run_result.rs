@@ -3,6 +3,7 @@
 use super::run_stop::HANDLE_STARTED_AT_FIELD;
 use super::store_keys::delete_slots;
 use super::*;
+use crate::reason::RUN_STREAMS;
 
 /// 출력 뒤쪽의 실패 요약을 보존한다. 앞부분의 오류는 빠질 수 있으며 ANSI escape는 유지한다.
 /// 두 tail의 JSON 이스케이프를 고려해 기본 저장소 항목 상한보다 작게 잡았다. 더 낮은 설정에서는 저장이 실패할 수 있다.
@@ -77,6 +78,13 @@ pub(super) fn drain_capped_observed<R: std::io::Read>(
             Err(_) => break,
         }
     }
+    if dropped_bytes > 0 {
+        // 글자 중간에서 잘렸으면 그 글자의 남은 바이트도 버린다.
+        let rest = data.iter().take(3).take_while(|b| **b & 0xC0 == 0x80);
+        let rest = rest.count();
+        data.drain(..rest);
+        dropped_bytes += rest as u64;
+    }
     DrainedStream {
         truncated: dropped_bytes > 0,
         dropped_bytes,
@@ -110,7 +118,7 @@ pub(crate) fn shell_outcome_from_status(
         PollOutcome::Exited(TaskResult {
             exit_code: code,
             error: Some(format!(
-                "{}\n--- stdout{stdout_note} ---\n{stdout_tail}\n--- stderr{stderr_note} ---\n{stderr_tail}",
+                "{}{RUN_STREAMS}{stdout_note} ---\n{stdout_tail}\n--- stderr{stderr_note} ---\n{stderr_tail}",
                 exit_summary(code),
             )),
             output: Some(output),

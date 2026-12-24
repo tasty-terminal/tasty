@@ -215,6 +215,9 @@ pub struct SlotRecord {
     /// 결과를 낸 task 실행의 회차.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt_id: Option<String>,
+    /// 끝난 task 실행의 명령이 낸 종료 코드. 성공해도 있다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<Produced>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -244,6 +247,7 @@ impl SlotRecord {
             input: None,
             task_run: None,
             attempt_id: None,
+            exit_code: None,
             output: None,
             session: None,
             route: None,
@@ -280,6 +284,8 @@ pub struct SlotReport {
     pub state: SlotState,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attempt_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
     /// 성공했어도 너무 커서 싣지 못했으면 없다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub output: Option<Produced>,
@@ -298,6 +304,7 @@ impl SlotReport {
         Self {
             state: rec.state,
             attempt_id: rec.attempt_id.clone(),
+            exit_code: rec.exit_code,
             output: rec.output.clone(),
             session: rec.session.clone(),
             route: rec.route.clone(),

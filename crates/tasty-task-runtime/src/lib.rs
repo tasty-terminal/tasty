@@ -11,6 +11,7 @@ pub mod hook_wait;
 pub mod pool;
 #[cfg(all(test, unix))]
 mod process_gone_tests_support;
+pub mod reason;
 mod report;
 pub mod run_card;
 mod run_watch;

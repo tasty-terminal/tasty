@@ -65,6 +65,7 @@ fn fresh_report() -> TaskRunReport {
     TaskRunReport {
         state: TaskRunState::Running,
         attempt_id: None,
+        exit_code: None,
         output: None,
         session: None,
         error: None,

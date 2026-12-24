@@ -678,14 +678,17 @@ fn node_data(
     job: NodeJob,
 ) -> WorkflowNodeData {
     let card = card_of(slot, cards);
+    // 함께 맡긴 실행의 보기는 여러 자리의 것이다. 이 자리의 끝난 모양은 자리에 있다.
+    let together = card.and_then(|c| c.together.get(&slot.id));
     let status = slot_status(slot, cards);
     let running = status == WorkflowStatus::Running;
     let (command_kind, command_text) = match &slot.work {
         SlotWork::Call { job } => (Some("custom".to_string()), Some(format!("call: {job}"))),
         SlotWork::Given => (None, None),
         // task 실행이 없으면 고정한 판의 정의를 보인다.
-        SlotWork::Task(task) => card
-            .map(|c| (&c.command_kind, &c.command_text))
+        SlotWork::Task(task) => together
+            .map(|t| (&t.command_kind, &t.command_text))
+            .or_else(|| card.map(|c| (&c.command_kind, &c.command_text)))
             .or_else(|| {
                 let def = defs.get(&def_key(task))?;
                 Some((&def.command_kind, &def.command_text))
@@ -706,13 +709,18 @@ fn node_data(
         finished_at: card.and_then(|c| c.finished_at).or(slot.finished_at),
         exit_code: card
             .and_then(|c| c.exit_code)
+            .or(slot.exit_code)
             .or_else(|| slot.error.as_ref()?.exit_code),
         // 자리만 실패하고 task 실행이 없을 수 있다(입력을 만들지 못함, 요청이 거절됨).
         error_tail: card
+            .filter(|_| together.is_none())
             .and_then(|c| c.error_tail.clone())
             .or_else(|| slot.error.as_ref().map(|e| e.message.clone()))
             .filter(|e| !e.is_empty()),
-        output_tail: card.and_then(|c| c.output_tail.clone()),
+        output_tail: match together {
+            Some(one) => one.output_tail.clone(),
+            None => card.and_then(|c| c.output_tail.clone().or_else(|| c.output.clone())),
+        },
         incoming,
         skip: slot.skip.as_ref().map(NodeSkip::from_reason),
         phase: running.then(|| NodePhase::of(slot, card)).flatten(),
@@ -790,7 +798,7 @@ mod tests {
     use crate::runtime::workflow_query::fixtures::{
         activity, card, cards, edge, job, run, run_of, slot, slot_in,
     };
-    use tasty_task_runtime::run_card::TaskDefCard;
+    use tasty_task_runtime::run_card::{TaskDefCard, TogetherTask};
     use tasty_workflow::{Failure, JobState, SlotState};
 
     /// `Started` 는 로컬 `HH:MM:SS` 이고, 표현할 수 없는 값은 지어내지 않는다.
@@ -1105,6 +1113,56 @@ mod tests {
             "deploy — Unknown\nWhy: run result lost\nRetry or cancel it to let the graph continue."
         );
         assert_eq!(g.nodes[1].hover_text(0), "bare — Unknown");
+    }
+
+    /// 함께 맡긴 실행은 여러 자리가 나눠 가리킨다. 자리마다 자기 명령과 끝난 모양을 보인다.
+    #[test]
+    fn slots_placed_together_show_their_own_command_and_end() {
+        let one = |text: &str| TogetherTask {
+            command_kind: "run".into(),
+            command_text: text.into(),
+            exit_code: None,
+            error_tail: None,
+            output_tail: Some(format!("{text} said")),
+            output_dropped: None,
+        };
+        let shared = TaskRunCard {
+            command_kind: "custom".into(),
+            command_text: "ipc: machines.run".into(),
+            error_tail: Some("the entrusted run failed".into()),
+            together: [("a".into(), one("make")), ("b".into(), one("check"))].into(),
+            ..card("tr-1", TaskState::Succeeded)
+        };
+        let ended = |id: &str, state, code, error| SlotView {
+            state,
+            exit_code: Some(code),
+            error,
+            ..slot(id, Some("tr-1"))
+        };
+        let why = Failure::new("execution", "Run exited with code 3");
+        let g = build_graph(
+            &run(
+                "r1",
+                vec![(
+                    "build",
+                    vec![
+                        ended("a", SlotState::Succeeded, 0, None),
+                        ended("b", SlotState::Failed, 3, Some(why)),
+                    ],
+                )],
+            ),
+            &cards(vec![shared]),
+            &TaskDefs::new(),
+        );
+        let shown = |i: usize| {
+            let n: &WorkflowNodeData = &g.nodes[i];
+            let (kind, text) = (n.command_kind.as_deref(), n.command_text.as_deref());
+            (kind, text, n.exit_code, n.error_tail.as_deref())
+        };
+        assert_eq!(shown(0), (Some("run"), Some("make"), Some(0), None));
+        let why = Some("Run exited with code 3");
+        assert_eq!(shown(1), (Some("run"), Some("check"), Some(3), why));
+        assert_eq!(g.nodes[1].output_tail.as_deref(), Some("check said"));
     }
 
     /// 요청하기 전에 실패한 자리는 task 실행이 없으므로 자리의 오류를 보인다.

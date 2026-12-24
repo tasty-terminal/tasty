@@ -26,17 +26,18 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 use tasty_agent::task::{RUN_START_UNKNOWN, UnconfirmedCause, UnconfirmedRun, placed};
-use tasty_network_nodes::placement::Failure;
+use tasty_network_nodes::results::STREAMS;
 use tasty_network_nodes::{Progress, Report, StopCause};
 
 use super::machine::{Node, read_run, settled};
 use super::withdraw::{self, Step};
 use super::{
-    Pilot, Placed, RETRY_EVERY, Remote, Stand, Status, Target, detail_of, needs_a_runner,
-    not_admitted, unknown_reason,
+    Exit, Pilot, Placed, RETRY_EVERY, Remote, Stand, Status, Target, needs_a_runner, not_admitted,
+    unknown_reason,
 };
+use crate::reason::{streams_in, without_streams};
 use crate::runner_host::Network;
 
 /// 결과를 한 번에 기다리는 상한. 그 사이의 취소는 그만큼 늦게 본다.
@@ -133,7 +134,7 @@ pub(super) fn reported(report: &Report, bundle: bool) -> Result<Value, String> {
     };
     let state = job["state"].as_str().unwrap_or("unknown");
     if state != "succeeded" {
-        return Err(format!("{state}: {}", detail_of(job)));
+        return Err(format!("the run ended there as {state}"));
     }
     let output = placed::REMOTE_TASK_OUTPUT;
     let cut = job["output_missing"]
@@ -151,6 +152,22 @@ pub(super) fn reported(report: &Report, bundle: bool) -> Result<Value, String> {
         .get(output)
         .cloned()
         .ok_or_else(|| "the run finished without an output".to_string())
+}
+
+/// 혼자 맡긴 task 의 종료 코드.
+fn exit_code(slot: &Value) -> Option<i32> {
+    slot["exit_code"].as_i64()?.try_into().ok()
+}
+
+/// 혼자 맡긴 task 가 실패한 까닭과 끝난 모양.
+fn how_it_failed(slot: &Value) -> Option<(String, Exit)> {
+    let error = &slot["error"];
+    let why = without_streams(error["message"].as_str()?);
+    let mut report = streams_in(&slot[STREAMS]).unwrap_or_else(|| json!({}));
+    report[placed::FAILURE] = json!({"stage": error["stage"], "code": error["code"],
+        "location": error["location"]});
+    let code = exit_code(slot);
+    Some((why, Exit { code, report }))
 }
 
 /// 맡은 머신의 task 가 `reason` 으로 결과 불명일 때 확인하지 못한 까닭.
@@ -323,10 +340,20 @@ impl Pilot<'_> {
         } else {
             Remote::MayRemain
         };
-        self.hear(report);
-        match reported(report, placed::is_bundle(self.params)) {
-            Ok(output) => Status::Done(output, remote),
-            Err(why) => Status::Failed(format!("task on {}: {why}", at.machine), remote),
+        let bundle = placed::is_bundle(self.params);
+        if bundle {
+            self.hear(report);
+        }
+        // 묶음의 자리 이름은 사용자가 정하므로 혼자 맡긴 task 의 이름과 같을 수 있다. 끝난 모양은 자리마다 따로 있다.
+        let alone = report.slots.get(placed::REMOTE_TASK).filter(|_| !bundle);
+        let slot = alone.unwrap_or(&Value::Null);
+        match reported(report, bundle) {
+            Ok(output) => Status::Done(output, exit_code(slot), remote),
+            // task 가 실패한 까닭은 이 머신에서 돈 것과 같게 적는다. 머신은 맡긴 곳의 기록에 있다.
+            Err(why) => match how_it_failed(slot) {
+                Some((why, exit)) => Status::Failed(why, Some(exit), remote),
+                None => Status::Failed(format!("task on {}: {why}", at.machine), None, remote),
+            },
         }
     }
 
@@ -412,7 +439,8 @@ impl Pilot<'_> {
             return Ok(());
         }
         if !cancelled {
-            return match self.report_there(node, at, view) {
+            // 올릴 때와 같은 모양으로 묻는다. 그 사이 기록이 지워졌으면 `None` 이다.
+            return match node.network.nodes.read_report(&node.device_id, &at.key) {
                 Ok(Some(report)) => Err(self.ended(at, &report)),
                 Ok(None) => Ok(()),
                 Err(error) => {
@@ -430,20 +458,6 @@ impl Pilot<'_> {
             ));
         }
         Ok(())
-    }
-
-    /// 끝난 실행의 결과를 맡은 머신에서 읽는다. 여러 task 를 함께 맡겼으면 task 마다의 상태가 있어야 하므로, 올릴 때와
-    /// 같은 모양으로 다시 묻는다. 그 사이 기록이 지워졌으면 `None` 이다.
-    fn report_there(
-        &self,
-        node: &Node,
-        at: &Placed,
-        view: &Value,
-    ) -> Result<Option<Report>, Failure> {
-        if !placed::is_bundle(self.params) {
-            return Ok(Some(withdraw::finished_report(at, view)));
-        }
-        node.network.nodes.read_report(&node.device_id, &at.key)
     }
 
     /// 맡은 머신에 실행의 상태를 한 번 묻는다. 닿지 못하면 상태에만 적고 쉬지 않는다. `stopping` 이면 멈추려는

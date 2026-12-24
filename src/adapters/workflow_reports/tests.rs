@@ -210,6 +210,7 @@ fn change(key: Option<&str>, state: RunState) -> RunChange {
         jobs: Default::default(),
         slots: Default::default(),
         read_outside: Default::default(),
+        failed_runs: BTreeMap::new(),
     }
 }
 
@@ -474,6 +475,7 @@ mod lost_ends {
                     TaskRunState::Running
                 },
                 attempt_id: None,
+                exit_code: None,
                 output: None,
                 session: None,
                 error: None,
@@ -580,7 +582,7 @@ mod lost_ends {
 
     fn the_end_is_reported_though(fail: impl Fn(&Faults) + Send + 'static) {
         let alone = json!([{"id": "a", "task": {}}]);
-        the_change_is_reported_though(fail, alone, &["kept k open"], "kept k finished");
+        the_change_is_reported_though(fail, alone, &["kept k open"], "kept k finished a=cancelled");
     }
 
     #[test]
@@ -639,11 +641,43 @@ fn an_asked_report_fits_in_one_result() {
         json!({"state": "succeeded", "output": {"value": "x".repeat(bytes)}}),
     )
     .unwrap();
-    let report = asked(RunChange {
-        slots: [("a".to_string(), big.clone()), ("b".to_string(), big)].into(),
-        read_outside: ["b".to_string()].into(),
-        ..change(Some("w"), RunState::Finished)
-    });
+    let report = asked(
+        RunChange {
+            slots: [("a".to_string(), big.clone()), ("b".to_string(), big)].into(),
+            read_outside: ["b".to_string()].into(),
+            ..change(Some("w"), RunState::Finished)
+        },
+        BTreeMap::new(),
+    );
     assert!(report.slots["a"]["output"].is_null());
     assert!(report.slots["b"]["output"].is_object());
+}
+
+/// 실패한 까닭에 붙은 표준 출력과 표준 오류는 떼고, 출력의 끝부분은 따로 싣는다.
+#[test]
+fn a_reported_failure_keeps_what_the_task_printed_apart_from_the_reason() {
+    for (said, sent) in [
+        (
+            "Run exited with code 3\n--- stdout ---\nsecret\n--- stderr ---\nsecret",
+            "Run exited with code 3",
+        ),
+        (
+            "preprocess: exited with code 1; stderr: secret",
+            "preprocess: exited with code 1",
+        ),
+        ("agent_exited: it is gone", "agent_exited: it is gone"),
+    ] {
+        let slot: SlotReport = serde_json::from_value(json!({"state": "failed", "exit_code": 3,
+            "error": {"stage": "execution", "message": said, "exit_code": 3}}))
+        .unwrap();
+        let printed = json!({"stderr": {"text": "secret", "truncated": false, "dropped_bytes": 0}});
+        let ended = RunChange {
+            slots: [("a".to_string(), slot)].into(),
+            ..change(Some("w"), RunState::Finished)
+        };
+        let report = asked(ended, [("a".to_string(), printed.clone())].into());
+        assert_eq!(report.slots["a"][STREAMS], printed);
+        assert_eq!(report.slots["a"]["error"]["message"], sent);
+        assert_eq!(report.slots["a"]["exit_code"], 3);
+    }
 }
