@@ -50,6 +50,8 @@ pub(crate) fn run_screen_on(
     proxy: EventLoopProxy<AppEvent>,
     info: BootErrorInfo,
 ) -> anyhow::Result<std::process::ExitCode> {
+    // App을 만들기 전에 끝난 부팅이면 아직 등록하지 않았다. 이미 등록했으면 그대로 둔다.
+    crate::boot::os::install_macos_delegate(&proxy);
     let mut screen = HomeInUseScreen {
         info,
         proxy,
@@ -151,6 +153,9 @@ impl ApplicationHandler<AppEvent> for HomeInUseScreen {
         if self.window.is_some() {
             return;
         }
+        // 앱 메뉴와 Cmd+Q를 만든다. winit이 delegate를 둔 뒤여야 한다.
+        #[cfg(target_os = "macos")]
+        crate::macos_delegate::inject_delegate_methods();
         let window = match event_loop.create_window(crate::App::boot_window_attributes()) {
             Ok(window) => Arc::new(window),
             Err(e) => {
@@ -192,10 +197,7 @@ impl ApplicationHandler<AppEvent> for HomeInUseScreen {
                 self.render(event_loop);
             }
             WindowEvent::Resized(size) => {
-                if let Some(gpu) = &mut self.gpu
-                    && size.width > 0
-                    && size.height > 0
-                {
+                if let Some(gpu) = &mut self.gpu {
                     gpu.resize(*size);
                 }
             }
@@ -211,7 +213,7 @@ impl ApplicationHandler<AppEvent> for HomeInUseScreen {
     }
 
     /// egui's repaint requests (a toast fading) come as events, as in App.
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AppEvent) {
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         match event {
             AppEvent::EguiRepaint { .. } => {
                 if let Some(window) = &self.window {
@@ -221,6 +223,8 @@ impl ApplicationHandler<AppEvent> for HomeInUseScreen {
             AppEvent::EguiRepaintAfter { at, .. } => {
                 self.repaint_at = Some(self.repaint_at.map_or(at, |cur| cur.min(at)));
             }
+            // macOS 앱 메뉴의 종료와 Cmd+Q.
+            AppEvent::QuitRequested | AppEvent::Shutdown => event_loop.exit(),
             _ => {}
         }
     }

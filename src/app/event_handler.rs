@@ -193,6 +193,10 @@ impl ApplicationHandler<AppEvent> for App {
                 self.schedule_egui_repaint(window_id, at)
             }
             AppEvent::Shutdown => {
+                // 트레이 Quit도 이 사건으로 온다. 부팅 오류 화면은 어느 길로 끝내도 실패 코드로 끝난다.
+                if self.state.boot_error_mode {
+                    crate::app::shutdown::preboot_quit::exit_from_boot_error();
+                }
                 self.begin_shutdown(event_loop);
             }
             AppEvent::Minimize => self.handle_minimize(event_loop),

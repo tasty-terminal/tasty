@@ -105,19 +105,38 @@ fn quitting_the_first_run_wizard_before_it_saves_leaves_no_settings_file() {
 /// 부팅 오류 화면은 프로세스를 바로 끝내므로 자식으로 돌려 종료 코드를 본다. 시험 실패는 101, 통과는 0이다.
 #[test]
 fn quitting_on_the_boot_error_screen_exits_with_its_failure_code() {
+    exits_from_boot_error(
+        "quitting_on_the_boot_error_screen_exits_with_its_failure_code",
+        |app, active| app.handle_quit_requested(active),
+    );
+}
+
+/// 트레이의 Quit은 `Shutdown` 사건으로 온다.
+#[test]
+fn a_shutdown_event_on_the_boot_error_screen_exits_with_its_failure_code() {
+    use winit::application::ApplicationHandler;
+    exits_from_boot_error(
+        "a_shutdown_event_on_the_boot_error_screen_exits_with_its_failure_code",
+        |app, active| app.user_event(active, AppEvent::Shutdown),
+    );
+}
+
+/// 자식은 정리 코드를 돌리지 않고 끝나므로 홈은 부모가 만들고 지운다.
+fn exits_from_boot_error(test: &str, request: impl FnOnce(&mut App, &ActiveEventLoop)) {
     const CHILD: &str = "TASTY_TEST_BOOT_ERROR_QUIT";
     if std::env::var_os(CHILD).is_some() {
-        before_boot(|app, active| {
+        run_app(|app, active| {
             app.state.boot_error_mode = true;
-            app.handle_quit_requested(active);
+            request(app, active);
         });
         return;
     }
+    let home = tempfile::tempdir().expect("a home for the child");
     let module = module_path!().split_once("::").expect("a crate path").1;
-    let test = "quitting_on_the_boot_error_screen_exits_with_its_failure_code";
     let output = std::process::Command::new(std::env::current_exe().expect("test binary"))
         .args(["--exact", &format!("{module}::{test}"), "--test-threads=1"])
         .env(CHILD, "1")
+        .env("TASTY_HOME", home.path())
         .output()
         .expect("run the child");
     assert_eq!(
@@ -127,6 +146,7 @@ fn quitting_on_the_boot_error_screen_exits_with_its_failure_code() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    home.close().expect("the child must leave nothing in use");
 }
 
 /// 새 창 요청을 보내고 답을 돌려준다.
