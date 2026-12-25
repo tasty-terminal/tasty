@@ -73,11 +73,8 @@ fn assert_stopped(rig: &Rig, snapshot: &Snapshot, name: &str) {
         "{name}"
     );
     let end: Finished<ChangeEnd> = rig.run(enable(snapshot));
-    let conflict = ChangeEnd::Conflict {
-        cleared: false,
-        unsure: false,
-    };
-    assert_eq!(format!("{:?}", end.end), format!("{conflict:?}"), "{name}");
+    let not_sent = ChangeEnd::NotSent { cleared: false };
+    assert_eq!(format!("{:?}", end.end), format!("{not_sent:?}"), "{name}");
     assert!(end.read_again, "{name}");
     assert_eq!(writes(rig), sent, "{name}");
 }
@@ -271,14 +268,8 @@ fn the_slot_read_for_the_key_epoch_tells_what_changed() {
         Next::Before(Box::new(|stored| stored.set(0, Some(b"theirs".to_vec())))),
     );
     let end = rig.run(operation);
-    let conflict = matches!(
-        end.end,
-        ChangeEnd::Conflict {
-            cleared: false,
-            unsure: false
-        }
-    );
-    assert!(conflict && end.read_again, "{end:?}");
+    let not_sent = matches!(end.end, ChangeEnd::NotSent { cleared: false });
+    assert!(not_sent && end.read_again, "{end:?}");
     assert_eq!(writes(&rig), 0);
 }
 
@@ -392,7 +383,7 @@ fn a_password_is_not_tried_on_keys_from_before() {
     let theirs = Password::new("their passphrase");
     let operation = snapshot.to_disable(theirs).expect("encrypted");
     let end = rig.run(operation).end;
-    assert!(matches!(end, ChangeEnd::Conflict { .. }), "{end:?}");
+    assert!(matches!(end, ChangeEnd::NotSent { .. }), "{end:?}");
 }
 
 /// 자기가 저장한 칸도 같다. 키를 바꾼 뒤에는 앞의 상태로 아무것도 보내지 않는다.

@@ -1,7 +1,10 @@
 //! 저장하지 않은 편집이 있을 때의 질문. 창의 Save를 부탁하고 끝나면 눌렀던 일을 잇는다.
 
 use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::{ShareUnsaved, ShareUnsavedPhase, share_unsaved, share_unsaved_height};
+use tasty_ui_widgets::{
+    ShareUnsaved, ShareUnsavedPhase, hub_page_left, hub_popup_closed_by_key, share_unsaved,
+    share_unsaved_height,
+};
 
 use super::{SettingsUiState, ShareNext, ShareState, Waiting, copy, outcome, t};
 use crate::adapters::ui::popup::{
@@ -214,20 +217,43 @@ impl ShareState {
                 let next = self.asking.take().map(|asking| asking.next);
                 self.answer = next.map(ShareAnswer::Discard);
             }
-            Some(ShareUnsaved::Cancel) => self.asking = None,
+            Some(ShareUnsaved::Cancel) => {
+                let by_key = !ui.input(|input| input.pointer.any_released());
+                self.cancel_question(ui.ctx(), by_key);
+            }
         }
         true
     }
 
     /// 답하지 않고 닫힌 질문은 취소다.
-    pub(in crate::view::settings::ui) fn question_closed(&mut self) {
-        self.asking.take_if(|asking| !asking.is_saving());
+    pub(in crate::view::settings::ui) fn question_closed(&mut self, ctx: &egui::Context) {
+        self.cancel_question(ctx, true);
+    }
+
+    fn cancel_question(&mut self, ctx: &egui::Context, by_key: bool) {
+        let asked = self.asking.take_if(|asking| !asking.is_saving());
+        // 저장 화면은 질문을 키로 닫았을 때만 포커스를 저장 버튼으로 되돌린다.
+        if asked.is_some_and(|asked| matches!(asked.next, ShareNext::SaveSlot(_))) {
+            if by_key {
+                hub_popup_closed_by_key(ctx);
+            } else {
+                hub_page_left(ctx);
+            }
+        }
     }
 
     /// 가져오려던 저장 칸의 미리보기를 버렸으면 물을 까닭도 없다. 이미 맡긴 저장은 끝까지 한다.
     pub(super) fn withdraw_slot_import(&mut self) {
         self.asking
             .take_if(|asking| asking.next == ShareNext::ImportSlot && !asking.is_saving());
+    }
+
+    /// 저장하려던 화면이 사라졌다. 앱에 맡긴 저장은 끝까지 기다린다.
+    pub(super) fn withdraw_slot_save(&mut self, is_open: impl Fn(u64) -> bool) {
+        self.asking.take_if(|asking| match &asking.next {
+            ShareNext::SaveSlot(ask) => !is_open(ask.screen) && !asking.is_saving(),
+            _ => false,
+        });
     }
 
     /// 부탁한 저장이 끝났다. 저장했으면 눌렀던 일을 이어 가고, 못 했으면 질문이 그 이유를 보인다.

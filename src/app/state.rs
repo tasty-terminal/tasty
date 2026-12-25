@@ -9,6 +9,9 @@ use winit::window::WindowId;
 pub(crate) struct AppState {
     #[cfg(feature = "gui")]
     pub(crate) settings_share: Vec<crate::app::settings::settings_share::ShareJob>,
+    /// 저장 칸에 저장하려고 만드는 문서.
+    #[cfg(feature = "gui")]
+    pub(crate) slot_makes: Vec<crate::app::settings::settings_slot_save::SlotMaking>,
     #[cfg(feature = "gui")]
     pub(crate) window_saves: Vec<crate::app::settings::settings_share::WindowSave>,
     /// 끝난 내보내기와 가져오기의 결과 알림. 설정 창과 함께 본다.

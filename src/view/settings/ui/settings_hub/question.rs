@@ -9,6 +9,7 @@ use tasty_ui_widgets::{
 
 use super::super::SettingsUiState;
 use super::super::settings_share::{Waiting, copy};
+use super::save::SaveQuestion;
 use super::{HubState, page};
 use crate::adapters::ui::popup::key_input::keys::BasicKey;
 use crate::adapters::ui::popup::{
@@ -55,6 +56,8 @@ pub(super) enum Question {
     Clear(Listed, HubSlot),
     /// 이 계정의 기록을 이 컴퓨터에서 지우고 Hub의 지금 상태를 받아들인다. 칸의 행에서 물었으면 그 번호가 있다.
     Forget(Listed, Option<u8>),
+    /// 이 번호의 저장 화면이 이 칸에 보내기 전에 묻는다.
+    Save(u64, u8, SaveQuestion),
 }
 
 /// 맡긴 일이 어디까지 왔는지.
@@ -71,8 +74,10 @@ pub(super) struct Asking {
     since: Waiting,
     /// 지금 단계의 첫 버튼에 포커스를 주었다.
     focused: bool,
-    /// 팝업의 크기를 지금 내용에 맞췄다.
-    fitted: bool,
+    /// 지금 내용이 모두 보이는 높이.
+    natural: Option<f32>,
+    /// 팝업을 마지막으로 맞춘 창의 높이와 팝업의 크기.
+    fitted: Option<(f32, egui::Vec2)>,
     /// 마지막으로 본 단계.
     step: Step,
 }
@@ -83,7 +88,8 @@ impl Asking {
             question,
             since: Waiting::default(),
             focused: false,
-            fitted: false,
+            natural: None,
+            fitted: None,
             step: Step::Ask,
         }
     }
@@ -93,7 +99,7 @@ impl Asking {
             self.step = step;
             self.since = Waiting::default();
             self.focused = false;
-            self.fitted = false;
+            self.natural = None;
         }
     }
 
@@ -114,6 +120,8 @@ impl Asking {
             }
             Question::SignOut => HubPopup::SignOut(step),
             Question::DeleteRecord => HubPopup::DeleteRecord(step),
+            Question::Save(_, _, SaveQuestion::Loss(rows)) => HubPopup::Loss(rows),
+            Question::Save(_, _, SaveQuestion::Replace(slot)) => HubPopup::Replace(slot),
         }
     }
 }
@@ -134,7 +142,7 @@ impl Question {
                 ForgetStep::ItemsKept(error) => Step::Failed(error.to_string()),
                 _ => Step::Ask,
             },
-            Self::Clear(..) | Self::Forget(..) => Step::Ask,
+            Self::Clear(..) | Self::Forget(..) | Self::Save(..) => Step::Ask,
         }
     }
 
@@ -145,6 +153,7 @@ impl Question {
             Self::DeleteRecord => HubFocus::DeleteRecord,
             Self::Clear(_, slot) => HubFocus::Clear(slot.n),
             Self::Forget(_, from) => HubFocus::Forget(*from),
+            Self::Save(_, n, _) => HubFocus::Save(*n),
         }
     }
 
@@ -153,7 +162,7 @@ impl Question {
         let row = match self {
             Self::Clear(_, slot) => Some(slot.n),
             Self::Forget(_, from) => *from,
-            Self::SignOut | Self::DeleteRecord => None,
+            Self::SignOut | Self::DeleteRecord | Self::Save(..) => None,
         };
         let mut buttons = vec![self.asked_with()];
         buttons.extend(row.map(HubFocus::Row));
@@ -161,8 +170,8 @@ impl Question {
         buttons
     }
 
-    /// 물을 까닭이 아직 있는지.
-    fn stands(&self, state: &HubAccountState) -> bool {
+    /// 물을 까닭이 아직 있는지. `save`는 열려 있는 저장 화면이다.
+    fn stands(&self, state: &HubAccountState, save: Option<u64>) -> bool {
         match self {
             Self::SignOut => matches!(state.login, LoginState::SignedIn { .. }),
             Self::DeleteRecord => {
@@ -170,6 +179,8 @@ impl Question {
             }
             // 확인한 것과 다른 목록이 보이면 다시 물어야 한다.
             Self::Clear(listed, _) | Self::Forget(listed, _) => page::listed(state) == Some(listed),
+            // 답한 뒤에 App이 지금 목록과 견주므로 목록이 새로 와도 그대로 묻는다.
+            Self::Save(screen, ..) => save == Some(*screen),
         }
     }
 }
@@ -180,10 +191,11 @@ impl HubState {
         let Some(asking) = &mut self.asking else {
             return;
         };
+        let save = self.save.as_ref().map(|save| save.number);
         let step = asking.question.step(&self.state, &self.asks);
         // 하던 일이 다시 묻는 단계로 돌아가는 일은 없다. 성공했거나, 파일만 남아 페이지의 알림이 까닭을 말한다.
         let ended = asking.step == Step::Working && step == Step::Ask;
-        if ended || !asking.question.stands(&self.state) {
+        if ended || !asking.question.stands(&self.state, save) {
             let button = asking.question.asked_with();
             self.focus_on(button);
             self.asking = None;
@@ -218,7 +230,7 @@ impl HubState {
             Step::Failed(_) if ui.input(|input| input.focused) => match asking.question {
                 Question::SignOut => self.asks.saw.sign_out = true,
                 Question::DeleteRecord => self.asks.saw.forget = true,
-                Question::Clear(..) | Question::Forget(..) => {}
+                Question::Clear(..) | Question::Forget(..) | Question::Save(..) => {}
             },
             Step::Failed(_) | Step::Ask => {}
         }
@@ -238,6 +250,11 @@ impl HubState {
                         self.asks.clear = Some((listed.clone(), slot.n));
                         self.asking = None;
                         self.focus_first(focus);
+                    }
+                    Question::Save(screen, ..) => {
+                        let screen = *screen;
+                        self.asking = None;
+                        self.answer_save(screen, true);
                     }
                     Question::Forget(listed, _) => {
                         self.asks.forget_account = Some(listed.clone());
@@ -269,8 +286,12 @@ impl HubState {
             match asking.question {
                 Question::SignOut => self.asks.close_sign_out_failure = true,
                 Question::DeleteRecord => self.asks.close_forget_failure = true,
-                Question::Clear(..) | Question::Forget(..) => {}
+                Question::Clear(..) | Question::Forget(..) | Question::Save(..) => {}
             }
+        }
+        // 저장 화면은 스스로 포커스를 정한다.
+        if let Question::Save(screen, ..) = asking.question {
+            return self.answer_save(screen, false);
         }
         self.focus_on(asking.question.asked_with());
     }
@@ -289,12 +310,24 @@ impl SettingsUiState {
             self.popups.close(QUESTION_POPUP_ID);
             return;
         };
-        if !std::mem::replace(&mut asking.fitted, true) {
-            let width = th.info_modal_width().value();
-            let height = hub_popup_height(ui, th, copy(), asking.popup(ui, th), width);
-            if let Some(popup) = self.popups.get_mut(QUESTION_POPUP_ID) {
-                popup.set_needed_size(egui::vec2(width, height.ceil()));
+        let width = th.info_modal_width().value();
+        let natural = match asking.natural {
+            Some(height) => height,
+            None => {
+                let height = hub_popup_height(ui, th, copy(), asking.popup(ui, th), width).ceil();
+                *asking.natural.insert(height)
             }
+        };
+        // 팝업은 제목 표시줄 아래에 놓인다. 거기서 위아래 여백을 남기고, 넘치는 내용은 팝업 안에서 스크롤한다.
+        let window = ui.ctx().viewport_rect().height() - th.titlebar_height.value();
+        let height = natural.min((window - 2.0 * th.spacing_lg.value()).max(0.0));
+        let size = egui::vec2(width, height);
+        if let Some(popup) = self.popups.get_mut(QUESTION_POPUP_ID)
+            && asking.fitted != Some((window, size))
+        {
+            asking.fitted = Some((window, size));
+            popup.set_needed_size(size);
+            popup.request_center = true;
         }
         if self.popups.is_open(QUESTION_POPUP_ID) {
             return;

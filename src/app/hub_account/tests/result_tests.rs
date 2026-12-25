@@ -13,6 +13,7 @@ use super::*;
 
 const CLEAR_1: &str = "DELETE /api/v1/me/settings/slots/1";
 const GET_1: &str = "GET /api/v1/me/settings/slots/1";
+const NO_IDS: [u64; 0] = [];
 const CLEAR_2: &str = "DELETE /api/v1/me/settings/slots/2";
 
 /// 두 칸에 저장본이 있는 기기.
@@ -24,6 +25,8 @@ pub(super) fn filled() -> (Rig, Listed) {
     });
     rig.listed();
     let listed = rig.read_again();
+    // 앞 읽기에 딸린 답을 먼저 거둔다. 남으면 시험이 기다리는 답으로 잘못 센다.
+    rig.record_told();
     rig.events();
     (rig, listed)
 }
@@ -166,20 +169,19 @@ fn a_slot_that_changed_after_it_was_shown_is_not_cleared() {
 
 #[test]
 fn a_conflict_that_was_not_seen_keeps_what_it_did_not_know() {
-    let (mut rig, listed) = filled();
-    let mut unsure = Vec::new();
-    for (end, saw) in [
-        (ClearEnd::ConflictUnsure, false),
-        (ClearEnd::Conflict, true),
-        (ClearEnd::Conflict, false),
-    ] {
+    let (mut rig, _) = filled();
+    let end_with = |rig: &mut Rig, end| {
         rig.cleared_with(end);
-        unsure.push(rig.state().conflict.expect("a conflict").unsure);
-        if saw {
-            rig.saw();
-        }
-    }
-    assert_eq!(unsure, [true, true, false]);
+        rig.state().conflict.expect("a conflict").unsure
+    };
+    assert!(end_with(&mut rig, ClearEnd::ConflictUnsure));
+    // 칸이 달라져 모르던 비우기는 더 될 수 없지만, 그 알림을 아직 보지 않았다.
+    let newer = document("newer", "");
+    rig.hub.stored(|stored| stored.other_saves(0, &newer));
+    let listed = rig.read_again();
+    assert!(end_with(&mut rig, ClearEnd::Conflict), "not seen");
+    rig.saw();
+    assert!(!end_with(&mut rig, ClearEnd::Conflict), "seen");
     // 칸을 다시 바꾸면 본 것은 사라진다.
     rig.saw();
     rig.clear(&listed, 1);
@@ -253,6 +255,7 @@ fn a_clear_that_ends_after_signing_out_is_not_told() {
             drop(release);
             rig.wait_for_wake(before);
             rig.service.poll(&rig.wake);
+            rig.until("the clear", |state| state.clearing.is_empty());
             assert_eq!(rig.events().len(), told);
             assert_eq!(rig.state().results.len(), told * usize::from(refused));
             assert_eq!(rig.state().conflict, None);
@@ -695,15 +698,36 @@ fn what_is_held_belongs_to_the_account() {
 fn a_clear_that_was_not_sent_is_told_by_the_list_read_after_it() {
     let not_sent = |unsure| HubEvent::ClearNotSent { unsure };
     let told = Some(HubConflict { unsure: false });
-    for unread in [false, true] {
-        for (way, event, kind, conflict) in [
-            ("same", not_sent(false), Some(false), None),
-            ("unsure", not_sent(true), Some(true), None),
-            ("other slot", not_sent(false), Some(false), None),
-            ("changed", HubEvent::Conflict, None, told),
-            ("emptied", HubEvent::Conflict, None, told),
-            ("blocked", not_sent(true), None, None),
-        ] {
+    let sent = |unsure| Some(HubResultKind::ClearNotSent { unsure });
+    let cases = [
+        ("same", not_sent(false), sent(false), None),
+        ("unsure", not_sent(true), sent(true), None),
+        ("other slot", not_sent(false), sent(false), None),
+        ("changed", HubEvent::Conflict, None, told),
+        ("emptied", HubEvent::Conflict, None, told),
+        ("blocked", not_sent(true), None, None),
+    ];
+    // Hub가 거절했으면 목록이 와도 까닭을 모른다.
+    let server = HubEvent::ClearFailed(HubReason::Server);
+    let failed = Some(HubResultKind::ClearUnsure(HubReason::Server));
+    let refused = cases.clone().map(|(way, event, kind, conflict)| {
+        if conflict.is_some() {
+            (way, event, kind, conflict)
+        } else {
+            (way, server, failed.clone(), conflict)
+        }
+    });
+    let unreachable = ClearEnd::Refused {
+        reason: Reason::Unreachable,
+        login_ended: false,
+    };
+    for (unread, end, cases) in [
+        (false, ClearEnd::NotSent, cases.clone()),
+        (true, ClearEnd::NotSent, cases),
+        (false, unreachable.clone(), refused.clone()),
+        (true, unreachable, refused),
+    ] {
+        for (way, event, kind, conflict) in cases {
             let (mut rig, _) = filled();
             if way == "unsure" {
                 rig.cleared_with(not_confirmed());
@@ -720,9 +744,14 @@ fn a_clear_that_was_not_sent_is_told_by_the_list_read_after_it() {
                 _ => {}
             });
             if unread {
-                rig.cleared_with(ClearEnd::NotSent);
-                assert_eq!(rig.state().slots, SlotsState::Failed(Reason::Busy));
-                assert_eq!(rig.state().conflict, told, "{way}");
+                rig.cleared_with(end.clone());
+                let why = match end {
+                    ClearEnd::Refused { reason, .. } => reason,
+                    _ => Reason::Busy,
+                };
+                assert_eq!(rig.state().slots, SlotsState::Failed(why));
+                let unsure = way == "unsure";
+                assert_eq!(rig.state().conflict, Some(HubConflict { unsure }), "{way}");
                 assert_eq!(rig.events(), [HubEvent::Conflict]);
                 // 알림이 시키는 대로 새로 읽는다.
                 rig.saw();
@@ -731,7 +760,7 @@ fn a_clear_that_was_not_sent_is_told_by_the_list_read_after_it() {
             } else {
                 let session = rig.state().session;
                 let end = Finished {
-                    end: ClearEnd::NotSent,
+                    end: end.clone(),
                     read_again: true,
                 };
                 rig.answer(Answer::Cleared(session, rig.clearing(), end));
@@ -741,12 +770,134 @@ fn a_clear_that_was_not_sent_is_told_by_the_list_read_after_it() {
             }
             let results = rig.state().results.iter();
             let kinds: Vec<_> = results.map(|result| result.kind.clone()).collect();
-            let expected = kind.map(|unsure| HubResultKind::ClearNotSent { unsure });
-            assert_eq!(kinds, Vec::from_iter(expected), "{way} {unread}");
+            assert_eq!(kinds, Vec::from_iter(kind), "{way} {unread}");
             assert_eq!(rig.state().conflict, conflict, "{way} {unread}");
             assert_eq!(rig.hub.count(CLEAR_1), 0, "{way}");
         }
     }
+}
+
+/// 응답을 잃지 않고 거절된 뒤 읽지 못하면 비웠는지 모른다고 하지 않는다. 응답을 잃었으면 모르는 것이다. 만료됐으면 알림은
+/// 다시 로그인할 때까지 두고 토스트는 충돌이다.
+#[test]
+fn a_refused_clear_that_cannot_be_read_again_is_a_conflict() {
+    for (lost, expires) in [(false, false), (false, true), (true, false)] {
+        let (mut rig, listed) = filled();
+        rig.hub
+            .stored(|stored| stored.other_saves(0, &document("newer", "")));
+        if lost {
+            rig.hub.cut(CLEAR_1, false);
+        }
+        if expires {
+            rig.hub.end_login();
+        } else {
+            rig.hub.refuse(OVERVIEW, 503, "{}");
+        }
+        rig.clear(&listed, 1);
+        rig.until("the slots", |state| state.slots != SlotsState::Loading);
+        if lost {
+            assert_eq!(rig.events(), [HubEvent::ClearFailed(HubReason::Server)]);
+            assert_eq!(rig.state().conflict, None);
+            continue;
+        }
+        assert_eq!(rig.events(), [HubEvent::Conflict]);
+        assert_eq!(rig.state().results, []);
+        assert_eq!(rig.state().conflict, Some(HubConflict { unsure: false }));
+        if expires {
+            assert_eq!(rig.state().login, LoginState::Expired { unsure: true });
+        } else {
+            assert_eq!(rig.state().slots, SlotsState::Failed(Reason::Server));
+        }
+    }
+}
+
+/// 되었는지 모르던 비우기가 뒤늦게 된 것으로 읽히면 그 알림을 지우고 된 것으로 한 번 알린다. 그 때문에 거절된 다음 비우기는
+/// 따로 말하지 않는다.
+#[test]
+fn a_clear_that_worked_late_is_told_as_done() {
+    for (again, unread) in [(None, false), (Some(false), false), (Some(true), true)] {
+        let (mut rig, _) = filled();
+        rig.cleared_with(not_confirmed());
+        assert_eq!(rig.events(), [HubEvent::ClearFailed(HubReason::Server)]);
+        rig.read_again();
+        assert_eq!(rig.result_ids().len(), 1, "it can still be applied");
+        if let Some(refused) = again {
+            let end = if refused {
+                ClearEnd::Refused {
+                    reason: Reason::Server,
+                    login_ended: false,
+                }
+            } else {
+                ClearEnd::Conflict
+            };
+            rig.cleared_with(end);
+            // 읽지 못한 동안에는 앞의 것이 되었는지도 모른다.
+            let unsure = HubConflict { unsure: true };
+            assert_eq!(rig.state().conflict, Some(unsure));
+            assert_eq!(rig.events(), [HubEvent::Conflict], "{unread}");
+        }
+        rig.hub.stored(|stored| stored.set(0, None));
+        rig.read_again();
+        assert_eq!(rig.events(), [HubEvent::Cleared(1)]);
+        assert_eq!((rig.state().conflict, rig.result_ids()), (None, vec![]));
+        rig.read_again();
+        assert_eq!(rig.events(), []);
+    }
+}
+
+/// 비우기의 답을 잃고 바로 읽은 칸이 그대로여도 요청은 늦게 적용될 수 있다. 뒤에 빈 칸을 보면 된 것으로 알린다. 보낸 것이
+/// 거절돼 되지 않은 것이 확실하면, 뒤에 빈 칸은 다른 기기가 비운 것이다.
+#[test]
+fn a_clear_whose_answer_was_lost_can_still_work_after_the_slot_was_read() {
+    for lost in [true, false] {
+        let (mut rig, listed) = filled();
+        if lost {
+            rig.hub.cut(CLEAR_1, false);
+            rig.hub.cut(CLEAR_1, false);
+        } else {
+            rig.hub.refuse(CLEAR_1, 400, "{}");
+        }
+        rig.clear(&listed, 1);
+        let same = rig.listed();
+        assert_eq!(rig.hub.count(CLEAR_1), if lost { 2 } else { 1 });
+        let events = rig.events();
+        assert!(matches!(events[..], [HubEvent::ClearFailed(_)]));
+        let told = rig.result_ids();
+        assert_eq!(told.len(), 1);
+        rig.saw_row(&same, 1);
+        rig.read_again();
+        assert_eq!((rig.events(), rig.result_ids()), (vec![], told.clone()));
+
+        rig.hub.stored(|stored| stored.set(0, None));
+        rig.read_again();
+        if lost {
+            assert_eq!(rig.events(), [HubEvent::Cleared(1)]);
+            assert_eq!(rig.result_ids(), NO_IDS);
+        } else {
+            assert_eq!((rig.events(), rig.result_ids()), (vec![], told));
+        }
+        rig.read_again();
+        assert_eq!(rig.events(), []);
+    }
+}
+
+/// 다시 읽어 달라졌어도 앞의 변경이 되었는지 확인하지 못했으면 충돌은 모른다고 한다. 그 뒤로 그 변경은 더 될 수 없다.
+#[test]
+fn a_conflict_after_a_change_that_is_not_known_does_not_deny_it() {
+    let (mut rig, listed) = filled();
+    rig.cleared_with(not_confirmed());
+    rig.hub.stored(|stored| {
+        stored.other_saves(0, &document("newer", ""));
+        stored.other_saves(1, &document("newer", ""));
+    });
+    rig.clear(&listed, 2);
+    assert_eq!(rig.state().conflict, Some(HubConflict { unsure: true }));
+    let after = rig.listed();
+    rig.saw();
+    rig.hub
+        .stored(|stored| stored.other_saves(1, &document("newest", "")));
+    rig.clear(&after, 2);
+    assert_eq!(rig.state().conflict, Some(HubConflict { unsure: false }));
 }
 
 /// 짐작으로 둔 충돌은 창을 닫아 지웠거나 만료된 뒤에도 규칙대로다. 지운 것은 되살리지 않고, 만료 뒤에는 이어진다.

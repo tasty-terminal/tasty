@@ -2,6 +2,7 @@
 
 mod focus_tests;
 mod get_tests;
+mod save_tests;
 
 use tasty_hub_account::KeyError;
 
@@ -43,6 +44,9 @@ impl Page {
         self.toasts.extend(self.window.st.hub_toasts(&events));
         if let Some(document) = self.rig.document() {
             self.window.st.accept_hub_document(document);
+        }
+        for (screen, news) in self.rig.save_news() {
+            self.window.st.hear_hub_save(screen, news);
         }
         self.window.draw();
     }

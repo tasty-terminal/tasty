@@ -13,7 +13,7 @@ use tasty_account_hub::{
 use crate::account::Login;
 use crate::describe;
 use crate::local::{KeyWork, Local};
-use crate::request::RequestError;
+use crate::request::{Reason, RequestError};
 use crate::shown::{Basis, Outdated, Own, Scope, Shows};
 
 /// 작업을 시작한 뒤에 로그아웃했거나 로그인이 바뀌었다. 결과를 버린다.
@@ -141,6 +141,11 @@ impl<'a> Work<'a> {
     /// 이 작업이 다시 읽다가 실패했다. 부른 쪽도 이어서 읽지 않는다.
     pub(crate) fn hold(&mut self) {
         self.held = true;
+    }
+
+    /// 읽지 못한 까닭으로 보일 것. Hub가 기다리라고 했으면 그것이 까닭이다.
+    pub(crate) fn unread(&self, reason: Reason) -> Reason {
+        if self.held { Reason::Busy } else { reason }
     }
 
     /// 상태를 읽는다. 토큰의 갱신을 다시 해야 하면 같은 것을 한 번 더 읽는다.

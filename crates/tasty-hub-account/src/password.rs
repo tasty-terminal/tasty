@@ -19,7 +19,7 @@ use tasty_account_hub::{AccountProfile, KeyStateChange, KeyStateOutcome, SlotId,
 use crate::account::Login;
 use crate::local::{Kept, KeyStateHash, Reply};
 use crate::request::{Failed, Reason, RequestError};
-use crate::shown::Scope;
+use crate::shown::{Outdated, Scope};
 use crate::slots::{ClearEnd, clear, committed_generations, may_have_applied, to_request};
 use crate::snapshot::{Access, Sealed, Sharing, Snapshot, load, unseal};
 use crate::standing::{Block, Seen, generation, judge, raise};
@@ -185,6 +185,9 @@ pub enum ChangeEnd {
     Blocked { cleared: bool },
     /// 다른 기기가 먼저 바꿨다. `unsure`가 참이면 이 변경이 적용된 뒤에 바뀌었을 수도 있다.
     Conflict { cleared: bool, unsure: bool },
+    /// 이 상태를 읽은 뒤 앞선 답에서 다른 상태를 보아 변경을 보내지 않았다. Hub가 거절한 것이 아니다. 다시 읽으면 처음과
+    /// 같을 수도 있다.
+    NotSent { cleared: bool },
     /// 변경을 확인하지 못했는데 상태는 보내기 전 그대로다.
     Unchanged { cleared: bool },
     /// 바뀌었는지 모른다. 확정되거나 아니라고 나올 때까지 들고 있다가 [`Login::confirm`]으로 확인한다.
@@ -332,10 +335,7 @@ impl Login {
             let KeyOperation { snapshot, task } = operation;
             // 보내기 직전에도 보지만, 앞의 상태에 암호를 시험해 틀렸다고 하지 않게 먼저 본다.
             let end = if work.is_outdated(snapshot.basis(), Scope::Account) {
-                ChangeEnd::Conflict {
-                    cleared: false,
-                    unsure: false,
-                }
+                ChangeEnd::NotSent { cleared: false }
             } else {
                 match open_keys(&snapshot, &task) {
                     Ok(access) => change(work, snapshot, task, access, Cleared::default())?,
@@ -588,10 +588,7 @@ fn send(
         session.replace_key_state(&change)
     })? {
         Ok(result) => result,
-        Err(_) => {
-            let unsure = false;
-            return Ok(ChangeEnd::Conflict { cleared, unsure });
-        }
+        Err(Outdated) => return Ok(ChangeEnd::NotSent { cleared }),
     };
     let result = result.map_err(|error| RequestError::from(&error));
     let sent = Arc::new(SentChange {

@@ -21,11 +21,12 @@ use crate::app::hub_account::{
     SlotsState, hub_reason, is_about_slots,
 };
 
-/// 목록의 행과, 비우는 칸의 표시.
+/// 목록의 행과, 비우거나 저장하거나 받는 칸의 표시.
 #[derive(Clone, Copy)]
 pub(super) struct Rows<'a> {
     pub(super) slots: &'a [HubSlot],
     pub(super) clearing: &'a [(u8, ShareWait)],
+    pub(super) saving: &'a [(u8, ShareWait)],
     pub(super) getting: Option<(u8, ShareWait)>,
 }
 
@@ -173,6 +174,7 @@ fn slots<'a>(state: &'a SlotsState, list: Rows<'a>) -> HubSlots<'a> {
                 Some(Sharing::Unused | Sharing::Plain) | None => HubSharing::Off,
             },
             clearing: list.clearing,
+            saving: list.saving,
             getting: list.getting,
         }),
     }

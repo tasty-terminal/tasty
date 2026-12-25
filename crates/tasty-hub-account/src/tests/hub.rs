@@ -50,6 +50,8 @@ pub enum Next {
     Cut,
     /// 처리하지 않고 끊은 뒤 더는 연결을 받지 않는다.
     Stop,
+    /// 처리하지 않고 이 상태로 답한 뒤 더는 연결을 받지 않는다.
+    Last(u16),
     /// 처리하기 전에 다른 기기가 바꾼다.
     Before(Change),
     /// 처리한 뒤 답하기 전에 다른 기기가 바꾼다.
@@ -225,6 +227,10 @@ impl FakeHub {
             Some(Next::Refuse(status, wait, body)) => {
                 let wait = wait.map(|wait| format!("Retry-After: {wait}\r\n"));
                 (status, wait.unwrap_or_default(), body)
+            }
+            Some(Next::Last(status)) => {
+                self.stop();
+                (status, String::new(), String::new())
             }
             Some(Next::LoseAnswer) => {
                 self.answer(&request);

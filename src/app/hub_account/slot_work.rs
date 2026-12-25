@@ -1,6 +1,6 @@
 //! 저장 칸을 비우고 받고, 이 컴퓨터의 계정 기록을 지우고, 그 결과를 볼 때까지 둔다.
 //!
-//! 결과는 방향마다 최신이 위인 목록이다. 비우기가 먼저, 받기가 다음이다. 같은 방향의 새 일이나 창 닫힘은 본 것만 지운다.
+//! 결과는 방향마다 최신이 위인 목록이다. 저장과 비우기가 먼저, 받기가 다음이다. 같은 방향의 새 일이나 창 닫힘은 본 것만 지운다.
 
 use tasty_account_hub::SlotId;
 use tasty_hub_account::{
@@ -9,6 +9,7 @@ use tasty_hub_account::{
 };
 use tasty_ui_widgets::{HubMoved, HubReason, HubResult, HubResultKind, HubResultSlot};
 
+use super::held::Change;
 use super::state::{
     HubAsks, Listed, LoginState, SignOutStep, SlotDocument, SlotOrigin, SlotsState,
 };
@@ -25,7 +26,13 @@ enum Direction {
 
 fn direction(kind: &HubResultKind) -> Direction {
     match kind {
-        HubResultKind::ClearUnsure(_) | HubResultKind::ClearNotSent { .. } => Direction::Out,
+        HubResultKind::Saved { .. }
+        | HubResultKind::NotSaved(_)
+        | HubResultKind::SaveUnsure(_)
+        | HubResultKind::SaveMoved(_)
+        | HubResultKind::TooLarge(_)
+        | HubResultKind::ClearUnsure(_)
+        | HubResultKind::ClearNotSent { .. } => Direction::Out,
         HubResultKind::GetFailed(_)
         | HubResultKind::GetMoved(_)
         | HubResultKind::ImportFailed(_)
@@ -64,14 +71,19 @@ impl Getting {
     }
 }
 
-fn slot_in(snapshot: &Snapshot, id: SlotId) -> Option<&Slot> {
+pub(super) fn slot_in(snapshot: &Snapshot, id: SlotId) -> Option<&Slot> {
     snapshot.slots()?.iter().find(|slot| slot.id == id)
 }
 
 /// 저장 칸에서 한 일의 결과인지. 이 컴퓨터에 적용한 가져오기의 결과는 아니다.
 pub(crate) fn is_about_slots(kind: &HubResultKind) -> bool {
     match kind {
-        HubResultKind::ClearUnsure(_)
+        HubResultKind::Saved { .. }
+        | HubResultKind::NotSaved(_)
+        | HubResultKind::SaveUnsure(_)
+        | HubResultKind::SaveMoved(_)
+        | HubResultKind::TooLarge(_)
+        | HubResultKind::ClearUnsure(_)
         | HubResultKind::ClearNotSent { .. }
         | HubResultKind::GetFailed(_)
         | HubResultKind::GetMoved(_) => true,
@@ -109,7 +121,7 @@ impl HubAccount {
     }
 
     /// 저장 칸의 일을 새로 받을 수 있는 로그인.
-    fn working_login(&self) -> Option<Login> {
+    pub(super) fn working_login(&self) -> Option<Login> {
         let signed_in = matches!(self.state.login, LoginState::SignedIn { .. });
         let free = signed_in && self.state.sign_out != SignOutStep::Working;
         self.login.clone().filter(|_| free)
@@ -124,10 +136,10 @@ impl HubAccount {
         let (Some(login), Some(target)) = (self.working_login(), target) else {
             return;
         };
-        if self.state.clearing.contains(&n) {
+        if self.state.clearing.contains(&n) || self.state.saving.contains(&n) {
             return;
         }
-        self.drop_seen_results(Some(Direction::Out));
+        self.start_out_work();
         self.state.clearing.push(n);
         let session = self.state.session;
         let shown = listed.snapshot.mark();
@@ -148,16 +160,28 @@ impl HubAccount {
         if session != self.state.session {
             return;
         }
-        let n = clearing.n;
+        let Clearing { slot, n, shown } = clearing;
         self.state.clearing.retain(|own| *own != n);
+        if !matches!(finished.end, ClearEnd::Failed { unsure: false, .. }) {
+            self.saves.stale = true;
+        }
+        // 까닭 없이 읽지 말라고 하는 것은 Hub가 기다리라고 했을 때뿐이다.
+        let unread = match finished.end {
+            ClearEnd::Refused { reason, .. } => reason,
+            _ => Reason::Busy,
+        };
         let refused = matches!(
             finished.end,
-            ClearEnd::Conflict | ClearEnd::ConflictUnsure | ClearEnd::Blocked | ClearEnd::NotSent
+            ClearEnd::Conflict
+                | ClearEnd::ConflictUnsure
+                | ClearEnd::Blocked
+                | ClearEnd::NotSent
+                | ClearEnd::Refused { .. }
         );
         match finished.end {
             ClearEnd::Cleared { record } => {
                 // 비운 칸이 보이기 전에 로그인이 끝나면 저장 칸이 그대로라고 할 수 없다.
-                self.held.changed(n, false);
+                self.held.changed(slot);
                 self.note_record(record);
                 // 기록을 다시 썼으면 토큰을 둔 곳도 달라졌을 수 있다.
                 self.settle(wake);
@@ -169,7 +193,7 @@ impl HubAccount {
                 login_ended,
             } => {
                 if unsure {
-                    self.held.changed(n, true);
+                    self.held.not_known(Change::Clear, slot, shown);
                 }
                 let reason = hub_reason(reason);
                 self.add_clear_failure(n, reason);
@@ -180,13 +204,25 @@ impl HubAccount {
                 self.events.push(HubEvent::ClearFailed(reason));
                 self.settle(wake);
             }
-            ClearEnd::Conflict => self.conflicted(false, wake),
+            // 앞의 비우기가 뒤늦게 적용돼 거절된 것일 수 있다. 읽은 목록이 정한다.
+            ClearEnd::Conflict if self.held.is_unknown(slot) => {
+                self.unsent.add(clearing, true);
+                self.settle(wake);
+            }
+            ClearEnd::Conflict => self.conflicted(self.held.has_unknown(), wake),
             ClearEnd::ConflictUnsure => {
-                self.held.changed(n, true);
+                self.held.not_known(Change::Clear, slot, shown);
                 self.conflicted(true, wake);
             }
             ClearEnd::NotSent => {
-                self.unsent.add(clearing);
+                self.unsent.add(clearing, false);
+                self.settle(wake);
+            }
+            ClearEnd::Refused { login_ended, .. } => {
+                self.unsent.add(clearing, true);
+                if login_ended {
+                    return self.expire(wake);
+                }
                 self.settle(wake);
             }
             ClearEnd::LoginEnded => {
@@ -195,40 +231,50 @@ impl HubAccount {
             }
             // 로그아웃하느라 버린 것일 수 있다. 로그아웃이 끝나면 어느 것인지 안다.
             ClearEnd::Dropped if self.state.sign_out == SignOutStep::Working => {
-                self.dropped_clears.push(n);
+                self.dropped_clears.push(clearing);
             }
             ClearEnd::Blocked | ClearEnd::Dropped => {
-                self.clear_not_known(n);
+                self.clear_not_known(clearing);
                 self.settle(wake);
             }
         }
         if finished.read_again {
             self.read_slots(wake);
         } else if refused && self.state.slots != SlotsState::Loading {
-            // 지금 상태를 읽지 못한다. 옛 목록을 최신인 것처럼 두지 않는다.
-            self.reads += 1;
-            self.state.slots = SlotsState::Failed(Reason::Busy);
-            self.tell_unsent();
+            self.cannot_read_now(unread, wake);
         }
     }
 
-    fn add_clear_failure(&mut self, n: u8, reason: HubReason) {
+    pub(super) fn add_clear_failure(&mut self, n: u8, reason: HubReason) {
         let slot = HubResultSlot { n, name: None };
         self.add_result(Some(slot), HubResultKind::ClearUnsure(reason));
     }
 
     /// 까닭 없이 끝난 비우기.
-    fn clear_not_known(&mut self, n: u8) {
-        self.held.changed(n, true);
+    fn clear_not_known(&mut self, clearing: Clearing) {
+        let Clearing { slot, n, shown } = clearing;
+        self.held.not_known(Change::Clear, slot, shown);
         self.add_clear_failure(n, HubReason::Server);
         self.events.push(HubEvent::ClearFailed(HubReason::Server));
     }
 
     /// 로그아웃하지 못했다. 그동안 버려진 비우기를 알린다.
     pub(super) fn tell_dropped_clears(&mut self) {
-        for n in std::mem::take(&mut self.dropped_clears) {
-            self.clear_not_known(n);
+        for clearing in std::mem::take(&mut self.dropped_clears) {
+            self.clear_not_known(clearing);
         }
+    }
+
+    /// 되었는지 모르던 비우기가 된 것으로 읽혔다.
+    pub(super) fn cleared_late(&mut self, n: u8) {
+        self.state.results.retain(|result| {
+            let clear = matches!(
+                result.kind,
+                HubResultKind::ClearUnsure(_) | HubResultKind::ClearNotSent { .. }
+            );
+            !(clear && result.slot.as_ref().is_some_and(|slot| slot.n == n))
+        });
+        self.events.push(HubEvent::Cleared(n));
     }
 
     fn conflicted(&mut self, unsure: bool, wake: &Wake) {
@@ -339,7 +385,7 @@ impl HubAccount {
                 // 이미 새로 읽는 중이면 그 목록이 더 새것이다.
                 if self.state.slots != SlotsState::Loading {
                     self.reads += 1;
-                    self.show_list(self.reads, snapshot);
+                    self.show_list(self.reads, snapshot, wake);
                 }
             }
             FetchEnd::Failed(ReadError::Dropped) => {}
@@ -407,6 +453,11 @@ impl HubAccount {
         if only != Some(Direction::In) {
             self.drop_seen_conflict();
         }
+    }
+
+    /// 칸을 바꾸는 새 일을 시작한다. 앞의 일에서 본 결과를 지운다.
+    pub(super) fn start_out_work(&mut self) {
+        self.drop_seen_results(Some(Direction::Out));
     }
 
     pub(super) fn drop_seen_conflict(&mut self) {

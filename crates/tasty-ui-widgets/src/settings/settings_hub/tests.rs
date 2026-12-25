@@ -1,5 +1,7 @@
 //! 페이지와 팝업이 받은 상태를 어떻게 보이고 무엇을 돌려주는지 본다. 문구 대신 키를 그려 어느 문구가 어디에 있는지 찾는다.
 
+mod save_tests;
+
 use egui::Rect;
 
 use super::*;
@@ -241,6 +243,7 @@ fn listed(slots: &[HubSlot]) -> HubSlots<'_> {
         slots,
         sharing: HubSharing::Off,
         clearing: &[],
+        saving: &[],
         getting: None,
     })
 }
@@ -467,7 +470,7 @@ fn what_stands_in_the_place_of_the_list_has_its_way_on() {
 #[test]
 fn a_row_shows_what_is_known_and_offers_what_can_be_done() {
     let cases: [(HubSlotState, &[&str], &[&str]); 7] = [
-        (HubSlotState::Empty, &["empty"], &[]),
+        (HubSlotState::Empty, &["empty"], &["save_here"]),
         (
             saved(Some("home"), Some("Desk")),
             &[
@@ -475,12 +478,12 @@ fn a_row_shows_what_is_known_and_offers_what_can_be_done() {
                 "saved_from(time1|macOS) \u{b7} Desk",
                 "language, theme",
             ],
-            &["get", "clear"],
+            &["save_here", "get", "clear"],
         ),
         (
             saved(None, None),
             &["untitled", "saved_from(time1|macOS)"],
-            &["get", "clear"],
+            &["save_here", "get", "clear"],
         ),
         (
             HubSlotState::Locked,
@@ -490,12 +493,12 @@ fn a_row_shows_what_is_known_and_offers_what_can_be_done() {
         (
             HubSlotState::Newer,
             &["saved_at(time1)", "newer_desc"],
-            &["clear"],
+            &["save_here", "clear"],
         ),
         (
             HubSlotState::Damaged,
             &["saved_at(time1)", "damaged_desc"],
-            &["clear"],
+            &["save_here", "clear"],
         ),
         (HubSlotState::Older, &["slot_older(time1)"], &["forget"]),
     ];
@@ -512,6 +515,7 @@ fn a_row_shows_what_is_known_and_offers_what_can_be_done() {
             );
         }
         for (label, action) in [
+            ("save_here", HubAction::Save(1)),
             ("get", HubAction::Get(1)),
             ("clear", HubAction::Clear(1)),
             ("forget", HubAction::Forget(Some(1))),
@@ -567,6 +571,7 @@ fn a_slot_being_loaded_stays_where_it_was() {
             slots: &slots,
             sharing: HubSharing::Off,
             clearing: &[],
+            saving: &[],
             getting,
         })))
     };
@@ -595,6 +600,7 @@ fn a_slot_being_cleared_is_only_a_line() {
             slots: &slots,
             sharing: HubSharing::On,
             clearing: &[(1, wait)],
+            saving: &[],
             getting: None,
         }))));
         assert!(window.shows("slot(1)") && window.shows("pw_on_desc"));
@@ -620,6 +626,7 @@ fn only_a_row_that_shows_what_is_there_now_counts_as_seen() {
         slots: &slots,
         sharing: HubSharing::Off,
         clearing: &[(1, SHOWN)],
+        saving: &[],
         getting: None,
     })));
     assert_eq!(window.page(&clearing).rows, [3]);
@@ -714,6 +721,7 @@ fn a_slot_that_moved_says_what_changed_and_what_can_be_done_now() {
         slots: &locked,
         sharing: HubSharing::Off,
         clearing: &[(1, HIDDEN)],
+        saving: &[],
         getting: None,
     });
     let check = "get_changed_desc";
@@ -781,6 +789,7 @@ fn the_words_of_a_conflict_follow_what_the_page_shows() {
         slots: &slots,
         sharing: HubSharing::Off,
         clearing: &[(2, HIDDEN)],
+        saving: &[],
         getting: None,
     });
     let mut window = Window::new();
@@ -986,6 +995,8 @@ fn the_measured_height_of_a_popup_is_what_it_takes() {
             ui.set_max_width(width);
             hub_popup(ui, theme, COPY, popup, false);
         });
+        // 마지막 버튼이 오른쪽 여백을 넘지 않는다.
+        assert!((drawn.response.rect.width() - width).abs() < 1.0);
         (measured, drawn.response.rect.height())
     };
     let mut window = Window::new();
@@ -1008,6 +1019,7 @@ fn the_focus_goes_to_a_button_that_is_there() {
         slots: &slots,
         sharing: HubSharing::Off,
         clearing: &[(1, HIDDEN)],
+        saving: &[],
         getting: None,
     }));
     let stale = signed_in(HubSlots::Stale);
@@ -1019,6 +1031,7 @@ fn the_focus_goes_to_a_button_that_is_there() {
         slots: &slots,
         sharing: HubSharing::Off,
         clearing: &[],
+        saving: &[],
         getting: Some((1, HIDDEN)),
     }));
     let failed = signed_in(HubSlots::Failed(HubReason::Busy));
@@ -1044,9 +1057,15 @@ fn the_focus_goes_to_a_button_that_is_there() {
         (OUT, &[HubFocus::DeleteRecord], "sign_in"),
         (OUT, &[HubFocus::Clear(1)], "sign_in"),
         (list, &after(1), "clear"),
-        (list, &after(2), "refresh"),
+        (list, &after(2), "save_here"),
+        (list, &[HubFocus::Save(1)], "save_here"),
+        (list, &[HubFocus::Save(3)], "refresh"),
         (list, &after(3), "forget"),
-        (list, &[HubFocus::Forget(Some(1)), HubFocus::Row(1)], "get"),
+        (
+            list,
+            &[HubFocus::Forget(Some(1)), HubFocus::Row(1)],
+            "save_here",
+        ),
         (getting, &after(1), "refresh"),
         (stale, &after(1), "try_again"),
         (failed, &after(1), "try_again"),
@@ -1072,8 +1091,20 @@ fn the_focus_goes_to_a_button_that_is_there() {
             assert_eq!(focused.is_some(), keyboard, "{focus:?}");
             if let Some(id) = focused {
                 let rect = window.ctx.read_response(id).expect("a widget").rect;
-                let text = window.rects(label)[0].center();
-                assert!(rect.contains(text), "{focus:?}: {rect:?} {text:?}");
+                let on = |rect: &Rect, text: &str| {
+                    window
+                        .rects(text)
+                        .iter()
+                        .any(|own| rect.contains(own.center()))
+                };
+                assert!(on(&rect, label), "{focus:?}: {rect:?}");
+                if label == "save_here" {
+                    // 같은 버튼이 여러 행에 있다.
+                    let n = if focus[0] == HubFocus::Clear(2) { 2 } else { 1 };
+                    let own = window.rects(&format!("slot({n})"))[0];
+                    let gap = (own.center().y - rect.center().y).abs();
+                    assert!(gap < rect.height(), "{focus:?}: {rect:?} {own:?}");
+                }
             }
         }
     }

@@ -5,8 +5,8 @@ use std::collections::BTreeSet;
 use tasty_type_appearance::theme::Theme;
 
 use super::parts::{
-    Face, Hidden, Lead, Notice, Screen, ScreenAction, SectionRow, ShareSource, ShareWait,
-    head_line, select_all_box, text,
+    Face, Hidden, Lead, Notice, Screen, ScreenAction, ScreenFocus, SectionRow, ShareSource,
+    ShareWait, head_line, select_all_box, text,
 };
 use super::{ShareCopy, ShareFileError, ShareImportCause, SharePage, ShareTone};
 use crate::CenterState;
@@ -202,7 +202,11 @@ pub fn share_import(
             refused: none.clone(),
         }),
         working: None,
-        focus_back: view.reveal && matches!(view.phase, ShareImportPhase::Updated(_)),
+        focus: match view.phase {
+            ShareImportPhase::Updated(_) if view.reveal => ScreenFocus::BackAlways,
+            _ => ScreenFocus::Back,
+        },
+        to_top: false,
     };
     let mut again = false;
     let pressed = screen.show(ui, theme, copy, |ui| {
@@ -456,7 +460,8 @@ pub fn share_file_error(
         title: copy.get("settings.share.import_screen"),
         action: None,
         working: view.reading.then(|| copy.get("settings.share.reading")),
-        focus_back: false,
+        focus: ScreenFocus::Back,
+        to_top: false,
     };
     let again = copy.get("settings.share.try_again");
     let another = copy.get("settings.share.choose_another");

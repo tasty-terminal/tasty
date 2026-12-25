@@ -182,6 +182,7 @@ pub(crate) struct Harness {
     held: HeldPastes,
     /// OS가 창에 포커스를 주었다.
     pub(crate) focused: bool,
+    pub(crate) size: egui::Vec2,
 }
 
 impl EguiPressSink for Harness {
@@ -207,10 +208,7 @@ impl<'s, T: WindowPopups> InputPassHost<WindowPass<'s, T>> for Harness {
         let mut events = std::mem::take(&mut self.queue);
         self.cuts.split_pass(&mut events, &mut self.queue);
         egui::RawInput {
-            screen_rect: Some(egui::Rect::from_min_size(
-                egui::Pos2::ZERO,
-                egui::vec2(800.0, 600.0),
-            )),
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
             events,
             focused: self.focused,
             ..Default::default()
@@ -254,6 +252,7 @@ impl Harness {
             cuts: InputCuts::default(),
             held: HeldPastes::default(),
             focused: true,
+            size: egui::vec2(800.0, 600.0),
         }
     }
 

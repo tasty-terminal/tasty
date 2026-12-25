@@ -191,13 +191,11 @@ fn a_key_store_that_refuses_is_not_a_failure_of_the_hub() {
     let mut rig = Rig::signed_in();
     rig.listed();
     rig.refresh();
-    let number = rig.service.reads;
-    rig.answer(Answer::Read(number, Err(ReadError::KeyStore(denied()))));
+    rig.fail_the_read(ReadError::KeyStore(denied()));
     assert_eq!(rig.state().slots, SlotsState::KeyStore(denied()));
     // 버려진 읽기도 끝난 것이다. 기다리는 채로 남지 않는다.
     rig.refresh();
-    let number = rig.service.reads;
-    rig.answer(Answer::Read(number, Err(ReadError::Dropped)));
+    rig.fail_the_read(ReadError::Dropped);
     assert_eq!(rig.state().slots, SlotsState::Failed(Reason::Server));
 }
 

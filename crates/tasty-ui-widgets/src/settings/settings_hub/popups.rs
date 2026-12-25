@@ -2,11 +2,13 @@
 
 use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use tasty_type_appearance::theme::Theme;
+use tasty_type_geometry::length::LogicalPx;
 
 use super::parts::{block, status_line};
 use super::slots::{HubSlot, HubSlotState, sentences};
+use crate::settings::hub_themes::hub_themes_rule as rule;
 use crate::settings::settings_share::parts::{
-    Face, Notice, note_press, remember_keyboard, text, working_in,
+    Face, Notice, note_press, one_line, platform_name, remember_keyboard, text, working_in,
 };
 use crate::{Button, ButtonVariant, ControlSize, ShareCopy, SharePage, ShareTone, ShareWait};
 
@@ -18,6 +20,20 @@ pub enum HubPopupStep<'a> {
     Working(ShareWait),
     /// 하지 못했다. 시스템이 준 문구가 있다. 같은 버튼이 다시 한다.
     Failed(&'a str),
+}
+
+/// 다른 플랫폼에서 저장한, 덮어쓸 섹션 하나.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubLoss {
+    pub section: String,
+    /// 저장된 플랫폼 이름.
+    pub platform: String,
+    /// 그 플랫폼에만 있어 사라지는 값의 수. 알 수 없으면 없다.
+    pub count: Option<u64>,
+    /// 사라지는 값 가운데 이름을 아는 것의 라벨.
+    pub kinds: Vec<String>,
+    /// 이름을 모르는 값이 더 있다.
+    pub more: bool,
 }
 
 /// 이 컴퓨터의 기록을 지우면 받아들이게 될 Hub의 상태.
@@ -36,6 +52,10 @@ pub enum HubPopup<'a> {
     DeleteRecord(HubPopupStep<'a>),
     Clear(&'a HubSlot),
     Forget(HubForget),
+    /// 다른 플랫폼에서 저장한 섹션을 덮어쓴다.
+    Loss(&'a [HubLoss]),
+    /// 이 컴퓨터가 내용을 보일 수 없는 칸에 저장한다.
+    Replace(&'a HubSlot),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,7 +64,7 @@ pub enum HubPopupPress {
     Confirm,
 }
 
-/// 폭이 `width`일 때 내용의 높이. 보이지 않게 한 번 그려서 잰다.
+/// 폭이 `width`일 때 스크롤하지 않고 모두 보이는 높이. 보이지 않게 한 번 그려서 잰다.
 pub fn hub_popup_height(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -60,7 +80,7 @@ pub fn hub_popup_height(
             .layout(Layout::top_down(Align::Min))
             .invisible(),
     );
-    hub_popup(&mut probe, theme, copy, popup, false);
+    draw(&mut probe, theme, copy, popup, false, false);
     probe.min_rect().height()
 }
 
@@ -74,7 +94,10 @@ pub fn hub_page_left(ctx: &egui::Context) {
     remember_keyboard(ctx, SharePage::Hub, false);
 }
 
-/// 제목, 내용, 버튼 둘을 그리고 누른 것을 돌려준다. `focus`면 처음 포커스를 둘 버튼이 받는다.
+/// 제목, 내용, 버튼 둘을 그리고 누른 것을 돌려준다. `focus`면 처음 포커스를 둘 버튼이 받고 내용은 맨 위로 간다.
+///
+/// `ui`보다 높으면 제목과 버튼은 그대로 두고 그 사이만 스크롤한다. 버튼에 포커스가 있으면 위아래 화살표와 Page Up, Page
+/// Down으로도 움직인다.
 pub fn hub_popup(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -82,19 +105,97 @@ pub fn hub_popup(
     popup: HubPopup<'_>,
     focus: bool,
 ) -> Option<HubPopupPress> {
+    draw(ui, theme, copy, popup, focus, true)
+}
+
+/// `scrolls`가 거짓이면 높이를 재려고 모두 펼친다.
+fn draw(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    copy: ShareCopy<'_>,
+    popup: HubPopup<'_>,
+    focus: bool,
+    scrolls: bool,
+) -> Option<HubPopupPress> {
     let face = popup.face(copy);
-    let pad = theme.spacing_md.value();
+    let pad = crate::margin_all(theme.spacing_md);
     ui.spacing_mut().item_spacing = vec2(theme.spacing_sm.value(), 0.0);
     egui::Frame::new()
-        .inner_margin(crate::margin_all(theme.spacing_md))
-        .show(ui, |ui| {
-            title(ui, theme, &face);
-            ui.add_space(theme.spacing_sm.value());
-            block(ui, theme.spacing_md, |ui| popup.content(ui, theme, copy));
-            ui.add_space(pad);
-            footer(ui, theme, copy, &face, focus)
-        })
-        .inner
+        .inner_margin(egui::Margin { bottom: 0, ..pad })
+        .show(ui, |ui| title(ui, theme, &face));
+    let content = |ui: &mut egui::Ui| {
+        egui::Frame::new()
+            .inner_margin(egui::Margin {
+                top: crate::margin_all(theme.spacing_sm).top,
+                bottom: 0,
+                ..pad
+            })
+            .show(ui, |ui| {
+                block(ui, theme.spacing_md, |ui| popup.content(ui, theme, copy));
+            });
+    };
+    let scrolled = if scrolls {
+        let below = ControlSize::Md.height(theme) + pad.sum().y;
+        let mut area = egui::ScrollArea::vertical()
+            .id_salt("settings_hub_popup")
+            .auto_shrink([false, true])
+            .min_scrolled_height(0.0)
+            .max_height((ui.available_height() - below).max(0.0))
+            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
+        if focus {
+            area = area.vertical_scroll_offset(0.0);
+        }
+        Some(area.show(ui, content))
+    } else {
+        content(ui);
+        None
+    };
+    let footer = egui::Frame::new()
+        .inner_margin(pad)
+        .show(ui, |ui| footer(ui, theme, copy, &face, focus))
+        .inner;
+    if let (Some(scrolled), Some(button)) = (scrolled, footer.focused) {
+        scroll_by_key(ui, scrolled, button);
+    }
+    footer.pressed
+}
+
+/// 넘치는 내용을 포커스가 있는 버튼에서 키로 움직인다.
+fn scroll_by_key(
+    ui: &egui::Ui,
+    mut scrolled: egui::scroll_area::ScrollAreaOutput<()>,
+    button: egui::Id,
+) {
+    let page = scrolled.inner_rect.height();
+    let room = scrolled.content_size.y - page;
+    // 화면 배율의 어림으로 생긴 차이는 넘친 것이 아니다.
+    if room < 1.0 {
+        return;
+    }
+    // 화살표가 egui의 포커스 이동으로 새지 않게 한다.
+    let filter = egui::EventFilter {
+        vertical_arrows: true,
+        ..Default::default()
+    };
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(button, filter));
+    let step: f32 = ui.input(|input| {
+        [
+            (egui::Key::ArrowUp, -0.1),
+            (egui::Key::ArrowDown, 0.1),
+            (egui::Key::PageUp, -0.9),
+            (egui::Key::PageDown, 0.9),
+        ]
+        .into_iter()
+        .map(|(key, step)| step * input.num_presses(key) as f32)
+        .sum()
+    });
+    if step != 0.0 {
+        let now = scrolled.state.clamped_offset();
+        let y = (now.y + step * page).clamp(0.0, room);
+        scrolled.state.set_offset(vec2(now.x, y));
+        scrolled.state.store(ui.ctx(), scrolled.id);
+        ui.ctx().request_repaint();
+    }
 }
 
 /// 팝업마다 다른 제목과 버튼.
@@ -113,7 +214,9 @@ impl HubPopup<'_> {
     fn step(&self) -> HubPopupStep<'_> {
         match *self {
             Self::SignOut(step) | Self::DeleteRecord(step) => step,
-            Self::Clear(_) | Self::Forget(_) => HubPopupStep::Ask,
+            Self::Clear(_) | Self::Forget(_) | Self::Loss(_) | Self::Replace(_) => {
+                HubPopupStep::Ask
+            }
         }
     }
 
@@ -140,6 +243,26 @@ impl HubPopup<'_> {
                 Some(ShareTone::Warning),
                 "settings.hub.forget_ok",
             ),
+            Self::Replace(slot) => (
+                copy.fill("settings.hub.replace_title", &[&slot.n.to_string()]),
+                Some(ShareTone::Warning),
+                "settings.hub.loss_confirm",
+            ),
+            Self::Loss(rows) => {
+                // 사라지는지 알 수 없는 것도 사라질 수 있다.
+                let risky = rows.iter().any(|row| row.count != Some(0));
+                (
+                    copy.get(match loses(rows) {
+                        true => "settings.hub.loss_title",
+                        false => "settings.hub.loss_title_none",
+                    }),
+                    risky.then_some(ShareTone::Warning),
+                    match risky {
+                        true => "settings.hub.loss_confirm",
+                        false => "settings.hub.save_action",
+                    },
+                )
+            }
         };
         PopupFace {
             title,
@@ -151,7 +274,7 @@ impl HubPopup<'_> {
                 Some(_) => ButtonVariant::Danger,
                 None => ButtonVariant::Primary,
             },
-            cancel_first: tone.is_some(),
+            cancel_first: tone.is_some() || matches!(self, Self::Loss(_)),
             tone,
             working: match step {
                 HubPopupStep::Working(wait) => Some(wait),
@@ -189,6 +312,14 @@ impl HubPopup<'_> {
             }
             Self::Clear(slot) => clear(ui, theme, copy, slot, &words),
             Self::Forget(now) => forget(ui, theme, copy, *now, &words),
+            Self::Loss(rows) => loss(ui, theme, copy, rows, &words),
+            Self::Replace(slot) => {
+                words(ui, &copy.get("settings.hub.replace_body"));
+                if let Some(line) = slot.saved_line(copy) {
+                    let muted = theme.text_muted().to_egui();
+                    text(ui, theme, &line, Face::Caption, muted);
+                }
+            }
         }
     }
 }
@@ -272,6 +403,67 @@ fn forget(
     }
 }
 
+/// 사라지는 값이 있다고 말할 수 있는지.
+fn loses(rows: &[HubLoss]) -> bool {
+    rows.iter().any(|row| row.count.is_some_and(|n| n > 0))
+}
+
+fn loss(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    copy: ShareCopy<'_>,
+    rows: &[HubLoss],
+    words: &Words<'_>,
+) {
+    words(
+        ui,
+        &copy.get(match loses(rows) {
+            true => "settings.hub.loss_body",
+            false => "settings.hub.loss_body_none",
+        }),
+    );
+    block(ui, LogicalPx(0.0), |ui| {
+        rule(ui, theme);
+        for row in rows {
+            ui.add_space(theme.spacing_sm.value());
+            loss_row(ui, theme, copy, row);
+            ui.add_space(theme.spacing_sm.value());
+            rule(ui, theme);
+        }
+    });
+}
+
+fn loss_row(ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>, row: &HubLoss) {
+    let platform = platform_name(&row.platform);
+    let source = copy.fill("settings.hub.loss_source", &[platform]);
+    let kinds = copy.list(&row.kinds);
+    let line = match row.count {
+        None => copy.get("settings.hub.loss_row_unknown"),
+        Some(0) => copy.get("settings.hub.loss_row_none"),
+        Some(n) if row.kinds.is_empty() => {
+            copy.fill("settings.hub.loss_row_unnamed", &[&n.to_string()])
+        }
+        Some(n) if row.more => copy.fill("settings.hub.loss_row_more", &[&n.to_string(), &kinds]),
+        Some(n) => copy.count("settings.hub.loss_row", n, &[&kinds]),
+    };
+    block(ui, theme.label_detail_gap, |ui| {
+        let size = vec2(ui.available_width(), Face::Body.line(theme));
+        ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+            let muted = theme.text_muted().to_egui();
+            one_line(ui, theme, &source, Face::Caption, muted);
+            let rest = ui.available_size();
+            ui.allocate_ui_with_layout(rest, Layout::left_to_right(Align::Center), |ui| {
+                let primary = theme.text_primary().to_egui();
+                let name = copy.sections(std::slice::from_ref(&row.section));
+                one_line(ui, theme, &name, Face::Body, primary);
+            });
+        });
+        let secondary = theme.text_secondary().to_egui();
+        text(ui, theme, &line, Face::Caption, secondary);
+    });
+}
+
 fn note(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -315,13 +507,19 @@ fn title(ui: &mut egui::Ui, theme: &Theme, face: &PopupFace) {
     });
 }
 
+struct Footer {
+    pressed: Option<HubPopupPress>,
+    /// 포커스가 있는 버튼.
+    focused: Option<egui::Id>,
+}
+
 fn footer(
     ui: &mut egui::Ui,
     theme: &Theme,
     copy: ShareCopy<'_>,
     face: &PopupFace,
     focus: bool,
-) -> Option<HubPopupPress> {
+) -> Footer {
     let cancel = copy.get("settings.share.cancel");
     let enabled = face.working.is_none();
     let buttons = [
@@ -350,17 +548,25 @@ fn footer(
             working_in(ui, theme, &word, height);
         }
         ui.add_space((start - ui.cursor().left()).max(0.0));
-        let mut pressed = None;
+        let mut footer = Footer {
+            pressed: None,
+            focused: None,
+        };
         let presses = [HubPopupPress::Cancel, HubPopupPress::Confirm];
         for (button, press) in buttons.into_iter().zip(presses) {
             let drawn = button.show(ui, theme);
             note_press(ui, SharePage::Hub, &drawn);
             if drawn.clicked() {
-                pressed = Some(press);
+                footer.pressed = Some(press);
             }
-            ui.add_space(gap);
+            if drawn.has_focus() {
+                footer.focused = Some(drawn.id);
+            }
+            if press == HubPopupPress::Cancel {
+                ui.add_space(gap);
+            }
         }
-        pressed
+        footer
     })
     .inner
 }

@@ -45,6 +45,7 @@ impl HubAccount {
         self.state.session += 1;
         self.drop_received();
         self.state.clearing.clear();
+        self.drop_saves();
         self.state.slots = SlotsState::Unread;
         self.state.profile = None;
     }
@@ -56,11 +57,16 @@ impl HubAccount {
     }
 
     /// Hub에서 읽은 목록을 보인다.
-    pub(super) fn show_list(&mut self, number: u64, snapshot: Snapshot) {
+    pub(super) fn show_list(&mut self, number: u64, snapshot: Snapshot, wake: &Wake) {
         self.held.list_shown(number);
         self.state.returning = false;
-        self.choose_unsent(&snapshot);
+        let learned = self.held.learn(&snapshot);
+        for slot in &learned.cleared {
+            self.cleared_late(slot.get());
+        }
+        self.choose_unsent(&snapshot, &learned);
         self.state.slots = SlotsState::Loaded(Listed { number, snapshot });
+        self.saves_listed(wake);
     }
 
     /// 마지막으로 읽은 계정의 이름을 옮긴다. 어떤 일이든 목록을 읽었을 수 있고, 그 일이 실패했어도 이름은 새것이다. 그래서 답을
@@ -82,7 +88,7 @@ impl HubAccount {
         }
         self.state.slots = match result {
             Ok(snapshot) => {
-                self.show_list(number, snapshot);
+                self.show_list(number, snapshot, wake);
                 return self.settle(wake);
             }
             Err(ReadError::Request(error)) if error.login_ended() => {
@@ -93,6 +99,7 @@ impl HubAccount {
             Err(error) => SlotsState::Failed(error.reason()),
         };
         self.tell_unsent();
+        self.saves_unread(wake);
         self.settle(wake);
     }
 
@@ -100,7 +107,9 @@ impl HubAccount {
     pub(super) fn expire(&mut self, wake: &Wake) {
         self.drop_seen_conflict();
         self.tell_unsent();
-        let unsure = self.held.has_unseen() || self.state.conflict.is_some();
+        self.expire_saves();
+        let unsure =
+            self.held.has_unseen() || self.state.conflict.is_some() || self.has_untold_saves();
         // 요청은 한 줄로 나가므로 기다리던 비우기는 보내지 않은 것이다.
         let waiting = self.state.clearing.iter().map(|_| HubEvent::ClearExpired);
         self.events.extend(waiting);

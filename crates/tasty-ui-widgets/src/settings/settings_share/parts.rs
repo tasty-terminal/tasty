@@ -84,6 +84,18 @@ impl Face {
         let job = self.job(ui, theme, text, Color32::PLACEHOLDER, f32::INFINITY);
         ui.fonts_mut(|f| f.layout_job(job)).size().x
     }
+
+    /// 폭 `width`에서 줄바꿈한 높이.
+    pub(in crate::settings) fn height(
+        self,
+        ui: &egui::Ui,
+        theme: &Theme,
+        text: &str,
+        width: f32,
+    ) -> f32 {
+        let job = self.job(ui, theme, text, Color32::PLACEHOLDER, width);
+        ui.fonts_mut(|f| f.layout_job(job)).size().y
+    }
 }
 
 /// 남은 폭에서 줄바꿈하는 글.
@@ -200,8 +212,22 @@ pub(in crate::settings) struct Screen<'a> {
     pub(in crate::settings) action: Option<ScreenAction>,
     /// 실행 버튼이 없는 화면에서 뒤로 가기 줄 오른쪽에 두는 진행 문구.
     pub(in crate::settings) working: Option<String>,
-    /// 키보드로 누르지 않았어도 뒤로 가기가 포커스를 받는다.
-    pub(in crate::settings) focus_back: bool,
+    pub(in crate::settings) focus: ScreenFocus,
+    /// 이번 프레임에 맨 위로 스크롤한다.
+    pub(in crate::settings) to_top: bool,
+}
+
+/// 이번에 그리는 상세 화면에서 포커스를 받을 것.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::settings) enum ScreenFocus {
+    /// 키보드로 눌러 바뀐 화면이면 뒤로 가기.
+    Back,
+    /// 키보드로 누르지 않았어도 뒤로 가기.
+    BackAlways,
+    /// 키보드로 눌러 바뀐 화면이면 실행 버튼.
+    Action,
+    /// 누른 일이 끝나지 않았다. 아무것도 받지 않고, 키보드로 눌렀다는 것은 기억해 둔다.
+    Keep,
 }
 
 pub(in crate::settings) struct ScreenAction {
@@ -210,7 +236,7 @@ pub(in crate::settings) struct ScreenAction {
     pub(in crate::settings) busy: bool,
     /// 버튼 왼쪽의 진행 문구.
     pub(in crate::settings) working: Option<String>,
-    /// 고른 섹션이 없으면 그 안내. 버튼은 비활성이고 안내가 tooltip이 된다.
+    /// 누를 수 없는 이유. 버튼은 비활성이고, 비어 있지 않으면 tooltip이 된다.
     pub(in crate::settings) refused: Option<String>,
 }
 
@@ -235,7 +261,14 @@ impl Screen<'_> {
         copy: ShareCopy<'_>,
         content: impl FnOnce(&mut egui::Ui),
     ) -> ScreenPress {
-        let focus = take_keyboard(ui, self.page) || self.focus_back;
+        let keyboard = self.focus != ScreenFocus::Keep && take_keyboard(ui, self.page);
+        let focus_back = match self.focus {
+            ScreenFocus::Back => keyboard,
+            ScreenFocus::BackAlways => true,
+            ScreenFocus::Action | ScreenFocus::Keep => false,
+        };
+        let focus_action = keyboard && self.focus == ScreenFocus::Action;
+        let to_top = self.to_top;
         let pressed = std::cell::Cell::new(false);
         let (page, action, waiting) = (self.page, self.action, self.working);
         let actions = |ui: &mut egui::Ui, theme: &Theme| {
@@ -243,7 +276,7 @@ impl Screen<'_> {
                 working(ui, theme, word);
             }
             if let Some(action) = &action
-                && action.show(ui, theme, page)
+                && action.show(ui, theme, page, focus_action)
             {
                 pressed.set(true);
             }
@@ -254,12 +287,17 @@ impl Screen<'_> {
             .view(DrillDownView::Detail)
             .title(&self.title)
             .back_label(&back)
-            .focus_back(focus)
+            .focus_back(focus_back)
             .show(
                 ui,
                 theme,
                 |_, _| {},
-                |ui, theme| column(ui, theme, theme.spacing_md, content),
+                |ui, theme| {
+                    if to_top {
+                        ui.scroll_to_cursor(Some(Align::TOP));
+                    }
+                    column(ui, theme, theme.spacing_md, content);
+                },
                 Some(&actions),
             );
         if shown.back_clicked {
@@ -274,13 +312,14 @@ impl Screen<'_> {
 
 impl ScreenAction {
     /// 오른쪽부터 채우는 칸에 그린다.
-    fn show(&self, ui: &mut egui::Ui, theme: &Theme, page: SharePage) -> bool {
+    fn show(&self, ui: &mut egui::Ui, theme: &Theme, page: SharePage, focus: bool) -> bool {
         let button = Button::new(&self.label)
             .variant(ButtonVariant::Primary)
             .size(ControlSize::Sm)
             .enabled(!self.busy && self.refused.is_none())
+            .request_focus(focus)
             .show(ui, theme);
-        if let Some(why) = &self.refused {
+        if let Some(why) = self.refused.as_ref().filter(|why| !why.is_empty()) {
             hover_tooltip_above_end(ui, theme, &button, why);
         }
         note_press(ui, page, &button);

@@ -14,6 +14,7 @@ use tasty_hub_account::{
 };
 use tasty_ui_widgets::{HubConflict, HubResult, HubResultKind, HubResultSlot};
 
+use super::saving::SaveAsk;
 use crate::app::files::os_open::PrivateUri;
 
 /// `Debug`에 나오지 않는 글.
@@ -57,6 +58,18 @@ pub(crate) struct HubAsks {
     pub(crate) refresh: bool,
     /// 이 목록을 보고 확인한 칸을 비운다.
     pub(crate) clear: Option<(Listed, u8)>,
+    /// 저장 화면에서 저장을 눌렀다.
+    pub(crate) save: Option<SaveAsk>,
+    /// 이 번호의 저장 화면에서, 사라지는 값을 보고 계속하기로 했다.
+    pub(crate) save_anyway: Option<u64>,
+    /// 그 질문에서 그만두었다.
+    pub(crate) cancel_save: Option<u64>,
+    /// 이 번호의 저장 화면을 나갔다.
+    pub(crate) leave_save: Option<u64>,
+    /// 저장 화면이 그린 알림의 번호.
+    pub(crate) saw_save: Option<u64>,
+    /// 지금 저장 화면이 있는 곳.
+    pub(crate) save_screen: SaveScreen,
     /// 이 목록에서 고른 칸을 받는다.
     pub(crate) get: Option<(Listed, u8)>,
     /// 받는 칸을 볼 페이지를 떠났다.
@@ -79,6 +92,14 @@ pub(crate) struct HubAsks {
     pub(crate) close_sign_out_failure: bool,
     pub(crate) close_forget_failure: bool,
     pub(crate) close_result: Option<u64>,
+}
+
+/// 열려 있는 저장 화면과, 설정 창에 Tasty Hub 페이지가 보이는지.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct SaveScreen {
+    pub(crate) page: bool,
+    /// 다른 페이지를 보는 동안에도 남는다.
+    pub(crate) screen: Option<u64>,
 }
 
 impl HubAsks {
@@ -172,6 +193,8 @@ pub(crate) struct HubAccountState {
     pub(crate) getting: Option<u8>,
     /// 비우는 칸들.
     pub(crate) clearing: Vec<u8>,
+    /// 저장하는 칸들.
+    pub(crate) saving: Vec<u8>,
     /// 저장 칸을 바꾸다 다른 변경을 만났다. 본 뒤에 새로 읽거나 다시 바꾸거나 창을 닫으면 사라진다. 로그인이 만료되면 보지
     /// 않은 것만 남아 같은 계정으로 다시 로그인했을 때 보인다.
     pub(crate) conflict: Option<HubConflict>,

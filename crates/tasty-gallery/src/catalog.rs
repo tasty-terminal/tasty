@@ -1461,10 +1461,16 @@ pub fn pages() -> Vec<Page> {
                             "The browser does the sign-in, the page shows where it stands in the button's place · canceled is information, a refusal and a timeout are warnings, a failure is an error";
                         "settings-hub-slots", "Slot rows and results", components::settings_pages::settings_hub::draw_slots =>
                             "Number, name, when and on which platform it was saved, the device if named, and its sections · a result stays over the slots until it is closed";
+                        "settings-hub-save", "Save to a slot", components::settings_pages::settings_hub_save::draw_save =>
+                            "What is in the slot now, how to save, what it will hold afterward, a name and the sections · Overwrite selected removes nothing, Start fresh empties the slot first · a question before sections of another platform are replaced";
+                        "settings-hub-results", "Results of a save", components::settings_pages::settings_hub_save::draw_results =>
+                            "A save goes on after its screen is gone, and what it ended with stands over the slots · the title is what happened, the text is what can be done with the row there is now";
                         "settings-hub-get-clear", "Get settings from a slot", components::settings_pages::settings_hub::draw_get =>
                             "The screen of a file's import with what the slot holds · the list is made again when the settings here changed after it";
                         "settings-hub-languages", "Tasty Hub in the four languages", components::settings_pages::settings_hub::draw_languages =>
                             "The same screens in each language.";
+                        "settings-hub-languages-save", "Saving in the four languages", components::settings_pages::settings_hub_save::draw_languages =>
+                            "The save screen, its results and its question in each language.";
                     },
                 ),
                 single(

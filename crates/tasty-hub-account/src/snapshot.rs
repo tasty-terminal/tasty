@@ -188,6 +188,16 @@ impl SnapshotMark {
             SlotChange::Changed
         })
     }
+
+    /// 이 상태에서 보낸 `slot`의 비우기가 `now`에서 적용된 것으로 보이는지. 칸이 비었고 세대가 하나만 올랐다. 누가
+    /// 비웠는지는 가리지 않는다.
+    pub fn is_cleared_in(&self, now: &Snapshot, slot: SlotId) -> bool {
+        let content = now.content(slot);
+        self.account == now.account_id()
+            && !now.standing().blocks(slot)
+            && content.payload.is_none()
+            && content.generation == self.generations[at(slot)] + 1
+    }
 }
 
 /// 계정 전체에서 암호의 상태.

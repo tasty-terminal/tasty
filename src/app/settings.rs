@@ -16,4 +16,6 @@ pub(crate) mod settings_export;
 pub(crate) mod settings_import;
 #[cfg(feature = "gui")]
 pub(crate) mod settings_share;
+#[cfg(feature = "gui")]
+pub(crate) mod settings_slot_save;
 pub(crate) mod task_report;

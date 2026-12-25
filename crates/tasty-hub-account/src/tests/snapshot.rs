@@ -295,6 +295,44 @@ fn a_slot_is_compared_by_the_first_row_that_fits() {
     assert_eq!(unused.mark().change_to(&rig.snapshot(), ONE), Some(Keys));
 }
 
+/// 비우기가 만들 세대 그대로 비어 있을 때만 그 비우기가 된 것으로 본다. 키 세대는 보지 않는다.
+#[test]
+fn a_clear_is_known_to_have_worked_by_the_next_generation() {
+    fn saves(stored: &mut Stored, at: usize) {
+        stored.other_saves(at, &document("theirs"));
+    }
+    type Case = (&'static str, fn(&mut Stored), bool);
+    let cases: [Case; 6] = [
+        ("nothing", |_| {}, false),
+        ("cleared", |stored| stored.set(0, None), true),
+        ("saved", |stored| saves(stored, 0), false),
+        (
+            "saved and cleared",
+            |stored| {
+                saves(stored, 0);
+                stored.set(0, None);
+            },
+            false,
+        ),
+        ("another slot", |stored| stored.set(1, None), false),
+        ("older", |stored| stored.slots[0].generation -= 1, false),
+    ];
+    for (name, change, expected) in cases {
+        let rig = Rig::plain();
+        rig.stored(|stored| {
+            saves(stored, 0);
+            saves(stored, 1);
+        });
+        let shown = rig.snapshot().mark();
+        rig.stored(change);
+        assert_eq!(
+            shown.is_cleared_in(&rig.snapshot(), ONE),
+            expected,
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn each_unusable_key_state_is_told_apart() {
     let bad = json!({ "v": 1, "mode": "other", "key_epoch": 1 });

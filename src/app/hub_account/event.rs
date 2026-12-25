@@ -1,6 +1,6 @@
 //! 끝난 일을 알리는 토스트. 설정 창이 열려 있으면 그 창이, 아니면 메인 창이 띄운다.
 
-use tasty_ui_widgets::{HubReason, ShareTone, hub_clear_not_sent};
+use tasty_ui_widgets::{HubReason, HubResultKind, HubSaveMoved, ShareTone, hub_clear_not_sent};
 
 use crate::adapters::ui::ToastKind;
 use crate::i18n::{t, t_fmt};
@@ -29,12 +29,57 @@ pub(crate) enum HubEvent {
     ClearExpired,
     /// 칸을 비우다 다른 변경을 만났다.
     Conflict,
+    /// 이 번호의 칸에 저장했다.
+    Saved(u8),
+    /// 저장이 다르게 끝났고 저장 화면이 보이지 않는다.
+    SaveTold(SaveTitle, u8),
     /// 칸을 받지 못했다.
     GetFailed,
     /// 받은 칸을 이 컴퓨터에 가져오지 못했다.
     ImportFailed,
     /// 가져왔지만 적용하지 않은 값이 있다.
     NotApplied,
+}
+
+/// 끝난 저장의 제목.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SaveTitle {
+    NotSaved,
+    Unsure,
+    Keys,
+    Emptied,
+    Changed,
+    TooLarge,
+}
+
+impl SaveTitle {
+    /// 저장의 끝이 아니면 없다.
+    pub(super) fn of(kind: &HubResultKind) -> Option<Self> {
+        Some(match kind {
+            HubResultKind::NotSaved(_) => Self::NotSaved,
+            HubResultKind::SaveUnsure(_) => Self::Unsure,
+            HubResultKind::SaveMoved(HubSaveMoved::Keys) => Self::Keys,
+            HubResultKind::SaveMoved(HubSaveMoved::Emptied) => Self::Emptied,
+            HubResultKind::SaveMoved(HubSaveMoved::Changed) => Self::Changed,
+            HubResultKind::TooLarge(_) => Self::TooLarge,
+            _ => return None,
+        })
+    }
+
+    fn toast(self, n: u8) -> Toast {
+        let numbered = |key| t_fmt(key, &n.to_string());
+        let (title, tone) = match self {
+            Self::NotSaved => (numbered("settings.hub.not_saved"), ShareTone::Danger),
+            Self::Unsure => (t("settings.hub.save_failed").to_owned(), ShareTone::Danger),
+            Self::Keys => (t("settings.hub.op_conflict").to_owned(), ShareTone::Warning),
+            Self::Emptied => (numbered("settings.hub.emptied"), ShareTone::Warning),
+            Self::Changed => (numbered("settings.hub.conflict"), ShareTone::Warning),
+            Self::TooLarge => (t("settings.hub.too_large").to_owned(), ShareTone::Danger),
+        };
+        let args = [title.as_str(), t("settings.hub.l2")];
+        let words = (copy().text)("settings.share.toast_details", None, &args);
+        (words, tone_kind(tone))
+    }
 }
 
 impl HubEvent {
@@ -49,6 +94,12 @@ impl HubEvent {
                 let words = t_fmt("settings.hub.cleared", &n.to_string());
                 return Some((words, ToastKind::Success));
             }
+            Self::Saved(n) => {
+                let words = t_fmt("settings.hub.saved", &n.to_string());
+                return Some((words, ToastKind::Success));
+            }
+            // 저장 화면이 보이면 만들지 않는다.
+            Self::SaveTold(title, n) => return Some(title.toast(n)),
             // 이 문장이 스스로 무엇이 안 됐는지 말한다.
             Self::ClearFailed(_) | Self::ClearExpired => {
                 let reason = match self {

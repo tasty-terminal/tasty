@@ -20,9 +20,9 @@ use crate::catalog::widgets::dialog as kit;
 use crate::i18n::t_lang_fill;
 
 /// 기다린다는 문구가 나온 뒤의 모양.
-const WAITED: ShareWait = ShareWait { shown: true };
+pub(super) const WAITED: ShareWait = ShareWait { shown: true };
 /// 시스템이 준 문구. 번역하지 않는다.
-const DENIED: &str = "Permission denied (os error 13)";
+pub(super) const DENIED: &str = "Permission denied (os error 13)";
 const FULL_DISK: &str = "No space left on device (os error 28)";
 const KEPT: &str = "Item could not be deleted: the key store is locked";
 const SHUT: &str = "Access to the key store was denied: the collection is locked";
@@ -30,18 +30,18 @@ const NO_THREAD: &str = "Resource temporarily unavailable (os error 11)";
 const GONE: &str = "The name org.freedesktop.secrets was not provided by any .service files";
 const LONG_ACCOUNT: &str = "Observatory Terminal Configuration and Tooling Team of the Northern Field Stations, Second Building";
 const LONG_DEVICE: &str = "Conference room build machine by the third floor window, shared.";
-const LONG_NAME: &str = "Quiet evening setup, wide screen";
+pub(super) const LONG_NAME: &str = "Quiet evening setup, wide screen";
 const TABBED: &str = "\tDesk PC";
 const HIDDEN: &str = "Desk\u{202e} PC";
 const DESK: &str = "Desk PC";
 
-const PAGE: LogicalPx = LogicalPx(620.0);
-const TALL: LogicalPx = LogicalPx(760.0);
-const HALF: LogicalPx = LogicalPx(420.0);
-const MOVED: LogicalPx = LogicalPx(1080.0);
+pub(super) const PAGE: LogicalPx = LogicalPx(620.0);
+pub(super) const TALL: LogicalPx = LogicalPx(760.0);
+pub(super) const HALF: LogicalPx = LogicalPx(420.0);
+pub(super) const MOVED: LogicalPx = LogicalPx(1080.0);
 const SHORT: LogicalPx = LogicalPx(260.0);
 
-const ALEX: HubAccountView<'static> = HubAccountView {
+pub(super) const ALEX: HubAccountView<'static> = HubAccountView {
     name: Some("Alex Morgan"),
     service: Some("GitHub"),
     memory_only: false,
@@ -65,7 +65,7 @@ fn same(_: &str) -> HubDeviceCheck {
     HubDeviceCheck::Same
 }
 
-fn view(body: HubBody<'_>) -> HubPageView<'_> {
+pub(super) fn view(body: HubBody<'_>) -> HubPageView<'_> {
     HubPageView {
         body,
         link_left: false,
@@ -90,7 +90,7 @@ fn with_device(view: HubPageView<'_>) -> HubPageView<'_> {
     HubPageView { device, ..view }
 }
 
-fn page(ui: &mut egui::Ui, th: &Theme, lang: &str, view: &HubPageView<'_>) {
+pub(super) fn page(ui: &mut egui::Ui, th: &Theme, lang: &str, view: &HubPageView<'_>) {
     let mut typed = view.device.saved.to_owned();
     with_copy(lang, |copy| hub_page(ui, th, copy, view, &mut typed));
 }
@@ -102,7 +102,7 @@ fn typed(ui: &mut egui::Ui, th: &Theme, words: &str) {
     with_copy("en", |copy| hub_page(ui, th, copy, &view, &mut words));
 }
 
-fn popup(ui: &mut egui::Ui, th: &Theme, lang: &str, popup: HubPopup<'_>) {
+pub(super) fn popup(ui: &mut egui::Ui, th: &Theme, lang: &str, popup: HubPopup<'_>) {
     kit::region_sym(ui, th.spacing_lg, th.spacing_lg, |ui| {
         ui.vertical_centered(|ui| {
             kit::frame_card(ui, th, th.info_modal_width(), kit::panel_fill(th), |ui| {
@@ -112,7 +112,7 @@ fn popup(ui: &mut egui::Ui, th: &Theme, lang: &str, popup: HubPopup<'_>) {
     });
 }
 
-fn signed_in<'a>(account: HubAccountView<'a>, slots: HubSlots<'a>) -> HubBody<'a> {
+pub(super) fn signed_in<'a>(account: HubAccountView<'a>, slots: HubSlots<'a>) -> HubBody<'a> {
     HubBody::SignedIn {
         account,
         conflict: None,
@@ -120,11 +120,12 @@ fn signed_in<'a>(account: HubAccountView<'a>, slots: HubSlots<'a>) -> HubBody<'a
     }
 }
 
-fn listed(slots: &[HubSlot], sharing: HubSharing) -> HubSlots<'_> {
+pub(super) fn listed(slots: &[HubSlot], sharing: HubSharing) -> HubSlots<'_> {
     HubSlots::List(HubSlotList {
         slots,
         sharing,
         clearing: &[],
+        saving: &[],
         getting: None,
     })
 }
@@ -148,7 +149,7 @@ fn saved(
     }
 }
 
-fn bare(n: u8, at: &str, state: HubSlotState) -> HubSlot {
+pub(super) fn bare(n: u8, at: &str, state: HubSlotState) -> HubSlot {
     HubSlot {
         n,
         at: at.to_owned(),
@@ -156,7 +157,7 @@ fn bare(n: u8, at: &str, state: HubSlotState) -> HubSlot {
     }
 }
 
-fn daily() -> HubSlot {
+pub(super) fn daily() -> HubSlot {
     let sections = [
         "language",
         "general",
@@ -170,26 +171,26 @@ fn daily() -> HubSlot {
     saved(1, "2026-12-22 21:40", Some("Daily setup"), from, &sections)
 }
 
-fn unnamed() -> HubSlot {
+pub(super) fn unnamed() -> HubSlot {
     let sections = ["theme", "keybindings"];
     saved(2, "2026-12-14 08:15", None, ("macos", None), &sections)
 }
 
-fn empty(n: u8) -> HubSlot {
+pub(super) fn empty(n: u8) -> HubSlot {
     bare(n, "", HubSlotState::Empty)
 }
 
-fn full() -> HubSlot {
+pub(super) fn full() -> HubSlot {
     let sections: Vec<&str> = share_sections().collect();
     let from = ("linux", Some(LONG_DEVICE));
     saved(2, "2026-12-22 21:40", Some(LONG_NAME), from, &sections)
 }
 
-fn slots() -> [HubSlot; 3] {
+pub(super) fn slots() -> [HubSlot; 3] {
     [daily(), unnamed(), empty(3)]
 }
 
-fn locked_slots() -> [HubSlot; 3] {
+pub(super) fn locked_slots() -> [HubSlot; 3] {
     [
         bare(1, "2026-12-22 21:40", HubSlotState::Locked),
         bare(2, "2026-12-14 08:15", HubSlotState::Locked),
@@ -197,7 +198,7 @@ fn locked_slots() -> [HubSlot; 3] {
     ]
 }
 
-fn newer_at(n: u8) -> HubSlot {
+pub(super) fn newer_at(n: u8) -> HubSlot {
     bare(n, "2026-12-23 09:12", HubSlotState::Newer)
 }
 
@@ -206,7 +207,7 @@ fn newer() -> HubSlot {
 }
 
 /// 다른 기기가 다시 저장한 첫 칸.
-fn other_first() -> HubSlot {
+pub(super) fn other_first() -> HubSlot {
     let sections = [
         "language",
         "general",
@@ -223,11 +224,11 @@ fn older() -> HubSlot {
     bare(2, "2026-12-14 08:15", HubSlotState::Older)
 }
 
-fn damaged() -> HubSlot {
+pub(super) fn damaged() -> HubSlot {
     bare(2, "2026-12-14 08:15", HubSlotState::Damaged)
 }
 
-fn result(id: u64, n: u8, name: Option<&str>, kind: HubResultKind) -> HubResult {
+pub(super) fn result(id: u64, n: u8, name: Option<&str>, kind: HubResultKind) -> HubResult {
     HubResult {
         id,
         slot: Some(HubResultSlot {
@@ -238,7 +239,7 @@ fn result(id: u64, n: u8, name: Option<&str>, kind: HubResultKind) -> HubResult 
     }
 }
 
-fn import_failed() -> HubResultKind {
+pub(super) fn import_failed() -> HubResultKind {
     HubResultKind::ImportFailed(ShareImportCause::Locked {
         path: "~/.tasty/config.toml".to_owned(),
         words: DENIED.to_owned(),
@@ -250,15 +251,15 @@ fn not_applied() -> HubResultKind {
 }
 
 /// 표본 하나의 이름, 높이, 그릴 페이지.
-type Frame<'a> = (&'a str, LogicalPx, HubPageView<'a>);
+pub(super) type Frame<'a> = (&'a str, LogicalPx, HubPageView<'a>);
 
-fn frames(ui: &mut egui::Ui, theme: &Theme, frames: &[Frame<'_>]) {
+pub(super) fn frames(ui: &mut egui::Ui, theme: &Theme, frames: &[Frame<'_>]) {
     for (label, height, view) in frames {
         pair(ui, theme, label, *height, |ui, th| page(ui, th, "en", view));
     }
 }
 
-fn popups(ui: &mut egui::Ui, theme: &Theme, popups: &[(&str, LogicalPx, HubPopup<'_>)]) {
+pub(super) fn popups(ui: &mut egui::Ui, theme: &Theme, popups: &[(&str, LogicalPx, HubPopup<'_>)]) {
     for (label, height, shown) in popups {
         pair(ui, theme, label, *height, |ui, th| {
             popup(ui, th, "en", *shown);
@@ -626,6 +627,7 @@ pub fn draw_slots(ui: &mut egui::Ui, theme: &Theme) {
                 slots: &plain,
                 sharing: HubSharing::Off,
                 clearing,
+                saving: &[],
                 getting,
             }),
         ))

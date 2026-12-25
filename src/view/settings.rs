@@ -11,7 +11,7 @@ use std::sync::Arc;
 use winit::event::WindowEvent;
 
 use crate::adapters::ui::{LayoutContext, ToastManager, ToastScope};
-use crate::app::hub_account::{HubAccountState, HubAsks, HubEvent, SlotDocument};
+use crate::app::hub_account::{HubAccountState, HubAsks, HubEvent, SaveNews, SlotDocument};
 use crate::gpu::GpuState;
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
 use crate::runtime::file_catalog::HandlerCatalog as FileHandlerRegistry;
@@ -111,6 +111,12 @@ impl SettingsView {
             self.toasts.push(message, kind, ToastScope::Window);
             self.mark_dirty();
         }
+    }
+
+    /// 저장 화면이 기다리던 말을 전한다. 이미 떠난 화면의 것은 버린다.
+    pub(crate) fn hear_hub_save(&mut self, screen: u64, news: SaveNews) {
+        self.settings_ui_state.hear_hub_save(screen, news);
+        self.mark_dirty();
     }
 
     /// 받은 저장 칸을 연다.

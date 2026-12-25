@@ -102,6 +102,22 @@ impl Window {
             .unwrap_or_else(|| panic!("{key} is not drawn"))
     }
 
+    /// `key` 문구가 있는 첫 자리.
+    pub(in crate::view::settings::ui) fn first_at(&mut self, key: &str) -> egui::Pos2 {
+        let (text, out) = (t(key), self.draw());
+        let texts = visible_text_rects(&out, SCREEN);
+        let first = texts.iter().find(|(shown, _)| shown == text);
+        first
+            .unwrap_or_else(|| panic!("{key} is not drawn"))
+            .1
+            .center()
+    }
+
+    pub(in crate::view::settings::ui) fn click(&mut self, at: egui::Pos2) {
+        self.h.click(&mut self.st, at);
+        self.draw();
+    }
+
     /// 뒤로 가기 버튼은 글이 없어 화면 제목 왼쪽을 누른다.
     pub(in crate::view::settings::ui) fn press_back(&mut self, title: &str) {
         let out = self.draw();

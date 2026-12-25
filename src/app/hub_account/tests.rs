@@ -3,6 +3,8 @@
 pub(crate) mod fake;
 mod get_tests;
 mod result_tests;
+mod save_end_tests;
+pub(crate) mod save_tests;
 mod slots_tests;
 pub(crate) mod stored;
 #[cfg(target_os = "linux")]

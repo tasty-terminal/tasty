@@ -7,6 +7,8 @@
 mod event;
 mod held;
 mod reading;
+mod save_end;
+mod saving;
 mod slot_work;
 mod state;
 mod unsent;
@@ -19,7 +21,7 @@ use tasty_hub::HubAddress;
 use tasty_hub_account::{
     Account, AccountOpened, CancelReason, ClearEnd, FetchEnd, Finished, ForgetAccountEnd,
     ForgetEnd, HubLink, KeyError, Login, OsKeyStore, ReadError, RecordWrite, RecordsProblem, Reply,
-    SIGN_IN_LIMIT, SignIn, SignInFailure, SignInOptions, SignOutEnd, Snapshot, Storage,
+    SIGN_IN_LIMIT, SaveEnd, SignIn, SignInFailure, SignInOptions, SignOutEnd, Snapshot, Storage,
 };
 use winit::window::WindowId;
 
@@ -29,11 +31,12 @@ use crate::view::SettingsView;
 
 pub(crate) use event::HubEvent;
 use reading::Settled;
+pub(crate) use saving::{Made, MadeSlot, SaveAsk, SaveNews, SlotMake};
 use slot_work::Getting;
 pub(crate) use slot_work::{hub_reason, is_about_slots};
 pub(crate) use state::{
     BrowserStep, ForgetStep, HubAccountState, HubAsks, HubNotices, ItemsLeft, Listed, LoginState,
-    PrivateText, Seen, SignInState, SignOutStep, SlotDocument, SlotOrigin, SlotsState,
+    PrivateText, SaveScreen, Seen, SignInState, SignOutStep, SlotDocument, SlotOrigin, SlotsState,
 };
 use unsent::{Clearing, Unsent};
 
@@ -55,6 +58,8 @@ enum Answer {
     Cleared(u64, Clearing, Finished<ClearEnd>),
     /// 어느 로그인의 몇 번째 읽기인지 함께 온다.
     AccountForgotten(u64, u64, ForgetAccountEnd),
+    /// 어느 로그인의 몇 번째 저장인지 함께 온다.
+    Saved(u64, u64, Finished<SaveEnd>),
     Got(Getting, FetchEnd),
 }
 
@@ -79,8 +84,9 @@ pub(crate) struct HubAccount {
     seen: Seen,
     held: held::Held,
     unsent: Unsent,
-    /// 로그아웃하는 동안 버려진 비우기의 칸.
-    dropped_clears: Vec<u8>,
+    saves: saving::Saves,
+    /// 로그아웃하는 동안 버려진 비우기.
+    dropped_clears: Vec<Clearing>,
     /// 저장 칸을 읽은 횟수.
     reads: u64,
     /// 칸을 받으려 하거나 그만둔 횟수.
@@ -115,6 +121,7 @@ impl Default for HubAccount {
             seen: Seen::default(),
             held: held::Held::default(),
             unsent: Unsent::default(),
+            saves: saving::Saves::default(),
             dropped_clears: Vec::new(),
             reads: 0,
             gets: 0,
@@ -180,6 +187,7 @@ impl HubAccount {
         }
         // 이미 온 결과가 받을 수 있는 일을 바꾼다.
         self.poll(wake);
+        self.move_save_screen(asks.save_screen, wake);
         if asks.cancel_sign_in
             && let Some(attempt) = &self.attempt
         {
@@ -196,6 +204,7 @@ impl HubAccount {
             self.forget_records(wake);
         }
         self.serve_slots(&asks, wake);
+        self.serve_saves(&mut asks, wake);
         if asks.refresh {
             // 짐작으로 둔 것은 읽은 목록으로 다시 정한다.
             if !self.unsent.is_guessed() {
@@ -397,6 +406,7 @@ impl HubAccount {
                 Answer::Cleared(session, clearing, end) => {
                     self.cleared(session, clearing, end, wake);
                 }
+                Answer::Saved(session, number, end) => self.saved(session, number, end, wake),
                 Answer::Got(getting, end) => self.got(getting, end, wake),
                 Answer::AccountForgotten(session, number, end) => {
                     self.account_forgotten(session, number, end, wake);
@@ -520,7 +530,7 @@ impl HubAccount {
                 self.tell_dropped_clears();
                 self.state.sign_out = SignOutStep::KeyKept(error);
                 self.events.push(HubEvent::SignOutFailed);
-                return;
+                return self.resume_saves(wake);
             }
             SignOutEnd::LoginKept { error, record } => {
                 self.tell_dropped_clears();
@@ -530,7 +540,7 @@ impl HubAccount {
                 // 데이터 키가 지워져 앞의 목록과 받은 칸으로는 아무것도 할 수 없다.
                 self.drop_received();
                 self.read_slots(wake);
-                return;
+                return self.resume_saves(wake);
             }
             SignOutEnd::AlreadyOut => None,
             SignOutEnd::SignedOut {
@@ -631,6 +641,7 @@ impl HubAccount {
         }
         self.drop_results_seen_in_the_window();
         self.leave_get();
+        self.close_save_screen();
         let seen = std::mem::take(&mut self.seen);
         if seen.link_left {
             self.state.notices.link_left = false;
@@ -676,6 +687,7 @@ impl App {
         if let Some((attempt, address)) = self.state.hub_account.serve(asks, &wake) {
             self.open_hub_sign_in(attempt, address);
         }
+        self.poll_slot_makes();
         self.show_hub_account();
     }
 
@@ -683,6 +695,7 @@ impl App {
     pub(crate) fn poll_hub_account(&mut self) {
         let wake = self.services.reply_wake();
         self.state.hub_account.poll(&wake);
+        self.poll_slot_makes();
         self.show_hub_account();
     }
 
@@ -690,6 +703,7 @@ impl App {
     pub(crate) fn show_hub_account(&mut self) {
         let events = std::mem::take(&mut self.state.hub_account.events);
         let document = self.state.hub_account.take_document();
+        let news = self.state.hub_account.take_save_news();
         let view = self
             .view
             .active_modal_id()
@@ -700,6 +714,9 @@ impl App {
             view.tell_hub_events(&events);
             if let Some(document) = document {
                 view.accept_hub_document(document);
+            }
+            for (screen, news) in news {
+                view.hear_hub_save(screen, news);
             }
             return;
         }

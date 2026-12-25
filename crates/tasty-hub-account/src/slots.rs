@@ -101,8 +101,10 @@ pub enum SaveEnd {
     /// 이 상태를 읽은 뒤 앞선 답에서 다른 상태를 보아 보내지 않았다. Hub가 거절한 것이 아니다. 다시 읽으면 처음과 같을 수도
     /// 있다.
     NotSent,
-    /// 계정이 맞지 않아 거절됐는데 다시 읽지 못했다. 바뀌었다고 말할 수 없다.
-    AccountConflict { login_ended: bool },
+    /// Hub가 거절했는데 다시 읽지 못했다. 응답을 잃은 적이 없으므로 저장하지 않은 것은 확실하지만, 무엇이 바뀌었는지는
+    /// 말할 수 없다. `reason`은 거절된 까닭이 아니라 다시 읽지
+    /// 못한 까닭이다. [`Reason::Busy`]는 Hub가 기다리라고 했을 때만이다.
+    Refused { reason: Reason, login_ended: bool },
     /// 로그인이 만료됐다. 바뀐 것이 없다.
     LoginEnded,
     /// 로그아웃했거나 로그인이 바뀌었거나 끝까지 하지 못해 버렸다. 알릴 것이 없다.
@@ -115,7 +117,8 @@ pub enum ClearEnd {
     Cleared {
         record: RecordWrite,
     },
-    /// 비우지 못했다. `unsure`가 참이면 비웠는지 모른다. 그때 `login_ended`가 참이면 로그인도 만료됐다.
+    /// 비우지 못했다. `unsure`가 참이면 비웠는지 모른다. 응답을 잃은 뒤 읽은 칸이 그대로여도 요청이 늦게 적용될 수 있으므로
+    /// 참이다. 그때 `login_ended`가 참이면 로그인도 만료됐다.
     Failed {
         reason: Reason,
         unsure: bool,
@@ -129,6 +132,11 @@ pub enum ClearEnd {
     NotSent,
     /// 그사이 바뀌었다. 비운 뒤에 바뀌었을 수도 있다.
     ConflictUnsure,
+    /// [`SaveEnd::Refused`]와 같다.
+    Refused {
+        reason: Reason,
+        login_ended: bool,
+    },
     /// 로그인이 만료됐다. 바뀐 것이 없다.
     LoginEnded,
     /// 알릴 것이 없다.
@@ -189,6 +197,16 @@ impl Login {
             } else {
                 save(work, &target, &document)?
             };
+            let end = match end {
+                SaveEnd::Refused {
+                    reason,
+                    login_ended,
+                } => SaveEnd::Refused {
+                    reason: work.unread(reason),
+                    login_ended,
+                },
+                end => end,
+            };
             Ok(work.finish(end))
         });
     }
@@ -200,7 +218,16 @@ impl Login {
         done: impl FnOnce(Finished<ClearEnd>) + Send + 'static,
     ) {
         self.submit(target.snapshot.work(), done, move |work| {
-            let end = clear(work, &target.snapshot, target.slot)?;
+            let end = match clear(work, &target.snapshot, target.slot)? {
+                ClearEnd::Refused {
+                    reason,
+                    login_ended,
+                } => ClearEnd::Refused {
+                    reason: work.unread(reason),
+                    login_ended,
+                },
+                end => end,
+            };
             Ok(work.finish(end))
         });
     }
@@ -346,15 +373,26 @@ fn sort_save(
     }
 }
 
+/// 결과를 확인하지 못한 쓰기가 응답을 잃지 않고 거절된 것인지. 그러면 적용되지 않은 것은 확실하다.
+fn is_refused(kind: UnconfirmedKind) -> bool {
+    matches!(
+        kind,
+        UnconfirmedKind::AccountConflict | UnconfirmedKind::SlotConflict
+    )
+}
+
 fn failed_save(failed: Failed) -> SaveEnd {
     match failed {
         Failed::LoginEnded => SaveEnd::LoginEnded,
         Failed::Nothing(reason) => SaveEnd::NotSaved(reason),
         Failed::Unconfirmed {
-            kind: UnconfirmedKind::AccountConflict,
+            kind,
+            reason,
             login_ended,
-            ..
-        } => SaveEnd::AccountConflict { login_ended },
+        } if is_refused(kind) => SaveEnd::Refused {
+            reason,
+            login_ended,
+        },
         Failed::Unconfirmed {
             reason,
             login_ended,
@@ -668,6 +706,13 @@ pub(crate) fn clear(
         };
         step = match work.overview()? {
             Ok(current) => sort_read_clear(&current, &failed, sent, record.as_ref()),
+            // 이어서 읽는 것은 막지 않는다. 읽은 목록이나 읽지 못한 까닭이 화면을 정한다.
+            Err(error) if matches!(failed, Failed::Unconfirmed { kind, .. } if is_refused(kind)) => {
+                ClearStep::End(ClearEnd::Refused {
+                    reason: RequestError::from(&error).reason(),
+                    login_ended: work.login_ended(),
+                })
+            }
             Err(_) => {
                 // 비웠는지는 여전히 모르므로 처음 까닭을 알린다.
                 work.hold();
@@ -730,7 +775,7 @@ fn sort_clear(
                 tracing::warn!("{CONTRADICTION}");
                 not_cleared(Reason::Server, true)
             } else if is_untouched(current, sent) {
-                not_cleared(Reason::Server, false)
+                not_cleared(Reason::Server, *maybe_applied)
             } else if *maybe_applied {
                 ClearStep::End(ClearEnd::ConflictUnsure)
             } else {
@@ -741,6 +786,14 @@ fn sort_clear(
             Failed::LoginEnded => ClearStep::End(ClearEnd::LoginEnded),
             Failed::Nothing(reason) => not_cleared(reason, false),
             Failed::Unconfirmed { .. } if may_read => ClearStep::Read,
+            Failed::Unconfirmed {
+                kind,
+                reason,
+                login_ended,
+            } if is_refused(kind) => ClearStep::End(ClearEnd::Refused {
+                reason,
+                login_ended,
+            }),
             Failed::Unconfirmed {
                 reason,
                 login_ended,
@@ -774,7 +827,8 @@ fn sort_read_clear(
     } else if is_cleared(current, sent) {
         ClearStep::Cleared(current.slot(sent.slot).generation)
     } else if is_untouched(current, sent) {
-        not_cleared(failed.reason(), false)
+        // 응답을 잃은 요청은 이 읽기 뒤에 적용될 수도 있다.
+        not_cleared(failed.reason(), !kind.is_some_and(is_refused))
     } else if kind == Some(UnconfirmedKind::SlotConflict) {
         ClearStep::End(ClearEnd::Conflict)
     } else {

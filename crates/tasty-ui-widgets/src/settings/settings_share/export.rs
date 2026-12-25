@@ -6,8 +6,8 @@ use egui::{Align, Layout, vec2};
 use tasty_type_appearance::theme::Theme;
 
 use super::parts::{
-    Face, Lead, Notice, Screen, ScreenAction, SectionRow, ShareWait, head_line, select_all_box,
-    text,
+    Face, Lead, Notice, Screen, ScreenAction, ScreenFocus, SectionRow, ShareWait, head_line,
+    select_all_box, text,
 };
 use super::{SHARE_GROUPS, ShareCopy, ShareExportCause, SharePage, ShareTone, share_sections};
 
@@ -72,7 +72,8 @@ pub fn share_export(
             refused: none.clone(),
         }),
         working: None,
-        focus_back: false,
+        focus: ScreenFocus::Back,
+        to_top: false,
     };
     let mut from_notice = None;
     let pressed = screen.show(ui, theme, copy, |ui| {
@@ -145,7 +146,8 @@ fn notice(
     })
 }
 
-fn picker(
+/// 섹션 목록. 저장 칸에 저장하는 화면도 쓴다.
+pub(in crate::settings) fn picker(
     ui: &mut egui::Ui,
     theme: &Theme,
     copy: ShareCopy<'_>,

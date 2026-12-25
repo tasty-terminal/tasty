@@ -7,6 +7,7 @@ mod browser_pages;
 mod get;
 mod page;
 mod question;
+mod save;
 
 use tasty_hub_account::{RecordsProblem, parse_device_name};
 use tasty_type_appearance::theme::Theme;
@@ -23,6 +24,7 @@ use crate::app::hub_account::{
 };
 use get::Get;
 use question::{Asking, Question};
+use save::Save;
 
 pub(crate) use question::{QUESTION_POPUP_ID, question_popup_def};
 
@@ -40,9 +42,12 @@ pub(crate) struct HubState {
     reading: Waiting,
     /// 비우는 칸과 기다린 시간.
     clearing: Vec<(u8, Waiting)>,
+    /// 저장하는 칸과 기다린 시간.
+    saving: Vec<(u8, Waiting)>,
     /// 받는 칸과 기다린 시간.
     getting: Option<(u8, Waiting)>,
     get: Option<Get>,
+    save: Option<Save>,
     /// 가져오기 화면을 연 횟수.
     session: u64,
     /// 저장하지 않은 편집을 정리한 뒤 이을 일.
@@ -65,10 +70,10 @@ struct FocusAsked {
 }
 
 impl FocusAsked {
-    /// 포커스를 줄 행의 칸을 비우는 중이다. 그동안 그 행에는 버튼이 없다.
+    /// 포커스를 줄 행의 칸을 비우거나 저장하는 중이다. 그동안 그 행에는 버튼이 없다.
     fn is_busy(&self, state: &HubAccountState) -> bool {
         self.buttons.iter().any(|button| match button {
-            HubFocus::Row(n) => state.clearing.contains(n),
+            HubFocus::Row(n) => state.clearing.contains(n) || state.saving.contains(n),
             _ => false,
         })
     }
@@ -82,6 +87,7 @@ impl FocusAsked {
 
 impl HubState {
     pub(in crate::view::settings) fn take_asks(&mut self) -> HubAsks {
+        self.asks.save_screen = self.save_screen();
         std::mem::take(&mut self.asks)
     }
 
@@ -100,6 +106,15 @@ impl HubState {
         if self.state.dropped != was.dropped {
             self.drop_received();
         }
+        // 앞 로그인의 칸에 저장하려던 것이다.
+        if self.state.session != was.session {
+            let shown = self.covers_the_slots_to_save();
+            self.save = None;
+            // App은 화면을 닫으라는 말보다 상태를 먼저 준다. 누른 버튼은 화면과 함께 사라졌다.
+            if shown {
+                self.focus_on(self.first_button());
+            }
+        }
         // 적다 만 이름은 남긴다.
         if self.device == *was.device_name {
             self.device = self.state.device_name.to_string();
@@ -107,12 +122,8 @@ impl HubState {
         if !matches!(self.state.login, LoginState::Unread | LoginState::Reading) {
             self.reading = Waiting::default();
         }
-        let mut was = std::mem::take(&mut self.clearing);
-        for n in &self.state.clearing {
-            let at = was.iter().position(|(slot, _)| slot == n);
-            self.clearing
-                .push(at.map_or((*n, Waiting::default()), |at| was.swap_remove(at)));
-        }
+        keep_waits(&mut self.clearing, &self.state.clearing);
+        keep_waits(&mut self.saving, &self.state.saving);
         self.to_top |= self.state.names_unsaved != was_unsaved;
         self.settle_question();
         true
@@ -127,7 +138,7 @@ impl HubState {
             hub_page_left(ui.ctx());
         }
         let to_top = std::mem::take(&mut self.to_top) && !covered;
-        if self.draw_get(ui, th) {
+        if self.draw_get(ui, th) || self.draw_save(ui, th, covered) {
             return;
         }
         self.ask_about_kept_items();
@@ -137,14 +148,18 @@ impl HubState {
             LoginState::Unread | LoginState::Reading => self.reading.shown_late(ui, th),
             _ => ShareWait { shown: false },
         };
-        let clearing: Vec<_> = self
-            .clearing
-            .iter_mut()
-            .map(|(n, since)| (*n, since.shown_late(ui, th)))
-            .collect();
+        let shown = |waits: &mut Vec<(u8, Waiting)>| -> Vec<_> {
+            let waits = waits.iter_mut();
+            waits
+                .map(|(n, since)| (*n, since.shown_late(ui, th)))
+                .collect()
+        };
+        let clearing = shown(&mut self.clearing);
+        let saving = shown(&mut self.saving);
         let rows = page::Rows {
             slots: self.rows.as_ref().map_or(&[][..], |(_, rows)| rows),
             clearing: &clearing,
+            saving: &saving,
             getting,
         };
         let store = page::store_failure(&self.state);
@@ -262,6 +277,7 @@ impl HubState {
                     self.ask(Question::Clear(listed, slot));
                 }
             }
+            HubAction::Save(n) => self.open_save(n),
             HubAction::Get(n) => {
                 if let Some((listed, slot)) = self.slot(n) {
                     self.press = Some(ShareNext::Get(listed, slot.n));
@@ -318,6 +334,14 @@ impl HubState {
             {
                 HubFocus::Clear(n)
             }
+            Some((
+                n,
+                HubResultKind::Saved { .. }
+                | HubResultKind::NotSaved(_)
+                | HubResultKind::SaveUnsure(_)
+                | HubResultKind::SaveMoved(_)
+                | HubResultKind::TooLarge(_),
+            )) if self.signed_in() => HubFocus::Save(n),
             Some((n, _)) if self.signed_in() => HubFocus::Get(n),
             _ => self.first_button(),
         }
@@ -349,6 +373,15 @@ impl HubState {
     }
 }
 
+/// 하는 칸이 `now`로 바뀌었다. 이어지는 칸은 기다린 시간을 잇는다.
+fn keep_waits(waits: &mut Vec<(u8, Waiting)>, now: &[u8]) {
+    let mut was = std::mem::take(waits);
+    for n in now {
+        let at = was.iter().position(|(slot, _)| slot == n);
+        waits.push(at.map_or((*n, Waiting::default()), |at| was.swap_remove(at)));
+    }
+}
+
 /// 적은 이름을 정해 둔 이름과 견준다. 양 끝의 공백은 없는 것으로 본다.
 fn device_check(typed: &str, saved: &str) -> HubDeviceCheck {
     use tasty_hub_account::DeviceNameProblem::{BadCharacters, TooLong};
@@ -370,8 +403,9 @@ impl SettingsUiState {
 
     /// 끝난 일 가운데 이 창이 토스트로 알릴 것.
     pub(in crate::view::settings) fn hub_toasts(&self, events: &[HubEvent]) -> Vec<Toast> {
-        // 가져오기 화면이 저장 칸을 덮은 동안에는 다른 페이지에 있는 것과 같다.
-        let here = self.shows_hub_page() && !self.hub.has_preview();
+        // 가져오기 화면이나 저장 화면이 저장 칸을 덮은 동안에는 다른 페이지에 있는 것과 같다.
+        let covered = self.hub.has_preview() || self.hub.covers_the_slots_to_save();
+        let here = self.shows_hub_page() && !covered;
         events
             .iter()
             .filter_map(|event| event.toast(here))

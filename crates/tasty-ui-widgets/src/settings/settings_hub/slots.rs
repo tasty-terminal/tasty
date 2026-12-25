@@ -40,6 +40,8 @@ pub struct HubSlotList<'a> {
     pub sharing: HubSharing,
     /// 비우는 칸들.
     pub clearing: &'a [(u8, ShareWait)],
+    /// 저장하는 칸들. 그 행의 버튼은 바로 비활성이다.
+    pub saving: &'a [(u8, ShareWait)],
     /// 받는 칸. 그 행의 버튼은 바로 비활성이다.
     pub getting: Option<(u8, ShareWait)>,
 }
@@ -98,10 +100,10 @@ impl fmt::Debug for HubSlotSaved {
 }
 
 impl<'a> HubSlots<'a> {
-    /// `n`번 칸의 행에 보이는 지금 내용. 목록이 없거나 비우는 중이거나 이전 상태면 없다.
+    /// `n`번 칸의 행에 보이는 지금 내용. 목록이 없거나 비우거나 저장하는 중이거나 이전 상태면 없다.
     pub(super) fn shows(self, n: u8) -> Option<&'a HubSlotState> {
         match self {
-            Self::List(list) if list.clearing.iter().all(|(own, _)| *own != n) => {
+            Self::List(list) if !list.is_changing(n) => {
                 let state = &list.slots.iter().find(|slot| slot.n == n)?.state;
                 (*state != HubSlotState::Older).then_some(state)
             }
@@ -112,7 +114,7 @@ impl<'a> HubSlots<'a> {
     /// `focus`가 가리키는, 저장 칸의 자리에서 지금 누를 수 있는 버튼.
     pub(super) fn button(self, focus: HubFocus) -> Option<HubFocus> {
         let own = match focus {
-            HubFocus::Clear(n) | HubFocus::Get(n) | HubFocus::Row(n) => Some(n),
+            HubFocus::Clear(n) | HubFocus::Save(n) | HubFocus::Get(n) | HubFocus::Row(n) => Some(n),
             HubFocus::Forget(own) => own,
             HubFocus::Again => {
                 let blocked = !matches!(self, Self::Loading | Self::List(_));
@@ -145,18 +147,29 @@ struct RowButton {
 }
 
 impl HubSlotList<'_> {
+    /// 이 칸을 비우거나 저장하고 있어 행에 보이는 것이 곧 바뀐다.
+    fn is_changing(&self, n: u8) -> bool {
+        let mut waits = self.clearing.iter().chain(self.saving);
+        waits.any(|(own, _)| *own == n)
+    }
+
     /// 이 칸에서 하는 일이 끝나지 않아 버튼을 누를 수 없다.
     fn is_busy(&self, n: u8) -> bool {
-        self.clearing
-            .iter()
-            .chain(self.getting.as_ref())
-            .any(|(own, _)| *own == n)
+        self.is_changing(n) || self.getting.is_some_and(|(own, _)| own == n)
     }
 
     /// 행에 놓일 버튼을 왼쪽부터.
     fn buttons(&self, slot: &HubSlot) -> Vec<RowButton> {
         let n = slot.n;
         let mut buttons = Vec::new();
+        if self.can_save(slot) {
+            buttons.push(RowButton {
+                key: "settings.hub.save_here",
+                action: HubAction::Save(n),
+                variant: ButtonVariant::Secondary,
+                focus: HubFocus::Save(n),
+            });
+        }
         if can_get(slot) {
             buttons.push(RowButton {
                 key: "settings.hub.get",
@@ -182,6 +195,12 @@ impl HubSlotList<'_> {
             });
         }
         buttons
+    }
+
+    /// 키가 없는 계정에는 저장할 수 없다.
+    fn can_save(&self, slot: &HubSlot) -> bool {
+        self.sharing != HubSharing::Locked
+            && !matches!(slot.state, HubSlotState::Locked | HubSlotState::Older)
     }
 }
 
@@ -239,8 +258,11 @@ impl Page<'_, '_> {
             let muted = theme.text_muted().to_egui();
             text(ui, theme, &no_sync, Face::Caption, muted);
             if let Some(conflict) = conflict {
-                // 비우는 중인 칸이 있으면 그 칸의 최신 내용은 보이지 않는다.
-                let listed = matches!(slots, HubSlots::List(list) if list.clearing.is_empty());
+                // 비우거나 저장하는 중인 칸이 있으면 그 칸의 최신 내용은 보이지 않는다.
+                let listed = matches!(
+                    slots,
+                    HubSlots::List(list) if list.clearing.is_empty() && list.saving.is_empty()
+                );
                 self.conflict(ui, conflict, listed);
             }
             self.results(ui, results, Some(slots));
@@ -345,7 +367,13 @@ impl Page<'_, '_> {
 
     fn slot(&mut self, ui: &mut egui::Ui, slot: &HubSlot, list: HubSlotList<'_>) {
         let (theme, copy) = (self.theme, self.copy);
-        let getting = list.getting.filter(|(n, _)| *n == slot.n);
+        let own = |(n, wait): &(u8, ShareWait)| *n == slot.n && wait.shown;
+        let busy = if list.saving.iter().any(own) {
+            Some("settings.hub.saving")
+        } else {
+            let getting = list.getting.as_ref().is_some_and(own);
+            getting.then_some("settings.hub.getting")
+        };
         block(ui, theme.spacing_xs, |ui| {
             let line = match slot.state {
                 HubSlotState::Older => None,
@@ -353,7 +381,8 @@ impl Page<'_, '_> {
             };
             let caption = Face::Caption.line(theme);
             let gap = theme.label_detail_gap.value();
-            let height = Face::Body.line(theme) + line.as_ref().map_or(0.0, |_| gap + caption);
+            let second = line.is_some() || busy.is_some();
+            let height = Face::Body.line(theme) + if second { gap + caption } else { 0.0 };
 
             let buttons = list.buttons(slot);
             let labels: Vec<String> = buttons.iter().map(|button| copy.get(button.key)).collect();
@@ -372,13 +401,9 @@ impl Page<'_, '_> {
             let left = |ui: &mut egui::Ui| {
                 ui.spacing_mut().item_spacing.y = gap;
                 seen = self.slot_name(ui, slot);
-                let Some(line) = &line else {
-                    return;
-                };
-                if getting.is_some_and(|(_, wait)| wait.shown) {
-                    let word = copy.get("settings.hub.getting");
-                    working_in(ui, theme, &word, caption);
-                } else {
+                if let Some(key) = busy {
+                    working_in(ui, theme, &copy.get(key), caption);
+                } else if let Some(line) = &line {
                     let muted = theme.text_muted().to_egui();
                     let drawn = one_line(ui, theme, line, Face::Caption, muted);
                     hover_tooltip_above_end(ui, theme, &drawn, line);
@@ -398,8 +423,9 @@ impl Page<'_, '_> {
             if let Some(action) = pressed {
                 self.press(action);
             }
-            // 이전 상태이거나 잠긴 칸은 앞서 바꾼 것이 되었는지 알려 주지 못한다.
-            if seen && !matches!(slot.state, HubSlotState::Older | HubSlotState::Locked) {
+            // 이전 상태이거나 잠긴 칸은 앞서 바꾼 것이 되었는지 알려 주지 못한다. 저장하는 칸의 내용은 곧 바뀐다.
+            let tells = !matches!(slot.state, HubSlotState::Older | HubSlotState::Locked);
+            if seen && tells && !list.is_changing(slot.n) {
                 self.drawn.rows.push(slot.n);
             }
             self.slot_desc(ui, slot);

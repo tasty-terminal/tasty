@@ -133,7 +133,7 @@ impl HubState {
 impl SettingsUiState {
     /// 칸의 문서를 받았다. 그사이 페이지를 떠났으면 버린다.
     pub(in crate::view::settings) fn accept_hub_document(&mut self, document: SlotDocument) {
-        if !self.shows_hub_page() {
+        if !self.shows_hub_page() || self.hub.save.is_some() {
             return;
         }
         let ticket = self.share.ticket();

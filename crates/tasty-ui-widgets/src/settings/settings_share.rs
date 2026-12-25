@@ -3,7 +3,7 @@
 //! 파일 선택과 읽기, 쓰기, 적용은 호출자가 맡는다. 여기서는 받은 상태를 그리고 누른 것을 돌려준다. 문구는
 //! 호출자가 넘긴 [`ShareCopy`]로 찾는다. 같은 화면을 갤러리가 여러 언어로 그리므로 전역 언어를 읽지 않는다.
 
-mod export;
+pub(in crate::settings) mod export;
 mod import;
 mod notices;
 pub(in crate::settings) mod parts;
@@ -101,7 +101,7 @@ impl ShareCopy<'_> {
         (self.text)(key, None, args)
     }
 
-    fn count(&self, key: &str, n: u64, rest: &[&str]) -> String {
+    pub(in crate::settings) fn count(&self, key: &str, n: u64, rest: &[&str]) -> String {
         let number = n.to_string();
         let args: Vec<&str> = std::iter::once(number.as_str())
             .chain(rest.iter().copied())

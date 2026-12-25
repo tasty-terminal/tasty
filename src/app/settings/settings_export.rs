@@ -182,7 +182,7 @@ impl ExportJob {
             return Err(self.exists());
         }
         let made = make_sections(&self.settings, &self.shortcuts, &self.sections)?;
-        let info = save_info(current_platform(), self.device_name.take())?;
+        let info = save_info(current_platform(), self.device_name.take(), None)?;
         let document = Document::create(&info, &made.sections)
             .map_err(|error| ExportFailure::new(NOT_EXPORTABLE, error))?;
         self.publish(document.as_str().as_bytes())?;
@@ -195,8 +195,25 @@ impl ExportJob {
     }
 }
 
-/// 고른 섹션을 만든다. 테마를 폴더에서 다시 읽으므로 작업 스레드에서 부른다. 하나도 만들지 못하면 실패다.
+/// 고른 섹션을 만든다. 하나도 만들지 못하면 실패다.
 fn make_sections(
+    settings: &Settings,
+    shortcuts: &ShortcutOverrides,
+    chosen: &[SectionKind],
+) -> Result<MadeSections, ExportFailure> {
+    let made = read_sections(settings, shortcuts, chosen)?;
+    if made.sections.is_empty() {
+        let skipped = Value::from(skipped_report(&made.skipped));
+        return Err(ExportFailure::new(
+            NOT_EXPORTABLE,
+            format!("no chosen section can be exported: {skipped}"),
+        ));
+    }
+    Ok(made)
+}
+
+/// 고른 섹션을 만든다. 테마를 폴더에서 다시 읽으므로 작업 스레드에서 부른다. 만들지 못한 섹션은 까닭과 함께 준다.
+pub(super) fn read_sections(
     settings: &Settings,
     shortcuts: &ShortcutOverrides,
     chosen: &[SectionKind],
@@ -209,15 +226,7 @@ fn make_sections(
         shortcuts,
         themes: &themes,
     };
-    let made = tasty_settings_share::make_sections(&source, chosen);
-    if made.sections.is_empty() {
-        let skipped = Value::from(skipped_report(&made.skipped));
-        return Err(ExportFailure::new(
-            NOT_EXPORTABLE,
-            format!("no chosen section can be exported: {skipped}"),
-        ));
-    }
-    Ok(made)
+    Ok(tasty_settings_share::make_sections(&source, chosen))
 }
 
 fn skipped_report(skipped: &[SkippedSection]) -> Vec<Value> {
@@ -225,7 +234,11 @@ fn skipped_report(skipped: &[SkippedSection]) -> Vec<Value> {
     skipped.iter().map(report).collect()
 }
 
-fn save_info(platform: Platform, device_name: Option<String>) -> Result<SaveInfo, ExportFailure> {
+pub(super) fn save_info(
+    platform: Platform,
+    device_name: Option<String>,
+    slot_name: Option<String>,
+) -> Result<SaveInfo, ExportFailure> {
     let seconds = tasty_utils::time::since_epoch(tasty_utils::time::now_system())
         .map_err(|error| ExportFailure::new("clock", error))?
         .as_secs();
@@ -236,6 +249,6 @@ fn save_info(platform: Platform, device_name: Option<String>) -> Result<SaveInfo
         app_version: env!("CARGO_PKG_VERSION").to_owned(),
         time,
         device_name,
-        slot_name: None,
+        slot_name,
     })
 }

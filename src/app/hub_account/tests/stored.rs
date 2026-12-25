@@ -23,6 +23,19 @@ pub(crate) fn document(name: &str, sections: &str) -> Vec<u8> {
     .into_bytes()
 }
 
+/// `platform`에서 저장한 섹션 하나. `body`는 그 섹션의 TOML이다.
+pub(crate) fn section(name: &str, platform: &str, body: &str) -> String {
+    format!(
+        "[tasty_export.sections.{name}]\nplatform = \"{platform}\"\napp_version = \"0.1.0\"\n\
+         saved_at = \"2026-12-24T00:00:00Z\"\nschema = 1\n\n{body}\n"
+    )
+}
+
+fn payload(value: &Value) -> Option<Vec<u8>> {
+    let text = value.as_str()?;
+    Some(STANDARD.decode(text).expect("base64"))
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct StoredSlot {
     pub(crate) generation: u64,
@@ -40,6 +53,8 @@ pub(crate) struct Stored {
     pub(crate) provider: Option<&'static str>,
     /// 다음에 로그인하는 계정. 없으면 [`ACCOUNT`]다.
     pub(crate) account: Option<&'static str>,
+    /// 처리한 저장의 `request_id`와 답. 답을 잃은 요청은 같은 id로 다시 온다.
+    done: Vec<(String, String)>,
 }
 
 impl Stored {
@@ -60,9 +75,31 @@ impl Stored {
         method: &str,
         path: &str,
         if_match: Option<u64>,
+        body: &str,
     ) -> (u16, String) {
         if path.is_empty() {
             return (200, self.overview().to_string());
+        }
+        if method == "PUT" {
+            let body: Value = serde_json::from_str(body).expect("json");
+            let id = body["request_id"].as_str().expect("an id").to_owned();
+            if let Some((_, answer)) = self.done.iter().find(|(done, _)| *done == id) {
+                return (200, answer.clone());
+            }
+            let saved = match path {
+                "/key-state" => self.first_save(&body),
+                _ => self.save(path, if_match, &body),
+            };
+            return match saved {
+                Ok(answer) => {
+                    self.done.push((id, answer.to_string()));
+                    (200, answer.to_string())
+                }
+                Err((status, code)) => {
+                    let refused = json!({ "status": status, "code": code });
+                    (status, refused.to_string())
+                }
+            };
         }
         let number = path.strip_prefix("/slots/").expect("a slot");
         let at = number.parse::<usize>().expect("a number") - 1;
@@ -79,6 +116,47 @@ impl Stored {
             }
             _ => panic!("{method} {path} was not expected"),
         }
+    }
+
+    fn save(
+        &mut self,
+        path: &str,
+        if_match: Option<u64>,
+        body: &Value,
+    ) -> Result<Value, (u16, &'static str)> {
+        let number = path.strip_prefix("/slots/").expect("a slot");
+        let at = number.parse::<usize>().expect("a number") - 1;
+        if self.key_state.is_none() || body["key_epoch"] != self.epoch() {
+            return Err((409, "key_epoch_mismatch"));
+        }
+        if if_match != Some(self.slots[at].generation) {
+            return Err((412, "slot_generation_mismatch"));
+        }
+        self.set(at, payload(&body["payload"]));
+        Ok(json!({ "generation": self.slots[at].generation }))
+    }
+
+    fn first_save(&mut self, body: &Value) -> Result<Value, (u16, &'static str)> {
+        if body["expected_account_revision"] != self.revision {
+            return Err((409, "account_revision_mismatch"));
+        }
+        if body["key_state"]["key_epoch"] != self.epoch() + 1 {
+            return Err((409, "key_epoch_mismatch"));
+        }
+        let slots = body["slots"].as_array().expect("slots");
+        for (new, slot) in slots.iter().zip(&mut self.slots) {
+            slot.generation += 1;
+            slot.payload = payload(&new["payload"]);
+        }
+        self.key_state = Some(body["key_state"].clone());
+        self.revision += 1;
+        let slots = self.slots.iter().zip(1..);
+        let slots = slots.map(|(slot, n)| json!({ "slot": n, "generation": slot.generation }));
+        Ok(json!({
+            "account_revision": self.revision,
+            "key_epoch": self.epoch(),
+            "slots": slots.collect::<Vec<_>>(),
+        }))
     }
 
     fn overview(&self) -> Value {

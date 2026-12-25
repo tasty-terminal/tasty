@@ -9,7 +9,7 @@ const CLEAR: &str = "DELETE /api/v1/me/settings/slots/1";
 
 impl Page {
     /// 키보드로 `key` 버튼까지 가서 누른다.
-    fn enter(&mut self, key: &str) {
+    pub(super) fn enter(&mut self, key: &str) {
         for _ in 0..40 {
             if self.is_on(key) {
                 self.window.key(egui::Key::Enter);
@@ -21,9 +21,32 @@ impl Page {
         panic!("the keyboard does not reach {key}");
     }
 
-    /// `key` 버튼에 포커스가 있다.
-    fn is_on(&mut self, key: &str) -> bool {
+    /// `key` 버튼에 포커스가 있다. 행마다 있는 버튼이면 마지막 것이다.
+    pub(super) fn is_on(&mut self, key: &str) -> bool {
         let at = self.window.at(key);
+        self.is_focused_at(at)
+    }
+
+    /// `key` 버튼 가운데 맨 위의 것에 포커스가 있다.
+    pub(super) fn is_on_first(&mut self, key: &str) -> bool {
+        let at = self.window.first_at(key);
+        self.is_focused_at(at)
+    }
+
+    /// 키보드로 `key` 버튼 가운데 맨 위의 것까지 가서 누른다.
+    pub(super) fn enter_first(&mut self, key: &str) {
+        for _ in 0..40 {
+            if self.is_on_first(key) {
+                self.window.key(egui::Key::Enter);
+                self.turn();
+                return;
+            }
+            self.window.key(egui::Key::Tab);
+        }
+        panic!("the keyboard does not reach {key}");
+    }
+
+    fn is_focused_at(&self, at: egui::Pos2) -> bool {
         let ctx = &self.window.h.ctx;
         ctx.memory(|m| m.focused())
             .and_then(|id| ctx.read_response(id))
@@ -324,12 +347,11 @@ fn the_focus_after_a_clear_waits_for_its_end() {
     let unread = |page: &mut Page| {
         let newer = document("newer", "");
         page.rig.hub.stored(|stored| stored.other_saves(0, &newer));
-        // 거절된 까닭은 읽히고, 이어서 읽는 칸의 내용은 읽히지 않는다.
-        page.rig.hub.refuse(GET, 500, "{}");
+        page.rig.hub.refuse(OVERVIEW, 500, "{}");
     };
     type Prepare<'a> = &'a dyn Fn(&mut Page);
     let cases: [(&str, Prepare<'_>, &str); 5] = [
-        ("cleared", &|_| (), "settings.hub.refresh"),
+        ("cleared", &|_| (), "settings.hub.save_here"),
         (
             "failed",
             &|page| page.rig.hub.refuse(CLEAR, 500, "{}"),
@@ -367,7 +389,7 @@ fn the_focus_after_a_clear_waits_for_its_end() {
             page.window.draw();
             assert_eq!(page.has_focus(), keyboard, "{name}");
             if name != "unread" {
-                assert_eq!(page.is_on(button), keyboard, "{name}");
+                assert_eq!(page.is_on_first(button), keyboard, "{name}");
             } else if keyboard {
                 // 이 버튼은 알림 아래에 있어 시험의 화면에서 잘린다. 눌러서 확인한다.
                 let slots = &page.window.st.hub.state.slots;
@@ -382,7 +404,10 @@ fn the_focus_after_a_clear_waits_for_its_end() {
 /// 기록을 지운 뒤에는 그 행의 첫 버튼, 저장 칸 자리의 알림에서 지웠으면 새로 고침이다.
 #[test]
 fn the_focus_after_forgetting_the_account_goes_to_what_is_there() {
-    for (from_row, button) in [(true, "settings.hub.get"), (false, "settings.hub.refresh")] {
+    for (from_row, button) in [
+        (true, "settings.hub.save_here"),
+        (false, "settings.hub.refresh"),
+    ] {
         let mut page = signed_in();
         if from_row {
             page.older_slot();
@@ -397,7 +422,7 @@ fn the_focus_after_forgetting_the_account_goes_to_what_is_there() {
         page.settled();
         page.window.draw();
         assert!(!page.shows("settings.hub.forget"));
-        assert!(page.is_on(button), "{button}");
+        assert!(page.is_on_first(button), "{button}");
     }
 }
 

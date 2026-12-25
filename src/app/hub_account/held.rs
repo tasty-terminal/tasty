@@ -1,31 +1,46 @@
-//! 로그인이 만료돼도 남기는 것. 아직 보지 않은 변경, 저장 칸을 바꾸다 만난 충돌 가운데 보지 않은 것, 저장 칸에서 한 일의
-//! 결과다.
+//! 로그인이 만료돼도 남기는 것. 아직 보지 않은 변경, 되었는지 모르는 변경, 저장 칸을 바꾸다 만난 충돌 가운데 보지 않은 것,
+//! 저장 칸에서 한 일의 결과다.
 //!
 //! 같은 계정으로 다시 로그인해 목록을 읽으면 이어지고, 로그아웃하거나 다른 계정으로 로그인하면 버린다.
 
 use std::collections::BTreeMap;
 
-use tasty_account_hub::Uuid;
-use tasty_hub_account::Login;
+use tasty_account_hub::{SlotId, Uuid};
+use tasty_hub_account::{Login, SlotChange, Snapshot, SnapshotMark};
 
-use super::HubAccount;
+use super::{HubAccount, save_end};
 
 #[derive(Default)]
 pub(super) struct Held {
     /// 마지막으로 로그인한 계정.
     account: Option<Uuid>,
     /// 이 컴퓨터가 바꿨거나 바꿨을 수 있는 칸과, 그때까지 보인 마지막 목록의 번호. 그 뒤의 목록에서 그 칸을 보면 지운다.
-    unseen: BTreeMap<u8, Unseen>,
+    unseen: BTreeMap<u8, u64>,
+    /// 답을 잃어 되었는지 모르고, 아직 될 수도 있는 변경. 칸을 보는 것만으로는 지우지 않는다.
+    unknown: Vec<Unknown>,
     /// 마지막으로 보인 목록의 번호.
     list: u64,
 }
 
-/// 아직 보지 않은 변경.
-#[derive(Clone, Copy)]
-struct Unseen {
-    list: u64,
-    /// 되었는지 모른다. 거짓이면 되었다.
-    unsure: bool,
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Change {
+    Save,
+    Clear,
+}
+
+struct Unknown {
+    change: Change,
+    slot: SlotId,
+    /// 보낼 때의 바탕. 칸이 여기서 달라졌으면 더는 될 수 없다.
+    sent: SnapshotMark,
+}
+
+/// 새로 읽은 목록으로 알게 된, 모르던 변경의 결말.
+pub(super) struct Learned {
+    /// 비우기가 뒤늦게 적용된 칸.
+    pub(super) cleared: Vec<SlotId>,
+    /// 되었는지 끝내 알 수 없거나 아직 모르는 변경이 있었다.
+    pub(super) unsure: bool,
 }
 
 impl Held {
@@ -33,20 +48,62 @@ impl Held {
         self.list = number;
     }
 
-    /// 칸을 바꿨거나, `unsure`면 바꾸려 했는데 되었는지 모른다.
-    pub(super) fn changed(&mut self, n: u8, unsure: bool) {
-        let list = self.list;
-        self.unseen.insert(n, Unseen { list, unsure });
+    /// 칸을 바꿨다. 같은 바탕에서 먼저 보낸 것은 더는 될 수 없다.
+    pub(super) fn changed(&mut self, slot: SlotId) {
+        self.unseen.insert(slot.get(), self.list);
+        self.unknown.retain(|unknown| unknown.slot != slot);
+    }
+
+    /// `sent`를 바탕으로 칸을 바꾸려 했는데 되었는지 모른다.
+    pub(super) fn not_known(&mut self, change: Change, slot: SlotId, sent: SnapshotMark) {
+        self.unseen.insert(slot.get(), self.list);
+        self.unknown.push(Unknown { change, slot, sent });
     }
 
     /// 이 칸을 바꾸려 한 일이 되었는지 아직 모른다.
-    pub(super) fn is_unsure(&self, n: u8) -> bool {
-        self.unseen.get(&n).is_some_and(|change| change.unsure)
+    pub(super) fn is_unknown(&self, slot: SlotId) -> bool {
+        self.unknown.iter().any(|unknown| unknown.slot == slot)
+    }
+
+    pub(super) fn unknown_in(&self, slot: SlotId) -> save_end::Unknown {
+        let save = |unknown: &Unknown| unknown.slot == slot && unknown.change == Change::Save;
+        if self.unknown.iter().any(save) {
+            save_end::Unknown::Save
+        } else if self.is_unknown(slot) {
+            save_end::Unknown::Other
+        } else {
+            save_end::Unknown::None
+        }
+    }
+
+    pub(super) fn has_unknown(&self) -> bool {
+        !self.unknown.is_empty()
+    }
+
+    /// 모르던 변경을 새로 읽은 목록과 견준다. 더는 될 수 없는 것은 지운다.
+    pub(super) fn learn(&mut self, now: &Snapshot) -> Learned {
+        let applied = |unknown: &Unknown| {
+            unknown.change == Change::Clear && unknown.sent.is_cleared_in(now, unknown.slot)
+        };
+        let mut cleared: Vec<SlotId> = Vec::new();
+        for unknown in self.unknown.iter().filter(|unknown| applied(unknown)) {
+            if !cleared.contains(&unknown.slot) {
+                cleared.push(unknown.slot);
+            }
+        }
+        self.unknown
+            .retain(|unknown| !cleared.contains(&unknown.slot));
+        let unsure = self.has_unknown();
+        self.unknown.retain(|unknown| {
+            let change = unknown.sent.change_to(now, unknown.slot);
+            matches!(change, Some(SlotChange::Same | SlotChange::Blocked))
+        });
+        Learned { cleared, unsure }
     }
 
     /// 사용자가 `list`번 목록에서 이 칸의 지금 내용을 보았다.
     pub(super) fn row_seen(&mut self, list: u64, n: u8) {
-        if self.unseen.get(&n).is_some_and(|last| list > last.list) {
+        if self.unseen.get(&n).is_some_and(|last| list > *last) {
             self.unseen.remove(&n);
         }
     }
@@ -68,7 +125,9 @@ impl HubAccount {
 
     pub(super) fn drop_held(&mut self) {
         self.held.unseen.clear();
+        self.held.unknown.clear();
         self.unsent.clear();
+        self.forget_later_saves();
         self.state.conflict = None;
         self.state.returning = false;
         self.leave_results();

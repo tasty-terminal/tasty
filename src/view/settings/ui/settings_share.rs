@@ -28,7 +28,7 @@ use tasty_ui_widgets::{
 
 use super::file_chooser::{FileChooserMode, FileChooserOutcome, SaveTarget};
 use super::{FileFormatRegistry, GeneralSubTab, SettingsTab, SettingsUiState, t};
-use crate::app::hub_account::Listed;
+use crate::app::hub_account::{Listed, SaveAsk};
 use crate::app::plugins::plugin_file_lifecycle::Failure;
 use crate::app::settings::settings_export::ExportFailure;
 use crate::app::settings::settings_share::{ImportFrom, ShareRequest, ShareResult};
@@ -67,13 +67,15 @@ pub(crate) enum ShareNext {
     Get(Listed, u8),
     /// 받은 저장 칸에서 고른 섹션을 가져온다.
     ImportSlot,
+    /// 고른 섹션을 저장 칸에 저장한다.
+    SaveSlot(SaveAsk),
 }
 
 impl ShareNext {
     /// 무엇을 하기 전에 묻는지.
     fn before(&self) -> ShareUnsavedFor {
         match self {
-            Self::Get(..) | Self::ImportSlot => ShareUnsavedFor::Slots,
+            Self::Get(..) | Self::ImportSlot | Self::SaveSlot(_) => ShareUnsavedFor::Slots,
             _ => ShareUnsavedFor::Files,
         }
     }
@@ -579,6 +581,9 @@ impl SettingsUiState {
         if !self.hub.has_preview() {
             self.share.withdraw_slot_import();
         }
+        let hub = &self.hub;
+        self.share
+            .withdraw_slot_save(|screen| hub.has_save_screen(screen));
         if self.share.asking.is_none() {
             // intent-exempt: 설정 창 내부 sub-popup close.
             self.popups.close(UNSAVED_POPUP_ID);
@@ -627,6 +632,7 @@ impl SettingsUiState {
             ShareNext::Import => self.share.start_import(),
             ShareNext::Get(listed, n) => self.hub.proceed_get(listed, n),
             ShareNext::ImportSlot => self.proceed_slot_import(),
+            ShareNext::SaveSlot(ask) => self.hub.proceed_save(ask),
         }
     }
 

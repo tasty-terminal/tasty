@@ -1024,7 +1024,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         ui_state.pending_binding = None;
     }
     if closed.contains(&settings_share::UNSAVED_POPUP_ID) {
-        ui_state.share.question_closed();
+        ui_state.share.question_closed(ctx);
     }
     if closed.contains(&settings_hub::QUESTION_POPUP_ID) {
         ui_state.hub.question_escaped(ctx);

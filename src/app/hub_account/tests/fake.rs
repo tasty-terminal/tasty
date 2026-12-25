@@ -28,7 +28,7 @@ struct HubState {
     /// 이 경로의 다음 요청을 처리한 뒤 답을 손잡이가 사라질 때까지 붙잡는다.
     hold: HashMap<&'static str, (Sender<()>, Receiver<()>)>,
     /// 이 경로의 다음 요청에 답하지 않고 끊는다. 참이면 처리한 뒤다.
-    cut: HashMap<&'static str, bool>,
+    cut: Vec<(&'static str, bool)>,
     stored: Stored,
     issued: usize,
 }
@@ -112,9 +112,9 @@ impl FakeHub {
         self.refuse(TOKEN, 400, r#"{"error":"invalid_grant"}"#);
     }
 
-    /// `after`면 요청은 처리하고 답만 잃는다.
+    /// 다음 요청 하나의 답을 잃는다. `after`면 요청은 처리한다. 여러 번 부르면 부른 차례대로 하나씩이다.
     pub(crate) fn cut(&self, path: &'static str, after: bool) {
-        self.state().cut.insert(path, after);
+        self.state().cut.push((path, after));
     }
 
     /// 저장 칸을 보거나 다른 기기로서 바꾼다.
@@ -151,8 +151,9 @@ impl FakeHub {
         };
         let (refused, held, cut) = {
             let mut state = self.state();
-            state.requests.push((path.clone(), body));
-            let cut = state.cut.remove(path.as_str());
+            state.requests.push((path.clone(), body.clone()));
+            let cut = state.cut.iter().position(|(own, _)| *own == path);
+            let cut = cut.map(|at| state.cut.remove(at).1);
             if cut == Some(false) {
                 return;
             }
@@ -160,7 +161,7 @@ impl FakeHub {
             if let Some(settings) = settings
                 && refused.is_none()
             {
-                refused = Some(state.stored.answer(&method, &settings, if_match));
+                refused = Some(state.stored.answer(&method, &settings, if_match, &body));
             }
             (refused, state.hold.remove(path.as_str()), cut)
         };

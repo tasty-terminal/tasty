@@ -510,7 +510,13 @@ fn a_refused_first_save_is_made_again_only_once() {
     rig.hub
         .next(OVERVIEW, Next::Refuse(503, None, String::new()));
     let end = rig.save(&snapshot, ONE, "ours").end;
-    assert_eq!(end, SaveEnd::AccountConflict { login_ended: false });
+    assert_eq!(
+        end,
+        SaveEnd::Refused {
+            reason: Reason::Server,
+            login_ended: false
+        }
+    );
     assert_eq!(rig.hub.count(KEYS), 1);
 
     // 다른 기기가 먼저 첫 저장을 했다.
@@ -656,9 +662,9 @@ fn a_clear_tells_what_is_known() {
     assert_eq!(end, ClearEnd::ConflictUnsure);
     assert_eq!(rig.hub.count(CLEAR[0]), 2);
 
-    // 답이 없고 그대로다. 다른 칸이 바뀌어 리비전이 올라도 같다.
+    // 답이 없고 아직 그대로다. 늦게 적용될 수 있어 모르는 것이다. 다른 칸이 바뀌어 리비전이 올라도 같다.
     let (rig, end) = clear_after(vec![Next::Cut, Next::Cut]);
-    assert_eq!(end, failed(false));
+    assert_eq!(end, failed(true));
     assert_eq!(rig.hub.count(OVERVIEW), 2);
     let elsewhere = Next::Before(Box::new(|stored| stored.other_saves(1, &document("x"))));
     let rig = Rig::plain();
@@ -666,7 +672,7 @@ fn a_clear_tells_what_is_known() {
     rig.hub.next(CLEAR[0], Next::Cut);
     rig.hub.next(CLEAR[0], Next::Cut);
     rig.hub.next(OVERVIEW, elsewhere);
-    assert_eq!(rig.clear(&snapshot, ONE).end, failed(false));
+    assert_eq!(rig.clear(&snapshot, ONE).end, failed(true));
 
     // 답이 없고 달라졌다.
     let rig = Rig::plain();
@@ -680,6 +686,130 @@ fn a_clear_tells_what_is_known() {
     let (rig, end) = clear_after(vec![Next::LoseAnswer, Next::Cut]);
     assert_eq!(end, CLEARED);
     assert_eq!(rig.generations()[0], Some(2));
+}
+
+/// 응답을 잃지 않고 거절된 뒤 다시 읽지 못했으면 되지 않은 것은 확실하다. 응답을 한 번이라도 잃었으면 모르는 것이다.
+#[test]
+fn a_refusal_that_cannot_be_read_again_is_certain() {
+    let refuse = |status, after| Next::Refuse(status, after, String::new());
+    for (lost, expires) in [(false, false), (false, true), (true, false)] {
+        // 거절된 뒤 라이브러리가 읽는 자리다. 저장은 그 칸을, 비우기는 목록을 읽는다.
+        for (line, read) in [(SAVE[0], READ[0]), (CLEAR[0], OVERVIEW)] {
+            let rig = Rig::plain();
+            let snapshot = rig.snapshot();
+            if lost {
+                rig.hub.next(line, Next::Cut);
+            }
+            rig.hub.next(line, refuse(412, None));
+            if expires {
+                expire_at(&rig, read);
+            } else {
+                for _ in 0..3 {
+                    rig.hub.next(read, refuse(503, None));
+                }
+            }
+            let login_ended = expires;
+            if line == SAVE[0] {
+                let end = rig.save(&snapshot, ONE, "ours");
+                let reason = Reason::Server;
+                let expected = match lost {
+                    false => SaveEnd::Refused {
+                        reason,
+                        login_ended,
+                    },
+                    true => SaveEnd::Unsure {
+                        reason,
+                        login_ended,
+                    },
+                };
+                assert_eq!((end.end, end.read_again), (expected, !expires));
+            } else {
+                let end = rig.clear(&snapshot, ONE);
+                let expected = match lost {
+                    false => ClearEnd::Refused {
+                        reason: Reason::Server,
+                        login_ended,
+                    },
+                    true => ClearEnd::Failed {
+                        reason: Reason::Server,
+                        unsure: true,
+                        login_ended,
+                    },
+                };
+                assert_eq!((end.end, end.read_again), (expected, !lost && !expires));
+            }
+        }
+    }
+}
+
+/// 거절된 뒤 읽지 못한 까닭이 함께 온다. 기다리라는 말을 들었을 때만 바쁘다고 한다.
+#[test]
+fn a_refusal_tells_why_the_state_could_not_be_read() {
+    let refuse = |status, after| Next::Refuse(status, after, String::new());
+    type Unread<'a> = &'a dyn Fn(&Rig, &'static str);
+    let refused: fn(u16) -> Next = |status| Next::Refuse(status, None, String::new());
+    type Case<'a> = (&'a str, fn(u16) -> Next, Unread<'a>, Reason, bool, bool);
+    let cases: [Case<'_>; 4] = [
+        (
+            "no connection",
+            Next::Last,
+            &|_, _| {},
+            Reason::Unreachable,
+            false,
+            true,
+        ),
+        (
+            "server error",
+            refused,
+            &|rig, read| {
+                for _ in 0..3 {
+                    rig.hub.next(read, refuse(500, None));
+                }
+            },
+            Reason::Server,
+            false,
+            true,
+        ),
+        (
+            "asked to wait",
+            refused,
+            &|rig, read| rig.hub.next(read, refuse(503, Some(60))),
+            Reason::Busy,
+            false,
+            false,
+        ),
+        (
+            "expired",
+            refused,
+            &|rig, read| expire_at(rig, read),
+            Reason::Server,
+            true,
+            false,
+        ),
+    ];
+    for (name, answer, unread, reason, login_ended, read_again) in cases {
+        for (line, read) in [(SAVE[0], READ[0]), (CLEAR[0], OVERVIEW)] {
+            let rig = Rig::plain();
+            let snapshot = rig.snapshot();
+            rig.hub.next(line, answer(412));
+            unread(&rig, read);
+            if line == SAVE[0] {
+                let end = rig.save(&snapshot, ONE, "ours");
+                let refused = SaveEnd::Refused {
+                    reason,
+                    login_ended,
+                };
+                assert_eq!((end.end, end.read_again), (refused, read_again), "{name}");
+            } else {
+                let end = rig.clear(&snapshot, ONE);
+                let refused = ClearEnd::Refused {
+                    reason,
+                    login_ended,
+                };
+                assert_eq!((end.end, end.read_again), (refused, read_again), "{name}");
+            }
+        }
+    }
 }
 
 /// 비웠는지 읽어 보는 것도 실패했다. 한 번 더 읽지 않고, 까닭은 처음 것이다.

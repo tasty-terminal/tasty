@@ -133,6 +133,7 @@ fn a_slot_that_arrives_after_leaving_is_dropped_but_a_failure_is_told() {
             assert_eq!((rig.events(), rig.result_ids()), (vec![], vec![]));
             continue;
         }
+        rig.until("the failure", |state| !state.results.is_empty());
         assert_eq!(rig.events(), [HubEvent::GetFailed]);
         let told = HubResult {
             id: 1,

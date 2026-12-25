@@ -132,6 +132,13 @@ fn unsure(reason: Reason, login_ended: bool) -> SaveEnd {
     }
 }
 
+fn certain(reason: Reason, login_ended: bool) -> SaveEnd {
+    SaveEnd::Refused {
+        reason,
+        login_ended,
+    }
+}
+
 #[test]
 fn a_save_is_sorted_by_the_first_row_that_fits() {
     use UnconfirmedKind::{AccountConflict, NoResponse, NotRead, SlotConflict};
@@ -197,17 +204,17 @@ fn a_save_is_sorted_by_the_first_row_that_fits() {
         (
             9,
             unconfirmed(AccountConflict, transient(BUSY)),
-            Err(SaveEnd::AccountConflict { login_ended: false }),
+            Err(certain(Reason::Busy, false)),
         ),
         (
             9,
             unconfirmed(AccountConflict, SessionError::LoginRequired),
-            Err(SaveEnd::AccountConflict { login_ended: true }),
+            Err(certain(Reason::Server, true)),
         ),
         (
-            10,
+            9,
             unconfirmed(SlotConflict, transient(BUSY)),
-            Err(unsure(Reason::Busy, false)),
+            Err(certain(Reason::Busy, false)),
         ),
         (
             10,
@@ -328,7 +335,7 @@ fn a_first_save_is_sorted_by_the_first_row_that_fits() {
             conflict(),
             (false, false, true),
             false,
-            end(SaveEnd::AccountConflict { login_ended: false }),
+            end(certain(Reason::Busy, false)),
         ),
         (9, lost(), (false, true, true), false, FirstStep::Confirm),
         (9, lost(), (true, true, true), false, FirstStep::Confirm),
@@ -469,15 +476,21 @@ fn a_clear_is_sorted_by_the_first_row_that_fits() {
         ),
         (
             4,
-            changed(overview(5, 7, true), true),
+            changed(overview(5, 7, true), false),
             true,
             failed(Reason::Server, false, false),
         ),
         (
             4,
+            changed(overview(5, 7, true), true),
+            true,
+            failed(Reason::Server, true, false),
+        ),
+        (
+            4,
             changed(other_moved.clone(), true),
             true,
-            failed(Reason::Server, false, false),
+            failed(Reason::Server, true, false),
         ),
         (
             5,
@@ -591,7 +604,7 @@ fn a_clear_is_sorted_by_the_first_row_that_fits() {
             4,
             NoResponse,
             other_moved,
-            failed(Reason::Busy, false, false),
+            failed(Reason::Busy, true, false),
         ),
         (
             4,

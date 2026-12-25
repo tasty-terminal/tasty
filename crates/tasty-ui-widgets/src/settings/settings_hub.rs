@@ -7,6 +7,7 @@ mod device;
 mod parts;
 mod popups;
 mod results;
+mod save;
 mod sign_in;
 mod slots;
 
@@ -28,11 +29,16 @@ use parts::{beside, block, head, status_line};
 
 pub use device::{HubDeviceCheck, HubDeviceView};
 pub use popups::{
-    HubForget, HubPopup, HubPopupPress, HubPopupStep, hub_page_left, hub_popup,
+    HubForget, HubLoss, HubPopup, HubPopupPress, HubPopupStep, hub_page_left, hub_popup,
     hub_popup_closed_by_key, hub_popup_height,
 };
 pub use results::{
-    HubConflict, HubMoved, HubReason, HubResult, HubResultKind, HubResultSlot, hub_clear_not_sent,
+    HubConflict, HubMoved, HubNotSaved, HubReason, HubResult, HubResultKind, HubResultSlot,
+    HubSaveMoved, hub_clear_not_sent,
+};
+pub use save::{
+    HubSaveForm, HubSaveMode, HubSaveNotice, HubSavePress, HubSaveStep, HubSaveView, HubSlotDiff,
+    hub_save,
 };
 pub use sign_in::{HubSignIn, HubSignInEnd};
 pub use slots::{HubSharing, HubSlot, HubSlotList, HubSlotSaved, HubSlotState, HubSlots};
@@ -61,6 +67,8 @@ pub enum HubAction {
     Forget(Option<u8>),
     /// 이 번호의 칸을 비운다.
     Clear(u8),
+    /// 이 번호의 칸에 저장하는 화면을 연다.
+    Save(u8),
     /// 이 번호의 칸을 받는다.
     Get(u8),
     /// 적은 기기 이름을 쓴다.
@@ -85,7 +93,7 @@ pub enum HubNoticeId {
 pub struct HubPageDrawn {
     pub action: Option<HubAction>,
     pub shown: Vec<HubNoticeId>,
-    /// 지금 내용의 첫 줄이 잘리지 않고 그려진 칸의 번호. 이전 상태인 칸, 비우는 칸, 잠긴 칸은 넣지 않는다.
+    /// 지금 내용의 첫 줄이 잘리지 않고 그려진 칸의 번호. 이전 상태인 칸, 비우거나 저장하는 칸, 잠긴 칸은 넣지 않는다.
     pub rows: Vec<u8>,
 }
 
@@ -184,6 +192,7 @@ pub enum HubFocus {
     /// 저장 칸 자리의 알림이나 그 번호의 행에 있는 기록 지우기.
     Forget(Option<u8>),
     Clear(u8),
+    Save(u8),
     Get(u8),
     /// 그 번호의 행에서 켜진 첫 버튼.
     Row(u8),
@@ -525,6 +534,7 @@ impl Page<'_, '_> {
             .slot
             .into_iter()
             .chain([notice.body])
+            .chain(notice.more)
             .map(str::to_owned)
             .collect();
         let salt = (notice.title, notice.id.map(|id| format!("{id:?}")));
@@ -565,6 +575,8 @@ struct HubNotice<'a> {
     /// 본문 위의 칸 줄.
     slot: Option<&'a str>,
     body: &'a str,
+    /// 본문 다음 줄.
+    more: Option<&'a str>,
     /// 시스템이 준 문구.
     detail: Option<&'a str>,
     buttons: &'a [(&'static str, HubAction)],
@@ -579,9 +591,14 @@ impl HubNotice<'static> {
         title: "",
         slot: None,
         body: "",
+        more: None,
         detail: None,
         buttons: &[],
         focus: None,
+    };
+    const INFO: Self = Self {
+        tone: ShareTone::Info,
+        ..Self::DANGER
     };
     const WARNING: Self = Self {
         tone: ShareTone::Warning,

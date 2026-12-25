@@ -626,13 +626,7 @@ fn an_operation_from_before_a_key_change_sends_nothing() {
         rig.stored(|stored| stored.other_sets_password("their passphrase"));
         rig.snapshot();
         let end = rig.run(operation);
-        let expected = matches!(
-            end.end,
-            ChangeEnd::Conflict {
-                cleared: false,
-                unsure: false
-            }
-        );
+        let expected = matches!(end.end, ChangeEnd::NotSent { cleared: false });
         assert!(expected && end.read_again, "{task:?} {end:?}");
         assert_eq!(writes(&rig), (0, 0));
     }
@@ -655,7 +649,7 @@ fn a_key_change_seen_while_refreshing_stops_the_next_operation() {
         assert_eq!(writes(&rig), (1, 0));
         let end = rig.run(second);
         assert!(
-            matches!(end.end, ChangeEnd::Conflict { unsure: false, .. }) && end.read_again,
+            matches!(end.end, ChangeEnd::NotSent { cleared: false }) && end.read_again,
             "{task:?} {end:?}"
         );
         assert_eq!(writes(&rig), (1, 0));
@@ -688,7 +682,7 @@ fn keys_seen_in_any_answer_stop_the_next_operation() {
             let sent = writes(&rig);
             let end = rig.run(second);
             assert!(
-                matches!(end.end, ChangeEnd::Conflict { unsure: false, .. }) && end.read_again,
+                matches!(end.end, ChangeEnd::NotSent { cleared: false }) && end.read_again,
                 "{task:?} {end:?}"
             );
             assert_eq!(writes(&rig), sent, "{task:?} {lost}");
