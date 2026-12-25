@@ -188,8 +188,9 @@ sizer 연결은 실제 팝업 크기로 확인한다. `defs.rs`에 함수를 등
 
 ### scrim 의 범위
 
-scrim 이 덮는 rect 는 그 팝업의 `PopupScope` rect 다 — `Surface` 범위면 그 칸 하나, `Pane`·`Tab`
-범위면 그 pane, `Window`·`Workspace` 범위면 창 전체다. 범위 rect 를 찾지 못하면 창 전체로
+scrim 이 덮는 rect 는 그 팝업의 `PopupScope` rect 다 — `Surface` 범위면 그 칸 하나, `Pane` 범위면
+탭 바를 포함한 그 pane, `Tab` 범위면 탭 바 아래 콘텐츠 영역, `Workspace` 범위면 활성 workspace 의 콘텐츠
+영역, `Window` 범위면 창 전체다. 범위 rect 를 찾지 못하면 창 전체로
 떨어진다(`PopupManager::scope_rect` 의 `None` → `screen_rect`)
 ([내부 팝업 시스템](../design/systems/popup.md)).
 규칙 본문은 [design/systems/popup.md](../design/systems/popup.md) §scrim 의 범위. 새 팝업을
@@ -199,8 +200,8 @@ scrim 이 덮는 rect 는 그 팝업의 `PopupScope` rect 다 — `Surface` 범�
   판정하지 않는다: `search_bar` 처럼 `Surface` 범위를 쓰면서도 anchored + scrim-less 인
   갈래가 있고([`tasty-ui-widgets` — 본체·갤러리 공유 UI primitive](../architecture/ui-widgets-crate.md)), 범위로
   판정하면 그 갈래가 조용히 뒤집힌다. `anchor` 를 범위 가운데가 아닌 값으로 선언한 팝업이
-  scrim 을 깔거나 modal 그림자를 쓰면 `no_anchored_popup_takes_a_scrim` 이 잡는다. 이 선언은 host 팝업의 것이다 —
-  plugin 팝업은 예외 없이 scrim 을 깐다(`src/plugin_bridge/popup_render.rs`).
+  scrim 을 깔거나 modal 그림자를 쓰면 `no_anchored_popup_takes_a_scrim` 이 잡는다.
+  plugin 팝업도 자기 선언의 `covers_scope`(기본 덮음)를 따른다(`src/plugin_bridge/popup_render.rs`의 `scrim_plan`).
 - **부모-자식이면 자식은 안 깐다** — 한 경로(host 또는 plugin) 안에서는 같은 범위에 팝업이
   여럿이어도 scrim 은 한 번이다. `PopupManager::pick_scrim_layers` 가 두 경로에서 같은 판정을
   하지만 입력은 경로별로 갈린다 — host 는 host 팝업만, plugin 은 plugin 팝업만 모아 따로

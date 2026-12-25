@@ -5581,7 +5581,7 @@ help = "plugin id (예: com.example.foo)"
 about = "활성 에이전트 세션에 임시 권한을 부여합니다. TTL이 끝나거나 명시적으로 회수할 때까지 유효합니다. session.issue에서 발급한 기본 권한은 바뀌지 않습니다."
 
 [cli.help._root.plugin.grant-agent-permission.arg.agent]
-help = "에이전트 id (예: `claude:child-1`)"
+help = "에이전트 id (예: `claude_s42`)"
 
 [cli.help._root.plugin.grant-agent-permission.arg.permission]
 help = "권한 토큰 (예: fs.write, surface.write)"

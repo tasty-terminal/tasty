@@ -112,7 +112,7 @@ pub enum PluginCommands {
     /// Permission lives until TTL expiry or explicit revoke; base permissions
     /// (issued at session.issue) are unaffected.
     GrantAgentPermission {
-        /// Agent id (e.g. `claude:child-1`).
+        /// Agent id (e.g. `claude_s42`).
         #[arg(long)]
         agent: String,
         /// Permission token (e.g. fs.write, surface.write).

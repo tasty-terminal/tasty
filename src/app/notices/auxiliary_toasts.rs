@@ -51,7 +51,7 @@ impl App {
 /// 제출할 때 저장 성공과 관계없이 채운다. 아직 제출한 설정이 없으면 기본 수명이다.
 fn apply_global_lifetime(toasts: &mut ToastManager, latest: Option<u64>) {
     if latest.is_none() {
-        tracing::warn!("no applied settings snapshot for an auxiliary window toast");
+        tracing::warn!("no submitted settings snapshot for an auxiliary window toast");
     }
     toasts.set_lifetime_ms_or_default(latest);
 }
@@ -71,7 +71,7 @@ mod tests {
     /// Given 파일과 동기화 전 토스트 관리자는 2000ms이고 마지막으로 제출한 snapshot은 5000ms,
     /// When 관리자를 동기화한다, Then 새 카드는 5000ms다.
     #[test]
-    fn the_latest_applied_snapshot_wins_over_a_stale_value() {
+    fn the_latest_submitted_snapshot_wins_over_a_stale_value() {
         let mut toasts = ToastManager::new();
         toasts.set_lifetime_ms(2000);
         apply_global_lifetime(&mut toasts, Some(5000));

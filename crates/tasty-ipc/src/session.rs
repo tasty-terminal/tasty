@@ -42,7 +42,7 @@ impl TempGrant {
 /// permission token 이 디스크에 남아도 정상 동작 유지).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AgentSession {
-    /// 호스트가 부여한 식별자 (예: `claude:child-1`, `cli:0xabcdef`).
+    /// 호스트가 부여한 식별자 (예: `claude_s42`, `cli:0xabcdef`).
     pub agent_id: String,
     /// 부모 caller 식별자 — 보통 plugin_id (claude plugin 이 자식을 spawn 한 경우).
     /// `None` 이면 Local/Internal 이 직접 발급.

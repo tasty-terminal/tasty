@@ -236,7 +236,8 @@ fn deliver_navigation(ctx: &egui::Context, navigation: &mut Navigation) {
 /// 본문이 그 몫의 키를 받지 않으면(`MainViewState::focus_body_takes_keys`) 편집 보류에 알리고, 그 뒤 Find
 /// 입력칸이 받을 붙여넣기를 넣는다(`HeldPastes::receive_find`). `adjust` 뒤 패스를 돌리고 몫을 닫은 다음
 /// (`MainViewState::close_input_pass`) 그리기 중 전환을 봉인한다(`MainViewState::seal_after_drawing_transition`).
-/// 패스가 도는 동안 테마를 고정하므로 다른 스레드가 테마를 바꿔도 한 패스의 색이 섞이지 않는다.
+/// egui 호출 한 번이 끝날 때까지 테마를 고정하므로 다른 스레드가 테마를 바꿔도 그 호출 안에서 다시 도는 패스까지
+/// 색이 섞이지 않는다.
 pub(crate) fn run_input_pass<S: InputPassState>(
     host: &mut impl InputPassHost<S>,
     state: &mut S,

@@ -5680,7 +5680,7 @@ help = "Plugin id (e.g. com.example.foo)"
 about = "Grant a temporary permission to an active agent session. Permission lives until TTL expiry or explicit revoke; base permissions (issued at session.issue) are unaffected"
 
 [cli.help._root.plugin.grant-agent-permission.arg.agent]
-help = "Agent id (e.g. `claude:child-1`)"
+help = "Agent id (e.g. `claude_s42`)"
 
 [cli.help._root.plugin.grant-agent-permission.arg.permission]
 help = "Permission token (e.g. fs.write, surface.write)"

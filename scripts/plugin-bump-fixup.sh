@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# HEAD 커밋이 바꾼 번들 플러그인의 patch 버전을 올려 HEAD 커밋에 합친다(git commit --amend).
+# HEAD 커밋 때문에 버전을 올려야 하는 이 레포의 플러그인(잠금 파일의 공식 플러그인 제외)의 patch 버전을 올려
+# HEAD 커밋에 합친다(git commit --amend).
 # 판정은 check-plugin-version-bump.sh --range HEAD^ HEAD 를 그대로 쓴다. 이미 올라가 있으면 아무것도 하지 않는다.
 # 병합 단계에서 git rebase --exec 'bash scripts/plugin-bump-fixup.sh' <base> 로 커밋마다 실행한다.
 # 절차: docs/dev-guide/git-hooks.md#작업-브랜치의-플러그인-버전-증가. 종료 코드: 완료·할 일 없음 0, 실패 1, 판정 불가 2.

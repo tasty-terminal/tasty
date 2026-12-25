@@ -5579,7 +5579,7 @@ help = "plugin id（例: com.example.foo）"
 about = "有効なエージェントセッションに一時的な権限を付与します。TTL が切れるか明示的に取り消すまで有効です。session.issue で付与した基本権限は変わりません。"
 
 [cli.help._root.plugin.grant-agent-permission.arg.agent]
-help = "エージェント id（例: `claude:child-1`）"
+help = "エージェント id（例: `claude_s42`）"
 
 [cli.help._root.plugin.grant-agent-permission.arg.permission]
 help = "権限トークン（例: fs.write, surface.write）"

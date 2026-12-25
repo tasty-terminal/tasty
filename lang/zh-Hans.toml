@@ -5747,7 +5747,7 @@ help = "插件 ID（例如 com.example.foo）"
 about = "向活跃的智能体会话授予临时权限。权限在 TTL 到期或显式撤销前有效；基础权限（在 session.issue 时授予）不受影响"
 
 [cli.help._root.plugin.grant-agent-permission.arg.agent]
-help = "智能体 ID（例如 `claude:child-1`）"
+help = "智能体 ID（例如 `claude_s42`）"
 
 [cli.help._root.plugin.grant-agent-permission.arg.permission]
 help = "权限令牌（例如 fs.write、surface.write）"

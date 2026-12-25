@@ -168,7 +168,7 @@ F1과 F2의 재시작 뒤 값이 F3과 같으므로 파일이 렌더러에 들�
 
 대상: 키와 무관한 읽기 경로.
 
-현재 코드에서 새 엔진은 호출자가 넘긴 설정으로 시작한다. `src/runtime/engine/engine_session/bootstrap.rs`의 `new_with_ids`는 설정을 인자로 받아 `for_journal`에 넘기며 파일을 읽지 않는다. 추가 창은 `src/app/startup/window_lifecycle.rs`의 `create_new_window`가 `settings_for_new_engine`으로 값을 고른다. 이번 실행에서 마지막으로 제출한 설정(`latest_settings`)이 있으면 그 값을 쓰고, 없을 때만 `config.toml`을 읽는다. 고른 값은 보정한 뒤 GPU와 `ensure_engine_and_plugins`에 함께 넘긴다. 첫 부팅은 `begin_boot`이 저장에 제출한 snapshot을 부팅 워커와 동기 대체 경로에 넘긴다. 그래서 저장에 실패해도 한 창 안의 GPU와 엔진 값이 같다.
+현재 코드에서 새 엔진은 호출자가 넘긴 설정으로 시작한다. `src/runtime/engine/engine_session/bootstrap.rs`의 `new_with_ids`는 설정을 인자로 받아 `for_journal`에 넘기며 파일을 읽지 않는다. 추가 창은 `src/app/startup/window_lifecycle.rs`의 `create_new_window`가 `settings_for_new_engine`으로 값을 고른다. 이번 실행에서 마지막으로 제출한 설정(`latest_settings`)이 있으면 그 값을 쓰고, 없을 때만 `config.toml`을 읽는다. 고른 값은 보정한 뒤 GPU와 `ensure_engine_and_plugins`에 함께 넘긴다. 첫 부팅은 `begin_boot`이 정한 최종 설정을 부팅 워커와 동기 대체 경로에 넘긴다. 첫 실행 마법사가 이미 저장했고 테마를 대체하지 않았으면 다시 제출하지 않는다. 그래서 저장에 실패해도 한 창 안의 GPU와 엔진 값이 같다.
 
 측정 E5(측정 커밋 `0459df0c8`): 외부에서 파일을 바꾼 뒤 `coalesce_ms`를 적용했다. 응답은 `Error (-32603): settings applied for this run but not saved`이고 데이터는 `{"applied":true,"saved":false}`다. 파일 값은 500으로 남았고, 그 커밋의 새 창 엔진은 메모리 값이 아니라 파일 값 500으로 동작했다(2초 간격 알림 두 건이 따로 표시). 저장이 성공한 경우의 대조에서는 병합됐다. 저장 대기 중 경합은 미측정이다.
 

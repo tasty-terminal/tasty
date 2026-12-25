@@ -1810,7 +1810,7 @@ fn draw_settings_footer(
 /// 설정 초안을 창의 settings 에 복사하고 저장 결과만 남긴다. 창이 닫힐 때 App 이 새 설정을 얻어
 /// 전역 Theme 을 포함해 적용한다. 설정 값이 아닌 편집(설치 요청, extension 우선순위, 파일·훅 핸들러
 /// 편집, scrollback 비우기)은 그때 `take_execution_edits` 로 따로 회수한다. 그리는 동안에는 테마를
-/// 고정하므로 여기서 테마를 설치하면 이 패스에 보이지 않는다.
+/// 고정하므로 여기서 테마를 설치하면 이번 egui 호출에는 보이지 않는다.
 fn commit_settings_save(
     settings: &mut Settings,
     ui_state: &mut SettingsUiState,
