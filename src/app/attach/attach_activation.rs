@@ -276,6 +276,15 @@ fn poll_leaf_activation(
     Ok(())
 }
 
+/// 준비하는 동안 workspace가 사라졌거나 구성이 바뀌었으면 그 거절 사유.
+fn workspace_refusal(current: Option<&[u32]>, members: &[u32]) -> Option<&'static str> {
+    let Some(current) = current else {
+        return Some("workspace_not_found");
+    };
+    (current.len() != members.len() || current.iter().any(|id| !members.contains(id)))
+        .then_some("target_changed")
+}
+
 pub(crate) fn poll(
     pending: &mut Vec<PendingAttach>,
     journal: &mut JournalApplication,
@@ -313,12 +322,7 @@ pub(crate) fn poll(
                 .find_workspace_index_for_id(workspace)
                 .and_then(|index| session.core_state.workspace_at(index))
                 .map(|workspace| workspace.all_surface_ids());
-            if current.as_ref().is_none_or(|current| {
-                current.len() != request.members.len()
-                    || current.iter().any(|id| !request.members.contains(id))
-            }) {
-                failure = Some("target_changed");
-            }
+            failure = workspace_refusal(current.as_deref(), &request.members).or(failure);
         }
         if let Some(reason) = failure {
             request.release(&mut session.borrow_mut());

@@ -188,3 +188,20 @@ fn a_workspace_force_detached_after_its_descriptor_still_gets_force_detached() {
         "{frames:?}"
     );
 }
+
+/// 준비 회차가 workspace의 부재를 먼저 보면 대상이 바뀐 것이 아니라 없는 것으로 거절한다.
+#[test]
+fn a_missing_workspace_is_told_apart_from_a_changed_one() {
+    use super::workspace_refusal;
+    assert_eq!(
+        workspace_refusal(None, &[1, 2]),
+        Some("workspace_not_found")
+    );
+    assert_eq!(workspace_refusal(Some(&[2, 1]), &[1, 2]), None);
+    for changed in [&[1][..], &[1, 3], &[1, 2, 3]] {
+        assert_eq!(
+            workspace_refusal(Some(changed), &[1, 2]),
+            Some("target_changed")
+        );
+    }
+}
