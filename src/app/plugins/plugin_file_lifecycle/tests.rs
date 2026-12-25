@@ -374,3 +374,38 @@ fn discarded_secondary_queue_releases_payload_reservations() {
     files.queue.clear();
     assert_eq!(files.budget.bytes(), 0);
 }
+
+/// 끄기는 접수한 뒤에 적용된다. 적용이 끝나면 다른 갱신을 기다리지 않고 도구 메뉴가 꺼진 플러그인의 것을 잊는다.
+#[cfg(feature = "gui")]
+#[test]
+fn a_disable_that_finishes_later_refreshes_the_tools_menu() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let mut app = app();
+    let popup = format!("{ID}/viewer");
+    for (state, _engine) in app.engines_mut().sessions() {
+        state
+            .tool_registry
+            .set_surface_popups([popup.clone()].into());
+    }
+    let shown = |app: &mut App| -> Vec<bool> {
+        app.engines_mut()
+            .sessions()
+            .map(|(state, _engine)| state.tool_registry.is_surface_popup(&popup))
+            .collect()
+    };
+    assert_eq!(shown(&mut app), [true]);
+    let _response = app.reply_plugin_config(serde_json::json!(1), disable());
+    assert_eq!(shown(&mut app), [true], "not applied yet");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    assert!(tasty_utils::test_wait::holds_by_every(
+        deadline,
+        Duration::from_millis(1),
+        |_| {
+            app.services.poll_file_writer();
+            app.finish_plugin_files();
+            app.plugin_files_pending() == 0
+        }
+    ));
+    assert!(app.plugin_manager.as_ref().unwrap().config.is_disabled(ID));
+    assert_eq!(shown(&mut app), [false]);
+}

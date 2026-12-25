@@ -76,6 +76,15 @@ impl App {
         }
     }
 
+    /// 도구 메뉴와 명령 팔레트를 지금 켜진 플러그인에 맞춘다. 화면이 없는 빌드에는 둘 다 없다.
+    fn refresh_plugin_menus(&mut self) {
+        #[cfg(feature = "gui")]
+        {
+            self.refresh_tool_registry();
+            self.refresh_palette_plugin_commands();
+        }
+    }
+
     pub(crate) fn reply_plugin_config(
         &mut self,
         id: Value,
@@ -88,7 +97,9 @@ impl App {
         };
         let reply = Reply::default();
         let done = reply.clone();
-        if let Err(error) = self.enqueue_plugin_config(change, move |_, result| {
+        if let Err(error) = self.enqueue_plugin_config(change, move |app, result| {
+            // 설정은 접수한 뒤에 쓰므로 요청 회차가 끝날 때의 갱신은 바뀌기 전 상태를 읽는다.
+            app.refresh_plugin_menus();
             done.finish(result.map_err(|mut error| {
                 if let Some(verb) = verb {
                     error.message = format!("{verb} failed: {}", error.message);

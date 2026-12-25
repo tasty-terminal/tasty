@@ -23,6 +23,7 @@
 
 - 원격 워크스페이스 조회를 시작하지 못했을 때 영어 내부 오류 대신 표시 언어의 안내를 보인다.
 - `window.open`으로 연 플러그인 창을 만들지 못하면 플러그인이 `window.closed`(사유 `crash`)를 받는다.
+- `tasty plugin disable`을 하면 [도구 메뉴](docs/features/tools-menu/index.md)와 명령 팔레트에서 그 플러그인의 항목이 바로 사라진다.
 
 ### Added
 
