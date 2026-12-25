@@ -35,7 +35,7 @@ pub struct ForkRow {
 /// 지금 고른 행. 포크 rev를 바꾸면 이 행을 통째로 바꾼다.
 pub const ACTIVE: ForkRow = ForkRow {
     version: "0.37.0",
-    source: "git+https://github.com/tasty-terminal/egui-fix.git?rev=e972ca93a4409e38c5c3f75544f2fc724ec2db49#e972ca93a4409e38c5c3f75544f2fc724ec2db49",
+    source: "git+https://github.com/tasty-terminal/egui-fix.git?rev=544c8e3a52f1e845b716cfaa4409dfb8f5c57c96#544c8e3a52f1e845b716cfaa4409dfb8f5c57c96",
     vendor_tree: "efff144026f9c6be4b0c541fb56ab02d970ac58d",
     root_manifest: "399748f7415474adc5f93cddd92dcd5c1b4d7f37",
 };

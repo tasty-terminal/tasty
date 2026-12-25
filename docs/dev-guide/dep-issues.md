@@ -65,10 +65,10 @@ tiny_http = { path = "vendor/tiny_http" }
 `Cargo.toml` 의 `[patch.crates-io]` 가 epaint 를 egui 와 같은 포크 커밋에 핀:
 
 ```toml
-epaint = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "e972ca93a4409e38c5c3f75544f2fc724ec2db49" }
+epaint = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "544c8e3a52f1e845b716cfaa4409dfb8f5c57c96" }
 ```
 
-- **왜 패치인가**: 상류 0.37.0 은 큰 글리프를 최대 65535×65535 픽셀로 먼저 그린 뒤 버리고, 버린 글자의 폭은 그대로 두어 같은 줄의 나머지를 창 밖으로 민다. 파일을 미리 판정해서는 막을 수 없다. 글자 크기와 배율에 달려 있고, 정상 글꼴도 해당된다(`NotoSansArabic-Bold`의 U+FDFD, 72pt, 배율 4). 패치는 포크의 `tasty/0.37.0-patches-20261221` 브랜치에 있다. 포크 커밋은 패치마다 하나이고 메시지와 주석에 `Tasty patch: not part of upstream` 표지가 있다.
+- **왜 패치인가**: 상류 0.37.0 은 큰 글리프를 최대 65535×65535 픽셀로 먼저 그린 뒤 버리고, 버린 글자의 폭은 그대로 두어 같은 줄의 나머지를 창 밖으로 민다. 파일을 미리 판정해서는 막을 수 없다. 글자 크기와 배율에 달려 있고, 정상 글꼴도 해당된다(`NotoSansArabic-Bold`의 U+FDFD, 72pt, 배율 4). 패치는 포크의 `tasty/0.37.0-patches-20261225` 브랜치에 있다. 포크 커밋은 패치마다 하나이고 메시지와 주석에 `Tasty patch: not part of upstream` 표지가 있다.
 - **포크가 담은 epaint 패치** (상류 0.37.0 `841a328ba2` 기준):
   - 큰 글리프 비우기. 그리기 전에 외곽선 크기를 재어 상류 상한 `MAX_GLYPH_SIZE`(1024px)를 넘는 글리프를 비우고, 폭을 1em 이하로 줄인다.
   - atlas 이미지 높이 상한. 상류는 행이 이미지 높이에 정확히 맞으면 이미지를 두 배로 늘리고 넘침 판정 한도도 함께 올라가, 이미지 높이가 GPU 텍스처 한도를 넘을 수 있다. `resize_to_min_height` 는 이미지 높이가 폭에 이르면 더 늘리지 않는다.
@@ -81,7 +81,7 @@ epaint = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "e972ca
 - **egui 를 올릴 때**: 포크 브랜치에서 이 패치들을 새 판 위로 옮긴다. `Cargo.lock` 의 epaint 판이 포크와 어긋나면 `[patch]` 가 쓰이지 않으므로 위 시험을 같이 돌린다. 포크 rev 를 바꾸면 `epaint_fork` 의 계약 행도 바꾼다.
 - **빌드 입력 대조**: 계약 행은 포크 루트 `Cargo.toml` 의 blob 도 고정한다. epaint 의 매니페스트가 버전 요구와 feature 를 여기서 물려받기 때문이다. 루트 매니페스트가 바뀐 rev 로 옮길 때는 물려받은 의존 선언·버전 요구·feature 가 달라졌는지 본 뒤 값을 바꾼다.
 - **패치를 걷는 조건**: 상류 epaint 가 큰 글리프를 그리기 전에 거르고 폭을 줄이며, 이미지 높이가 GPU 텍스처 한도를 넘지 않고, 라벨 family 를 옮길 곳과 글꼴별 글자 범위를 거르는 공개 설정이 있을 때다. 걷는 순서와 계약 조건은 아래 egui 절 "점검 / 전환 트리거".
-- **상류와의 차이를 재는 방법**: 포크에서 `git diff 841a328ba2 e972ca93a4 -- crates/epaint` 로 본다.
+- **상류와의 차이를 재는 방법**: 포크에서 `git diff 841a328ba2 544c8e3a52 -- crates/epaint` 로 본다.
 
 ### 남는 한계
 
@@ -116,10 +116,10 @@ vtparse = { path = "vendor/vtparse" }
 
 ## `egui` — 포크 핀 (modal 하한, 레이어 순서, 스크롤 위치, 0.31 의 입력과 모양, PRIMARY 선택)
 
-`Cargo.toml` 의 `[patch.crates-io]` 가 egui 를 포크 `tasty-terminal/egui-fix` 의 `tasty/0.37.0-patches-20261221` 브랜치에 공개된 커밋에 핀:
+`Cargo.toml` 의 `[patch.crates-io]` 가 egui 를 포크 `tasty-terminal/egui-fix` 의 `tasty/0.37.0-patches-20261225` 브랜치에 공개된 커밋에 핀:
 
 ```toml
-egui = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "e972ca93a4409e38c5c3f75544f2fc724ec2db49" }
+egui = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "544c8e3a52f1e845b716cfaa4409dfb8f5c57c96" }
 ```
 
 - **포크가 담은 패치**: 상류 egui 0.37.0(`841a328ba2`) 위에 egui·egui-winit·epaint 커밋과 그 시험을 얹었다. epaint 커밋은 [위 epaint 절](#epaint-포크-패치)이다.
@@ -129,7 +129,7 @@ egui = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "e972ca93
   - 새 `Area` 의 포인터 판정. 0.37 은 크기를 재는 첫 패스의 Area 를 포인터가 통과하게 해서, 덮개나 팝업이 뜬 직후의 클릭이 그 뒤의 위젯에 간다. 패치는 0.31 처럼 첫 패스부터 Area 가 포인터를 받게 한다. `Area::sizing_pass(true)` 로 크기를 다시 재는 패스는 상류를 따른다.
   - `TextEdit` 의 누름과 키 순서. 0.37 은 키를 먼저 처리하고 누름을 나중에 처리해서, 누름과 같은 패스에 들어온 글자가 누른 자리에 들어가지 않는다. 패치는 0.31 처럼 누름을 먼저 처리한다. 글자를 넣거나 지운 패스에 바로 글자와 힌트를 바꿔 그리고, 힌트 글이 스스로 정한 색도 지킨다.
   - 위젯 모양. 테두리를 준 `Button` 의 크기가 테두리만큼 늘지 않고, `Checkbox` 상자가 가리킬 때 넓어지며, 스크롤바가 Tab 포커스를 받고, 작은 `Spinner` 를 점 20개로 그린다. `Visuals::fade_towards_background`(기본 꺼짐)를 켜면 끈 위젯과 약한 글자가 투명해지지 않고 배경색 쪽으로 흐려진다. Tasty 는 `keep_visuals` 에서 켠다.
-  - 포커스 규칙. 0.37 은 `Area` 와 스크롤 영역의 배경에 Tab 포커스를 주지 않고, 수식 키를 누른 Tab·방향키·Esc 로 포커스를 옮기거나 놓지 않으며, `Response::lost_focus` 를 포커스를 잃은 다음 패스까지 두 번 알린다. 패치는 0.31 의 규칙을 지킨다. 한 번만 알리지 않으면 포커스를 잃을 때 값을 확정하는 칸(설정의 숫자 칸 등)이 두 번 확정한다.
+  - 포커스 규칙. 0.37 은 수식 키를 누른 Tab·방향키·Esc 로 포커스를 옮기거나 놓지 않으며, `Response::lost_focus` 를 포커스를 잃은 다음 패스까지 두 번 알린다. 패치는 0.31 의 규칙을 지킨다. 한 번만 알리지 않으면 포커스를 잃을 때 값을 확정하는 칸(설정의 숫자 칸 등)이 두 번 확정한다. `Area` 와 스크롤 영역의 배경에 Tab 이 서지 않는 것은 상류를 따른다.
   - 입력을 받지 않는 `Area` 안의 hover. 0.37 은 `interactable(false)` 인 Area 를 적중 검사에서 모두 빼서 그 안 위젯이 hover 를 알리지 않는다. 응답 대기 칩과 도구 모음 미리보기처럼 이런 Area 에서 툴팁을 띄우는 화면이 있어 0.31 처럼 hover 를 알린다. 툴팁 층만 포인터를 통과시킨다.
   - 그림 자리. 0.37 의 `Image::paint_at` 은 받은 사각형을 픽셀로 반올림한 뒤 텍스처 크기를 고른다. 0.31 처럼 받은 사각형을 그대로 쓴다.
   - 선택한 글자의 색과 컨테이너 툴팁. 0.37 은 선택한 글자를 `selection.stroke` 색으로 칠하고, 컨테이너가 자식 위에서도 툴팁을 띄운다. 패치는 선택한 글자의 색을 두고, 컨테이너 툴팁을 띄우지 않는다. 단어 경계는 상류를 따른다. 단어 끝을 유니코드 규칙과 `.` 으로 정해 한글 등 ASCII 가 아닌 글자도 단어 단위로 고른다(0.31 은 ASCII 글자·숫자·밑줄의 연속만 단어로 봤다).
@@ -137,7 +137,7 @@ egui = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "e972ca93
 - **같은 워크스페이스 crate**: 포크의 egui·epaint·egui-winit 은 서로와 emath·ecolor·epaint_default_fonts 를 포크 워크스페이스 경로로 가리킨다. 셋은 `[patch.crates-io]` 가 같은 포크 rev 로 돌리므로 egui-wgpu 가 쓰는 것과 한 벌이다(같은 출처로 다시 patch 하면 Cargo 가 거절한다). emath·ecolor·epaint_default_fonts 는 `Cargo.toml` 의 `[patch."https://github.com/tasty-terminal/egui-fix.git"]` 가 crates.io 판으로 돌려 한 벌만 남긴다.
 - **적용 범위**: `tasty-official-plugins` 는 이 API 를 쓰지 않지만 포크 epaint 와 함께 컴파일되도록 egui 도 같은 포크 rev 로 받는다. 패치는 epaint wire 형식을 바꾸지 않는다([egui 버전 호환](#egui-버전-호환)).
 - **왜 `rev` 핀인가**: winit 항목과 같다. 고정 commit 에 핀해 빌드 입력을 동결하고, 갱신이 필요하면 `rev` 를 의도적으로 바꾼다.
-- **리스크**: 핀한 커밋을 가리키는 `tasty/0.37.0-patches-20261221` 브랜치를 보존한다(앞선 릴리스가 쓴 `tasty/cjk-font-range-20261210` 등 이전 핀의 브랜치도 그대로 둔다). 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). egui 를 올릴 때는 이 패치들을 새 버전 위로 옮긴다.
+- **리스크**: 핀한 커밋을 가리키는 `tasty/0.37.0-patches-20261225` 브랜치를 보존한다(앞선 릴리스가 쓴 `tasty/cjk-font-range-20261210` 등 이전 핀의 브랜치도 그대로 둔다). 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). egui 를 올릴 때는 이 패치들을 새 버전 위로 옮긴다.
 
 ### 점검 / 전환 트리거
 

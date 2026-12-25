@@ -708,16 +708,16 @@ fn a_tab_right_after_a_user_open_stays_off_the_window_widgets() {
     let second_focus = s.focused();
     assert!(fg_button.get().is_some(), "the status button is drawn");
     // 기록(알려진 한계): 이미 순서에 있는 Foreground 창 위젯은 새 막이가 순서에 없는 첫 패스에 허용되고 둘째 패스에
-    // 막힌다. 이 장면의 첫 패스 Tab 은 그 버튼이 아닌 다른 위젯에 포커스를 주고, 그 포커스는 둘째 패스 뒤에 없다.
+    // 막힌다. 이 장면의 첫 패스 Tab 은 그 버튼에 포커스를 주고, 그 포커스는 둘째 패스 뒤에 없다.
     assert_eq!(
         *allowed.borrow(),
         vec![true, false],
         "status allowed per pass"
     );
-    assert!(
-        first_focus.is_some() && first_focus != fg_button.get(),
-        "focus after the first pass {first_focus:?} (status button {:?})",
-        fg_button.get()
+    assert_eq!(
+        first_focus,
+        fg_button.get(),
+        "focus after the first pass (status button)"
     );
     assert_eq!(second_focus, None, "focus after the second pass");
     assert_eq!(

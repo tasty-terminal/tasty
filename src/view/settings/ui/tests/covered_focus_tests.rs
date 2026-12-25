@@ -190,7 +190,18 @@ fn a_dropdown_inside_the_cover_keeps_focus_and_hover() {
     let layer = h.ctx.layer_id_at(item).expect("a layer under the item");
     assert_ne!(layer, floor, "the menu item is above the floor");
     assert_eq!(layer.order, egui::Order::Foreground);
-    let id = click_widget_at(&h.ctx, item).expect("the menu item");
+    // 메뉴 뒤의 파일 목록 행도 같은 자리에 있으므로 메뉴 레이어에서 포커스를 받는 위젯만 본다.
+    let id = h
+        .ctx
+        .viewport(|vp| {
+            vp.prev_pass
+                .widgets
+                .get_layer(layer)
+                .filter(|w| w.sense.is_focusable() && w.interact_rect.contains(item))
+                .min_by(|a, b| a.interact_rect.area().total_cmp(&b.interact_rect.area()))
+                .map(|w| w.id)
+        })
+        .expect("the menu item");
     h.ctx.memory_mut(|m| m.request_focus(id));
     drop(drain_settings(&mut h, &mut p, &mut st));
     assert!(

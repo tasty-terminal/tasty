@@ -499,25 +499,19 @@ fn collapsed_owner() -> (PopupManager, egui::Context, PopupInstanceId) {
     (mgr, ctx, iid)
 }
 
-/// 키 주인인 접힌 팝업의 보기 버튼에 egui 키 포커스를 준다(Tab). 접힘 Area 자체도 클릭을 받아 포커스 순서에
-/// 들므로 그 Area 를 건너뛸 때까지 Tab 을 보낸다.
+/// 키 주인인 접힌 팝업의 보기 버튼에 egui 키 포커스를 준다. 접힘 Area 의 배경에는 Tab 이 서지 않으므로 첫 Tab 이
+/// 버튼에 간다.
 fn collapsed_with_button_focus() -> (PopupManager, egui::Context, PopupInstanceId) {
     let (mut mgr, ctx, iid) = collapsed_owner();
     let area = super::super::draw::area_id_of(POP, iid).with("move");
-    let mut focused = None;
-    for _ in 0..4 {
-        frame(
-            &mut mgr,
-            &ctx,
-            200.0,
-            vec![key(egui::Key::Tab, egui::Modifiers::NONE)],
-        );
-        frame(&mut mgr, &ctx, 200.0, vec![]);
-        focused = ctx.memory(|m| m.focused());
-        if focused.is_some_and(|id| id != area) {
-            break;
-        }
-    }
+    frame(
+        &mut mgr,
+        &ctx,
+        200.0,
+        vec![key(egui::Key::Tab, egui::Modifiers::NONE)],
+    );
+    frame(&mut mgr, &ctx, 200.0, vec![]);
+    let focused = ctx.memory(|m| m.focused());
     assert!(
         focused.is_some_and(|id| id != area),
         "보기 버튼이 egui 포커스다: {focused:?}"

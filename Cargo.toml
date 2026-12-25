@@ -467,15 +467,15 @@ winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "72
 # 같은 커밋이 아래 epaint 패치도 담는다. egui와 epaint는 같은 rev여야 포크가 git 출처 하나로 남는다.
 # Tasty가 포크 전용 API를 호출하므로 패치만 걷으면 컴파일이 실패한다.
 # 포크가 담은 패치와 상류 반영 후 교체 조건: docs/dev-guide/dep-issues.md
-egui = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "e972ca93a4409e38c5c3f75544f2fc724ec2db49" }
+egui = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "544c8e3a52f1e845b716cfaa4409dfb8f5c57c96" }
 # 가운데 버튼이 PRIMARY 선택을 읽는 것과 선택을 PRIMARY에 쓰는 것을 끄는 State::set_primary_selection.
-egui-winit = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "e972ca93a4409e38c5c3f75544f2fc724ec2db49" }
+egui-winit = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "544c8e3a52f1e845b716cfaa4409dfb8f5c57c96" }
 # 413 응답 뒤 남은 본문을 읽지 않고 닫도록 패치한 사본이다.
 # 패치 범위와 상류 버전으로 돌아갈 조건: vendor/tiny_http/PATCHES.md
 tiny_http = { path = "vendor/tiny_http" }
 # 글리프가 글꼴 atlas보다 크면 패닉하는 대신 그 글자를 비우는 패치 등을 egui 포크의 같은 커밋에서 받는다.
 # 패치 범위와 상류 버전으로 돌아갈 조건: docs/dev-guide/dep-issues.md
-epaint = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "e972ca93a4409e38c5c3f75544f2fc724ec2db49" }
+epaint = { git = "https://github.com/tasty-terminal/egui-fix.git", rev = "544c8e3a52f1e845b716cfaa4409dfb8f5c57c96" }
 # 파서 상태를 읽는 함수를 더한 사본이다. attach 효과 소유자의 시퀀스 끝을 판정한다.
 # 패치 범위와 상류 버전으로 돌아갈 조건: vendor/vtparse/PATCHES.md
 vtparse = { path = "vendor/vtparse" }
