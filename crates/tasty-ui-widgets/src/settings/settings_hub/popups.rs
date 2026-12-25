@@ -8,7 +8,8 @@ use super::parts::{block, status_line};
 use super::slots::{HubSlot, HubSlotState, sentences};
 use crate::settings::hub_themes::hub_themes_rule as rule;
 use crate::settings::settings_share::parts::{
-    Face, Notice, note_press, one_line, platform_name, remember_keyboard, text, working_in,
+    Face, Notice, note_press, one_line, platform_name, remember_keyboard, scroll_by_key, text,
+    working_in,
 };
 use crate::{Button, ButtonVariant, ControlSize, ShareCopy, SharePage, ShareTone, ShareWait};
 
@@ -158,44 +159,6 @@ fn draw(
         scroll_by_key(ui, scrolled, button);
     }
     footer.pressed
-}
-
-/// 넘치는 내용을 포커스가 있는 버튼에서 키로 움직인다.
-fn scroll_by_key(
-    ui: &egui::Ui,
-    mut scrolled: egui::scroll_area::ScrollAreaOutput<()>,
-    button: egui::Id,
-) {
-    let page = scrolled.inner_rect.height();
-    let room = scrolled.content_size.y - page;
-    // 화면 배율의 어림으로 생긴 차이는 넘친 것이 아니다.
-    if room < 1.0 {
-        return;
-    }
-    // 화살표가 egui의 포커스 이동으로 새지 않게 한다.
-    let filter = egui::EventFilter {
-        vertical_arrows: true,
-        ..Default::default()
-    };
-    ui.memory_mut(|memory| memory.set_focus_lock_filter(button, filter));
-    let step: f32 = ui.input(|input| {
-        [
-            (egui::Key::ArrowUp, -0.1),
-            (egui::Key::ArrowDown, 0.1),
-            (egui::Key::PageUp, -0.9),
-            (egui::Key::PageDown, 0.9),
-        ]
-        .into_iter()
-        .map(|(key, step)| step * input.num_presses(key) as f32)
-        .sum()
-    });
-    if step != 0.0 {
-        let now = scrolled.state.clamped_offset();
-        let y = (now.y + step * page).clamp(0.0, room);
-        scrolled.state.set_offset(vec2(now.x, y));
-        scrolled.state.store(ui.ctx(), scrolled.id);
-        ui.ctx().request_repaint();
-    }
 }
 
 /// 팝업마다 다른 제목과 버튼.

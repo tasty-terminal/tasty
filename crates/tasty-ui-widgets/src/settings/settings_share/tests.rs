@@ -872,3 +872,69 @@ fn the_shortcuts_entry_returns_the_pressed_direction() {
         assert!(window.shows("kb_intro") && !window.shows("not_included"));
     }
 }
+
+/// 잰 높이만큼 있으면 스크롤하지 않는다. 그보다 낮으면 제목과 버튼은 그 자리에 있고, 사이는 맨 위에서 시작해 버튼에 포커스를 둔 채
+/// 키로 움직인다.
+#[test]
+fn a_low_question_scrolls_between_the_title_and_the_buttons() {
+    const LABELS: [&str; 4] = [
+        "unsaved_title",
+        "unsaved_save",
+        "unsaved_discard",
+        "settings.hub.unsaved_body",
+    ];
+    let left: Vec<String> = (0..60).map(|n| format!("edit {n}")).collect();
+    let phase = ShareUnsavedPhase::Failed {
+        left: &left,
+        words: Some("os error 5"),
+    };
+    let before = ShareUnsavedFor::Slots;
+    for lower in [0.0, 60.0] {
+        let first = std::cell::Cell::new(true);
+        let mut end = 0.0;
+        let mut draw = |ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>| {
+            let height = share_unsaved_height(ui, theme, copy, before, phase, 440.0) - lower;
+            let room = Rect::from_min_size(ui.max_rect().min, vec2(440.0, height));
+            end = room.bottom();
+            let mut popup = ui.new_child(UiBuilder::new().max_rect(room));
+            share_unsaved(&mut popup, theme, copy, before, phase, first.replace(false));
+            let used = popup.min_rect().height();
+            assert!((used - height).abs() < 1.0, "{lower}: {used} {height}");
+            // 뒤의 페이지에는 화살표로 갈 수 있는 것이 있다.
+            let under = room.translate(vec2(0.0, height));
+            ui.interact(under, ui.scope_id().with("under"), egui::Sense::click());
+            ui.memory(|memory| memory.focused())
+        };
+        let mut window = Window::new();
+        window.pass(Vec::new(), &mut draw);
+        let focused = window.pass(Vec::new(), &mut draw);
+        assert!(focused.is_some());
+        let tops = |window: &Window| LABELS.map(|label| window.rect(label).top());
+        let start = tops(&window);
+        let mut key = |key| {
+            let event = |pressed| egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            };
+            window.pass(vec![event(true)], &mut draw);
+            let now = window.pass(vec![event(false)], &mut draw);
+            let tops = tops(&window);
+            assert_eq!(tops[..3], start[..3], "{lower}: {key:?}");
+            (start[3] - tops[3], now == focused)
+        };
+        assert!(key(egui::Key::PageUp).0.abs() < 0.1, "it starts at the top");
+        if lower == 0.0 {
+            assert!(key(egui::Key::PageDown).0.abs() < 0.1);
+        } else {
+            let (line, kept) = key(egui::Key::ArrowDown);
+            assert!(line > 0.0 && line < lower && kept, "{line}");
+            let (all, kept) = key(egui::Key::PageDown);
+            assert!((all - lower).abs() < 1.0 && kept, "{all}");
+            assert!(key(egui::Key::PageUp).0.abs() < 1.0);
+        }
+        assert!(window.rect("unsaved_save").bottom() < end);
+    }
+}

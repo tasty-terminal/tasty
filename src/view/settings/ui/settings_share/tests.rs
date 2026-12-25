@@ -404,6 +404,52 @@ fn a_partial_save_names_what_is_left() {
     assert!(texts.iter().any(|text| text == "the system text"));
 }
 
+/// 질문은 창 위아래에 여백을 남긴다. 다 들어가지 않으면 사이만 스크롤하고, 창 크기나 내용이 바뀌면 다시 맞춘다.
+#[test]
+fn a_question_stays_inside_the_window() {
+    const SAVE: &str = "settings.share.unsaved_save";
+    let theme = tasty_themes::mocha_fallback();
+    let (gap, bar) = (theme.spacing_lg.value(), theme.titlebar_height.value());
+    let mut window = Window::open();
+    window.edit();
+    window.press("settings.share.import_button");
+    let rect = |window: &Window| {
+        let shown = window.st.popups.visible_rect(UNSAVED_POPUP_ID);
+        shown.expect("a question")
+    };
+    let asked = rect(&window);
+    window.press(SAVE);
+    let left = vec![EditPart::Extensions, EditPart::Hooks];
+    let words = Some("the system text ".repeat(20));
+    window.st.share.saved(Err(SaveFailure { left, words }));
+    window.draw();
+    window.draw();
+    let whole = rect(&window);
+    assert!(
+        whole.height() > asked.height() + 50.0,
+        "{asked:?} {whole:?}"
+    );
+    for height in [300.0, 220.0, 600.0] {
+        window.h.size.y = height;
+        window.draw();
+        window.draw();
+        let now = rect(&window);
+        let room = height - bar - 2.0 * gap;
+        assert!(
+            (now.height() - whole.height().min(room)).abs() < 1.0,
+            "{height}: {now:?} {whole:?}"
+        );
+        assert!(
+            now.top() >= bar + gap - 1.0 && now.bottom() <= height - gap + 1.0,
+            "{height}: {now:?}"
+        );
+        for key in ["settings.share.cancel", SAVE] {
+            let at = window.at(key);
+            assert!(now.contains(at), "{height}: {key} {at:?} {now:?}");
+        }
+    }
+}
+
 /// 미리보기를 연 뒤에 한 편집도 가져오기 전에 묻는다. 묻지 않으면 가져온 설정이 편집을 덮는다.
 #[test]
 fn edits_made_after_the_preview_are_settled_before_the_import() {

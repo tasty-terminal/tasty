@@ -55,8 +55,10 @@ pub(super) struct Asking {
     pub(super) phase: AskPhase,
     /// 저장 버튼에 처음 포커스를 주었다.
     pub(super) focused: bool,
-    /// 팝업의 크기를 지금 내용에 맞췄다.
-    pub(super) fitted: bool,
+    /// 스크롤하지 않고 모두 보이는 높이. 내용이 바뀌면 다시 잰다.
+    pub(super) natural: Option<f32>,
+    /// 팝업을 맞춘 창 높이와 크기. 창 크기가 바뀌면 다시 맞춘다.
+    pub(super) fitted: Option<(f32, egui::Vec2)>,
 }
 
 pub(super) enum AskPhase {
@@ -112,14 +114,15 @@ impl Asking {
             next,
             phase: AskPhase::Ask,
             focused: false,
-            fitted: false,
+            natural: None,
+            fitted: None,
         }
     }
 
     fn enter(&mut self, phase: AskPhase) {
         self.phase = phase;
         self.focused = false;
-        self.fitted = false;
+        self.natural = None;
     }
 
     fn is_saving(&self) -> bool {
@@ -148,7 +151,7 @@ impl SettingsUiState {
             .take_if(|answer| !(waits && matches!(answer, ShareAnswer::Save)))
     }
 
-    /// 물을 것이 있으면 팝업을 열고, 내용이 바뀌면 크기를 다시 맞춘다.
+    /// 물을 것이 있으면 팝업을 열고, 내용이나 창 크기가 바뀌면 크기를 다시 맞춘다.
     pub(in crate::view::settings::ui) fn open_share_question(
         &mut self,
         ui: &mut egui::Ui,
@@ -157,14 +160,26 @@ impl SettingsUiState {
         let Some(asking) = &mut self.share.asking else {
             return;
         };
-        if !std::mem::replace(&mut asking.fitted, true) {
-            let width = th.info_modal_width().value();
-            let before = asking.next.before();
-            let phase = asking.shown(ui, th);
-            let height = share_unsaved_height(ui, th, copy(), before, phase, width);
-            if let Some(popup) = self.popups.get_mut(UNSAVED_POPUP_ID) {
-                popup.set_needed_size(egui::vec2(width, height.ceil()));
+        let width = th.info_modal_width().value();
+        let natural = match asking.natural {
+            Some(height) => height,
+            None => {
+                let before = asking.next.before();
+                let phase = asking.shown(ui, th);
+                let height = share_unsaved_height(ui, th, copy(), before, phase, width).ceil();
+                *asking.natural.insert(height)
             }
+        };
+        // Hub 질문과 같은 계산이다. 제목 표시줄 아래에서 위아래 여백을 남기고, 넘치는 내용은 팝업 안에서 스크롤한다.
+        let window = ui.ctx().viewport_rect().height() - th.titlebar_height.value();
+        let height = natural.min((window - 2.0 * th.spacing_lg.value()).max(0.0));
+        let size = egui::vec2(width, height);
+        if let Some(popup) = self.popups.get_mut(UNSAVED_POPUP_ID)
+            && asking.fitted != Some((window, size))
+        {
+            asking.fitted = Some((window, size));
+            popup.set_needed_size(size);
+            popup.request_center = true;
         }
         if self.popups.is_open(UNSAVED_POPUP_ID) {
             return;
