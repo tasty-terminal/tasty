@@ -448,11 +448,11 @@ impl SettingsSaves {
     }
 
     /// `revision`의 저장에 실패했고 그 설정을 적용하지도 않았다. 더 새 저장이 없으면 종료 전의 재저장이 지금 적용
-    /// 중인 `current`를 쓰게 한다.
+    /// 중인 `current`를 쓰게 한다. `None`이면 제출한 설정이 없던 때로 돌아가 재저장하지 않는다.
     #[cfg(feature = "gui")]
-    pub(crate) fn withdraw(&mut self, revision: u64, current: Settings) {
+    pub(crate) fn withdraw(&mut self, revision: u64, current: Option<Settings>) {
         if self.visible == revision {
-            self.latest = Some(Box::new(current));
+            self.latest = current.map(Box::new);
         }
     }
 

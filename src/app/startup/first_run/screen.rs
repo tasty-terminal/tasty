@@ -19,6 +19,7 @@ use crate::{
     settings::Settings,
     view::hub_themes::{Finished, HubThemes, apply_wizard_theme},
 };
+use std::ops::ControlFlow;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use tasty_host_plugin::install_approval::{ApprovalReply, AuthResult, Request, os};
 use tasty_i18n::{t, t_fmt};
@@ -61,6 +62,8 @@ pub(crate) struct Screen {
     /// 직전에 그린 패스에 포인터 버튼이 눌려 있었다. 취소나 뒤로를 누르고 있을 수 있다.
     pointer_held: bool,
     wait: Option<(CommitTicket, SettingsWait)>,
+    /// 기다리는 저장의 표시 revision과 그 앞에 제출돼 있던 설정. 저장에 실패하면 이 설정으로 되돌린다.
+    submitted: Option<(u64, Option<Settings>)>,
     error: Option<String>,
     bundle: Option<Bundle>,
     loading: Option<(PluginJob, Receiver<JobEvent>)>,
@@ -71,6 +74,7 @@ struct Owner<'a> {
     services: &'a mut AppServices,
     base: Settings,
     wait: Option<SettingsWait>,
+    submitted: Option<(u64, Option<Settings>)>,
 }
 impl SettingsOwnerPort for Owner<'_> {
     fn latest(&self) -> Settings {
@@ -80,10 +84,12 @@ impl SettingsOwnerPort for Owner<'_> {
             .unwrap_or_else(|| self.base.clone())
     }
     fn submit_wizard(&mut self, settings: Settings) -> Result<u64, String> {
+        let before = self.services.latest_settings().cloned();
         let (done, wait) = settings_change::pair(self.services.reply_wake());
         self.services
             .submit_settings_save(settings, None, Some(done));
         self.wait = Some(wait);
+        self.submitted = Some((self.services.settings_saves_mut().visible(), before));
         Ok(1)
     }
 }
@@ -120,6 +126,7 @@ impl Screen {
             finish_waits: false,
             pointer_held: false,
             wait: None,
+            submitted: None,
             error: None,
             bundle: None,
             loading: None,
@@ -279,9 +286,45 @@ impl Screen {
         })
     }
 
-    fn advance(
+    /// 기다리는 저장의 결과를 받는다. 아직 오지 않았거나 저장이 끝나 창을 닫을 때 멈춘다.
+    fn poll_save(
         &mut self,
         services: Option<&mut AppServices>,
+    ) -> ControlFlow<Option<Box<Settings>>> {
+        let Some((ticket, wait)) = &mut self.wait else {
+            return ControlFlow::Continue(());
+        };
+        let result = match wait.poll() {
+            SettingsPoll::Pending => return ControlFlow::Break(None),
+            SettingsPoll::Ready(SettingsOutcome::Applied { saved: Ok(()), .. }) => {
+                WizardSaveResult::Replaced
+            }
+            SettingsPoll::Ready(SettingsOutcome::Applied { saved: Err(e), .. }) => {
+                WizardSaveResult::Failed(e.to_string())
+            }
+            SettingsPoll::Ready(SettingsOutcome::Rejected(e)) => WizardSaveResult::Failed(e),
+            SettingsPoll::Ready(SettingsOutcome::Superseded) => WizardSaveResult::Superseded,
+            SettingsPoll::Dropped => WizardSaveResult::Failed("settings worker stopped".into()),
+        };
+        let result = self.wizard.on_commit_result(*ticket, result);
+        self.wait = None;
+        let submitted = self.submitted.take();
+        match result {
+            CommitOutcome::Committed(settings) => return ControlFlow::Break(Some(settings)),
+            CommitOutcome::Failed(e) => {
+                if let (Some((revision, before)), Some(services)) = (submitted, services) {
+                    services.settings_saves_mut().withdraw(revision, before);
+                }
+                self.error = Some(t_fmt("setup.save_failed", &e));
+            }
+            CommitOutcome::Stale => {}
+        }
+        ControlFlow::Continue(())
+    }
+
+    fn advance(
+        &mut self,
+        mut services: Option<&mut AppServices>,
         wake: std::sync::Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Box<Settings>> {
         if let Some((job, rx)) = &mut self.loading {
@@ -309,26 +352,8 @@ impl Screen {
                 Err(error) => self.error = Some(error),
             }
         }
-        if let Some((ticket, wait)) = &mut self.wait {
-            let result = match wait.poll() {
-                SettingsPoll::Pending => return None,
-                SettingsPoll::Ready(SettingsOutcome::Applied { saved: Ok(()), .. }) => {
-                    WizardSaveResult::Replaced
-                }
-                SettingsPoll::Ready(SettingsOutcome::Applied { saved: Err(e), .. }) => {
-                    WizardSaveResult::Failed(e.to_string())
-                }
-                SettingsPoll::Ready(SettingsOutcome::Rejected(e)) => WizardSaveResult::Failed(e),
-                SettingsPoll::Ready(SettingsOutcome::Superseded) => WizardSaveResult::Superseded,
-                SettingsPoll::Dropped => WizardSaveResult::Failed("settings worker stopped".into()),
-            };
-            let result = self.wizard.on_commit_result(*ticket, result);
-            self.wait = None;
-            match result {
-                CommitOutcome::Committed(settings) => return Some(settings),
-                CommitOutcome::Failed(e) => self.error = Some(t_fmt("setup.save_failed", &e)),
-                CommitOutcome::Stale => {}
-            }
+        if let ControlFlow::Break(done) = self.poll_save(services.as_deref_mut()) {
+            return done;
         }
         let action = self.take_action();
         if action == SetupAction::None {
@@ -395,13 +420,17 @@ impl Screen {
                         services,
                         base: self.wizard.preview(),
                         wait: None,
+                        submitted: None,
                     };
-                    // 최신 설정에는 실패한 앞 저장의 테마가 남아 있을 수 있다. 마법사가 보인 테마를 넣는다.
+                    // 편집은 테마의 id만 덮는다. 마법사가 보인 테마와 색을 넣는다.
                     let mut shown = self.wizard.preview().appearance;
                     put_theme_colors(&self.opened_theme, self.opened_theme_updated, &mut shown);
                     let put_theme = |latest: &mut AppearanceSettings| copy_theme(&shown, latest);
                     match self.wizard.commit(&mut owner, put_theme) {
-                        Ok(ticket) => self.wait = owner.wait.map(|wait| (ticket, wait)),
+                        Ok(ticket) => {
+                            self.wait = owner.wait.map(|wait| (ticket, wait));
+                            self.submitted = owner.submitted;
+                        }
                         Err(CommitError::Invalid(reason) | CommitError::Rejected(reason)) => {
                             self.error = Some(t_fmt("setup.save_failed", &reason))
                         }

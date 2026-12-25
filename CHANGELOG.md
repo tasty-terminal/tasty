@@ -19,6 +19,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `tasty list tree --all`에 열려 있는 [플러그인 창](docs/features/layout-persistence/index.md#전체-레이아웃-조회)도 나온다.
+
 ### Changed
 
 - 단축키나 메뉴로 연 새 탐색기 탭과 탐색기로 바꾼 surface도 [마지막에 고른 보기 방식](docs/surfaces/explorer/index.md)으로 열린다.
@@ -30,10 +34,7 @@
 - `tasty plugin disable`을 하면 [도구 메뉴](docs/features/tools-menu/index.md)와 명령 팔레트에서 그 플러그인의 항목이 바로 사라진다.
 - 부팅 오류 화면에서 트레이의 종료를 골라도 실패 종료 코드(1)로 끝난다. macOS의 "이미 사용 중인 홈" 화면에서도 앱 메뉴와 Cmd+Q로 끝낼 수 있다.
 - 설정 `[memory]`의 `entry_max_mb`와 `regular_quota_mb_total`이 0처럼 너무 작으면 [하한으로 올리고 경고한다](docs/design/systems/memory.md). 전에는 작업의 결과를 저장하지 못했다.
-
-### Added
-
-- `tasty list tree --all`에 열려 있는 [플러그인 창](docs/features/layout-persistence/index.md#전체-레이아웃-조회)도 나온다.
+- [첫 실행 설정](docs/features/settings/index.md#첫-실행-설정)의 저장이 실패하면 그 값이 다음 저장에 섞이지 않는다.
 
 ## [0.18.0] - 2026-12-25
 

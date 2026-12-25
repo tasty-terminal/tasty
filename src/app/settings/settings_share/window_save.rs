@@ -312,7 +312,7 @@ impl App {
         let current = self.current_settings().unwrap_or(save.base);
         self.services
             .settings_saves_mut()
-            .withdraw(revision, current);
+            .withdraw(revision, Some(current));
         self.settle_window_save(save.window, NOTHING_SAVED, Some(error));
         Step::Done
     }

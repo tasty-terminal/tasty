@@ -1546,8 +1546,8 @@ require=[{item="online",equals=true}]
         }
     }
 
-    /// 첫 실행은 마법사가 보인 테마와 색을 저장한다. 앞 저장이 실패해 최신 설정에 그 시도의 테마가 남아도 같다. 테마 밖의
-    /// 값은 최신 설정의 것을 지킨다.
+    /// 첫 실행은 마법사가 보인 테마와 색을 저장한다. 앞 저장이 실패하면 그 시도의 설정은 제출한 설정으로 남지 않는다. 테마
+    /// 밖의 값은 최신 설정의 것을 지킨다.
     #[test]
     fn the_first_run_saves_the_theme_it_shows_after_a_failed_save() {
         if crate::test_support::rerun_alone(
@@ -1588,8 +1588,10 @@ require=[{item="online",equals=true}]
                 crate::intent::headless::settle_settings_saves(&mut services);
                 assert!(screen.drive(&mut services).is_none(), "{case}");
                 assert!(screen.error.is_some() && !screen.busy(), "{case}");
-                latest = services.latest_settings().expect("submitted").clone();
-                assert_eq!(latest.appearance.theme, LATTE, "{case}");
+                assert!(
+                    services.latest_settings().is_none(),
+                    "{case}: a failed save must not stay as the submitted settings"
+                );
             }
             latest.appearance.tab_width = 321.0;
             services.submit_settings_save(latest, None, None);
