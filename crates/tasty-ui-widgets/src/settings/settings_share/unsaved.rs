@@ -4,7 +4,7 @@ use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use tasty_type_appearance::theme::Theme;
 
 use super::parts::{Face, Notice, ShareWait, text, working};
-use super::{ShareCopy, ShareTone};
+use super::{ShareCopy, SharePage, ShareTone};
 use crate::{Button, ButtonVariant, ControlSize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -12,6 +12,15 @@ pub enum ShareUnsaved {
     Cancel,
     Discard,
     Save,
+}
+
+/// 무엇을 하기 전에 묻는지.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShareUnsavedFor {
+    /// 파일에서 가져오거나 파일로 내보낸다.
+    Files,
+    /// Tasty Hub의 저장 칸을 쓴다.
+    Slots,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +42,7 @@ pub fn share_unsaved_height(
     ui: &mut egui::Ui,
     theme: &Theme,
     copy: ShareCopy<'_>,
+    before: ShareUnsavedFor,
     phase: ShareUnsavedPhase<'_>,
     width: f32,
 ) -> f32 {
@@ -44,7 +54,7 @@ pub fn share_unsaved_height(
             .layout(Layout::top_down(Align::Min))
             .invisible(),
     );
-    share_unsaved(&mut probe, theme, copy, phase, false);
+    share_unsaved(&mut probe, theme, copy, before, phase, false);
     probe.min_rect().height()
 }
 
@@ -53,9 +63,22 @@ pub fn share_unsaved(
     ui: &mut egui::Ui,
     theme: &Theme,
     copy: ShareCopy<'_>,
+    before: ShareUnsavedFor,
     phase: ShareUnsavedPhase<'_>,
     focus: bool,
 ) -> Option<ShareUnsaved> {
+    let [body, failed, partial] = match before {
+        ShareUnsavedFor::Files => [
+            "settings.share.unsaved_body",
+            "settings.share.unsaved_failed_desc",
+            "settings.share.unsaved_partial_desc",
+        ],
+        ShareUnsavedFor::Slots => [
+            "settings.hub.unsaved_body",
+            "settings.hub.unsaved_failed_desc",
+            "settings.hub.unsaved_partial_desc",
+        ],
+    };
     let waiting = match phase {
         ShareUnsavedPhase::Saving(wait) => Some(wait),
         _ => None,
@@ -71,27 +94,29 @@ pub fn share_unsaved(
             ui.add_space(theme.spacing_sm.value());
             if let ShareUnsavedPhase::Failed { left, words } = phase {
                 let (title, body) = if left.is_empty() {
-                    let body = copy.get("settings.share.unsaved_failed_desc");
+                    let body = copy.get(failed);
                     ("settings.share.unsaved_failed", body)
                 } else {
                     let names = copy.list(left);
-                    let body = copy.fill("settings.share.unsaved_partial_desc", &[&names]);
+                    let body = copy.fill(partial, &[&names]);
                     ("settings.share.unsaved_partial", body)
                 };
                 Notice {
+                    page: SharePage::Files,
                     tone: ShareTone::Danger,
                     title: &copy.get(title),
                     path: None,
                     body: &[body],
                     detail: words,
                     buttons: &[],
+                    focus: None,
                     refused: None,
                     reveal: false,
                 }
                 .show(ui, theme);
                 ui.add_space(theme.spacing_md.value());
             }
-            let body = copy.get("settings.share.unsaved_body");
+            let body = copy.get(body);
             let secondary = theme.text_secondary().to_egui();
             text(ui, theme, &body, Face::Body, secondary);
             ui.add_space(theme.spacing_md.value());

@@ -8,6 +8,7 @@ src/catalog.rs	Overlays	settings.appearance.colors.group.overlays
 src/catalog.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.share.group_plugins,settings.tab.plugin,setup.step_plugins,tutorial.step_sidebar_plugins_title
 src/catalog.rs	Remote connections	remote_tool.heading
 src/catalog.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
+src/catalog.rs	Tasty Hub	settings.hub.l2
 src/catalog.rs	Type	explorer.column.type,remote_tool.field_type
 src/catalog.rs	rename	explorer.menu.op_rename
 src/catalog/chrome_loading.rs	Choose a shell	boot.shell_setup.title
@@ -35,7 +36,7 @@ src/catalog/components/chrome/modifier_hint.rs	Shift	settings.general.shift_disp
 src/catalog/components/chrome/modifier_hint.rs	Switch tabs (number keys show over tabs)	modifier_hint.role.tab_switch
 src/catalog/components/chrome/modifier_hint.rs	held	modifier_hint.held
 src/catalog/components/chrome/move_source.rs	inactive	remote_attach.inactive,remote_tool.attach_inactive
-src/catalog/components/chrome/notification_panel.rs	Empty	surface.kind.empty
+src/catalog/components/chrome/notification_panel.rs	Empty	settings.hub.empty,surface.kind.empty
 src/catalog/components/chrome/notification_panel.rs	Error	workflow.detail.error
 src/catalog/components/chrome/notification_panel.rs	Info	notification_panel.info
 src/catalog/components/chrome/notification_panel.rs	Open	button.open,display_window.list_open,display_window.list_state_open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button,settings.share.kb_import_button
@@ -208,8 +209,8 @@ src/catalog/components/popups/plugins_window/installed.rs	Surface kinds	plugins.
 src/catalog/components/popups/plugins_window/reserved.rs	{}	remote.size_sync.names
 src/catalog/components/popups/port_scanner.rs	Address	port_scanner.column_address
 src/catalog/components/popups/port_scanner.rs	Apply	explorer.props.perm.apply,gallery_plugin_setup.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
-src/catalog/components/popups/port_scanner.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.share.close,titlebar.close,workflow_list.close
-src/catalog/components/popups/port_scanner.rs	Copy address	port_scanner.copy_address
+src/catalog/components/popups/port_scanner.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
+src/catalog/components/popups/port_scanner.rs	Copy address	port_scanner.copy_address,settings.hub.copy_address
 src/catalog/components/popups/port_scanner.rs	Deselect all	port_scanner.state_filter_deselect_all,remote_tool.filter_deselect_all
 src/catalog/components/popups/port_scanner.rs	Favorites	explorer.sidebar.favorites,port_scanner.favorites_heading
 src/catalog/components/popups/port_scanner.rs	Filter by state	port_scanner.state_filter_title
@@ -544,6 +545,8 @@ src/catalog/components/settings_pages/settings_hook_override.rs	reverts on save	
 src/catalog/components/settings_pages/settings_hook_seq.rs	Apply	explorer.props.perm.apply,gallery_plugin_setup.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
 src/catalog/components/settings_pages/settings_hook_seq.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,hub.install.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,settings.share.cancel,setup.cancel,transfer.progress.cancel
 src/catalog/components/settings_pages/settings_hook_seq.rs	you	file_handler.picker.origin_user
+src/catalog/components/settings_pages/settings_hub.rs	GitHub	about.repository
+src/catalog/components/settings_pages/settings_hub.rs	{}	remote.size_sync.names
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	Close active:	settings.keybindings.close_active_label
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	Closes in order: tab → pane → workspace.	settings.keybindings.close_active_desc
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	New workspace:	settings.keybindings.new_workspace_label
@@ -571,12 +574,12 @@ src/catalog/components/settings_pages/settings_share.rs	disabled	settings.file_h
 src/catalog/components/settings_pages/settings_task_pipeline.rs	{}	remote.size_sync.names
 src/catalog/components/settings_pages/tests/settings_toolbars_tests.rs	{} · {}	workflow_list.row_meta
 src/catalog/components/viewers/clipboard_viewer.rs	Clipboard	settings.keybindings.subtab.clipboard
-src/catalog/components/viewers/clipboard_viewer.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.share.close,titlebar.close,workflow_list.close
+src/catalog/components/viewers/clipboard_viewer.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
 src/catalog/components/viewers/clipboard_viewer.rs	Files	explorer.sidebar.tree
 src/catalog/components/viewers/clipboard_viewer.rs	Image	convert_popup.image
 src/catalog/components/viewers/clipboard_viewer.rs	Text	explorer.kind.text,settings.appearance.colors.group.text
 src/catalog/components/viewers/clipboard_viewer.rs	lines	settings.number.unit_lines
-src/catalog/components/viewers/git_viewer.rs	Refresh	explorer.nav.refresh,port_scanner.refresh
+src/catalog/components/viewers/git_viewer.rs	Refresh	explorer.nav.refresh,port_scanner.refresh,settings.hub.refresh
 src/catalog/components/viewers/image_viewer.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,hub.install.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,settings.share.cancel,setup.cancel,transfer.progress.cancel
 src/catalog/components/viewers/image_viewer.rs	New Image	pane_context_menu.new_image
 src/catalog/components/viewers/image_viewer.rs	OK	button.ok
@@ -693,13 +696,13 @@ src/catalog/components/viewers/workflow/run.rs	open	workflow.run_state.open
 src/catalog/components/viewers/workflow/surface.rs	{} / {}	explorer.op.bytes
 src/catalog/components/viewers/workflow/window.rs	All statuses	workflow_list.status_all
 src/catalog/components/viewers/workflow/window.rs	Any status	workflow_list.status_any
-src/catalog/components/viewers/workflow/window.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.share.close,titlebar.close,workflow_list.close
+src/catalog/components/viewers/workflow/window.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
 src/catalog/components/viewers/workflow/window.rs	Filter workflows…	workflow_list.search_placeholder
 src/catalog/components/viewers/workflow/window.rs	Workflows	workflow_list.title,workflow_list.tools_menu_item
 src/catalog/components/viewers/workflow/window.rs	{} of {} workflows	workflow_list.count
 src/catalog/components_settled.rs	Split pane right	settings.file_handler.handlers.placement_pane_right
-src/catalog/foundations_disabled_ink.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.share.close,titlebar.close,workflow_list.close
-src/catalog/foundations_disabled_ink.rs	Copy address	port_scanner.copy_address
+src/catalog/foundations_disabled_ink.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
+src/catalog/foundations_disabled_ink.rs	Copy address	port_scanner.copy_address,settings.hub.copy_address
 src/catalog/foundations_disabled_ink.rs	disabled	settings.file_handler.common.disabled
 src/catalog/foundations_rolegaps.rs	Favorites	explorer.sidebar.favorites,port_scanner.favorites_heading
 src/catalog/foundations_rolegaps.rs	Listening ports	port_scanner.heading
@@ -783,5 +786,6 @@ src/catalog/widgets/tutorial.rs	Basic	tutorial.track_basic
 src/catalog/widgets/tutorial/network.rs	connecting	remote.row.state.connecting
 src/catalog/widgets/tutorial/network.rs	open	workflow.run_state.open
 src/catalog/widgets/tutorial/network.rs	profile	remote_tool.attach_tag_profile
-src/host_shell.rs	Off	settings.bars.edge_off
+src/host_shell.rs	Off	settings.bars.edge_off,settings.hub.pw_off
+src/host_shell.rs	On	settings.hub.pw_on
 src/host_shell.rs	Theme	settings.appearance.subtab.theme,setup.theme_label

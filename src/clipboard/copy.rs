@@ -22,6 +22,8 @@ pub(crate) enum CopyToast {
     /// Text a terminal program wrote with OSC 52 (`toast.copied_osc52`). It makes a write the user
     /// did not ask for visible, so it is information rather than a success.
     CopiedOsc52,
+    /// The address of a Tasty Hub sign-in (`settings.hub.address_copied`).
+    HubSignInAddress,
 }
 
 impl CopyToast {
@@ -31,12 +33,15 @@ impl CopyToast {
             Self::Cut => "toast.cut",
             Self::CopiedPath => "toast.copied_path",
             Self::CopiedOsc52 => "toast.copied_osc52",
+            Self::HubSignInAddress => "settings.hub.address_copied",
         }
     }
 
     fn kind(self) -> ToastKind {
         match self {
-            Self::Copied | Self::Cut | Self::CopiedPath => ToastKind::Success,
+            Self::Copied | Self::Cut | Self::CopiedPath | Self::HubSignInAddress => {
+                ToastKind::Success
+            }
             Self::CopiedOsc52 => ToastKind::Info,
         }
     }

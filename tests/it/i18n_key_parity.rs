@@ -25,6 +25,11 @@ const SAME_AS_ENGLISH_ALLOWLIST: &[(&str, &[&str], &str)] = &[
         "GitHub는 서비스 이름이다.",
     ),
     (
+        "settings.hub.l2",
+        &["ko", "ja", "zh-Hans"],
+        "Tasty Hub는 서비스 이름이다.",
+    ),
+    (
         "notification_panel.source_host",
         &["ko", "ja", "zh-Hans"],
         "Tasty는 제품 이름이다.",

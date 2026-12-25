@@ -246,7 +246,7 @@ impl Rig<'_> {
 
     pub(crate) fn import_shortcuts(&mut self, path: &Path) {
         let options = crate::app::settings::settings_import::ImportOptions {
-            path: path.to_owned(),
+            source: ImportSource::File(path.to_owned()),
             sections: Some(vec![SectionKind::Keybindings]),
             dry_run: false,
             preview: Default::default(),
@@ -281,7 +281,7 @@ impl Rig<'_> {
     pub(crate) fn hold_import(&mut self, ticket: u64, preview: Value) {
         let request = ShareRequest::Import {
             ticket,
-            path: self.home.join_local("document.toml"),
+            from: ImportFrom::File(self.home.join_local("document.toml")),
             sections: vec![SectionKind::Overlay],
             preview,
         };
@@ -706,7 +706,7 @@ fn sharing_waits_for_settings_that_wait_for_the_structure() {
             id,
             ShareRequest::Import {
                 ticket,
-                path,
+                from: ImportFrom::File(path),
                 sections,
                 preview: Value::Null,
             },
@@ -1095,7 +1095,7 @@ fn a_result_after_the_window_closed_waits_for_the_next_window() {
             } else {
                 ShareRequest::Import {
                     ticket: 7,
-                    path,
+                    from: ImportFrom::File(path),
                     sections,
                     preview: Value::Null,
                 }

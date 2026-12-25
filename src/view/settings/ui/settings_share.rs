@@ -7,77 +7,48 @@
 //! 버릴지 묻는다([`SettingsUiState::settle_share`]).
 
 mod kept;
-mod outcome;
-mod result;
+pub(crate) mod outcome;
+mod pane;
+mod question;
+pub(in crate::view::settings::ui) mod result;
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
 use serde_json::Value;
-use tasty_settings_share::current_platform;
 use tasty_settings_share::doc::SectionKind;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     ShareDirection, ShareExportAction, ShareExportCause, ShareExportPhase, ShareExportView,
     ShareFileError, ShareFileErrorView, ShareHomeAction, ShareHomeView, ShareImportAction,
-    ShareImportCause, ShareImportKind, ShareImportPhase, ShareImportRow, ShareImportView,
-    ShareNotice, ShareUnsaved, ShareUnsavedPhase, ShareWait, share_export, share_file_error,
-    share_home, share_import, share_sections, share_shortcuts_entry, share_unsaved,
-    share_unsaved_height,
+    ShareNotice, SharePage, ShareUnsavedFor, ShareWait, share_export, share_file_error, share_home,
+    share_sections, share_shortcuts_entry,
 };
 
 use super::file_chooser::{FileChooserMode, FileChooserOutcome, SaveTarget};
 use super::{FileFormatRegistry, GeneralSubTab, SettingsTab, SettingsUiState, t};
-use crate::adapters::ui::popup::{
-    PopupChrome, PopupContentMargin, PopupCx, PopupDecl, PopupDef, PopupDragHandle, PopupId,
-    PopupOutsideClick, PopupShell, popup_size,
-};
+use crate::app::hub_account::Listed;
 use crate::app::plugins::plugin_file_lifecycle::Failure;
 use crate::app::settings::settings_export::ExportFailure;
-use crate::app::settings::settings_share::{ShareRequest, ShareResult};
+use crate::app::settings::settings_share::{ImportFrom, ShareRequest, ShareResult};
 use crate::settings::Settings;
-use outcome::{copy, shown};
-use result::Preview;
+use outcome::shown;
+use question::{Asking, ShareAnswer};
 
 pub(crate) use kept::ShareNotices;
 pub(crate) use outcome::{
-    ExportEnd, ImportEnd, Toast, details, export_end, export_notice, import_end, import_notice,
+    ExportEnd, ImportEnd, Toast, copy, details, export_end, export_notice, import_end,
+    import_notice, slot_import_result,
 };
+pub(in crate::view::settings::ui) use pane::ImportPane;
+pub(crate) use question::{EditPart, SaveFailure, UNSAVED_POPUP_ID, unsaved_popup_def};
+pub(in crate::view::settings) use result::local_time;
 
 /// 내보낼 자리를 고르는 파일 선택의 결과 키.
 const EXPORT_CONSUMER: &str = "settings_share_export";
 /// 가져올 파일을 고르는 파일 선택의 결과 키.
 const IMPORT_CONSUMER: &str = "settings_share_import";
-
-/// 저장하지 않은 편집을 묻는 팝업 id.
-pub(crate) const UNSAVED_POPUP_ID: PopupId = "settings_share_unsaved";
-
-/// 저장하지 않은 편집을 묻는 팝업. 크기는 열 때 문구에 맞춰 다시 정한다.
-pub(crate) fn unsaved_popup_def() -> PopupDef {
-    PopupDef {
-        id: UNSAVED_POPUP_ID,
-        keymap: None,
-        decl: PopupDecl {
-            outside_click: PopupOutsideClick::Ignore,
-            shell: PopupShell::Panel,
-            chrome: PopupChrome::Headless,
-            drag_handle: PopupDragHandle::None,
-            content_margin: PopupContentMargin::None,
-            ..crate::adapters::ui::popup::defs::host_decl(popup_size(egui::vec2(440.0, 160.0)))
-        },
-        title_key: "settings.share.unsaved_title",
-        title_fn: None,
-        sizer: None,
-        drag_region: None,
-        draw_fn: crate::adapters::ui::popup::drawn_by_view,
-        fullscreen_stage: None,
-        on_open: None,
-        on_close: None,
-        #[cfg(debug_assertions)]
-        debug_payload: None,
-    }
-}
 
 /// 저장하지 않은 편집을 정리한 뒤 할 일.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,14 +63,20 @@ pub(crate) enum ShareNext {
     Write(SaveTarget),
     /// 미리보기에서 고른 섹션을 가져온다.
     Import,
+    /// 이 목록의 저장 칸을 받는다.
+    Get(Listed, u8),
+    /// 받은 저장 칸에서 고른 섹션을 가져온다.
+    ImportSlot,
 }
 
-/// 질문의 답. 취소는 아무 일도 하지 않으므로 남기지 않는다.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum ShareAnswer {
-    Discard(ShareNext),
-    /// 질문은 저장이 끝날 때까지 남는다.
-    Save,
+impl ShareNext {
+    /// 무엇을 하기 전에 묻는지.
+    fn before(&self) -> ShareUnsavedFor {
+        match self {
+            Self::Get(..) | Self::ImportSlot => ShareUnsavedFor::Slots,
+            _ => ShareUnsavedFor::Files,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -112,11 +89,11 @@ enum Screen {
 
 /// 기다리기 시작한 때. 처음 그린 프레임부터 세고, 잠깐 끝나는 일에는 기다린다는 표시를 하지 않는다.
 #[derive(Debug, Default)]
-struct Waiting(Option<f64>);
+pub(in crate::view::settings) struct Waiting(Option<f64>);
 
 impl Waiting {
     /// 이제 표시할지. 아직이면 표시할 때 다시 그리게 한다.
-    fn shown_late(&mut self, ui: &egui::Ui, th: &Theme) -> ShareWait {
+    pub(in crate::view::settings) fn shown_late(&mut self, ui: &egui::Ui, th: &Theme) -> ShareWait {
         let now = ui.input(|input| input.time);
         let since = *self.0.get_or_insert(now);
         let left = th.pending_indicator_delay().to_secs_f64() - (now - since);
@@ -144,22 +121,12 @@ enum ExportPhase {
     Unsure(SaveTarget),
 }
 
-#[derive(Debug, Default)]
-enum ImportPhase {
-    #[default]
-    Choose,
-    Importing {
-        ticket: u64,
-        since: Waiting,
-    },
-    Failed(ShareImportCause),
-    /// 달라진 섹션의 id.
-    Updated(Vec<String>),
-}
-
 #[derive(Debug)]
 enum Opened {
-    Preview(Preview),
+    Preview {
+        path: PathBuf,
+        pane: ImportPane,
+    },
     Error {
         path: PathBuf,
         error: ShareFileError,
@@ -171,87 +138,6 @@ struct Reading {
     ticket: u64,
     path: PathBuf,
     since: Waiting,
-}
-
-/// 저장하지 않은 편집을 묻는 질문.
-struct Asking {
-    next: ShareNext,
-    phase: AskPhase,
-    /// 저장 버튼에 처음 포커스를 주었다.
-    focused: bool,
-    /// 팝업의 크기를 지금 내용에 맞췄다.
-    fitted: bool,
-}
-
-enum AskPhase {
-    Ask,
-    /// 부탁한 저장이 끝나기를 기다린다.
-    Saving(Waiting),
-    /// 저장하지 못했다. 일부만 저장했으면 남은 편집의 이름이 있다.
-    Failed {
-        left: Vec<String>,
-        /// 시스템이 준 문구.
-        words: Option<String>,
-    },
-}
-
-/// 저장하지 못한 편집이 창에 남았다.
-#[derive(Debug, Default)]
-pub(crate) struct SaveFailure {
-    /// 이번 저장에서 일부만 저장했으면 남은 편집. 하나도 저장하지 못했으면 비어 있다.
-    pub(crate) left: Vec<EditPart>,
-    /// 시스템이 준 문구.
-    pub(crate) words: Option<String>,
-}
-
-/// 따로 저장되는 편집의 조각. 순서는 설정 탭의 순서다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum EditPart {
-    /// 워크스페이스 카테고리 끄기.
-    Categories,
-    PluginShortcuts,
-    Extensions,
-    Detectors,
-    Handlers,
-    Hooks,
-}
-
-impl EditPart {
-    fn name(self) -> String {
-        match self {
-            Self::Categories => return outcome::categories_name(),
-            Self::PluginShortcuts => t("settings.share.part_plugin_shortcuts"),
-            Self::Extensions => t("settings.file_handler.sub.extension_mapping"),
-            Self::Detectors => t("settings.file_handler.sub.detectors"),
-            Self::Handlers => t("settings.file_handler.sub.handlers"),
-            Self::Hooks => t("settings.file_handler.sub.hook_handlers"),
-        }
-        .to_owned()
-    }
-}
-
-impl Asking {
-    fn enter(&mut self, phase: AskPhase) {
-        self.phase = phase;
-        self.focused = false;
-        self.fitted = false;
-    }
-
-    fn is_saving(&self) -> bool {
-        matches!(self.phase, AskPhase::Saving(_))
-    }
-
-    /// 지금 그릴 내용.
-    fn shown(&mut self, ui: &egui::Ui, th: &Theme) -> ShareUnsavedPhase<'_> {
-        match &mut self.phase {
-            AskPhase::Ask => ShareUnsavedPhase::Ask,
-            AskPhase::Saving(since) => ShareUnsavedPhase::Saving(since.shown_late(ui, th)),
-            AskPhase::Failed { left, words } => ShareUnsavedPhase::Failed {
-                left,
-                words: words.as_deref(),
-            },
-        }
-    }
 }
 
 /// 이 화면의 상태. 설정 창이 열려 있는 동안 남는다.
@@ -269,8 +155,6 @@ pub(crate) struct ShareState {
     /// 마지막에 고른 파일만 받는다.
     reading: Option<Reading>,
     opened: Option<Opened>,
-    picked: BTreeSet<String>,
-    import: ImportPhase,
     tickets: u64,
     press: Option<ShareNext>,
     asking: Option<Asking>,
@@ -297,9 +181,40 @@ impl ShareState {
         self.go(Screen::Home);
     }
 
-    fn ticket(&mut self) -> u64 {
+    /// 저장 칸에서 가져오는 부탁도 이 번호를 쓴다.
+    pub(super) fn ticket(&mut self) -> u64 {
         self.tickets += 1;
         self.tickets
+    }
+
+    pub(super) fn request(&mut self, request: ShareRequest) {
+        self.requests.push(request);
+    }
+
+    pub(super) fn tell(&mut self, toast: Toast) {
+        self.toasts.push(toast);
+    }
+
+    /// 저장 칸에서 가져온 것이 끝났는지 모른다. 알림은 이 페이지의 첫 화면에만 있다.
+    pub(super) fn unsure(&mut self, elsewhere: bool) {
+        self.notices.unsure(None);
+        if elsewhere {
+            self.toast_unfinished();
+        } else {
+            self.go(Screen::Home);
+            self.reveal = true;
+        }
+    }
+
+    fn pane(&mut self) -> Option<&mut ImportPane> {
+        match &mut self.opened {
+            Some(Opened::Preview { pane, .. }) => Some(pane),
+            _ => None,
+        }
+    }
+
+    fn is_importing(&self) -> bool {
+        matches!(&self.opened, Some(Opened::Preview { pane, .. }) if pane.is_importing())
     }
 
     /// 화면을 그린다. `covered`는 팝업이나 파일 선택 창이 이 화면을 덮고 있는지다.
@@ -359,7 +274,7 @@ impl ShareState {
     /// 단축키 탭에서 왔다. 내보내기는 단축키만 고른 채로, 가져오기는 첫 화면에서 시작한다. 쓰거나 가져오는 중이면 그
     /// 화면을 그대로 보인다.
     fn arrive(&mut self, direction: ShareDirection) {
-        if matches!(self.import, ImportPhase::Importing { .. }) {
+        if self.is_importing() {
             return self.go(Screen::Import);
         }
         if matches!(self.export, ExportPhase::Writing { .. }) {
@@ -367,7 +282,6 @@ impl ShareState {
         }
         self.reading = None;
         self.opened = None;
-        self.import = ImportPhase::Choose;
         self.export = ExportPhase::Choose;
         match direction {
             ShareDirection::Export => {
@@ -417,25 +331,11 @@ impl ShareState {
 
     fn draw_import(&mut self, ui: &mut egui::Ui, th: &Theme) {
         let reading = self.shows_reading(ui, th);
-        let action = match &self.opened {
-            Some(Opened::Preview(preview)) => {
-                let phase = match &mut self.import {
-                    ImportPhase::Choose => ShareImportPhase::Choose,
-                    ImportPhase::Importing { since, .. } => {
-                        ShareImportPhase::Importing(since.shown_late(ui, th))
-                    }
-                    ImportPhase::Failed(cause) => ShareImportPhase::Failed(cause),
-                    ImportPhase::Updated(sections) => ShareImportPhase::Updated(sections),
-                };
-                let view = ShareImportView {
-                    source: &preview.name,
-                    here: current_platform().as_str(),
-                    rows: &preview.rows,
-                    phase,
-                    session: self.session,
-                    reveal: std::mem::take(&mut self.reveal),
-                };
-                share_import(ui, th, copy(), view, &mut self.picked)
+        let session = self.session;
+        let action = match &mut self.opened {
+            Some(Opened::Preview { pane, .. }) => {
+                let title = t("settings.share.import_screen");
+                pane.draw(ui, th, SharePage::Files, title, session)
             }
             Some(Opened::Error { path, error }) => {
                 let view = ShareFileErrorView {
@@ -466,29 +366,24 @@ impl ShareState {
 
     /// 가져오기 화면을 닫고 첫 화면으로 간다.
     fn leave_import(&mut self) {
-        self.import = ImportPhase::Choose;
         self.opened = None;
         self.go_home(ShareDirection::Import);
     }
 
     fn start_import(&mut self) {
-        let Some(Opened::Preview(preview)) = &self.opened else {
-            return;
-        };
-        if matches!(self.import, ImportPhase::Importing { .. }) || self.picked.is_empty() {
+        if !self.pane().is_some_and(|pane| pane.can_start()) {
             return;
         }
-        let (path, preview) = (preview.path.clone(), preview.report.clone());
-        let sections = kinds(&self.picked);
         let ticket = self.ticket();
-        self.import = ImportPhase::Importing {
-            ticket,
-            since: Waiting::default(),
+        let Some(Opened::Preview { path, pane }) = &mut self.opened else {
+            return;
         };
+        let from = ImportFrom::File(path.clone());
+        let (sections, preview) = pane.start(ticket);
         self.notices.start(ShareDirection::Import);
         self.requests.push(ShareRequest::Import {
             ticket,
-            path,
+            from,
             sections,
             preview,
         });
@@ -519,31 +414,13 @@ impl ShareState {
             path: path.clone(),
             since: Waiting::default(),
         });
-        self.requests.push(ShareRequest::Read { ticket, path });
+        let from = ImportFrom::File(path);
+        self.requests.push(ShareRequest::Read { ticket, from });
     }
 
     /// App과 함께 볼 알림을 넘겨받는다.
     pub(in crate::view::settings) fn set_notices(&mut self, notices: ShareNotices) {
         self.notices = notices;
-    }
-
-    /// 부탁한 저장이 끝났다. 저장했으면 눌렀던 일을 이어 가고, 못 했으면 질문이 그 이유를 보인다.
-    pub(in crate::view::settings) fn saved(&mut self, saved: Result<(), SaveFailure>) {
-        let Some(asking) = &mut self.asking else {
-            return;
-        };
-        match saved {
-            Ok(()) => self.press = self.asking.take().map(|asking| asking.next),
-            Err(SaveFailure { left, words }) => asking.enter(AskPhase::Failed {
-                left: left.into_iter().map(EditPart::name).collect(),
-                words,
-            }),
-        }
-    }
-
-    /// 저장을 거둔 창이 스스로 이유를 보인다. 질문은 닫는다.
-    pub(in crate::view::settings) fn drop_question(&mut self) {
-        self.asking = None;
     }
 
     pub(in crate::view::settings) fn take_requests(&mut self) -> Vec<ShareRequest> {
@@ -556,12 +433,11 @@ impl ShareState {
 
     /// 읽은 파일을 보인다.
     fn accept_read(&mut self, path: PathBuf, result: Result<Value, Failure>) {
-        self.import = ImportPhase::Choose;
-        self.opened = Some(match result::read(&path, result) {
-            Ok(preview) => {
-                self.picked = ready(&preview.rows).collect();
-                Opened::Preview(preview)
-            }
+        self.opened = Some(match result::read(result::file_name(&path), result) {
+            Ok(preview) => Opened::Preview {
+                path,
+                pane: ImportPane::new(preview),
+            },
             Err(error) => Opened::Error { path, error },
         });
         self.go(Screen::Import);
@@ -580,7 +456,7 @@ impl ShareState {
     /// `visible`은 이 페이지가 보이는지다.
     fn accept_import(&mut self, result: Result<Value, Failure>, visible: bool) {
         let path = match &self.opened {
-            Some(Opened::Preview(preview)) => preview.path.clone(),
+            Some(Opened::Preview { path, .. }) => path.clone(),
             _ => PathBuf::new(),
         };
         let end = import_end(result);
@@ -604,15 +480,19 @@ impl ShareState {
                     self.toast_unfinished();
                 }
             }
-            ImportEnd::Changed(error) => self.renew_preview(error),
+            ImportEnd::Changed(error) => {
+                if let Some(pane) = self.pane() {
+                    pane.renew(error);
+                }
+            }
             ImportEnd::File(error) => {
-                self.import = ImportPhase::Choose;
                 self.opened = Some(Opened::Error { path, error });
                 self.go(Screen::Import);
             }
             ImportEnd::Failed(cause) => {
-                self.import = ImportPhase::Failed(cause);
-                self.reveal = true;
+                if let Some(pane) = self.pane() {
+                    pane.fail(cause);
+                }
             }
         }
     }
@@ -621,35 +501,6 @@ impl ShareState {
         self.toasts
             .extend(self.notices.unfinished().as_ref().map(details));
     }
-
-    /// 달라진 미리보기로 바꾼다. 고른 섹션 가운데 아직 가져올 수 있는 것만 고른 채로 둔다.
-    fn renew_preview(&mut self, error: Failure) {
-        let Some(Opened::Preview(preview)) = &mut self.opened else {
-            return;
-        };
-        let changed = error.details["changed_sections"].as_array();
-        let changed = changed
-            .into_iter()
-            .flatten()
-            .filter_map(|id| Some(id.as_str()?.to_owned()))
-            .collect();
-        *preview = Preview::of(&preview.path, error.details);
-        let ready: BTreeSet<String> = ready(&preview.rows).collect();
-        self.picked.retain(|id| ready.contains(id));
-        // 가져올 것이 하나도 없으면 화면이 그렇다고 말한다.
-        self.import = if ready.is_empty() {
-            ImportPhase::Choose
-        } else {
-            ImportPhase::Updated(changed)
-        };
-        self.reveal = true;
-    }
-}
-
-fn ready(rows: &[ShareImportRow]) -> impl Iterator<Item = String> {
-    rows.iter()
-        .filter(|row| matches!(row.kind, ShareImportKind::Ready(_)))
-        .map(|row| row.id.clone())
 }
 
 fn filters() -> Vec<String> {
@@ -664,13 +515,15 @@ fn default_name() -> String {
 }
 
 #[cfg(all(test, target_os = "linux"))]
+use question::AskPhase;
+
+#[cfg(all(test, target_os = "linux"))]
 impl ShareState {
     pub(in crate::view::settings) fn answer_save_for_test(&mut self, next: ShareNext) {
         self.asking = Some(Asking {
-            next,
             phase: AskPhase::Saving(Waiting::default()),
             focused: true,
-            fitted: false,
+            ..Asking::new(next)
         });
         self.answer = Some(ShareAnswer::Save);
     }
@@ -722,23 +575,23 @@ impl SettingsUiState {
         if !self.shows_share_page() {
             self.share.reading = None;
         }
+        self.leave_hub_page();
+        if !self.hub.has_preview() {
+            self.share.withdraw_slot_import();
+        }
         if self.share.asking.is_none() {
             // intent-exempt: 설정 창 내부 sub-popup close.
             self.popups.close(UNSAVED_POPUP_ID);
         }
-        let press = self.share.press.take();
+        let press = self.hub.take_press();
+        let press = self.share.press.take().or(press);
         // 질문이 떠 있는 동안의 누름은 받지 않는다.
         let press = press.filter(|_| self.share.asking.is_none());
         let answer = self.take_share_answer();
         let changed = press.is_some() || answer.is_some();
         match press {
             Some(next) if self.has_unsaved_edits(opened, file_format) => {
-                self.share.asking = Some(Asking {
-                    next,
-                    phase: AskPhase::Ask,
-                    focused: false,
-                    fitted: false,
-                });
+                self.share.asking = Some(Asking::new(next));
             }
             Some(next) => self.share_proceed(next),
             None => {}
@@ -772,6 +625,8 @@ impl SettingsUiState {
             ShareNext::Read(path) => self.share.read(path),
             ShareNext::Write(target) => self.share.write(target),
             ShareNext::Import => self.share.start_import(),
+            ShareNext::Get(listed, n) => self.hub.proceed_get(listed, n),
+            ShareNext::ImportSlot => self.proceed_slot_import(),
         }
     }
 
@@ -805,6 +660,7 @@ impl SettingsUiState {
             ]
             .into_iter()
             .any(|id| self.popups.is_open(id))
+            || self.hub.is_asking()
     }
 
     /// 가져오기 / 내보내기 페이지가 보이는지.
@@ -816,6 +672,13 @@ impl SettingsUiState {
 
     /// 부탁의 결과를 받는다.
     pub(in crate::view::settings) fn accept_share(&mut self, ticket: u64, result: ShareResult) {
+        let mut result = Some(result);
+        if self.accept_slot_share(ticket, &mut result) {
+            return;
+        }
+        let Some(result) = result else {
+            return;
+        };
         let visible = self.shows_share_page();
         match result {
             ShareResult::Exported(result) => {
@@ -829,8 +692,7 @@ impl SettingsUiState {
                 }
             }
             ShareResult::Imported(result) => {
-                if matches!(self.share.import, ImportPhase::Importing { ticket: at, .. } if at == ticket)
-                {
+                if (self.share.pane()).is_some_and(|pane| pane.waits_for(ticket)) {
                     self.share.accept_import(result, visible);
                 } else if let Some(reading) = self
                     .share
@@ -906,14 +768,6 @@ impl SettingsUiState {
         }
     }
 
-    /// 질문의 답. 고른 테마를 제거하는 동안의 저장은 푸터의 Save처럼 끝나기를 기다린다.
-    fn take_share_answer(&mut self) -> Option<ShareAnswer> {
-        let waits = self.removes_picked_theme();
-        self.share
-            .answer
-            .take_if(|answer| !(waits && matches!(answer, ShareAnswer::Save)))
-    }
-
     pub(super) fn apply_share_files(&mut self) {
         let source = self
             .file_chooser
@@ -926,80 +780,7 @@ impl SettingsUiState {
             self.share.read(path);
         }
     }
-
-    /// 물을 것이 있으면 팝업을 열고, 내용이 바뀌면 크기를 다시 맞춘다.
-    pub(super) fn open_share_question(&mut self, ui: &mut egui::Ui, th: &Theme) {
-        let Some(asking) = &mut self.share.asking else {
-            return;
-        };
-        if !std::mem::replace(&mut asking.fitted, true) {
-            let width = th.info_modal_width().value();
-            let phase = asking.shown(ui, th);
-            let height = share_unsaved_height(ui, th, copy(), phase, width);
-            if let Some(popup) = self.popups.get_mut(UNSAVED_POPUP_ID) {
-                popup.set_needed_size(egui::vec2(width, height.ceil()));
-            }
-        }
-        if self.popups.is_open(UNSAVED_POPUP_ID) {
-            return;
-        }
-        // intent-exempt: 설정 창 내부 PopupManager 의 sub-popup open(충돌 팝업과 같은 경로).
-        self.popups.open_centered_focused(
-            UNSAVED_POPUP_ID,
-            tasty_model::popup_kind::PopupScope::Window,
-        );
-    }
-}
-
-impl ShareState {
-    /// 질문 팝업의 내용. 팝업을 닫아야 하면 참이다.
-    pub(super) fn draw_question(
-        &mut self,
-        ui: &mut egui::Ui,
-        th: &Theme,
-        cx: &mut PopupCx<'_>,
-    ) -> bool {
-        use crate::adapters::ui::popup::key_input::keys::BasicKey;
-        let Some(asking) = &mut self.asking else {
-            return true;
-        };
-        let focus = !std::mem::replace(&mut asking.focused, true);
-        let mut answer = share_unsaved(ui, th, copy(), asking.shown(ui, th), focus);
-        if asking.is_saving() {
-            // 저장이 끝나야 질문이 끝난다.
-            cx.keys.consume(BasicKey::Escape);
-            return false;
-        }
-        // 포커스를 받은 버튼은 Enter를 스스로 처리한다. 빈 곳을 눌러 포커스가 없을 때만 저장으로 읽는다.
-        if answer.is_none()
-            && !focus
-            && ui.memory(|memory| memory.focused().is_none())
-            && cx.keys.consume(BasicKey::Confirm)
-        {
-            answer = Some(ShareUnsaved::Save);
-        }
-        match answer {
-            None => return false,
-            Some(ShareUnsaved::Save) => {
-                asking.enter(AskPhase::Saving(Waiting::default()));
-                self.answer = Some(ShareAnswer::Save);
-                ui.ctx().request_repaint();
-                return false;
-            }
-            Some(ShareUnsaved::Discard) => {
-                let next = self.asking.take().map(|asking| asking.next);
-                self.answer = next.map(ShareAnswer::Discard);
-            }
-            Some(ShareUnsaved::Cancel) => self.asking = None,
-        }
-        true
-    }
-
-    /// 답하지 않고 닫힌 질문은 취소다.
-    pub(super) fn question_closed(&mut self) {
-        self.asking.take_if(|asking| !asking.is_saving());
-    }
 }
 
 #[cfg(test)]
-mod tests;
+pub(in crate::view::settings::ui) mod tests;

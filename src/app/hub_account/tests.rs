@@ -1,13 +1,18 @@
 //! 가짜 Hub와 가짜 키 저장소로 앱의 로그인 서비스를 잰다.
 
 pub(crate) mod fake;
+mod get_tests;
+mod result_tests;
+mod slots_tests;
+pub(crate) mod stored;
 #[cfg(target_os = "linux")]
 mod window_tests;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use tasty_hub_account::{Item, LeftItems, Pages};
+use tasty_account_hub::SlotId;
+use tasty_hub_account::{Item, LeftItems, Pages, SnapshotMark};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use super::*;
@@ -52,18 +57,21 @@ pub(crate) fn use_fakes(
     connects
 }
 
-struct Rig {
-    hub: FakeHub,
-    store: FakeStore,
-    home: tempfile::TempDir,
-    service: HubAccount,
+/// 가짜 Hub와 키 저장소를 쓰는 서비스 하나. 설정 창의 시험도 쓴다.
+pub(crate) struct Rig {
+    pub(crate) hub: FakeHub,
+    pub(crate) store: FakeStore,
+    pub(crate) home: tempfile::TempDir,
+    pub(crate) service: HubAccount,
     connects: Arc<AtomicUsize>,
     wakes: Arc<AtomicUsize>,
     wake: Wake,
+    /// 마지막으로 읽은 상태.
+    shown: Option<SnapshotMark>,
 }
 
 impl Rig {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let (hub, store) = (FakeHub::start(), FakeStore::default());
         let home = tempfile::tempdir().expect("a home");
         let mut service = HubAccount::default();
@@ -80,27 +88,28 @@ impl Rig {
             wake: Arc::new(move || {
                 count.fetch_add(1, Ordering::SeqCst);
             }),
+            shown: None,
         }
     }
 
     /// 로그인된 기기.
-    fn signed_in() -> Self {
+    pub(crate) fn signed_in() -> Self {
         let mut rig = Self::new();
         rig.open();
         rig.sign_in();
         rig
     }
 
-    fn ask(&mut self, asks: HubAsks) -> Option<(u64, PrivateUri)> {
+    pub(crate) fn ask(&mut self, asks: HubAsks) -> Option<(u64, PrivateUri)> {
         self.service.serve(asks, &self.wake)
     }
 
-    fn state(&self) -> &HubAccountState {
+    pub(crate) fn state(&self) -> &HubAccountState {
         self.service.state()
     }
 
     /// 메인 루프처럼 결과를 거두며 조건을 기다린다.
-    fn until(&mut self, what: &str, done: impl Fn(&HubAccountState) -> bool) {
+    pub(crate) fn until(&mut self, what: &str, done: impl Fn(&HubAccountState) -> bool) {
         let end = Instant::now() + WAIT;
         while !done(self.state()) {
             assert!(Instant::now() < end, "{what}: {:?}", self.state());
@@ -118,7 +127,7 @@ impl Rig {
         }
     }
 
-    fn open(&mut self) {
+    pub(crate) fn open(&mut self) {
         self.ask(HubAsks {
             open: true,
             ..HubAsks::default()
@@ -136,7 +145,7 @@ impl Rig {
         self.ask(asks).expect("an address")
     }
 
-    fn sign_in(&mut self) {
+    pub(crate) fn sign_in(&mut self) {
         let (_, address) = self.start();
         let page = self.hub.approve(address.expose());
         self.until("the sign in", |state| {
@@ -152,7 +161,7 @@ impl Rig {
         });
     }
 
-    fn sign_out(&mut self) {
+    pub(crate) fn sign_out(&mut self) {
         self.ask_sign_out();
         self.until("the sign out", |state| {
             state.sign_out != SignOutStep::Working
@@ -167,11 +176,46 @@ impl Rig {
         self.until("the record", |state| state.forget != ForgetStep::Working);
     }
 
+    /// 로그인이 저장돼 있는데 기록이 손상된 기기. 파일을 옮길 이름이 모두 쓰여 옮기지 못한다.
+    pub(crate) fn damaged_and_stuck() -> Self {
+        let mut rig = Self::signed_in();
+        rig.restart();
+        rig.write_record("{ broken");
+        for n in 1..=9 {
+            std::fs::write(rig.backup(n), "taken").expect("a backup");
+        }
+        rig.open();
+        assert_eq!(rig.state().login, DAMAGED);
+        rig
+    }
+
+    fn backup(&self, n: usize) -> std::path::PathBuf {
+        let name = match n {
+            1 => format!("{RECORD}.bak"),
+            n => format!("{RECORD}.bak.{n}"),
+        };
+        self.home.path().join_local(&name)
+    }
+
+    fn file_kept(&self) -> bool {
+        matches!(&self.state().forget, ForgetStep::FileKept(reason) if !reason.is_empty())
+    }
+
     fn saw(&mut self) {
         self.ask(HubAsks {
-            saw_notices: true,
+            saw: Seen::ALL,
             ..HubAsks::default()
         });
+    }
+
+    /// 알리려고 모아 둔 일을 거둔다.
+    pub(crate) fn events(&mut self) -> Vec<HubEvent> {
+        std::mem::take(&mut self.service.events)
+    }
+
+    /// 받은 칸의 문서를 창 대신 가져간다.
+    pub(crate) fn document(&mut self) -> Option<SlotDocument> {
+        self.service.take_document()
     }
 
     /// 크레이트가 준 것처럼 결과를 넣고 거둔다.
@@ -180,8 +224,28 @@ impl Rig {
         self.service.poll(&self.wake);
     }
 
+    /// 로그아웃이 데이터 키만 지우고 토큰은 지우지 못했다.
+    pub(crate) fn stop_the_sign_out(&mut self) {
+        self.answer(Answer::SignOut(SignOutEnd::LoginKept {
+            error: denied(),
+            record: RecordWrite::Written,
+        }));
+    }
+
+    /// 맡긴 기록의 일이 모두 끝난 뒤 그 답을 거둔다.
+    fn record_told(&mut self) {
+        let account = self.service.account.as_ref().expect("an account");
+        let flush = account.local().flush();
+        let end = Instant::now() + WAIT;
+        while flush.poll().is_none() {
+            assert!(Instant::now() < end, "the record was not told");
+            tasty_utils::time::sleep(Duration::from_millis(1));
+        }
+        self.service.poll(&self.wake);
+    }
+
     /// 접수한 일을 마치고 끈 뒤 다시 켠다.
-    fn restart(&mut self) {
+    pub(crate) fn restart(&mut self) {
         self.finish_shutdown();
         self.service = HubAccount::default();
         self.connects = use_fakes(&mut self.service, &self.hub, &self.store, self.home.path());
@@ -195,16 +259,33 @@ impl Rig {
         }
     }
 
-    fn record(&self) -> std::path::PathBuf {
+    pub(crate) fn record(&self) -> std::path::PathBuf {
         self.home.path().join_local(RECORD)
     }
 
-    fn write_record(&self, text: &str) {
+    /// 기록 파일의 자리에 폴더를 두어 쓰지 못하게 한다.
+    pub(crate) fn record_cannot_be_written(&self) {
+        if self.record().exists() {
+            std::fs::remove_file(self.record()).expect("remove");
+        }
+        std::fs::create_dir(self.record()).expect("a folder in its place");
+    }
+
+    pub(crate) fn write_record(&self, text: &str) {
         std::fs::write(self.record(), text).expect("the record");
     }
 }
 
+fn nothing_left() -> ItemsLeft {
+    ItemsLeft {
+        items: LeftItems::default(),
+        reason: unavailable(),
+        record: RecordWrite::Written,
+    }
+}
+
 const SIGNED_OUT: LoginState = LoginState::SignedOut { key_store: None };
+const DAMAGED: LoginState = LoginState::Unusable(RecordsProblem::Damaged);
 
 fn stored() -> LoginState {
     LoginState::SignedIn {
@@ -268,7 +349,7 @@ fn every_end_of_a_sign_in_keeps_its_reason() {
             rig.state().sign_in,
             SignInState::Waiting {
                 address: address.clone(),
-                browser_failed: false
+                browser: BrowserStep::Opening
             }
         );
         match expected {
@@ -308,15 +389,19 @@ fn signing_in_again_shows_only_the_new_attempt() {
     let (second, new) = rig.start();
     assert_ne!((first, &old), (second, &new));
     rig.service.poll(&rig.wake);
-    let waiting = |browser_failed| SignInState::Waiting {
+    let waiting = |browser| SignInState::Waiting {
         address: new.clone(),
-        browser_failed,
+        browser,
     };
-    assert_eq!(rig.state().sign_in, waiting(false));
+    assert_eq!(rig.state().sign_in, waiting(BrowserStep::Opening));
     rig.service.browser_answered(first, false);
-    assert_eq!(rig.state().sign_in, waiting(false), "an old browser");
+    assert_eq!(
+        rig.state().sign_in,
+        waiting(BrowserStep::Opening),
+        "an old browser"
+    );
     rig.service.browser_answered(second, false);
-    assert_eq!(rig.state().sign_in, waiting(true));
+    assert_eq!(rig.state().sign_in, waiting(BrowserStep::Failed));
     let page = rig.hub.approve(new.expose());
     rig.until("the sign in", |state| state.login == stored());
     assert_eq!(page.join().expect("the browser"), "page-done");
@@ -405,6 +490,8 @@ fn signing_out_is_done_once_and_tells_a_link_that_remains() {
         assert_eq!(rig.hub.count(REVOKE), 1);
         let expected = HubAccountState {
             login: SIGNED_OUT,
+            session: rig.state().session,
+            dropped: rig.state().dropped,
             notices: HubNotices {
                 link_left: refused,
                 items_left: None,
@@ -469,7 +556,7 @@ fn a_sign_out_that_could_not_delete_stays_signed_in() {
 fn a_result_that_came_without_a_window_waits_to_be_seen() {
     let mut rig = Rig::signed_in();
     rig.hub.refuse(REVOKE, 500, "{}");
-    let (held, release) = rig.hub.hold_revoke();
+    let (held, release) = rig.hub.hold(REVOKE);
     // 앞서 본 것이 새 결과까지 본 것으로 만들지 않는다.
     rig.saw();
     rig.ask_sign_out();
@@ -506,14 +593,15 @@ fn items_left_behind_are_told_until_they_are_deleted() {
     assert_eq!(rig.state().login, LoginState::SignedIn { storage });
     rig.sign_out();
     assert_eq!(rig.state().login, no_store);
-    let (left, error) = rig.state().notices.items_left.clone().expect("items");
-    assert!(left.login);
-    assert_eq!(error, unavailable());
+    let left = rig.state().notices.items_left.clone().expect("items");
+    assert!(left.items.login);
+    assert_eq!(left.reason, unavailable());
+    assert_eq!(left.record, RecordWrite::Written);
     assert!(!rig.state().notices.link_left);
     // 닫은 알림만 사라진다.
     let both = HubNotices {
         link_left: true,
-        items_left: Some((left, error.clone())),
+        items_left: Some(left.clone()),
     };
     rig.service.state.notices = both.clone();
     rig.ask(HubAsks {
@@ -529,24 +617,66 @@ fn items_left_behind_are_told_until_they_are_deleted() {
         key: true,
         key_unmarked: false,
     };
-    rig.answer(Answer::Opened(AccountOpened::SignedOut {
-        key_store: None,
-        left: key,
-        record: RecordWrite::Written,
-    }));
-    assert_eq!(rig.state().notices.items_left, Some((key, error)));
+    rig.answer(Answer::Opened(
+        AccountOpened::SignedOut {
+            key_store: None,
+            left: key,
+            record: RecordWrite::Written,
+        },
+        None,
+    ));
+    let told = ItemsLeft { items: key, ..left };
+    assert_eq!(rig.state().notices.items_left, Some(told));
     // 저장소가 돌아오면 여는 것이 모두 지운다.
     rig.store.state().open_error = None;
     rig.open();
     assert_eq!(rig.state().notices.items_left, None);
     assert!(!rig.store.state().items.contains_key(&Item::Login));
     // 여는 것만으로 새로 알리지 않는다.
-    rig.answer(Answer::Opened(AccountOpened::SignedOut {
-        key_store: None,
-        left: key,
-        record: RecordWrite::Written,
-    }));
+    rig.answer(Answer::Opened(
+        AccountOpened::SignedOut {
+            key_store: None,
+            left: key,
+            record: RecordWrite::Written,
+        },
+        None,
+    ));
     assert_eq!(rig.state().notices.items_left, None);
+}
+
+/// 남은 항목의 알림은 기록을 실제로 썼는지도 안다. 기록 알림을 닫아도, 창을 닫았다가 다시 읽어도 그대로다.
+#[test]
+fn items_left_tell_whether_the_record_was_written() {
+    let mut rig = Rig::signed_in();
+    rig.restart();
+    let good = std::fs::read(rig.record()).expect("the record");
+    rig.store.state().open_error = Some(unavailable());
+    rig.open();
+    std::fs::remove_file(rig.record()).expect("remove");
+    std::fs::create_dir(rig.record()).expect("a folder in its place");
+    rig.sign_in();
+    rig.sign_out();
+    let unwritten = |rig: &Rig| {
+        let left = rig.state().notices.items_left.clone().expect("items");
+        assert!(left.items.login);
+        matches!(left.record, RecordWrite::InMemory(reason) if !reason.is_empty())
+    };
+    assert!(unwritten(&rig));
+    rig.ask(HubAsks {
+        close_record_notice: true,
+        ..HubAsks::default()
+    });
+    assert_eq!(rig.state().record_unsaved, None);
+    assert!(unwritten(&rig));
+    rig.service.window_closed();
+    rig.open();
+    assert_eq!(rig.state().record_unsaved, None);
+    assert!(unwritten(&rig));
+    // 다시 읽는 동안 기록을 썼으면 썼다고 한다. 항목은 아직 남아 있다.
+    std::fs::remove_dir(rig.record()).expect("remove the folder");
+    std::fs::write(rig.record(), good).expect("the record");
+    rig.open();
+    assert!(!unwritten(&rig));
 }
 
 /// 로그아웃한 것을 기록에 쓰지 못하면 까닭을 알린다. 닫은 뒤에는 한 번 쓰고 나서 또 실패할 때만 다시 알린다.
@@ -554,13 +684,7 @@ fn items_left_behind_are_told_until_they_are_deleted() {
 fn a_record_that_was_not_written_is_told_until_it_is_written() {
     let mut rig = Rig::signed_in();
     let good = std::fs::read(rig.record()).expect("the record");
-    let block = |rig: &Rig| {
-        if rig.record().exists() {
-            std::fs::remove_file(rig.record()).expect("remove");
-        }
-        std::fs::create_dir(rig.record()).expect("a folder in its place");
-    };
-    block(&rig);
+    rig.record_cannot_be_written();
     rig.sign_out();
     assert_eq!(rig.state().login, SIGNED_OUT);
     let told = rig.state().record_unsaved.clone().expect("a reason");
@@ -595,7 +719,7 @@ fn a_record_that_was_not_written_is_told_until_it_is_written() {
     std::fs::write(rig.record(), good).expect("the record");
     rig.sign_out();
     assert_eq!(rig.state().record_unsaved, None);
-    block(&rig);
+    rig.record_cannot_be_written();
     rig.sign_in();
     assert!(in_memory(rig.state()), "{:?}", rig.state());
     assert!(rig.state().record_unsaved.is_some());
@@ -607,7 +731,7 @@ fn signing_in_and_closing_drop_the_notices() {
     rig.open();
     let notices = HubNotices {
         link_left: true,
-        items_left: Some((LeftItems::default(), unavailable())),
+        items_left: Some(nothing_left()),
     };
     rig.service.state.notices = notices.clone();
     rig.ask(HubAsks {
@@ -621,19 +745,18 @@ fn signing_in_and_closing_drop_the_notices() {
     assert_eq!(rig.state().notices, HubNotices::default());
 }
 
-/// 손상된 기록만 지운다. 지우지 못한 까닭과 옮기지 못한 까닭은 따로 남는다.
+/// 손상된 기록만 지운다. 지우지 못하면 까닭을 보이고 다시 할 수 있다.
 #[test]
 fn only_a_damaged_record_can_be_forgotten() {
     let mut rig = Rig::signed_in();
     rig.restart();
-    let unusable = |problem| LoginState::Unusable {
-        problem,
-        file_kept: None,
-    };
     let newer = r#"{"version": 99}"#;
     rig.write_record(newer);
     rig.open();
-    assert_eq!(rig.state().login, unusable(RecordsProblem::Newer));
+    assert_eq!(
+        rig.state().login,
+        LoginState::Unusable(RecordsProblem::Newer)
+    );
     rig.ask(HubAsks {
         forget_records: true,
         ..HubAsks::default()
@@ -645,7 +768,7 @@ fn only_a_damaged_record_can_be_forgotten() {
     );
     rig.write_record("{ broken");
     rig.open();
-    assert_eq!(rig.state().login, unusable(RecordsProblem::Damaged));
+    assert_eq!(rig.state().login, DAMAGED);
     // 이 상태에서는 로그인을 시작하지 않는다.
     let asks = HubAsks {
         sign_in: Some(pages()),
@@ -655,7 +778,7 @@ fn only_a_damaged_record_can_be_forgotten() {
     rig.store.state().delete_error = Some(denied());
     rig.ask_forget();
     assert_eq!(rig.state().forget, ForgetStep::ItemsKept(denied()));
-    assert_eq!(rig.state().login, unusable(RecordsProblem::Damaged));
+    assert_eq!(rig.state().login, DAMAGED);
     rig.service.window_closed();
     assert_eq!(rig.state().forget, ForgetStep::ItemsKept(denied()));
     rig.ask(HubAsks {
@@ -664,28 +787,240 @@ fn only_a_damaged_record_can_be_forgotten() {
     });
     assert_eq!(rig.state().forget, ForgetStep::Idle);
     assert_eq!(rig.hub.count(REVOKE), 0);
-    let kept = Some("in use".to_owned());
-    rig.answer(Answer::Forgot(ForgetEnd::Forgotten {
-        link: HubLink::MayRemain,
-        file_kept: kept.clone(),
-    }));
-    assert!(rig.state().notices.link_left);
-    let damaged = LoginState::Unusable {
-        problem: RecordsProblem::Damaged,
-        file_kept: kept,
-    };
-    assert_eq!(rig.state().login, damaged);
     rig.store.state().delete_error = None;
     rig.ask_forget();
     assert_eq!(
         rig.state(),
         &HubAccountState {
             login: SIGNED_OUT,
+            session: rig.state().session,
+            dropped: rig.state().dropped,
             ..HubAccountState::default()
         }
     );
     assert_eq!(rig.hub.count(REVOKE), 1);
     assert!(!rig.record().exists());
+}
+
+/// 창이 닫힌 사이에 파일을 옮기지 못했다. 까닭은 다시 읽어도 볼 때까지 남고, 본 뒤에 창을 닫으면 사라진다.
+#[test]
+fn why_the_damaged_file_stayed_is_kept_until_it_is_seen() {
+    let mut rig = Rig::damaged_and_stuck();
+    rig.service.forget_records(&rig.wake);
+    rig.service.window_closed();
+    rig.until("the record", |state| state.forget != ForgetStep::Working);
+    assert!(rig.file_kept(), "{:?}", rig.state());
+    // 새 창이 페이지를 열어 기록을 다시 읽는다.
+    for _ in 0..2 {
+        rig.open();
+        assert_eq!(rig.state().login, DAMAGED);
+        assert!(rig.file_kept(), "{:?}", rig.state());
+        rig.service.window_closed();
+    }
+    // 기록을 읽지 못한 동안에는 아직 손상인지 모른다.
+    let failed = AccountOpened::Failed("no thread".to_owned());
+    let unreadable = AccountOpened::Unusable(RecordsProblem::Unreadable("no access".to_owned()));
+    for unknown in [failed, unreadable] {
+        rig.answer(Answer::Opened(unknown, None));
+        assert!(rig.file_kept(), "{:?}", rig.state());
+    }
+    rig.open();
+    rig.saw();
+    assert!(rig.file_kept(), "it stays while it is shown");
+    rig.service.window_closed();
+    rig.open();
+    assert_eq!(rig.state().login, DAMAGED);
+    assert_eq!(rig.state().forget, ForgetStep::Idle);
+}
+
+/// 다시 읽은 기록이 손상이 아니면 앞서 지우지 못한 까닭은 보지 않았어도 사라진다.
+#[test]
+fn a_record_that_is_no_longer_damaged_drops_why_it_was_not_forgotten() {
+    for (record, items_kept) in [
+        (None, false),
+        (None, true),
+        (Some(r#"{"version": 99}"#), false),
+        (Some(r#"{"version": 99}"#), true),
+    ] {
+        let mut rig = Rig::damaged_and_stuck();
+        if items_kept {
+            rig.store.state().delete_error = Some(denied());
+        }
+        rig.ask_forget();
+        assert_eq!(rig.file_kept(), !items_kept);
+        assert_ne!(rig.state().forget, ForgetStep::Idle);
+        std::fs::remove_file(rig.record()).expect("remove");
+        if let Some(record) = record {
+            rig.write_record(record);
+        }
+        rig.open();
+        assert_ne!(rig.state().login, DAMAGED);
+        assert_eq!(rig.state().forget, ForgetStep::Idle);
+    }
+}
+
+/// 첫 시도가 로그인 항목을 지웠으므로 다시 할 때는 Hub에 요청하지 않는다. 그 결과가 앞서 끊지 못했다는 알림을 지우지
+/// 않는다.
+#[test]
+fn moving_the_file_again_keeps_the_notice_about_the_link() {
+    let mut rig = Rig::damaged_and_stuck();
+    rig.hub.refuse(REVOKE, 500, "{}");
+    rig.ask_forget();
+    let told = HubNotices {
+        link_left: true,
+        items_left: None,
+    };
+    for _ in 0..2 {
+        assert!(rig.file_kept(), "{:?}", rig.state());
+        assert_eq!(rig.state().notices, told);
+        assert!(rig.store.state().items.is_empty());
+        assert_eq!(rig.hub.count(REVOKE), 1);
+        rig.ask_forget();
+    }
+    std::fs::remove_file(rig.backup(1)).expect("remove");
+    rig.ask_forget();
+    assert_eq!(
+        rig.state(),
+        &HubAccountState {
+            login: SIGNED_OUT,
+            session: rig.state().session,
+            dropped: rig.state().dropped,
+            notices: told,
+            ..HubAccountState::default()
+        }
+    );
+    assert_eq!(rig.hub.count(REVOKE), 1);
+    assert!(!rig.record().exists());
+}
+
+/// 이미 본 연결 알림은 파일을 다시 옮기는 도중에 창을 닫아도 다시 보이지 않는다. 새로 생긴 실패는 볼 때까지 남는다.
+#[test]
+fn a_seen_notice_stays_seen_while_the_file_is_moved_again() {
+    for (moved, answered_first) in [(true, false), (false, false), (false, true)] {
+        let mut rig = Rig::damaged_and_stuck();
+        rig.hub.refuse(REVOKE, 500, "{}");
+        rig.ask_forget();
+        assert!(rig.state().notices.link_left && rig.file_kept());
+        if moved {
+            std::fs::remove_file(rig.backup(1)).expect("remove");
+        }
+        // 그린 프레임에 다시 지우기를 누르고, 끝나기 전에 창을 닫는다.
+        rig.ask(HubAsks {
+            saw: Seen::ALL,
+            forget_records: true,
+            ..HubAsks::default()
+        });
+        assert_eq!(rig.state().forget, ForgetStep::Working);
+        assert!(rig.state().notices.link_left, "it stays while it is shown");
+        let done = |state: &HubAccountState| state.forget != ForgetStep::Working;
+        if answered_first {
+            rig.until("the record", done);
+        }
+        rig.service.window_closed();
+        assert_eq!(rig.state().notices, HubNotices::default());
+        rig.until("the record", done);
+        rig.open();
+        assert_eq!(rig.state().notices, HubNotices::default());
+        assert_eq!(rig.file_kept(), !moved);
+        assert_eq!(rig.hub.count(REVOKE), 1);
+    }
+}
+
+/// 파일만 남은 기록을 다시 지우는 일을 맡기지 못했다. 키 저장소가 막은 것이 아니다.
+#[test]
+fn a_file_that_could_not_be_moved_again_is_not_blamed_on_the_key_store() {
+    let failed = || Err(std::io::Error::other("no thread"));
+    let mut rig = Rig::damaged_and_stuck();
+    rig.service.forget_asked(failed());
+    let no_thread = KeyError::Unavailable("no thread".to_owned());
+    assert_eq!(rig.state().forget, ForgetStep::ItemsKept(no_thread));
+    rig.ask_forget();
+    assert!(rig.file_kept(), "{:?}", rig.state());
+    rig.service.forget_asked(failed());
+    let kept = ForgetStep::FileKept("no thread".to_owned());
+    assert_eq!(rig.state().forget, kept);
+}
+
+/// 창이 앞의 상태를 보고 누른 것은 그 뒤에 온 결과를 본 것으로 만들거나 닫지 않는다.
+#[test]
+fn what_was_seen_or_closed_is_not_a_result_that_came_later() {
+    // 창이 그린 뒤에 로그아웃이 끝났다.
+    let link_left = || {
+        Answer::SignOut(SignOutEnd::SignedOut {
+            items_left: Some((LeftItems::default(), unavailable())),
+            record: RecordWrite::InMemory("read-only".to_owned()),
+            link: HubLink::MayRemain,
+        })
+    };
+    let everything = || HubAsks {
+        saw: Seen::ALL,
+        close_link_notice: true,
+        close_items_notice: true,
+        close_sign_out_failure: true,
+        close_forget_failure: true,
+        ..HubAsks::default()
+    };
+    let late = |rig: &mut Rig, answer| {
+        rig.service.answers_tx.send(answer).expect("the service");
+        rig.ask(everything());
+        rig.service.window_closed();
+    };
+    let mut rig = Rig::signed_in();
+    late(&mut rig, link_left());
+    assert!(rig.state().notices.link_left);
+    assert!(rig.state().notices.items_left.is_some());
+    assert!(rig.state().record_unsaved.is_some());
+    // 대조: 그린 뒤에 누르면 사라진다.
+    rig.ask(everything());
+    assert_eq!(rig.state().notices, HubNotices::default());
+
+    let mut rig = Rig::signed_in();
+    late(&mut rig, Answer::SignOut(SignOutEnd::KeyKept(denied())));
+    assert_eq!(rig.state().sign_out, SignOutStep::KeyKept(denied()));
+    late(&mut rig, Answer::Forgot(ForgetEnd::ItemsKept(denied())));
+    assert_eq!(rig.state().forget, ForgetStep::ItemsKept(denied()));
+    rig.ask(everything());
+    assert_eq!(rig.state().forget, ForgetStep::Idle);
+
+    // 기록 알림을 닫기 전에 이미 기록을 썼다. 그 뒤의 실패는 새 실패라 다시 보인다.
+    let opened = |record| {
+        Answer::Opened(
+            AccountOpened::SignedOut {
+                key_store: None,
+                left: LeftItems::default(),
+                record,
+            },
+            None,
+        )
+    };
+    let unsaved = || opened(RecordWrite::InMemory("read-only".to_owned()));
+    let mut rig = Rig::new();
+    rig.answer(unsaved());
+    assert!(rig.state().record_unsaved.is_some());
+    let written = opened(RecordWrite::Written);
+    rig.service.answers_tx.send(written).expect("the service");
+    rig.ask(HubAsks {
+        close_record_notice: true,
+        ..HubAsks::default()
+    });
+    assert_eq!(rig.state().record_unsaved, None);
+    rig.answer(unsaved());
+    assert!(rig.state().record_unsaved.is_some());
+}
+
+/// 로그인은 성립했는데 어디에 두었는지 읽을 스레드를 띄우지 못했다. "다시 시도"가 같은 로그인을 읽는다.
+#[test]
+fn a_new_login_that_could_not_be_read_can_be_tried_again() {
+    let mut rig = Rig::signed_in();
+    let mark = rig.service.login.as_ref().map(Login::mark);
+    // 스레드를 띄우지 못한 `read_login`이 남기는 상태다.
+    rig.service.state.login = LoginState::Failed("no thread".to_owned());
+    rig.open();
+    assert_eq!(rig.state().login, stored());
+    assert_eq!(rig.service.login.as_ref().map(Login::mark), mark);
+    rig.sign_out();
+    assert_eq!(rig.state().login, SIGNED_OUT);
+    assert_eq!(rig.hub.count(REVOKE), 1);
 }
 
 /// 확인하는 동안 기록이 읽히게 되었으면 다시 읽은 것을 보인다.
@@ -756,7 +1091,7 @@ fn quitting_ends_the_sign_in_and_takes_no_new_work() {
     assert_eq!(rig.hub.count(TOKEN), 0);
 
     let mut rig = Rig::signed_in();
-    let (held, release) = rig.hub.hold_revoke();
+    let (held, release) = rig.hub.hold(REVOKE);
     rig.ask_sign_out();
     held.recv_timeout(WAIT).expect("the request");
     rig.finish_shutdown();
@@ -806,7 +1141,7 @@ fn shapes(secret: &str) -> Vec<String> {
     plain.into_iter().chain(base64).collect()
 }
 
-/// 로그인, 거절, 로그아웃 실패, 기록 지우기를 지나도 토큰, 코드, 서버의 글, 로그인 주소가 로그와 창에 준 상태와 기록
+/// 로그인, 거절, 저장 칸 읽기, 로그아웃 실패, 기록 지우기를 지나도 토큰, 계정의 이름, 코드, 서버의 글, 로그인 주소가 로그와 창에 준 상태와 기록
 /// 파일에 없다.
 #[test]
 fn secrets_stay_out_of_the_log_the_state_and_the_record() {
@@ -830,7 +1165,21 @@ fn secrets_stay_out_of_the_log_the_state_and_the_record() {
     });
     shown += &format!("{:?}", rig.state());
 
+    // 계정의 표시 이름도 창의 계정 줄에만 있어야 한다.
+    secrets.extend(shapes(stored::NAME));
     let mut rig = Rig::signed_in();
+    rig.listed();
+    shown += &format!("{:?}", rig.state());
+    let profile = rig.state().profile.clone().expect("a profile");
+    assert_eq!(profile.display_name.as_deref(), Some(stored::NAME));
+    rig.hub.refuse(fake::OVERVIEW, 500, &server);
+    rig.ask(HubAsks {
+        refresh: true,
+        ..HubAsks::default()
+    });
+    rig.until("the failure", |state| {
+        matches!(state.slots, SlotsState::Failed(_))
+    });
     shown += &format!("{:?}", rig.state());
     rig.store.state().delete_error = Some(denied());
     rig.sign_out();

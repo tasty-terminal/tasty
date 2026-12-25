@@ -193,7 +193,7 @@ pub(super) fn an_import_follows_the_preview_that_was_shown(make: impl FnOnce() -
     write(&|_| {});
     let preview = |rig: &mut Rig| {
         let reply = rig.start_with(ImportOptions {
-            path: path.clone(),
+            source: ImportSource::File(path.clone()),
             sections: None,
             dry_run: true,
             preview: PreviewUse::Comparable,
@@ -203,7 +203,7 @@ pub(super) fn an_import_follows_the_preview_that_was_shown(make: impl FnOnce() -
     let import = |rig: &mut Rig, sections: &[SectionKind], shown: &Value| {
         let config = std::fs::read(home_dir().join_local("config.toml")).expect("config");
         let reply = rig.start_with(ImportOptions {
-            path: path.clone(),
+            source: ImportSource::File(path.clone()),
             sections: Some(sections.to_vec()),
             dry_run: false,
             preview: PreviewUse::Matches(shown.clone()),
@@ -262,4 +262,37 @@ pub(super) fn an_import_follows_the_preview_that_was_shown(make: impl FnOnce() -
     assert_eq!(rig.settings().overlay.toast_duration_ms, 9_000);
     import(&mut rig, &[Overlay], &renewed).expect("the renewed preview");
     assert_eq!(rig.settings().overlay.toast_duration_ms, 4_000);
+}
+
+/// 기다리는 작업이 든 문서도 큐의 크기에 든다. 파일은 작업이 시작한 뒤에 읽으므로 들지 않는다.
+pub(super) fn a_waiting_document_counts_towards_the_queue(make: impl FnOnce() -> App) {
+    use tasty_settings_share::doc::Document;
+    let _home = IsolatedHome::new();
+    let mut rig = Rig::new(make);
+    let path = document(home_dir().as_path());
+    let mut text = std::fs::read(&path).expect("document");
+    text.push(b'#');
+    text.resize(MAX_DOCUMENT_BYTES, b'-');
+    let large = Arc::new(Document::parse(&text).expect("a large document"));
+    let limit = tasty_utils::batch_writer::Limits::default().queue_bytes;
+    let most = limit / MAX_DOCUMENT_BYTES;
+    for (source, all) in [
+        (ImportSource::File(path), true),
+        (ImportSource::Document(large), false),
+    ] {
+        let replies: Vec<_> = (0..=most)
+            .map(|_| {
+                rig.start_with(ImportOptions {
+                    source: source.clone(),
+                    sections: None,
+                    dry_run: true,
+                    preview: Default::default(),
+                })
+            })
+            .collect();
+        let refused = replies.iter().filter(|reply| {
+            matches!(rig.wait(reply), Err(error) if error.response_data()["reason"] == "not_accepted")
+        });
+        assert_eq!(refused.count() == 0, all, "{most}");
+    }
 }

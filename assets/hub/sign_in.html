@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>{title}</title>
+<style>
+/* Shown in the browser after a Tasty Hub sign-in. The app fills {lang}, {result} (done, denied or failed), {title} and
+   {body}. Nothing is loaded from outside. The colors are the values of bg-app, bg-panel, border-control-raised, text-primary,
+   text-secondary (also the canceled glyph), accent-success-raised and accent-danger-raised in Latte, then in Mocha when the browser prefers dark. */
+:root { color-scheme: light dark; --app: #dce0e8; --panel: #eff1f5; --edge: #63667c; --text: #4c4f69; --second: #5c5f77; --done: #26601a; --denied: #5c5f77; --failed: #9c294c; }
+@media (prefers-color-scheme: dark) { :root { --app: #11111b; --panel: #1e1e2e; --edge: #7f849c; --text: #cdd6f4; --second: #bac2de; --done: #a6e3a1; --denied: #bac2de; --failed: #f38ba8; } }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--app); color: var(--text); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif; }
+main { width: 100%; max-width: 440px; padding: 24px; background: var(--panel); border: 1px solid var(--edge); border-radius: 4px; }
+.brand { margin: 0 0 16px; font: 600 14px/1.5 ui-monospace, "D2Coding", Menlo, Consolas, monospace; color: var(--second); }
+.row { display: flex; align-items: flex-start; gap: 8px; }
+svg { flex: none; width: 16px; height: 16px; margin-top: 3px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; display: none; }
+[data-result="done"] .done, [data-result="denied"] .denied, [data-result="failed"] .failed { display: block; }
+.done { color: var(--done); } .denied { color: var(--denied); } .failed { color: var(--failed); }
+h1 { margin: 0; font-size: 14px; line-height: 1.5; font-weight: 600; }
+p { margin: 4px 0 0; color: var(--second); overflow-wrap: anywhere; }
+</style>
+</head>
+<body data-result="{result}">
+<main>
+<div class="brand">tasty</div>
+<div class="row">
+<svg class="done" viewBox="0 0 24 24" aria-hidden="true"><path d="m20 6-11 11-5-5"/></svg>
+<svg class="denied" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>
+<svg class="failed" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v4m0 4h.01"/></svg>
+<div><h1>{title}</h1><p>{body}</p></div>
+</div>
+</main>
+</body>
+</html>

@@ -6,7 +6,7 @@
 mod export;
 mod import;
 mod notices;
-mod parts;
+pub(in crate::settings) mod parts;
 mod unsaved;
 
 #[cfg(test)]
@@ -28,8 +28,10 @@ pub use import::{
 pub use notices::{
     ShareExportCause, ShareFileError, ShareImportCause, ShareNotice, ShareThemeFolder, ShareTone,
 };
-pub use parts::{ShareSource, ShareWait};
-pub use unsaved::{ShareUnsaved, ShareUnsavedPhase, share_unsaved, share_unsaved_height};
+pub use parts::{SharePage, ShareSource, ShareWait};
+pub use unsaved::{
+    ShareUnsaved, ShareUnsavedFor, ShareUnsavedPhase, share_unsaved, share_unsaved_height,
+};
 
 /// 섹션 묶음(이름의 카탈로그 키, 섹션 id). 순서와 이름은 그 섹션이 나온 설정 탭을 따르고, 섹션 id는 파일에 쓰는 이름이다.
 pub const SHARE_GROUPS: [(&str, &[&str]); 6] = [
@@ -91,11 +93,11 @@ pub struct ShareCopy<'a> {
 }
 
 impl ShareCopy<'_> {
-    fn get(&self, key: &str) -> String {
+    pub(in crate::settings) fn get(&self, key: &str) -> String {
         (self.text)(key, None, &[])
     }
 
-    fn fill(&self, key: &str, args: &[&str]) -> String {
+    pub(in crate::settings) fn fill(&self, key: &str, args: &[&str]) -> String {
         (self.text)(key, None, args)
     }
 
@@ -173,7 +175,9 @@ pub fn share_home(
     copy: ShareCopy<'_>,
     view: ShareHomeView<'_>,
 ) -> ShareHomeDrawn {
-    let focus = view.return_to.filter(|_| take_keyboard(ui));
+    let focus = view
+        .return_to
+        .filter(|_| take_keyboard(ui, SharePage::Files));
     let reading = view.reading.then(|| copy.get("settings.share.reading"));
     let mut drawn = ShareHomeDrawn::default();
     let action = &mut drawn.action;
@@ -372,7 +376,7 @@ impl ActionRow<'_> {
         }
         let pressed = button.show(&mut right, theme);
         ui.add_space(gap);
-        note_press(ui, &pressed);
+        note_press(ui, SharePage::Files, &pressed);
         pressed.clicked()
     }
 }

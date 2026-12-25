@@ -1,8 +1,6 @@
 //! 데이터 키의 보관.
 
-use crate::tests::api::{
-    DataKeyRead, Item, KeyError, KeyStateHash, LoginMark, NotSignedIn, Opened, Storage,
-};
+use crate::tests::api::{DataKeyRead, Item, KeyStateHash, LoginMark, NotSignedIn, Opened, Storage};
 use crate::tests::support::*;
 use tasty_account_envelope::{DataKey, KeyEpoch, KeyState};
 use tasty_account_hub::TokenStore as _;
@@ -151,20 +149,4 @@ fn a_key_that_cannot_be_stored_stays_in_memory_and_the_old_one_goes() {
     assert!(matches!(stored, Storage::MemoryNoRecord(_)), "{stored:?}");
     assert_eq!(device.calls(), [], "nothing is written before the record");
     unblock();
-}
-
-#[test]
-fn deleting_the_key_keeps_the_login() {
-    let (device, mark) = device_with_key();
-    device.signed_in();
-    device.fail(Op::Delete, Item::DataKey, denied());
-    let deleted = device.local.delete_data_key(mark).wait();
-    assert_eq!(deleted, Ok(Ok(Err(denied()))));
-    assert_eq!(device.flags(), (true, true, true));
-    device.heal();
-    let deleted = device.local.delete_data_key(mark).wait();
-    assert_eq!(deleted, Ok(Ok(Ok::<(), KeyError>(()))));
-    assert_eq!(read_key(&device, mark, 1), None);
-    assert_eq!(device.flags(), (true, true, false));
-    assert_eq!(device.signed_in().mark, mark);
 }

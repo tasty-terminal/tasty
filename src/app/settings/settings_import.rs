@@ -13,6 +13,7 @@ pub(crate) mod job;
 pub(crate) mod recovery;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tasty_host_plugin::PluginsConfig;
@@ -21,7 +22,7 @@ use tasty_host_plugin::registry_state::shortcut_override_display;
 use tasty_settings::Settings;
 use tasty_settings::merge::merge_settings_edit;
 use tasty_settings_share::Policy;
-use tasty_settings_share::doc::SectionKind;
+use tasty_settings_share::doc::{Document, SectionKind};
 
 use crate::app::App;
 use crate::app::files::file_writer::command::{CommandDisposition, CommandOutcome, value_bytes};
@@ -36,9 +37,29 @@ pub(crate) use job::OUTCOME_UNKNOWN;
 #[cfg(feature = "gui")]
 pub(crate) use job::PREVIEW_CHANGED;
 
+/// 가져올 문서가 있는 곳.
+#[derive(Clone)]
+pub(crate) enum ImportSource {
+    File(PathBuf),
+    /// 이미 받아 해석한 문서.
+    // reason: 저장 칸에서 받는 화면이 GUI에만 있다.
+    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
+    Document(Arc<Document>),
+}
+
+impl ImportSource {
+    /// 작업이 기다리는 동안 들고 있는 문서의 크기. 파일은 작업이 시작한 뒤에 읽는다.
+    fn held_bytes(&self) -> usize {
+        match self {
+            Self::File(_) => 0,
+            Self::Document(document) => document.as_str().len(),
+        }
+    }
+}
+
 /// 가져오기 요청.
 pub(crate) struct ImportOptions {
-    pub(crate) path: PathBuf,
+    pub(crate) source: ImportSource,
     /// `None`이면 이 기기가 가져올 수 있는 섹션 전부다.
     pub(crate) sections: Option<Vec<SectionKind>>,
     /// 바뀔 것만 알리고 아무것도 바꾸지 않는다.
@@ -47,7 +68,7 @@ pub(crate) struct ImportOptions {
 }
 
 /// 가져오기 전에 보인 미리보기와의 관계.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub(crate) enum PreviewUse {
     /// 견주지 않는다.
     #[default]
@@ -122,7 +143,7 @@ impl App {
             )));
             return reply;
         }
-        let bytes = value_bytes(settings);
+        let bytes = value_bytes(settings).saturating_add(options.source.held_bytes());
         let dry_run = options.dry_run;
         if !dry_run {
             self.services.settings_saves_mut().hold();
@@ -194,7 +215,7 @@ impl App {
         let home = tasty_utils::path::tasty_home()
             .ok_or_else(|| failure(NOT_READY, "the Tasty home folder is unknown".to_owned()))?;
         Ok(ImportJob {
-            path: options.path,
+            source: options.source,
             sections: options.sections,
             dry_run: options.dry_run,
             preview: options.preview,

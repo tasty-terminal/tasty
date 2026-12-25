@@ -31,12 +31,21 @@ pub enum RecordsProblem {
     Newer,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Records {
     /// 사용자가 정한 기기 이름. 규칙에 맞는지는 쓰는 쪽이 본다.
     pub(crate) device_name: Option<String>,
     /// Hub 주소마다의 기록.
     pub(crate) hubs: BTreeMap<String, HubRecord>,
+}
+
+/// 기기 이름은 뺀다.
+impl std::fmt::Debug for Records {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Records")
+            .field("hubs", &self.hubs)
+            .finish_non_exhaustive()
+    }
 }
 
 /// 아무것도 적지 않은 Hub는 없는 것과 같다.

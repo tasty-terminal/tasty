@@ -406,8 +406,10 @@ pub enum DeviceNameProblem {
 }
 
 /// 앞뒤 공백을 자르고 검사한다. 남는 글자가 없으면 이름을 보내지 않는다는 뜻의 `None`이다.
+///
+/// 자르는 것은 유니코드의 공백 구분자(Zs)뿐이다. 탭이나 줄을 나누는 문자는 끝에 있어도 자르지 않고 쓸 수 없다고 알린다.
 pub fn parse_device_name(text: &str) -> Result<Option<DeviceName>, DeviceNameProblem> {
-    let text = text.trim();
+    let text = text.trim_matches(is_space_separator);
     if text.is_empty() {
         return Ok(None);
     }
@@ -419,6 +421,15 @@ pub fn parse_device_name(text: &str) -> Result<Option<DeviceName>, DeviceNamePro
     DeviceName::new(text)
         .map(Some)
         .map_err(|_| DeviceNameProblem::TooLong)
+}
+
+/// 유니코드의 공백 구분자(Zs).
+fn is_space_separator(c: char) -> bool {
+    matches!(
+        c,
+        ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
+            ..='\u{200a}' | '\u{202f}' | '\u{205f}' | '\u{3000}'
+    )
 }
 
 #[cfg(test)]
@@ -439,11 +450,17 @@ mod tests {
             parse_device_name(text).map(|name| name.map(|name| name.as_str().to_owned()))
         };
         assert_eq!(name("  내 책상 "), Ok(Some("내 책상".to_owned())));
-        assert_eq!(name(" \t "), Ok(None));
+        assert_eq!(
+            name("\u{3000}내 책상\u{a0}"),
+            Ok(Some("내 책상".to_owned()))
+        );
+        assert_eq!(name(" \u{3000} "), Ok(None));
         assert_eq!(name(&"가".repeat(64)), Ok(Some("가".repeat(64))));
         assert_eq!(name(&"가".repeat(65)), Err(DeviceNameProblem::TooLong));
-        for bad in ["a\nb", "a\u{202e}b", "a\u{2028}b"] {
+        for bad in ["a\nb", "a\u{202e}b", "a\u{2028}b", " \ta", "\u{2028}a"] {
             assert_eq!(name(bad), Err(DeviceNameProblem::BadCharacters));
+            let turned: String = bad.chars().rev().collect();
+            assert_eq!(name(&turned), Err(DeviceNameProblem::BadCharacters));
             let long = format!("{bad}{}", "x".repeat(70));
             assert_eq!(name(&long), Err(DeviceNameProblem::BadCharacters));
         }

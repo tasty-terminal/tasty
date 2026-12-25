@@ -2,7 +2,9 @@
 
 use std::sync::mpsc;
 
-use crate::tests::api::{Item, LateKey, LeftItems, LoginMark, RecordWrite, SignOut, Storage};
+use crate::tests::api::{
+    Item, LateKey, LeftItems, LoginMark, Opened, RecordWrite, SignOut, Storage,
+};
 use crate::tests::data_key::{device_with_key, read_key, state, store_key};
 use crate::tests::support::*;
 use tasty_account_envelope::DataKey;
@@ -314,4 +316,57 @@ fn a_key_that_was_never_marked_is_not_used_by_another_account() {
     let next = Device::from_disk(&disk);
     let mark = next.sign_in(account(1), "same");
     assert_eq!(read_key(&next, mark, 1), Some(7));
+    // 로그인한 뒤 다시 로그아웃하면 지워진다.
+    assert_eq!(sign_out(&next, mark), SignOut::Done(RecordWrite::Written));
+    assert!(!next.has(Item::DataKey));
+}
+
+/// 앞 로그인의 표식을 파일에서 지우지 못한 채 로그아웃하고 꺼지면 다음 실행은 앞 로그인으로 시작한다. 그때 다시 로그아웃하면
+/// 두 항목이 모두 지워진다.
+#[test]
+fn a_sign_out_that_was_never_written_starts_with_the_earlier_login() {
+    let (device, earlier) = device_with_key();
+    device.store.state().open_error = Some(unavailable());
+    device.open();
+    let unblock = device.block_record();
+    let mark = device.sign_in(account(1), "newer");
+    let out = sign_out(&device, mark);
+    let left = LeftItems {
+        key_unmarked: true,
+        ..BOTH
+    };
+    let SignOut::ItemsLeft(items, _, RecordWrite::InMemory(_)) = out else {
+        panic!("{out:?}");
+    };
+    assert_eq!(items, left);
+    // 다시 열어도 기록을 쓰지 못했다는 것까지 알린다.
+    let opened = device.open();
+    assert!(
+        matches!(
+            &opened,
+            Opened::SignedOut { left: items, record: RecordWrite::InMemory(_), .. } if *items == left
+        ),
+        "{opened:?}"
+    );
+    unblock();
+    let next = Device::from_disk(&device.disk());
+    assert_eq!(next.signed_in().mark, earlier);
+    assert_eq!(read_key(&next, earlier, 1), Some(7));
+    assert_eq!(
+        sign_out(&next, earlier),
+        SignOut::Done(RecordWrite::Written)
+    );
+    assert!(!next.has(Item::Login) && !next.has(Item::DataKey));
+    next.assert_signed_out();
+
+    // 끝나기 전에 키 저장소가 돌아오면 여는 것이 지운다.
+    let (device, _) = device_with_key();
+    device.store.state().open_error = Some(unavailable());
+    device.open();
+    let _blocked = device.block_record();
+    let mark = device.sign_in(account(1), "newer");
+    sign_out(&device, mark);
+    device.heal();
+    assert_eq!(device.left_when_opened(), LeftItems::default());
+    assert!(!device.has(Item::Login) && !device.has(Item::DataKey));
 }

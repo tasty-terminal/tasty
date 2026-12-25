@@ -5970,6 +5970,7 @@ dependencies = [
  "shell-escape",
  "soup3",
  "sysinfo",
+ "tasty-account-envelope",
  "tasty-account-hub",
  "tasty-agent",
  "tasty-approval",
@@ -6488,11 +6489,13 @@ name = "tasty-hub-account"
 version = "0.1.0"
 dependencies = [
  "apple-native-keyring-store",
+ "base64 0.22.1",
  "keyring-core",
  "security-framework",
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tasty-account-doc",
  "tasty-account-envelope",
  "tasty-account-hub",
  "tasty-utils",

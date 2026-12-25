@@ -13,7 +13,7 @@ use crate::app::App;
 use crate::app::plugins::plugin_file_lifecycle::Reply;
 use crate::app::plugins::plugin_settings_conform::test_support::gui;
 use crate::app::settings::settings_export::ExportJob;
-use crate::app::settings::settings_import::ImportOptions;
+use crate::app::settings::settings_import::{ImportOptions, ImportSource};
 
 /// 카테고리를 끄고 알림 시간을 바꾸는 문서를 가져와, 파일을 바꾸고 초기화만 기다리는 데까지 간다.
 fn waiting_import(app: &mut App, home: &std::path::Path) -> Reply {
@@ -34,7 +34,7 @@ fn waiting_import(app: &mut App, home: &std::path::Path) -> Reply {
     .run()
     .expect("export");
     let options = ImportOptions {
-        path,
+        source: ImportSource::File(path),
         sections: None,
         dry_run: false,
         preview: Default::default(),
@@ -88,7 +88,7 @@ fn an_import_that_turns_categories_off_answers_after_the_reset() {
         let busy = app.start_settings_document_import(
             &parked_settings(app),
             ImportOptions {
-                path: home.join_local("document.toml"),
+                source: ImportSource::File(home.join_local("document.toml")),
                 sections: None,
                 dry_run: false,
                 preview: Default::default(),

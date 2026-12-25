@@ -176,3 +176,17 @@ fn a_record_that_did_not_change_is_not_written_again() {
     device.restart();
     assert!(!device.record().exists());
 }
+
+/// 기기 이름은 로그에 남길 수 있는 글에 나오지 않는다.
+#[test]
+fn the_device_name_stays_out_of_debug() {
+    let records = crate::records::Records {
+        device_name: Some("NAME-RECORD-37".to_owned()),
+        hubs: [(HUB.to_owned(), Default::default())].into(),
+    };
+    let text = format!("{records:?}");
+    assert!(
+        text.contains(HUB) && !text.contains("NAME-RECORD-37"),
+        "{text}"
+    );
+}

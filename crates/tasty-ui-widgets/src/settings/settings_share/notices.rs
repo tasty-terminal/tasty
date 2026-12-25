@@ -4,7 +4,7 @@
 use tasty_type_appearance::theme::Theme;
 
 use super::parts::{Notice, NoticeDrawn};
-use super::{ShareCopy, share_section_rank};
+use super::{ShareCopy, SharePage, share_section_rank};
 
 /// 알림과 그 토스트의 종류.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,7 +108,7 @@ pub enum ShareNotice {
 }
 
 /// 실패 안내의 문장과 시스템이 준 문구.
-pub(super) type Reason<'a> = (String, Option<&'a str>);
+pub(in crate::settings) type Reason<'a> = (String, Option<&'a str>);
 
 impl ShareExportCause {
     pub(super) fn reason(&self, copy: ShareCopy<'_>) -> Reason<'_> {
@@ -132,7 +132,7 @@ impl ShareExportCause {
 }
 
 impl ShareImportCause {
-    pub(super) fn reason(&self, copy: ShareCopy<'_>) -> Reason<'_> {
+    pub(in crate::settings) fn reason(&self, copy: ShareCopy<'_>) -> Reason<'_> {
         let key = match self {
             Self::Busy => "settings.share.import_busy",
             Self::NotStarted => "settings.share.import_not_started",
@@ -267,12 +267,14 @@ impl ShareNotice {
             _ => &[&close],
         };
         Notice {
+            page: SharePage::Files,
             tone: self.tone(),
             title: &copy.get(self.title_key()),
             path: self.path(),
             body: &body,
             detail,
             buttons,
+            focus: None,
             refused: None,
             reveal: false,
         }
@@ -282,7 +284,7 @@ impl ShareNotice {
 
 impl ShareCopy<'_> {
     /// 이름의 목록.
-    pub(super) fn list(&self, names: &[String]) -> String {
+    pub(in crate::settings) fn list(&self, names: &[String]) -> String {
         let between = match self.lang {
             "ja" | "zh-Hans" => "\u{3001}",
             _ => ", ",
@@ -291,7 +293,7 @@ impl ShareCopy<'_> {
     }
 
     /// 섹션 이름의 목록. 화면의 순서로 한 번씩 적고, 이 앱이 모르는 섹션은 받은 순서대로 끝에 둔다.
-    pub(super) fn sections(&self, ids: &[String]) -> String {
+    pub(in crate::settings) fn sections(&self, ids: &[String]) -> String {
         let mut ordered: Vec<&String> = Vec::new();
         for id in ids {
             if !ordered.contains(&id) {

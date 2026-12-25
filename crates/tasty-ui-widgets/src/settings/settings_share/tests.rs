@@ -136,6 +136,8 @@ fn ready(id: &str) -> ShareImportRow {
 
 fn import_view<'a>(rows: &'a [ShareImportRow], phase: ShareImportPhase<'a>) -> ShareImportView<'a> {
     ShareImportView {
+        page: SharePage::Files,
+        title: "import_screen",
         source: "settings.toml",
         here: "linux",
         rows,
@@ -489,6 +491,7 @@ fn an_updated_list_names_the_changed_sections_and_focuses_back() {
     for reveal in [false, true, false] {
         let mut draw = |ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>| {
             let view = ShareImportView {
+                page: SharePage::Files,
                 reveal,
                 ..import_view(&rows, ShareImportPhase::Updated(&changed))
             };
@@ -821,8 +824,9 @@ fn the_question_waits_for_the_save_and_tells_why_it_failed() {
             let mut window = Window::new();
             let mut height = 0.0;
             let mut draw = |ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>| {
-                height = share_unsaved_height(ui, theme, copy, phase, 440.0);
-                share_unsaved(ui, theme, copy, phase, false)
+                height =
+                    share_unsaved_height(ui, theme, copy, ShareUnsavedFor::Files, phase, 440.0);
+                share_unsaved(ui, theme, copy, ShareUnsavedFor::Files, phase, false)
             };
             let pressed = window.click(label, &mut draw);
             assert_eq!(pressed, on.then_some(answer), "{phase:?}");

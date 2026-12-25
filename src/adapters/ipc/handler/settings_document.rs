@@ -11,7 +11,7 @@ use tasty_settings_share::doc::{MAX_DEVICE_NAME_CHARS, SectionKind};
 use super::pipeline::params::p_try;
 use crate::app::App;
 use crate::app::settings::settings_export::{self, ExportFailure, ExportOptions};
-use crate::app::settings::settings_import::{ImportOptions, NOT_READY};
+use crate::app::settings::settings_import::{ImportOptions, ImportSource, NOT_READY};
 
 /// 이 모듈이 맡은 메서드면 처리한다. `settings`는 지금 적용 중인 설정이고, 엔진이 아직 없으면 `None`이다.
 pub(crate) fn dispatch(
@@ -89,7 +89,7 @@ fn export_failed(id: Value, error: ExportFailure) -> JsonRpcResponse {
 
 fn import(app: &mut App, settings: Settings, id: Value, params: &Value) -> JsonRpcResponse {
     let options = ImportOptions {
-        path: p_try!(path(params, &id)),
+        source: ImportSource::File(p_try!(path(params, &id))),
         sections: p_try!(sections(params, &id)),
         dry_run: p_try!(flag(params, "dry_run", &id)),
         preview: Default::default(),

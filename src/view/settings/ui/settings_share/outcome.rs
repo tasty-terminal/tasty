@@ -4,8 +4,8 @@ use std::path::Path;
 
 use serde_json::Value;
 use tasty_ui_widgets::{
-    ShareCopy, ShareExportCause, ShareFileError, ShareImportCause, ShareNotice, ShareThemeFolder,
-    ShareTone,
+    HubResultKind, ShareCopy, ShareExportCause, ShareFileError, ShareImportCause, ShareNotice,
+    ShareThemeFolder, ShareTone,
 };
 
 use crate::adapters::ui::ToastKind;
@@ -42,12 +42,15 @@ pub(crate) type Toast = (String, ToastKind);
 
 /// 알림의 제목과 볼 곳을 말하는 토스트.
 pub(crate) fn details(notice: &ShareNotice) -> Toast {
-    let kind = match notice.tone() {
+    (copy().details(notice), tone_kind(notice.tone()))
+}
+
+pub(crate) fn tone_kind(tone: ShareTone) -> ToastKind {
+    match tone {
         ShareTone::Danger => ToastKind::Error,
         ShareTone::Warning => ToastKind::Warning,
         ShareTone::Info => ToastKind::Info,
-    };
-    (copy().details(notice), kind)
+    }
 }
 
 /// 끝난 내보내기.
@@ -172,6 +175,20 @@ pub(crate) fn import_notice(path: &Path, end: &ImportEnd) -> Option<ShareNotice>
         ImportEnd::Failed(cause) => cause.clone(),
     };
     Some(ShareNotice::ImportFailed { path, cause })
+}
+
+/// 저장 칸에서 가져온 결과 가운데 Tasty Hub 페이지에 남길 것. 결과를 모르는 가져오기는 자리가 따로 있어 `None`이다.
+pub(crate) fn slot_import_result(end: &ImportEnd) -> Option<HubResultKind> {
+    let cause = match end {
+        ImportEnd::Imported(_, Some(ShareNotice::NotApplied { labels })) => {
+            return Some(HubResultKind::NotApplied(labels.clone()));
+        }
+        ImportEnd::Imported(..) | ImportEnd::Unsure => return None,
+        ImportEnd::Changed(_) => ShareImportCause::Changed,
+        ImportEnd::File(error) => super::result::slot_cause(error.clone()),
+        ImportEnd::Failed(cause) => cause.clone(),
+    };
+    Some(HubResultKind::ImportFailed(cause))
 }
 
 /// 워크스페이스 카테고리 설정의 이름. 라벨에서 끝의 콜론을 뗀다.

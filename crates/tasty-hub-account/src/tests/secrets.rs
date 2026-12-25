@@ -4,10 +4,13 @@ use std::io::Write;
 use std::sync::{Arc, Mutex, mpsc};
 
 use crate::tests::api::{
-    Item, KeyError, KeyStateHash, LeftItems, Opened, RecordWrite, SignOut, Storage,
+    ChangeEnd, FetchEnd, Item, KeyError, KeyStateHash, LeftItems, Login, NewPassword, Opened,
+    Password, RecordWrite, SignOut, Storage,
 };
 use crate::tests::hub::{FakeHub, Next, OVERVIEW, REVOKE, TOKEN as TOKEN_REQUEST};
+use crate::tests::rig::{answer, wait};
 use crate::tests::sign_in::{self, WAIT};
+use crate::tests::stored::{KEYS, SAVED_AT, document};
 use crate::tests::support::*;
 use tasty_account_envelope::{DataKey, KeyEpoch, KeyState};
 use tracing_subscriber::fmt::MakeWriter;
@@ -194,15 +197,15 @@ fn secrets_stay_out_of_logs_errors_debug_and_the_record() {
     shown += &format!("{stale:?}");
     records += &std::fs::read_to_string(device.record()).expect("the record");
     device.restart();
-    let (account_shown, address) = use_an_account();
+    let (account_shown, hidden) = use_an_account();
     shown += &account_shown;
 
     let log = String::from_utf8(log.0.lock().expect("the log").clone()).expect("text");
-    assert_clean(&log, &shown, &errors, &records, &address);
+    assert_clean(&log, &shown, &errors, &records, &hidden);
 }
 
 /// 모은 자리마다 무해한 값은 있고 비밀은 없다.
-fn assert_clean(log: &str, shown: &str, errors: &str, records: &str, address: &[String]) {
+fn assert_clean(log: &str, shown: &str, errors: &str, records: &str, hidden: &[String]) {
     for (place, text, harmless) in [
         ("log", log, "denied"),
         ("log", log, "with an unknown code"),
@@ -211,20 +214,30 @@ fn assert_clean(log: &str, shown: &str, errors: &str, records: &str, address: &[
         ("debug", shown, "AuthorizeUrl([redacted])"),
         ("debug", shown, "login_provider: Github"),
         ("debug", shown, "Refused { status: 403, code: None }"),
+        ("debug", shown, "KeyOperation { task: Change"),
+        ("debug", shown, "DamagedSlots(Cleanup { task: Change"),
+        ("debug", shown, "Unconfirmed(PendingChange { account: "),
+        ("debug", shown, "Committed { recovery_key: Some("),
+        ("debug", shown, "Snapshot { account: "),
+        ("debug", shown, "Slot { id: "),
+        ("debug", shown, "Fetched(..)"),
+        ("debug", shown, "Moved(Snapshot { "),
+        ("debug", shown, "SaveTarget { snapshot: "),
         ("errors", errors, "the login has ended"),
         ("record", records, "login_item"),
     ] {
         assert!(text.contains(harmless), "{place} was not collected");
         assert_eq!(found(text), [""; 0], "{place}");
-        // 로그인 주소의 무작위 값과 계정의 표시 이름.
-        for part in address.iter().map(String::as_str).chain(["mina"]) {
+        // 로그인 주소의 무작위 값, 공유 암호, 복구 키, 새 데이터 키, 저장 칸의 문서와 저장한 때, 계정의
+        // 표시 이름.
+        for part in hidden.iter().map(String::as_str).chain(["mina"]) {
             assert!(!text.contains(part), "{place}: {part}");
         }
     }
 }
 
-/// 비밀이 든 토큰, 코드, 서버의 글로 로그인부터 로그아웃까지 지난다. 돌려주는 것은 `Debug`로 찍은 것과, 로그인 주소에서
-/// 나오면 안 되는 부분이다.
+/// 비밀이 든 토큰, 코드, 서버의 글로 로그인부터 로그아웃까지 지난다. 돌려주는 것은 `Debug`로 찍은 것과, 나오면
+/// 안 되는 값이다.
 fn use_an_account() -> (String, Vec<String>) {
     let hub = FakeHub::start();
     hub.state().prefix = TOKEN.to_owned();
@@ -250,12 +263,12 @@ fn use_an_account() -> (String, Vec<String>) {
 
     let (sign_in, ended) = sign_in::start(&device, sign_in::options());
     let address = url::Url::parse(sign_in.url().expose()).expect("an address");
-    let address = address
+    let mut hidden = address
         .query_pairs()
         .filter(|(name, _)| name == "state" || name == "code_challenge")
         .map(|(_, value)| value.into_owned())
         .collect::<Vec<_>>();
-    assert_eq!(address.len(), 2);
+    assert_eq!(hidden.len(), 2);
     hub.approve(sign_in.url().expose(), account(1));
     let login = ended.recv_timeout(WAIT).expect("an end");
     shown += &format!("{sign_in:?} {login:?} {:?}", device.account);
@@ -266,22 +279,115 @@ fn use_an_account() -> (String, Vec<String>) {
     let login = sign_in::opened_login(&device);
     let ask = || {
         let (sender, answer) = mpsc::channel();
-        login.overview(move |result| sender.send(result).expect("the test waits"));
+        login.read(move |result| sender.send(result).expect("the test waits"));
         answer.recv_timeout(WAIT).expect("an answer")
     };
     shown += &format!("{:?}", ask().expect("an overview"));
+    let profile = login.profile().expect("a profile");
+    assert_eq!(profile.display_name.as_deref(), Some("mina"));
+    shown += &format!("{profile:?}");
+    shown += &change_passwords(&hub, &device, &login, &mut hidden);
     hub.next(OVERVIEW, refuse(403, "code"));
     let error = ask().expect_err("refused");
-    shown += &format!("{error:?} {error}");
+    shown += &format!("{error:?}");
     hub.expire_access();
     hub.next(TOKEN_REQUEST, refuse(400, "error"));
     let error = ask().expect_err("refused");
-    shown += &format!("{error:?} {error}");
+    shown += &format!("{error:?}");
 
+    // 새 데이터 키가 키 저장소에만 있다.
+    shown += &std::fs::read_to_string(device.record()).expect("the record");
     hub.next(REVOKE, refuse(400, "error"));
     let (sender, ended) = mpsc::channel();
     let done = move |end| sender.send(end).expect("the test waits");
     device.account.sign_out(&login, done).expect("a thread");
     shown += &format!("{:?}", ended.recv_timeout(WAIT));
-    (shown, address)
+    (shown, hidden)
+}
+
+/// 암호를 켜고, 손상된 칸을 비우며 바꾸다가 결과를 모르게 되고, 나중에 확정한다.
+fn change_passwords(
+    hub: &FakeHub,
+    device: &Device,
+    login: &Login,
+    hidden: &mut Vec<String>,
+) -> String {
+    const PASSWORDS: [&str; 2] = ["pass/SECRET+one=17", "pass/SECRET+two=28"];
+    const DOCUMENTS: [&str; 2] = ["doc/SECRET+one=36", "doc/SECRET+two=47"];
+    let mut shown = String::new();
+    let snapshot = || wait(&answer(|done| login.read(done))).expect("a snapshot");
+    let new = |text: &str| NewPassword::check(text, text).expect("a good password");
+    let hide = |secret: &[u8], hidden: &mut Vec<String>| hidden.extend(shapes(secret));
+    let mut keep = |end: ChangeEnd, shown: &mut String| {
+        *shown += &format!("{end:?}");
+        let ChangeEnd::Committed {
+            recovery_key, kept, ..
+        } = end
+        else {
+            panic!("not committed: {end:?}");
+        };
+        *shown += &format!("{:?}", kept.wait());
+        let key = recovery_key.expect("a recovery key");
+        hide(key.as_bytes(), hidden);
+        hide(key.to_text().as_bytes(), hidden);
+        let item = device.store.state().items[&Item::DataKey].clone();
+        hide(&item[item.len() - 32..], hidden);
+    };
+
+    let save = |name: &str| hub.stored(account(1), |stored| stored.other_saves(0, &document(name)));
+    save(DOCUMENTS[0]);
+    let read = snapshot();
+    let slot = &read.slots().expect("open")[0];
+    assert_eq!(slot.saved_at.as_deref(), Some(SAVED_AT));
+    shown += &format!(
+        "{slot:?} {:?} {:?}",
+        read.to_save(slot.id),
+        read.to_clear(slot.id)
+    );
+    for _ in 0..2 {
+        let target = read.to_fetch(slot.id).expect("it can be read");
+        shown += &format!("{target:?}");
+        let end = wait(&answer(|done| login.fetch(target, done)));
+        shown += &format!("{end:?}");
+        if let FetchEnd::Fetched(document) = end {
+            assert_eq!(document.header().slot_name.as_deref(), Some(DOCUMENTS[0]));
+        }
+        // 두 번째는 바뀐 칸이다.
+        save(DOCUMENTS[1]);
+    }
+
+    let operation = snapshot().to_enable(new(PASSWORDS[0])).expect("plain");
+    let end = wait(&answer(|done| login.run(operation, done))).end;
+    keep(end, &mut shown);
+
+    hub.stored(account(1), |stored| {
+        stored.set(1, Some(b"XXXX\x01".to_vec()))
+    });
+    let current = Password::new(PASSWORDS[0]);
+    shown += &format!("{current:?} {:?}", new(PASSWORDS[1]));
+    let operation = snapshot().to_change(current, new(PASSWORDS[1]));
+    shown += &format!("{:?} {operation:?}", snapshot());
+    let operation = operation.expect("encrypted");
+    let end = wait(&answer(|done| login.run(operation, done))).end;
+    shown += &format!("{end:?}");
+    let ChangeEnd::DamagedSlots(cleanup) = end else {
+        panic!("nothing to clear: {end:?}");
+    };
+    hub.next(KEYS, Next::LoseAnswer);
+    hub.next(KEYS, Next::LoseAnswer);
+    // 비운 뒤의 읽기는 되고 확인은 실패한다.
+    hub.next(OVERVIEW, Next::Before(Box::new(|_| {})));
+    hub.next(OVERVIEW, Next::Refuse(503, None, TOKEN.to_owned()));
+    let end = wait(&answer(|done| login.clean(cleanup, done))).end;
+    shown += &format!("{end:?}");
+    let ChangeEnd::Unconfirmed(pending) = end else {
+        panic!("known: {end:?}");
+    };
+    let end = wait(&answer(|done| login.confirm(&pending, done))).end;
+    keep(end, &mut shown);
+    for text in PASSWORDS.into_iter().chain(DOCUMENTS) {
+        hide(text.as_bytes(), hidden);
+    }
+    hidden.push(SAVED_AT.to_owned());
+    shown
 }

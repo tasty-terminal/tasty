@@ -5,14 +5,17 @@ use std::collections::BTreeSet;
 use tasty_type_appearance::theme::Theme;
 
 use super::parts::{
-    Face, Lead, Notice, Screen, ScreenAction, SectionRow, ShareSource, ShareWait, head_line,
-    select_all_box, text,
+    Face, Hidden, Lead, Notice, Screen, ScreenAction, SectionRow, ShareSource, ShareWait,
+    head_line, select_all_box, text,
 };
-use super::{ShareCopy, ShareFileError, ShareImportCause, ShareTone};
+use super::{ShareCopy, ShareFileError, ShareImportCause, SharePage, ShareTone};
 use crate::CenterState;
 
 pub struct ShareImportView<'a> {
-    /// 고른 파일의 이름.
+    /// 이 화면을 연 페이지.
+    pub page: SharePage,
+    pub title: &'a str,
+    /// 어디서 온 것인지. 고른 파일이나 저장 칸의 이름이다.
     pub source: &'a str,
     /// 이 기기의 플랫폼 이름. 파일에 적는 이름과 같다.
     pub here: &'a str,
@@ -76,12 +79,23 @@ pub struct ShareReady {
     pub restart: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct ShareTheme {
     pub name: String,
     pub is_new: bool,
     /// 이 기기에서 고친 색이 지워진다.
     pub clears_edits: bool,
+}
+
+/// 테마의 이름은 설정값이라 뺀다.
+impl std::fmt::Debug for ShareTheme {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ShareTheme")
+            .field("name", &Hidden)
+            .field("is_new", &self.is_new)
+            .field("clears_edits", &self.clears_edits)
+            .finish()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -175,9 +189,10 @@ pub fn share_import(
         .is_empty()
         .then(|| copy.get("settings.share.none_selected"));
     let screen = Screen {
+        page: view.page,
         id: "settings_share_import",
         session: view.session,
-        title: copy.get("settings.share.import_screen"),
+        title: view.title.to_owned(),
         action: (!ready.is_empty()).then(|| ScreenAction {
             label: copy.get("settings.share.import_action"),
             busy,
@@ -195,12 +210,14 @@ pub fn share_import(
             ShareImportPhase::Failed(cause) => {
                 let (why, detail) = cause.reason(copy);
                 again = Notice {
+                    page: view.page,
                     tone: ShareTone::Danger,
                     title: &copy.get("settings.share.import_failed"),
                     path: None,
                     body: &[why],
                     detail,
                     buttons: &[&copy.get("settings.share.try_again")],
+                    focus: None,
                     refused: none.as_deref(),
                     reveal: view.reveal,
                 }
@@ -211,12 +228,14 @@ pub fn share_import(
             ShareImportPhase::Updated(ids) => {
                 let names = copy.sections(ids);
                 Notice {
+                    page: view.page,
                     tone: ShareTone::Warning,
                     title: &copy.get("settings.share.list_updated"),
                     path: None,
                     body: &[copy.fill("settings.share.list_updated_desc", &[&names])],
                     detail: None,
                     buttons: &[],
+                    focus: None,
                     refused: None,
                     reveal: view.reveal,
                 }
@@ -431,6 +450,7 @@ pub fn share_file_error(
     view: ShareFileErrorView<'_>,
 ) -> Option<ShareImportAction> {
     let screen = Screen {
+        page: SharePage::Files,
         id: "settings_share_file_error",
         session: view.session,
         title: copy.get("settings.share.import_screen"),
@@ -455,12 +475,14 @@ pub fn share_file_error(
     let pressed = screen.show(ui, theme, copy, |ui| {
         let (why, detail) = view.error.reason(copy);
         from_notice = Notice {
+            page: SharePage::Files,
             tone: ShareTone::Danger,
             title: &copy.get(view.error.title_key()),
             path: Some(view.path),
             body: &[why],
             detail,
             buttons,
+            focus: None,
             refused: None,
             reveal: false,
         }

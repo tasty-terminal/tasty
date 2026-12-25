@@ -13,18 +13,49 @@ use tasty_ui_widgets::ShareDirection;
 use winit::window::WindowId;
 
 use crate::app::App;
+use crate::app::hub_account::{SlotDocument, SlotOrigin};
 use crate::app::plugins::plugin_file_lifecycle::{Failure, Reply};
 use crate::app::settings::settings_export::{ExportFailure, ExportOptions, PendingExport};
 use crate::app::settings::settings_import::recovery::Recovery;
-use crate::app::settings::settings_import::{ImportOptions, NOT_READY, PreviewUse};
+use crate::app::settings::settings_import::{ImportOptions, ImportSource, NOT_READY, PreviewUse};
 use crate::settings_ui::{self, ExportEnd, ImportEnd};
 use crate::view::SettingsView;
 use crate::view::file_chooser::SaveTarget;
 
 pub(crate) use window_save::WindowSave;
 
+/// 가져올 것이 온 곳.
+#[derive(Debug, Clone)]
+pub(crate) enum ImportFrom {
+    File(PathBuf),
+    /// Tasty Hub의 저장 칸에서 받은 문서.
+    Slot(SlotDocument),
+}
+
+impl ImportFrom {
+    fn origin(&self) -> Origin {
+        match self {
+            Self::File(path) => Origin::File(path.clone()),
+            Self::Slot(document) => Origin::Slot(document.origin.clone()),
+        }
+    }
+
+    fn into_source(self) -> ImportSource {
+        match self {
+            Self::File(path) => ImportSource::File(path),
+            Self::Slot(document) => ImportSource::Document(document.document),
+        }
+    }
+}
+
+/// 가져오기의 결과를 알릴 때 쓰는 출처. 문서는 들지 않는다.
+#[derive(Debug, Clone)]
+enum Origin {
+    File(PathBuf),
+    Slot(SlotOrigin),
+}
+
 /// 화면의 부탁. `ticket`은 결과가 어느 부탁의 것인지 화면이 가리는 번호다.
-#[derive(Debug)]
 pub(crate) enum ShareRequest {
     /// 창의 편집을 저장한다. 창은 닫지 않고 결과를 돌려받는다.
     Save,
@@ -33,21 +64,38 @@ pub(crate) enum ShareRequest {
         target: SaveTarget,
         sections: Vec<SectionKind>,
     },
-    /// 파일에 든 것과 바뀔 것을 알아본다. 아무것도 바꾸지 않는다.
-    Read { ticket: u64, path: PathBuf },
+    /// 문서에 든 것과 바뀔 것을 알아본다. 아무것도 바꾸지 않는다.
+    Read { ticket: u64, from: ImportFrom },
     Import {
         ticket: u64,
-        path: PathBuf,
+        from: ImportFrom,
         sections: Vec<SectionKind>,
         /// 화면이 보이고 있는 미리보기의 결과. 지금의 결과가 이와 다르면 가져오지 않는다.
         preview: Value,
     },
 }
 
-#[derive(Debug)]
+/// 로그에 적을 종류. 미리보기에는 설정값이 들어 있어 내용은 적지 않는다.
+impl std::fmt::Debug for ShareRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "ShareRequest({} #{})", self.name(), self.ticket())
+    }
+}
+
 pub(crate) enum ShareResult {
     Exported(Result<Value, ExportFailure>),
     Imported(Result<Value, Failure>),
+}
+
+/// 결과에는 설정값이 들어 있어 뺀다.
+impl std::fmt::Debug for ShareResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (kind, error): (_, Option<&dyn std::fmt::Debug>) = match self {
+            Self::Exported(result) => ("Exported", result.as_ref().err().map(|e| e as _)),
+            Self::Imported(result) => ("Imported", result.as_ref().err().map(|e| e as _)),
+        };
+        f.debug_tuple(kind).field(&error).finish()
+    }
 }
 
 enum Pending {
@@ -63,7 +111,7 @@ enum Work {
     Export(PathBuf),
     /// 볼 화면이 없으면 결과를 버린다.
     Read,
-    Import(PathBuf),
+    Import(Origin),
 }
 
 /// 결과를 기다리는 부탁.
@@ -108,7 +156,7 @@ impl ShareRequest {
     fn work(&self) -> Work {
         match self {
             Self::Export { target, .. } => Work::Export(target.path.clone()),
-            Self::Import { path, .. } => Work::Import(path.clone()),
+            Self::Import { from, .. } => Work::Import(from.origin()),
             Self::Save | Self::Read { .. } => Work::Read,
         }
     }
@@ -144,15 +192,15 @@ impl App {
                 target,
                 sections,
             } => self.start_shared_export(id, ticket, target, sections),
-            ShareRequest::Read { ticket, path } => {
-                self.start_shared_import(id, ticket, path, None);
+            ShareRequest::Read { ticket, from } => {
+                self.start_shared_import(id, ticket, from, None);
             }
             ShareRequest::Import {
                 ticket,
-                path,
+                from,
                 sections,
                 preview,
-            } => self.start_shared_import(id, ticket, path, Some((sections, preview))),
+            } => self.start_shared_import(id, ticket, from, Some((sections, preview))),
         }
     }
 
@@ -192,11 +240,11 @@ impl App {
         &mut self,
         window: WindowId,
         ticket: u64,
-        path: PathBuf,
+        from: ImportFrom,
         import: Option<(Vec<SectionKind>, Value)>,
     ) {
         let work = match import {
-            Some(_) => Work::Import(path.clone()),
+            Some(_) => Work::Import(from.origin()),
             None => Work::Read,
         };
         let Some(settings) = self.current_settings() else {
@@ -210,7 +258,7 @@ impl App {
             None => (None, PreviewUse::Comparable),
         };
         let options = ImportOptions {
-            path,
+            source: from.into_source(),
             sections,
             dry_run,
             preview,
@@ -259,8 +307,11 @@ impl App {
             (Work::Export(path), ShareResult::Exported(result)) => {
                 self.report_closed_export(path, result);
             }
-            (Work::Import(path), ShareResult::Imported(result)) => {
+            (Work::Import(Origin::File(path)), ShareResult::Imported(result)) => {
                 self.report_closed_import(path, result);
+            }
+            (Work::Import(Origin::Slot(origin)), ShareResult::Imported(result)) => {
+                self.report_closed_slot_import(origin, result);
             }
             _ => {}
         }
@@ -290,15 +341,32 @@ impl App {
                 toast
             }
             (None, ImportEnd::Imported(toast, _)) => toast,
-            (None, _) => {
-                self.state.share_notices.unsure(None);
-                let Some(notice) = self.state.share_notices.unfinished() else {
-                    return;
-                };
-                settings_ui::details(&notice)
-            }
+            (None, _) => return self.report_unsure_import(),
         };
         self.toast_settings_result(toast.0, toast.1);
+    }
+
+    fn report_unsure_import(&mut self) {
+        self.state.share_notices.unsure(None);
+        if let Some(notice) = self.state.share_notices.unfinished() {
+            let (message, kind) = settings_ui::details(&notice);
+            self.toast_settings_result(message, kind);
+        }
+    }
+
+    /// 창이 닫힌 뒤 끝난, 저장 칸에서 가져온 결과. 알릴 것은 Tasty Hub 페이지에 남긴다.
+    fn report_closed_slot_import(&mut self, origin: &SlotOrigin, result: Result<Value, Failure>) {
+        let end = settings_ui::import_end(result);
+        match (settings_ui::slot_import_result(&end), end) {
+            (Some(kind), _) => {
+                self.state.hub_account.import_ended(origin.clone(), kind);
+                self.show_hub_account();
+            }
+            (None, ImportEnd::Imported((message, kind), _)) => {
+                self.toast_settings_result(message, kind);
+            }
+            (None, _) => self.report_unsure_import(),
+        }
     }
 
     /// 중단된 가져오기를 처리한 결과를 받는다. 기동 때의 결과도 이 길로 온다.

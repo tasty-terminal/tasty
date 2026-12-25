@@ -8,9 +8,10 @@ use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     ShareCopy, ShareExportCause, ShareExportPhase, ShareExportView, ShareFileError,
     ShareFileErrorView, ShareHomeView, ShareImportCause, ShareImportKind, ShareImportPhase,
-    ShareImportRow, ShareImportView, ShareNotice, SharePluginValues, ShareReady, ShareSource,
-    ShareTheme, ShareThemeFolder, ShareTone, ShareUnreadable, ShareUnsavedPhase, ShareWait,
-    share_export, share_file_error, share_home, share_import, share_sections, share_unsaved,
+    ShareImportRow, ShareImportView, ShareNotice, SharePage, SharePluginValues, ShareReady,
+    ShareSource, ShareTheme, ShareThemeFolder, ShareTone, ShareUnreadable, ShareUnsavedFor,
+    ShareUnsavedPhase, ShareWait, share_export, share_file_error, share_home, share_import,
+    share_sections, share_unsaved,
 };
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -116,6 +117,20 @@ fn import(
     phase: ShareImportPhase<'_>,
     picked: Option<usize>,
 ) {
+    let title = t_lang_fill(lang, "settings.share.import_screen", None, &[]);
+    import_from(ui, th, lang, (&title, FILE), rows, phase, picked);
+}
+
+/// `title`의 화면에서 `source`에 든 것을 고른다.
+pub(super) fn import_from(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    lang: &str,
+    (title, source): (&str, &str),
+    rows: &[ShareImportRow],
+    phase: ShareImportPhase<'_>,
+    picked: Option<usize>,
+) {
     let mut selected: BTreeSet<String> = rows
         .iter()
         .filter(|row| matches!(row.kind, ShareImportKind::Ready(_)))
@@ -123,7 +138,9 @@ fn import(
         .map(|row| row.id.clone())
         .collect();
     let view = ShareImportView {
-        source: FILE,
+        page: SharePage::Files,
+        title,
+        source,
         here: "linux",
         rows,
         phase,
@@ -187,7 +204,7 @@ fn theme_named(name: &str, is_new: bool, clears_edits: bool) -> ShareReady {
 }
 
 /// 디자인의 `SHARE_ROWS`.
-fn mixed_rows() -> Vec<ShareImportRow> {
+pub(super) fn mixed_rows() -> Vec<ShareImportRow> {
     use ShareImportKind::{Ready, Unreadable, Unused};
     vec![
         row(
@@ -446,7 +463,7 @@ fn not_saved_toast(ui: &mut egui::Ui, th: &Theme, lang: &str) {
 }
 
 /// 설정은 저장했지만 플러그인 단축키와 확장자 매핑은 저장하지 못했다.
-fn partly_saved(ui: &mut egui::Ui, th: &Theme, lang: &str) {
+pub(super) fn partly_saved(ui: &mut egui::Ui, th: &Theme, lang: &str, before: ShareUnsavedFor) {
     let name = |key| t_lang_fill(lang, key, None, &[]);
     let left = [
         name("settings.share.part_plugin_shortcuts"),
@@ -456,21 +473,29 @@ fn partly_saved(ui: &mut egui::Ui, th: &Theme, lang: &str) {
         left: &left,
         words: Some(FULL_DISK),
     };
-    unsaved(ui, th, lang, phase);
+    unsaved(ui, th, lang, before, phase);
 }
 
-fn unsaved(ui: &mut egui::Ui, th: &Theme, lang: &str, phase: ShareUnsavedPhase<'_>) {
+pub(super) fn unsaved(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    lang: &str,
+    before: ShareUnsavedFor,
+    phase: ShareUnsavedPhase<'_>,
+) {
     kit::region_sym(ui, th.spacing_lg, th.spacing_lg, |ui| {
         ui.vertical_centered(|ui| {
             let width = th.info_modal_width();
             kit::frame_card(ui, th, width, kit::panel_fill(th), |ui| {
-                with_copy(lang, |copy| share_unsaved(ui, th, copy, phase, false));
+                with_copy(lang, |copy| {
+                    share_unsaved(ui, th, copy, before, phase, false)
+                });
             });
         });
     });
 }
 
-const NOT_SAVED: ShareUnsavedPhase<'static> = ShareUnsavedPhase::Failed {
+pub(super) const NOT_SAVED: ShareUnsavedPhase<'static> = ShareUnsavedPhase::Failed {
     left: &[],
     words: Some(DENIED),
 };
@@ -491,11 +516,11 @@ pub fn draw_page(ui: &mut egui::Ui, theme: &Theme) {
             ("not saved", LogicalPx(300.0), NOT_SAVED),
         ] {
             pair(ui, theme, label, height, |ui, th| {
-                unsaved(ui, th, "en", phase);
+                unsaved(ui, th, "en", ShareUnsavedFor::Files, phase);
             });
         }
         pair(ui, theme, "some saved", LogicalPx(340.0), |ui, th| {
-            partly_saved(ui, th, "en");
+            partly_saved(ui, th, "en", ShareUnsavedFor::Files);
         });
         pair(
             ui,
@@ -870,7 +895,7 @@ pub fn draw_languages(ui: &mut egui::Ui, theme: &Theme) {
             toasts(ui, th, lang)
         }),
         ("unsaved edits", LogicalPx(220.0), &|ui, th, lang| {
-            unsaved(ui, th, lang, ShareUnsavedPhase::Ask);
+            unsaved(ui, th, lang, ShareUnsavedFor::Files, ShareUnsavedPhase::Ask);
         }),
         ("results", LogicalPx(1100.0), &|ui, th, lang| {
             home(ui, th, lang, &warnings, false);
@@ -899,16 +924,22 @@ pub fn draw_languages(ui: &mut egui::Ui, theme: &Theme) {
             file_error(ui, th, lang, "~/Downloads/notes.toml", &open, true);
         }),
         ("not saved", LogicalPx(320.0), &|ui, th, lang| {
-            unsaved(ui, th, lang, NOT_SAVED);
+            unsaved(ui, th, lang, ShareUnsavedFor::Files, NOT_SAVED);
         }),
         ("some saved", LogicalPx(360.0), &|ui, th, lang| {
-            partly_saved(ui, th, lang);
+            partly_saved(ui, th, lang, ShareUnsavedFor::Files);
         }),
         ("in effect, not saved", LogicalPx(140.0), &|ui, th, lang| {
             not_saved_toast(ui, th, lang)
         }),
         ("saving", LogicalPx(220.0), &|ui, th, lang| {
-            unsaved(ui, th, lang, ShareUnsavedPhase::Saving(WAITED));
+            unsaved(
+                ui,
+                th,
+                lang,
+                ShareUnsavedFor::Files,
+                ShareUnsavedPhase::Saving(WAITED),
+            );
         }),
         ("toasts off the page", LogicalPx(600.0), &|ui, th, lang| {
             pointing_toasts(ui, th, lang);

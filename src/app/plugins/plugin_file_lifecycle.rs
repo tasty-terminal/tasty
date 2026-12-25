@@ -19,7 +19,7 @@ use tasty_utils::save_error::SaveError;
 
 const MAX_PENDING: usize = 64;
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub(crate) struct Failure {
     pub(crate) message: String,
     pub(crate) saved: Option<bool>,
@@ -30,6 +30,19 @@ pub(crate) struct Failure {
     #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     pub(crate) cause: Option<String>,
 }
+/// `details`에는 설정값이 들어 있을 수 있어 까닭의 이름만 낸다.
+impl std::fmt::Debug for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Failure")
+            .field("message", &self.message)
+            .field("saved", &self.saved)
+            .field("applied", &self.applied)
+            .field("reason", &self.details["reason"])
+            .field("cause", &self.cause)
+            .finish_non_exhaustive()
+    }
+}
+
 impl Failure {
     /// 파일을 바꾸지 못했다.
     pub(crate) fn not_saved(error: SaveError) -> Self {

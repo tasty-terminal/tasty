@@ -1451,6 +1451,22 @@ pub fn pages() -> Vec<Page> {
                             "The same screens in each language.";
                     },
                 ),
+                section(
+                    "settingshub",
+                    "General › Tasty Hub — save slots and sign-in",
+                    specs!{
+                        "settings-hub-page", "Tasty Hub page", components::settings_pages::settings_hub::draw_page =>
+                            "Three places on Tasty Hub to put settings and get them on another device · nothing syncs by itself · account, slots, Hub passphrase, device name in the order they are used";
+                        "settings-hub-sign-in", "Sign-in and sign-out", components::settings_pages::settings_hub::draw_sign_in =>
+                            "The browser does the sign-in, the page shows where it stands in the button's place · canceled is information, a refusal and a timeout are warnings, a failure is an error";
+                        "settings-hub-slots", "Slot rows and results", components::settings_pages::settings_hub::draw_slots =>
+                            "Number, name, when and on which platform it was saved, the device if named, and its sections · a result stays over the slots until it is closed";
+                        "settings-hub-get-clear", "Get settings from a slot", components::settings_pages::settings_hub::draw_get =>
+                            "The screen of a file's import with what the slot holds · the list is made again when the settings here changed after it";
+                        "settings-hub-languages", "Tasty Hub in the four languages", components::settings_pages::settings_hub::draw_languages =>
+                            "The same screens in each language.";
+                    },
+                ),
                 single(
                     "kbplugins",
                     "Keybindings · Plugins",

@@ -18,21 +18,26 @@ const SCREEN: egui::Rect = egui::Rect {
     max: egui::pos2(800.0, 600.0),
 };
 
-struct Window {
-    h: Harness,
+/// 설정 창 전체. 다른 페이지의 시험도 쓴다.
+pub(in crate::view::settings::ui) struct Window {
+    pub(in crate::view::settings::ui) h: Harness,
     opened: Settings,
     settings: Settings,
-    st: SettingsUiState,
+    pub(in crate::view::settings::ui) st: SettingsUiState,
     formats: FileFormatRegistry,
     handlers: FileHandlerRegistry,
 }
 
 impl Window {
     fn open() -> Self {
+        Self::open_on(GeneralSubTab::ImportExport)
+    }
+
+    pub(in crate::view::settings::ui) fn open_on(page: GeneralSubTab) -> Self {
         crate::i18n::init("en");
         let mut st = SettingsUiState::new();
         st.font_families = Some(Vec::new());
-        st.general_sub_tab = GeneralSubTab::ImportExport;
+        st.general_sub_tab = page;
         let mut window = Self {
             h: Harness::new(),
             opened: Settings::default(),
@@ -46,7 +51,7 @@ impl Window {
     }
 
     /// 남은 입력을 모두 그리고, 다시 그릴 것이 없을 때까지 그린다.
-    fn draw(&mut self) -> egui::FullOutput {
+    pub(in crate::view::settings::ui) fn draw(&mut self) -> egui::FullOutput {
         let mut quiet = 0;
         loop {
             let more = self.h.has_input();
@@ -73,7 +78,7 @@ impl Window {
         }
     }
 
-    fn texts(&mut self) -> Vec<String> {
+    pub(in crate::view::settings::ui) fn texts(&mut self) -> Vec<String> {
         let out = self.draw();
         visible_text_rects(&out, SCREEN)
             .into_iter()
@@ -81,13 +86,13 @@ impl Window {
             .collect()
     }
 
-    fn shows(&mut self, key: &str) -> bool {
+    pub(in crate::view::settings::ui) fn shows(&mut self, key: &str) -> bool {
         let text = t(key);
         self.texts().iter().any(|shown| shown == text)
     }
 
     /// `key` 문구가 있는 마지막 자리. 버튼과 같은 글의 제목이 있으면 버튼이 뒤에 온다.
-    fn at(&mut self, key: &str) -> egui::Pos2 {
+    pub(in crate::view::settings::ui) fn at(&mut self, key: &str) -> egui::Pos2 {
         let (text, out) = (t(key), self.draw());
         visible_text_rects(&out, SCREEN)
             .into_iter()
@@ -97,23 +102,36 @@ impl Window {
             .unwrap_or_else(|| panic!("{key} is not drawn"))
     }
 
-    fn press(&mut self, key: &str) {
+    /// 뒤로 가기 버튼은 글이 없어 화면 제목 왼쪽을 누른다.
+    pub(in crate::view::settings::ui) fn press_back(&mut self, title: &str) {
+        let out = self.draw();
+        let texts = visible_text_rects(&out, SCREEN);
+        let title = texts.iter().find(|(shown, _)| shown == title);
+        let title = title.expect("the title").1;
+        let at = egui::pos2(title.left() - 16.0, title.center().y);
+        self.h.click(&mut self.st, at);
+        self.draw();
+    }
+
+    pub(in crate::view::settings::ui) fn press(&mut self, key: &str) {
         let at = self.at(key);
         self.h.click(&mut self.st, at);
         self.draw();
     }
 
-    fn key(&mut self, key: egui::Key) {
+    pub(in crate::view::settings::ui) fn key(&mut self, key: egui::Key) {
         self.h.key(&mut self.st, key, None);
         self.draw();
+        // 뗐다. 누르고 있으면 다음 누름이 되풀이로 읽힌다.
+        self.h.ctx.input_mut(|input| input.keys_down.remove(&key));
     }
 
-    fn edit(&mut self) {
+    pub(in crate::view::settings::ui) fn edit(&mut self) {
         let draft = self.st.draft_mut().expect("draft");
         draft.appearance.ligatures = !draft.appearance.ligatures;
     }
 
-    fn edited(&self) -> bool {
+    pub(in crate::view::settings::ui) fn edited(&self) -> bool {
         self.st.has_unsaved_edits(&self.opened, &self.formats)
     }
 
@@ -121,46 +139,40 @@ impl Window {
         self.st.popups.is_open(FILE_PICKER_POPUP_ID)
     }
 
-    fn asks(&self) -> bool {
+    pub(in crate::view::settings::ui) fn asks(&self) -> bool {
         self.st.popups.is_open(UNSAVED_POPUP_ID)
     }
 
-    fn requests(&mut self) -> Vec<ShareRequest> {
+    pub(in crate::view::settings::ui) fn requests(&mut self) -> Vec<ShareRequest> {
         self.st.share.take_requests()
     }
 
-    /// 두 섹션이 든 파일의 미리보기.
-    fn preview(&mut self) {
+    /// 파일을 골라 읽기를 맡기고 부탁의 번호를 돌려준다.
+    pub(in crate::view::settings::ui) fn choose_file(&mut self) -> u64 {
+        // intent-exempt: 시험에서 파일 선택 창을 닫는다.
+        self.st.popups.close(FILE_PICKER_POPUP_ID);
         self.st.share.read(PathBuf::from("/tmp/settings.toml"));
         let [ShareRequest::Read { ticket, .. }] = self.requests()[..] else {
             panic!("one read");
         };
-        let section = |name: &str| {
-            json!({
-                "name": name, "platform": "macos", "app_version": "0.14.0",
-                "saved_at": "2026-12-20T18:04:30Z", "state": "available",
-            })
-        };
-        let report = json!({
-            "document_sections": [section("language"), section("overlay")],
-            "sections": [
-                { "name": "language", "changed": ["general.language"] },
-                { "name": "overlay", "changed": [] },
-            ],
-            "restart_required": ["general.language"],
-        });
-        self.finish(ticket, ShareResult::Imported(Ok(report)));
+        ticket
+    }
+
+    /// 두 섹션이 든 파일의 미리보기.
+    fn preview(&mut self) {
+        let ticket = self.choose_file();
+        self.finish(ticket, ShareResult::Imported(Ok(report())));
     }
 
     /// 기다린다는 표시가 나올 만큼 그린다. 시험의 시계는 패스마다 1/60초씩 간다.
-    fn wait(&mut self) {
+    pub(in crate::view::settings::ui) fn wait(&mut self) {
         for _ in 0..10 {
             self.draw();
         }
     }
 
     /// 앱이 받은 부탁 하나의 번호.
-    fn ticket(&mut self) -> u64 {
+    pub(in crate::view::settings::ui) fn ticket(&mut self) -> u64 {
         match &self.requests()[..] {
             [
                 ShareRequest::Export { ticket, .. }
@@ -171,12 +183,12 @@ impl Window {
         }
     }
 
-    fn toasts(&mut self) -> Vec<Toast> {
+    pub(in crate::view::settings::ui) fn toasts(&mut self) -> Vec<Toast> {
         self.st.share.take_toasts()
     }
 
     /// 설정 창의 다른 페이지로 옮기거나 돌아온다.
-    fn show_page(&mut self, shown: bool) {
+    pub(in crate::view::settings::ui) fn show_page(&mut self, shown: bool) {
         self.st.active_tab = if shown {
             SettingsTab::General
         } else {
@@ -208,10 +220,28 @@ impl Window {
         self.ticket()
     }
 
-    fn finish(&mut self, ticket: u64, result: ShareResult) {
+    pub(in crate::view::settings::ui) fn finish(&mut self, ticket: u64, result: ShareResult) {
         self.st.accept_share(ticket, result);
         self.draw();
     }
+}
+
+/// 두 섹션이 든 문서를 읽은 결과.
+pub(in crate::view::settings::ui) fn report() -> Value {
+    let section = |name: &str| {
+        json!({
+            "name": name, "platform": "macos", "app_version": "0.14.0",
+            "saved_at": "2026-12-20T18:04:30Z", "state": "available",
+        })
+    };
+    json!({
+        "document_sections": [section("language"), section("overlay")],
+        "sections": [
+            { "name": "language", "changed": ["general.language"] },
+            { "name": "overlay", "changed": [] },
+        ],
+        "restart_required": ["general.language"],
+    })
 }
 
 fn target(overwrite: bool) -> SaveTarget {
@@ -221,7 +251,7 @@ fn target(overwrite: bool) -> SaveTarget {
     }
 }
 
-fn import_failure(details: Value) -> ShareResult {
+pub(in crate::view::settings::ui) fn import_failure(details: Value) -> ShareResult {
     ShareResult::Imported(Err(Failure {
         details,
         ..Failure::before("the system text")
@@ -647,7 +677,8 @@ fn the_same_step_twice_in_one_frame_asks_once() {
 fn a_failed_import_keeps_the_selection_and_can_be_tried_again() {
     let mut window = Window::open();
     window.preview();
-    window.st.share.picked.remove("overlay");
+    let pane = window.st.share.pane().expect("the preview");
+    pane.picked.remove("overlay");
     window.press("settings.share.import_action");
     for (details, text) in [
         (
@@ -1049,7 +1080,7 @@ fn a_file_lost_after_the_preview_can_be_read_again() {
     window.press("settings.share.try_again");
     let requests = window.requests();
     assert!(
-        matches!(&requests[..], [ShareRequest::Read { path, .. }] if path.ends_with("settings.toml")),
+        matches!(&requests[..], [ShareRequest::Read { from: ImportFrom::File(path), .. }] if path.ends_with("settings.toml")),
         "{requests:?}"
     );
 }
@@ -1107,17 +1138,21 @@ fn coming_from_the_shortcuts_tab_keeps_the_work_in_progress() {
     }
 }
 
+/// 파일의 페이지와 Tasty Hub는 일반의 맨 끝에 구분선 하나 뒤에 이 순서로 있다.
 #[test]
-fn import_export_is_the_last_general_section_behind_a_separator() {
+fn sharing_settings_comes_last_in_general_behind_a_separator() {
     let mut st = SettingsUiState::new();
     let sections = build_l2_sections(&mut st);
     let separated: Vec<usize> = (0..sections.len())
         .filter(|&at| sections[at].separated)
         .collect();
-    assert_eq!(separated, [sections.len() - 1]);
-    let last = sections.last().expect("sections");
+    let first = sections.len() - 2;
+    assert_eq!(separated, [first]);
     assert!(matches!(
-        last.select,
-        L2Select::General(GeneralSubTab::ImportExport)
+        [&sections[first].select, &sections[first + 1].select],
+        [
+            L2Select::General(GeneralSubTab::ImportExport),
+            L2Select::General(GeneralSubTab::TastyHub),
+        ]
     ));
 }

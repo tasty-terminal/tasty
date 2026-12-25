@@ -2,8 +2,10 @@
 
 use std::sync::mpsc;
 
-use crate::tests::api::{Item, LoginMark, RecordWrite, Storage};
+use crate::tests::api::{Item, Login, LoginMark, RecordWrite, Storage};
 use crate::tests::data_key::{read_key, store_key};
+use crate::tests::rig::{Rig, wait};
+use crate::tests::sign_in::sign_in;
 use crate::tests::support::*;
 use tasty_account_envelope::{DeviceRecord, KeyEpoch, Mode};
 
@@ -140,4 +142,33 @@ fn closing_and_signing_out_do_not_move_the_login() {
         let state = device.store.state();
         assert_eq!((state.opens, state.calls.len()), (0, 0));
     }
+}
+
+/// 계정을 쓰는 쪽은 일을 맡긴 뒤 이것으로 기록과 로그인을 둔 곳을 다시 읽는다.
+#[test]
+fn what_is_settled_follows_the_work_given_before() {
+    let mut rig = Rig::new();
+    let settled = |rig: &Rig, login: Option<&Login>| {
+        let (sender, answer) = mpsc::channel();
+        let done = move |record, storage| drop(sender.send((record, storage)));
+        rig.device.account.settled(login, done).expect("a thread");
+        wait(&answer)
+    };
+    let (written, system) = (RecordWrite::Written, Some(Storage::System));
+    assert_eq!(settled(&rig, Some(&rig.login)), (written.clone(), system));
+    assert_eq!(settled(&rig, None), (written.clone(), None));
+    let unblock = rig.device.block_record();
+    assert!(matches!(
+        write_record(&rig.device),
+        RecordWrite::InMemory(_)
+    ));
+    let (record, _) = settled(&rig, Some(&rig.login));
+    assert!(matches!(record, RecordWrite::InMemory(_)), "{record:?}");
+    unblock();
+    let _written = write_record(&rig.device);
+    assert_eq!(settled(&rig, Some(&rig.login)).0, written);
+    // 끝난 로그인이 있던 곳은 없다.
+    let former = rig.login.clone();
+    rig.login = sign_in(&rig.device, &rig.hub, account(1));
+    assert_eq!(settled(&rig, Some(&former)).1, None);
 }

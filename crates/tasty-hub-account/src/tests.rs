@@ -4,16 +4,24 @@ mod data_key;
 mod forget;
 mod hub;
 mod login;
+mod password;
 mod records;
+mod rig;
 mod secrets;
 mod session;
 mod settle;
+mod shown;
 mod sign_in;
 mod sign_out;
+mod slots;
+mod snapshot;
+mod stored;
 mod support;
 
 /// 시험이 쓰는 형.
 mod api {
-    pub(super) use crate::local::{ForgetRecords, Opened, SignOut};
+    pub(super) use crate::local::{
+        DataKeyRead, ForgetRecords, KeyStateHash, LateKey, Opened, SignOut,
+    };
     pub(super) use crate::*;
 }

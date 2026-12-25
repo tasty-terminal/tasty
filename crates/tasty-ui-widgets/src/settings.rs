@@ -10,6 +10,7 @@ pub(super) mod settings_anomaly;
 pub(super) mod settings_budget;
 pub(super) mod settings_display;
 pub(super) mod settings_frame_rate;
+pub(super) mod settings_hub;
 pub(super) mod settings_relation;
 pub(super) mod settings_row;
 pub(super) mod settings_row_stack;

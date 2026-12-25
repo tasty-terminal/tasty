@@ -3,11 +3,12 @@ name = "tasty-hub-account"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Tasty Hub login of this device: signing in and out, tokens and keys in the OS key store, the rest in a record file"
+description = "Tasty Hub login of this device: signing in and out, reading and writing the save slots, the shared password, tokens and keys in the OS key store, the rest in a record file"
 
 [dependencies]
 tasty-utils = { path = "../tasty-utils" }
 
+tasty-account-doc = { workspace = true }
 tasty-account-envelope = { workspace = true }
 tasty-account-hub = { workspace = true }
 
@@ -31,6 +32,7 @@ security-framework = "3.7"
 windows-native-keyring-store = "1.1.0"
 
 [dev-dependencies]
+base64 = "0.22"
 tempfile = "3"
 tracing-subscriber = "0.3"
 url = "2"

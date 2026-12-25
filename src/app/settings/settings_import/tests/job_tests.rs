@@ -1,9 +1,11 @@
 //! 문서의 섹션 목록, 플러그인 관계 규칙, 내보낼 때의 이름 충돌, 단축키 변경의 판정.
 
+use std::sync::Arc;
+
 use serde_json::{Value, json};
 use tasty_plugin_manifest::SettingsPageContribute;
 use tasty_settings::PluginSettingValue;
-use tasty_settings_share::doc::{MAX_DOCUMENT_BYTES, SectionKind};
+use tasty_settings_share::doc::{Document, MAX_DOCUMENT_BYTES, SectionKind};
 use tasty_settings_share::{PluginRules, Policy};
 
 use super::*;
@@ -12,7 +14,9 @@ use crate::app::settings::settings_export::ExportJob;
 use crate::app::settings::settings_import::job::{
     self, ImportFailure, ImportJob, Installed, InstalledPlugin,
 };
-use crate::app::settings::settings_import::{PreviewUse, shortcut_changes, with_reason};
+use crate::app::settings::settings_import::{
+    ImportSource, PreviewUse, shortcut_changes, with_reason,
+};
 
 const RULES: &str = "com.example.rules";
 
@@ -75,7 +79,7 @@ require = [{ item = "safe", equals = true }]
 
 fn import_job(home: &Path, path: &Path, sections: Option<Vec<SectionKind>>) -> ImportJob {
     ImportJob {
-        path: path.to_owned(),
+        source: ImportSource::File(path.to_owned()),
         sections,
         dry_run: false,
         preview: Default::default(),
@@ -301,6 +305,50 @@ fn themed_document(home: &Path) -> std::path::PathBuf {
 }
 
 /// 앞선 가져오기의 복구가 계획을 바꾸면 아무것도 쓰지 않고 새 미리보기를 돌려준다. 앞선 가져오기가 남긴 새 테마
+/// 이미 받은 문서는 같은 내용의 파일과 같은 미리보기를 내고 같은 것을 쓴다. 결과에 경로만 없다.
+#[test]
+fn a_document_in_memory_is_imported_like_its_file() {
+    let mut text = Vec::new();
+    let mut seen = Vec::new();
+    for in_memory in [false, true] {
+        let home = TastyHomeGuard::new();
+        seed(home.path());
+        let path = home.path().join_local("document.toml");
+        if in_memory {
+            std::fs::write(&path, &text).expect("the same document");
+        } else {
+            text = std::fs::read(themed_document(home.path())).expect("document");
+        }
+        let source = if in_memory {
+            std::fs::remove_file(&path).expect("no file is needed");
+            ImportSource::Document(Arc::new(Document::parse(&text).expect("a document")))
+        } else {
+            ImportSource::File(path.clone())
+        };
+        let run = |dry_run: bool, preview: PreviewUse| {
+            let job = ImportJob {
+                source: source.clone(),
+                dry_run,
+                preview,
+                ..import_job(home.path(), &path, None)
+            };
+            let mut report = job.run().expect("import").report;
+            let from = report["path"].take();
+            assert_eq!(from.is_null(), in_memory, "{from}");
+            report
+        };
+        let shown = run(true, PreviewUse::Comparable);
+        let done = run(false, PreviewUse::Matches(shown.clone()));
+        assert_eq!(done["theme"]["new"], true);
+        let theme = Target::Theme(done["new_theme"].as_str().expect("id").to_owned());
+        let written = [Target::Config, theme].map(|file| read(&file.path(home.path())));
+        assert!(written.iter().all(Option::is_some));
+        assert_eq!(Settings::load().overlay.toast_duration_ms, 4_000);
+        seen.push((shown, done, written));
+    }
+    assert_eq!(seen[0], seen[1]);
+}
+
 /// 파일은 복구가 지우므로, 그 파일을 기존 테마로 보고 만든 계획으로 쓰면 없는 테마를 고르게 된다.
 #[test]
 fn a_rollback_that_changes_the_plan_is_shown_before_anything_is_written() {
@@ -477,4 +525,22 @@ fn a_document_over_the_limit_is_not_read_to_the_end() {
     let folder = tempfile::tempdir().expect("tempdir");
     let error = job::read_document(folder.path()).expect_err("a folder");
     assert_eq!(error.reason, "file_unreadable");
+}
+
+/// 설정값은 로그에 남길 수 있는 글에 나오지 않는다.
+#[test]
+fn a_failure_keeps_the_values_out_of_debug() {
+    let failure = ImportFailure {
+        reason: "preview_changed",
+        message: "changed".to_owned(),
+        document_sections: Some(vec![json!({ "name": "VALUE-JOB-29" })]),
+        not_toml: false,
+        file: None,
+        preview: Some(json!({ "written": "VALUE-JOB-29" })),
+    };
+    let text = format!("{failure:?}");
+    assert!(
+        text.contains("preview_changed") && !text.contains("VALUE-JOB-29"),
+        "{text}"
+    );
 }

@@ -376,6 +376,14 @@ pub use settings::settings_display::{
     display_section,
 };
 pub use settings::settings_frame_rate::{FpsField, FrameRateCopy, frame_rate_section};
+pub use settings::settings_hub::{
+    HubAccountView, HubAction, HubBody, HubConflict, HubDeviceCheck, HubDeviceView, HubFocus,
+    HubForget, HubItems, HubMoved, HubNoticeId, HubPageDrawn, HubPageView, HubPopup, HubPopupPress,
+    HubPopupStep, HubReason, HubRecordProblem, HubRecordUnsaved, HubResult, HubResultKind,
+    HubResultSlot, HubSharing, HubSignIn, HubSignInEnd, HubSlot, HubSlotList, HubSlotSaved,
+    HubSlotState, HubSlots, hub_clear_not_sent, hub_page, hub_page_left, hub_popup,
+    hub_popup_closed_by_key, hub_popup_height,
+};
 pub use settings::settings_relation::{
     SaveBlockedNotice, elided_line, paint_relation_mark, relation_l2_title_width,
     relation_mark_width, save_blocked_notice, save_blocked_notice_height,
@@ -389,10 +397,11 @@ pub use settings::settings_share::{
     SHARE_GROUPS, ShareCopy, ShareDirection, ShareExportAction, ShareExportCause, ShareExportPhase,
     ShareExportView, ShareFileError, ShareFileErrorView, ShareHomeAction, ShareHomeDrawn,
     ShareHomeView, ShareImportAction, ShareImportCause, ShareImportKind, ShareImportPhase,
-    ShareImportRow, ShareImportView, ShareNotice, SharePluginValues, ShareReady, ShareSource,
-    ShareTheme, ShareThemeFolder, ShareTone, ShareUnreadable, ShareUnsaved, ShareUnsavedPhase,
-    ShareWait, share_export, share_file_error, share_home, share_import, share_section_rank,
-    share_sections, share_shortcuts_entry, share_unsaved, share_unsaved_height,
+    ShareImportRow, ShareImportView, ShareNotice, SharePage, SharePluginValues, ShareReady,
+    ShareSource, ShareTheme, ShareThemeFolder, ShareTone, ShareUnreadable, ShareUnsaved,
+    ShareUnsavedFor, ShareUnsavedPhase, ShareWait, share_export, share_file_error, share_home,
+    share_import, share_section_rank, share_sections, share_shortcuts_entry, share_unsaved,
+    share_unsaved_height,
 };
 pub use settings::shell_setup::{
     SHELL_SETUP_FORM_WIDTH, ShellSetupCheck, ShellSetupOutput, ShellSetupView,

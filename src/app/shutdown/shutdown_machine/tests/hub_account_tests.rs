@@ -26,7 +26,7 @@ fn a_silent_key_store_does_not_hold_the_shutdown() {
         let window = rig.window();
         let ask = |app: &mut App, asks| {
             let view = app.settings_view_mut(window).expect("a SettingsView");
-            *view.hub_for_test().0 = asks;
+            *view.hub_for_test().asks_for_test() = asks;
             app.process_hub_asks(window);
         };
         ask(

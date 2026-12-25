@@ -1,0 +1,79 @@
+//! 끝난 일을 알리는 토스트. 설정 창이 열려 있으면 그 창이, 아니면 메인 창이 띄운다.
+
+use tasty_ui_widgets::{HubReason, ShareTone, hub_clear_not_sent};
+
+use crate::adapters::ui::ToastKind;
+use crate::i18n::{t, t_fmt};
+use crate::settings_ui::settings_share::outcome::{Toast, copy, tone_kind};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum HubEvent {
+    SignedIn,
+    DeviceSaved,
+    /// 손상된 기록을 지웠다.
+    Forgotten,
+    /// 로그아웃했지만 연결이 Hub에 남았을 수 있다.
+    LinkLeft,
+    /// 로그아웃했지만 항목이 키 저장소에 남았을 수 있다.
+    ItemsLeft,
+    SignOutFailed,
+    /// 이 번호의 칸을 비웠다.
+    Cleared(u8),
+    /// 칸을 비웠는지 확인하지 못했다.
+    ClearFailed(HubReason),
+    /// 비우기를 보내지 않았다. `unsure`면 앞서 이 칸을 바꾼 일이 되었는지도 모르거나, 지금의 화면이 까닭을 말한다.
+    ClearNotSent {
+        unsure: bool,
+    },
+    /// 칸을 비우지 못한 채, 또는 비웠는지 모르는 채 로그인이 만료됐다.
+    ClearExpired,
+    /// 칸을 비우다 다른 변경을 만났다.
+    Conflict,
+    /// 칸을 받지 못했다.
+    GetFailed,
+    /// 받은 칸을 이 컴퓨터에 가져오지 못했다.
+    ImportFailed,
+    /// 가져왔지만 적용하지 않은 값이 있다.
+    NotApplied,
+}
+
+impl HubEvent {
+    /// `here`는 Tasty Hub 페이지가 보이는지다. 페이지에 알림으로 남는 일은 그때 토스트로 되풀이하지 않는다.
+    pub(crate) fn toast(self, here: bool) -> Option<Toast> {
+        let done = |key| Some((t(key).to_owned(), ToastKind::Success));
+        let (title, tone) = match self {
+            Self::SignedIn => return done("settings.hub.signed_in"),
+            Self::DeviceSaved => return done("settings.hub.device_saved"),
+            Self::Forgotten => return done("settings.hub.forget_done"),
+            Self::Cleared(n) => {
+                let words = t_fmt("settings.hub.cleared", &n.to_string());
+                return Some((words, ToastKind::Success));
+            }
+            // 이 문장이 스스로 무엇이 안 됐는지 말한다.
+            Self::ClearFailed(_) | Self::ClearExpired => {
+                let reason = match self {
+                    Self::ClearFailed(reason) => reason.words(copy()),
+                    _ => t("settings.hub.expired_unsure").to_owned(),
+                };
+                let words = t_fmt("settings.hub.clear_failed", &reason);
+                return (!here).then_some((words, tone_kind(ShareTone::Danger)));
+            }
+            Self::ClearNotSent { unsure } => {
+                let words = hub_clear_not_sent(copy(), unsure);
+                return (!here).then_some((words, tone_kind(ShareTone::Danger)));
+            }
+            Self::Conflict => ("settings.hub.op_conflict", ShareTone::Warning),
+            Self::GetFailed => ("settings.hub.get_failed", ShareTone::Danger),
+            Self::ImportFailed => ("settings.share.import_failed", ShareTone::Danger),
+            Self::NotApplied => ("settings.share.not_applied", ShareTone::Warning),
+            Self::LinkLeft => ("settings.hub.sign_out_left_title", ShareTone::Warning),
+            Self::ItemsLeft => ("settings.hub.sign_out_items_title", ShareTone::Warning),
+            Self::SignOutFailed => ("settings.hub.sign_out_failed", ShareTone::Danger),
+        };
+        (!here).then(|| {
+            let args = [t(title), t("settings.hub.l2")];
+            let words = (copy().text)("settings.share.toast_details", None, &args);
+            (words, tone_kind(tone))
+        })
+    }
+}

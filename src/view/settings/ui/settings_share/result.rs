@@ -1,48 +1,70 @@
 //! 가져오기의 결과를 미리보기 화면의 행으로 바꾼다.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use serde_json::Value;
 use tasty_ui_widgets::{
-    ShareFileError, ShareImportKind, ShareImportRow, SharePluginValues, ShareReady, ShareSource,
-    ShareTheme, ShareUnreadable, share_section_rank,
+    ShareFileError, ShareImportCause, ShareImportKind, ShareImportRow, SharePluginValues,
+    ShareReady, ShareSource, ShareTheme, ShareUnreadable, share_section_rank,
 };
 
 use super::outcome::{NOTHING, file_error};
 use crate::app::plugins::plugin_file_lifecycle::Failure;
 
-/// 읽은 파일의 미리보기.
-#[derive(Debug)]
-pub(super) struct Preview {
-    pub(super) path: PathBuf,
+/// 읽은 문서의 미리보기.
+pub(in crate::view::settings::ui) struct Preview {
     pub(super) name: String,
     pub(super) rows: Vec<ShareImportRow>,
     /// 미리보기를 만든 결과. 가져올 때 함께 보내 그사이 달라졌는지 견준다.
     pub(super) report: Value,
 }
 
+/// 이름과 설정값은 뺀다.
+impl std::fmt::Debug for Preview {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Preview")
+            .field("rows", &self.rows)
+            .finish_non_exhaustive()
+    }
+}
+
 /// 바꾸지 않고 실행한 가져오기의 결과. 쓸 섹션이 하나도 없어도 파일에 든 것은 보인다.
-pub(super) fn read(path: &Path, result: Result<Value, Failure>) -> Result<Preview, ShareFileError> {
+pub(in crate::view::settings::ui) fn read(
+    name: String,
+    result: Result<Value, Failure>,
+) -> Result<Preview, ShareFileError> {
     let report = match result {
         Ok(report) => report,
         Err(error) if error.details["reason"] == NOTHING => error.details,
         Err(error) => return Err(file_error(error)),
     };
-    Ok(Preview::of(path, report))
+    Ok(Preview::named(name, report))
 }
 
 impl Preview {
-    pub(super) fn of(path: &Path, report: Value) -> Self {
-        let name = path.file_name().map_or_else(
-            || path.display().to_string(),
-            |name| name.to_string_lossy().into_owned(),
-        );
+    /// `name`은 화면에 보일 출처다.
+    pub(super) fn named(name: String, report: Value) -> Self {
         Self {
-            path: path.to_owned(),
             name,
             rows: rows(&report),
             report,
         }
+    }
+}
+
+pub(super) fn file_name(path: &Path) -> String {
+    path.file_name().map_or_else(
+        || path.display().to_string(),
+        |name| name.to_string_lossy().into_owned(),
+    )
+}
+
+/// 저장 칸의 문서로 목록을 만들지 못한 까닭. 문서는 받을 때 이미 해석했으므로 문서의 잘못은 오지 않는다.
+pub(in crate::view::settings::ui) fn slot_cause(error: ShareFileError) -> ShareImportCause {
+    match error {
+        ShareFileError::NotListed(cause) => cause,
+        ShareFileError::Open(words) => ShareImportCause::Other(Some(words)),
+        _ => ShareImportCause::Other(None),
     }
 }
 
@@ -144,7 +166,7 @@ fn plugin_values<'a>(
 }
 
 /// 문서의 UTC 시각을 `zone`의 `YYYY-MM-DD HH:MM`으로 적는다. 읽을 수 없으면 문서의 글자 그대로다.
-fn local_time(at: &str, zone: &jiff::tz::TimeZone) -> String {
+pub(in crate::view::settings) fn local_time(at: &str, zone: &jiff::tz::TimeZone) -> String {
     match at.parse::<jiff::Timestamp>() {
         Ok(time) => crate::clock::format_in(time, zone, "%Y-%m-%d %H:%M"),
         Err(_) => at.to_owned(),

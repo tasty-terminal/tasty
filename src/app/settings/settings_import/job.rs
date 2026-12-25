@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tasty_host_plugin::file_persistence::ShortcutOverrides;
@@ -20,9 +21,9 @@ use tasty_settings_share::{
 };
 use tasty_utils::local_path::LocalPathExt as _;
 
-use super::PreviewUse;
 use super::commit::{Commit, CommitError, Committed, FailedFile, ImportLocks};
 use super::recovery::{Announce, themes_dir};
+use super::{ImportSource, PreviewUse};
 use crate::plugin_bridge::setting_value::{plugin_values, stored_setting_value};
 
 /// 접수 때 설치된 플러그인과 그 설정 선언.
@@ -75,7 +76,7 @@ impl InstalledPlugins for Installed {
 
 /// 작업의 입력. 메인 스레드가 만든 값만 담는다.
 pub(crate) struct ImportJob {
-    pub(crate) path: PathBuf,
+    pub(crate) source: ImportSource,
     /// 고른 섹션. `None`이면 이 기기가 가져올 수 있는 섹션 전부다.
     pub(crate) sections: Option<Vec<SectionKind>>,
     /// 계획만 만들고 아무것도 바꾸지 않는다.
@@ -94,7 +95,6 @@ pub(crate) struct ImportJob {
 }
 
 /// 끝난 작업.
-#[derive(Debug)]
 pub(crate) struct ImportOutput {
     /// 요청에 돌려줄 내용.
     pub(crate) report: Value,
@@ -102,14 +102,13 @@ pub(crate) struct ImportOutput {
     pub(crate) applied: Option<Applied>,
 }
 
-#[derive(Debug)]
 pub(crate) struct Applied {
     pub(crate) settings: Settings,
     pub(crate) committed: Committed,
 }
 
 /// 가져오지 못한 이유. `reason`은 호출자가 구별하는 값이고 바뀌지 않는다.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(crate) struct ImportFailure {
     pub(crate) reason: &'static str,
     pub(crate) message: String,
@@ -121,6 +120,18 @@ pub(crate) struct ImportFailure {
     pub(crate) file: Option<FailedFile>,
     /// 지금의 미리보기. `reason`은 [`PREVIEW_CHANGED`]다.
     pub(crate) preview: Option<Value>,
+}
+
+/// 문서의 섹션과 미리보기에는 설정값이 들어 있어 뺀다.
+impl std::fmt::Debug for ImportFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ImportFailure")
+            .field("reason", &self.reason)
+            .field("message", &self.message)
+            .field("not_toml", &self.not_toml)
+            .field("file", &self.file)
+            .finish_non_exhaustive()
+    }
 }
 
 /// 파일을 되돌리지 못해 결과를 알 수 없다.
@@ -176,8 +187,14 @@ impl ImportFailure {
 
 impl ImportJob {
     pub(crate) fn run(self) -> Result<ImportOutput, ImportFailure> {
-        let bytes = read_document(&self.path)?;
-        let document = Document::parse(&bytes).map_err(|e| ImportFailure::document(&e))?;
+        let document = match &self.source {
+            ImportSource::Document(document) => document.clone(),
+            ImportSource::File(path) => {
+                let bytes = read_document(path)?;
+                let document = Document::parse(&bytes);
+                Arc::new(document.map_err(|error| ImportFailure::document(&error))?)
+            }
+        };
         let listed = Listed::read(&document, &self.plugins, self.policy);
         let sections = listed.sections.clone();
         self.run_listed(&document, listed)
@@ -319,7 +336,10 @@ impl ImportJob {
 
     fn report(&self, plan: &ImportPlan, document_sections: Vec<Value>) -> Value {
         json!({
-            "path": self.path.display().to_string(),
+            "path": match &self.source {
+                ImportSource::File(path) => Some(path.display().to_string()),
+                ImportSource::Document(_) => None,
+            },
             "dry_run": self.dry_run,
             "document_sections": document_sections,
             "sections": plan.sections.iter().map(|section| json!({

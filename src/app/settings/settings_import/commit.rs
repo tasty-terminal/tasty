@@ -28,10 +28,16 @@ pub(crate) struct Commit {
 }
 
 /// 모든 파일을 바꾼 결과. 메인 스레드가 메모리에 옮긴다.
-#[derive(Debug)]
 pub(crate) struct Committed {
     pub(crate) settings: PreparedSettings,
     pub(crate) plugins: Option<PluginsConfig>,
+}
+
+/// 설정값은 뺀다.
+impl std::fmt::Debug for Committed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Committed").finish_non_exhaustive()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

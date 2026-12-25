@@ -44,7 +44,7 @@ fn sections_come_in_the_screen_order_with_their_class() {
         ],
         "sections": [planned("language", &[]), planned("plugin_settings", &[])],
     });
-    let preview = read(Path::new("/tmp/a b.toml"), Ok(report)).expect("preview");
+    let preview = read(file_name(Path::new("/tmp/a b.toml")), Ok(report)).expect("preview");
     assert_eq!(preview.name, "a b.toml");
     let kinds: Vec<(&str, &ShareImportKind)> = preview
         .rows
@@ -97,7 +97,7 @@ fn a_row_tells_what_its_own_section_drops_resets_and_restarts() {
         "theme": { "id": "harbor", "label": "Harbor", "new": true, "clears_edited_colors": true },
         "restart_required": ["general.language"],
     });
-    let preview = read(Path::new("a.toml"), Ok(report)).expect("preview");
+    let preview = read(file_name(Path::new("a.toml")), Ok(report)).expect("preview");
     let values = |values, plugins: &[&str]| {
         Some(SharePluginValues {
             values,
@@ -149,10 +149,11 @@ fn a_refused_file_says_why() {
         "reason": "nothing_to_import",
         "document_sections": [section("overlay", "unreadable", json!("newer_schema"))],
     }));
-    let preview = read(Path::new("a.toml"), Err(nothing)).expect("preview");
+    let preview = read(file_name(Path::new("a.toml")), Err(nothing)).expect("preview");
     assert_eq!(preview.rows.len(), 1);
 
-    let refused = |details| read(Path::new("a.toml"), Err(failure(details))).expect_err("refused");
+    let refused =
+        |details| read(file_name(Path::new("a.toml")), Err(failure(details))).expect_err("refused");
     let not_settings = json!({ "reason": "not_a_settings_document" });
     let not_toml = json!({ "reason": "not_a_settings_document", "not_toml": true });
     assert_eq!(refused(not_settings), ShareFileError::NotSettings);

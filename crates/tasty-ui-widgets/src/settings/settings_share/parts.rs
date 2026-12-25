@@ -3,6 +3,8 @@
 use std::collections::BTreeSet;
 
 use egui::{Align, Color32, Layout, Rect, UiBuilder, pos2, vec2};
+use tasty_design_tokens::generated::semantic::FONT_WEIGHT_SEMIBOLD;
+use tasty_egui_theme::app_fonts::ui_family_for_weight;
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
@@ -17,10 +19,16 @@ use crate::{
 
 /// 글의 크기와 글꼴.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Face {
+pub(in crate::settings) enum Face {
     /// `font-size-max` 제목.
     Title,
+    /// 팝업 제목. 굵은 `font-size-max`.
+    StrongTitle,
     Body,
+    /// 굵은 본문.
+    Strong,
+    /// 정해지지 않은 값을 대신하는 글. 기울인 본문이다.
+    Absent,
     Caption,
     /// 경로·버전·시각처럼 모든 언어에서 고정폭인 caption.
     Mono,
@@ -29,18 +37,25 @@ pub(super) enum Face {
 impl Face {
     fn size(self, theme: &Theme) -> f32 {
         match self {
-            Self::Title => theme.font_size_max,
-            Self::Body => theme.font_size_body,
+            Self::Title | Self::StrongTitle => theme.font_size_max,
+            Self::Body | Self::Strong | Self::Absent => theme.font_size_body,
             Self::Caption | Self::Mono => theme.font_size_caption,
         }
         .value()
     }
 
-    pub(super) fn line(self, theme: &Theme) -> f32 {
+    pub(in crate::settings) fn line(self, theme: &Theme) -> f32 {
         self.size(theme) * theme.line_height_ui
     }
 
-    fn job(self, theme: &Theme, text: &str, color: Color32, wrap: f32) -> egui::text::LayoutJob {
+    fn job(
+        self,
+        ui: &egui::Ui,
+        theme: &Theme,
+        text: &str,
+        color: Color32,
+        wrap: f32,
+    ) -> egui::text::LayoutJob {
         let mut job = egui::text::LayoutJob::default();
         job.wrap.max_width = wrap;
         let size = self.size(theme);
@@ -50,45 +65,50 @@ impl Face {
             egui::TextFormat {
                 font_id: match self {
                     Self::Mono => egui::FontId::monospace(size),
+                    Self::StrongTitle | Self::Strong => egui::FontId::new(
+                        size,
+                        ui_family_for_weight(ui.ctx(), FONT_WEIGHT_SEMIBOLD),
+                    ),
                     _ => egui::FontId::proportional(size),
                 },
                 color,
                 line_height: Some(self.line(theme)),
+                italics: self == Self::Absent,
                 ..Default::default()
             },
         );
         job
     }
 
-    pub(super) fn width(self, ui: &egui::Ui, theme: &Theme, text: &str) -> f32 {
-        let job = self.job(theme, text, Color32::PLACEHOLDER, f32::INFINITY);
+    pub(in crate::settings) fn width(self, ui: &egui::Ui, theme: &Theme, text: &str) -> f32 {
+        let job = self.job(ui, theme, text, Color32::PLACEHOLDER, f32::INFINITY);
         ui.fonts_mut(|f| f.layout_job(job)).size().x
     }
 }
 
 /// 남은 폭에서 줄바꿈하는 글.
-pub(super) fn text(
+pub(in crate::settings) fn text(
     ui: &mut egui::Ui,
     theme: &Theme,
     words: &str,
     face: Face,
     color: Color32,
 ) -> egui::Response {
-    let mut job = face.job(theme, words, color, ui.available_width());
+    let mut job = face.job(ui, theme, words, color, ui.available_width());
     // 경로와 파일 이름은 띄어쓰기가 없어도 칸 안에서 접힌다.
     job.wrap.break_anywhere = face == Face::Mono;
     paint(ui, job)
 }
 
 /// 남은 폭에서 말줄임하는 한 줄.
-pub(super) fn one_line(
+pub(in crate::settings) fn one_line(
     ui: &mut egui::Ui,
     theme: &Theme,
     words: &str,
     face: Face,
     color: Color32,
 ) -> egui::Response {
-    let mut job = face.job(theme, words, color, ui.available_width());
+    let mut job = face.job(ui, theme, words, color, ui.available_width());
     job.wrap.max_rows = 1;
     job.wrap.break_anywhere = true;
     paint(ui, job)
@@ -101,8 +121,17 @@ fn paint(ui: &mut egui::Ui, job: egui::text::LayoutJob) -> egui::Response {
     response
 }
 
+/// `Debug`에 내지 않는 값의 자리. 이름과 설정값은 로그에 남기지 않는다.
+pub(in crate::settings) struct Hidden;
+
+impl std::fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("..")
+    }
+}
+
 /// 안쪽 여백 `space-lg`의 본문 칸. 폭은 `settings-content-max-width`까지고 조각 사이는 `gap`이다.
-pub(super) fn column(
+pub(in crate::settings) fn column(
     ui: &mut egui::Ui,
     theme: &Theme,
     gap: LogicalPx,
@@ -120,48 +149,69 @@ pub(super) fn column(
         });
 }
 
-/// 화면을 바꾸는 버튼을 키보드로 눌렀는지 적어 둔다. 바뀐 화면은 누른 버튼이 사라졌으므로 포커스를 새로 정한다.
-pub(super) fn note_press(ui: &egui::Ui, pressed: &egui::Response) {
+/// 화면을 바꾸는 버튼을 키보드로 눌렀는지 따로 기억하는 페이지. 한 페이지에서 누른 것이 다른 페이지의 포커스를 옮기지 않는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SharePage {
+    /// 가져오기 / 내보내기.
+    Files,
+    /// Tasty Hub.
+    Hub,
+}
+
+/// 화면을 바꾸는 버튼을 키보드로 눌렀는지 적어 둔다. 바뀐 화면은 누른 버튼이 사라졌으므로 포커스를 새로 정한다. 포커스를 이미
+/// 가진 버튼도 마우스로 누를 수 있다.
+pub(in crate::settings) fn note_press(ui: &egui::Ui, page: SharePage, pressed: &egui::Response) {
     if pressed.clicked() {
-        remember_keyboard(ui, pressed.has_focus());
+        let mouse = pressed.clicked_by(egui::PointerButton::Primary);
+        remember_keyboard(ui.ctx(), page, pressed.has_focus() && !mouse);
     }
 }
 
-fn keyboard_key() -> egui::Id {
-    egui::Id::unique("tasty::settings_share::keyboard_press")
+fn keyboard_key(page: SharePage) -> egui::Id {
+    egui::Id::unique(match page {
+        SharePage::Files => "tasty::settings_share::keyboard_press",
+        SharePage::Hub => "tasty::settings_hub::keyboard_press",
+    })
 }
 
-fn remember_keyboard(ui: &egui::Ui, keyboard: bool) {
-    ui.data_mut(|d| d.insert_temp(keyboard_key(), keyboard));
+pub(in crate::settings) fn remember_keyboard(ctx: &egui::Context, page: SharePage, keyboard: bool) {
+    ctx.data_mut(|d| d.insert_temp(keyboard_key(page), keyboard));
 }
 
-/// 마지막으로 화면을 바꾼 버튼을 키보드로 눌렀으면 한 번만 참이다.
-pub(super) fn take_keyboard(ui: &egui::Ui) -> bool {
-    ui.is_enabled() && ui.data_mut(|d| d.remove_temp::<bool>(keyboard_key())) == Some(true)
+/// `rect`가 위아래로 잘리지 않고 그려졌는지.
+pub(in crate::settings) fn in_view(ui: &egui::Ui, rect: egui::Rect) -> bool {
+    let clip = ui.clip_rect().y_range();
+    ui.is_visible() && clip.contains(rect.top()) && clip.contains(rect.bottom())
+}
+
+/// `page`에서 마지막으로 화면을 바꾼 버튼을 키보드로 눌렀으면 한 번만 참이다.
+pub(in crate::settings) fn take_keyboard(ui: &egui::Ui, page: SharePage) -> bool {
+    ui.is_enabled() && ui.data_mut(|d| d.remove_temp::<bool>(keyboard_key(page))) == Some(true)
 }
 
 /// 상세 화면의 틀.
-pub(super) struct Screen<'a> {
-    pub(super) id: &'a str,
+pub(in crate::settings) struct Screen<'a> {
+    pub(in crate::settings) page: SharePage,
+    pub(in crate::settings) id: &'a str,
     /// 화면을 새로 열 때마다 다른 값. 앞서 연 화면의 스크롤 자리를 이어받지 않는다.
-    pub(super) session: u64,
-    pub(super) title: String,
+    pub(in crate::settings) session: u64,
+    pub(in crate::settings) title: String,
     /// 뒤로 가기 줄 오른쪽의 실행 버튼.
-    pub(super) action: Option<ScreenAction>,
+    pub(in crate::settings) action: Option<ScreenAction>,
     /// 실행 버튼이 없는 화면에서 뒤로 가기 줄 오른쪽에 두는 진행 문구.
-    pub(super) working: Option<String>,
+    pub(in crate::settings) working: Option<String>,
     /// 키보드로 누르지 않았어도 뒤로 가기가 포커스를 받는다.
-    pub(super) focus_back: bool,
+    pub(in crate::settings) focus_back: bool,
 }
 
-pub(super) struct ScreenAction {
-    pub(super) label: String,
+pub(in crate::settings) struct ScreenAction {
+    pub(in crate::settings) label: String,
     /// 진행 중이면 버튼은 비활성이다.
-    pub(super) busy: bool,
+    pub(in crate::settings) busy: bool,
     /// 버튼 왼쪽의 진행 문구.
-    pub(super) working: Option<String>,
+    pub(in crate::settings) working: Option<String>,
     /// 고른 섹션이 없으면 그 안내. 버튼은 비활성이고 안내가 tooltip이 된다.
-    pub(super) refused: Option<String>,
+    pub(in crate::settings) refused: Option<String>,
 }
 
 /// 진행 중인 일. 버튼은 바로 비활성이 되고, 문구는 `motion-busy-delay`가 지난 뒤에 보인다.
@@ -172,28 +222,28 @@ pub struct ShareWait {
 
 /// 틀에서 누른 것.
 #[derive(Default)]
-pub(super) struct ScreenPress {
-    pub(super) back: bool,
-    pub(super) action: bool,
+pub(in crate::settings) struct ScreenPress {
+    pub(in crate::settings) back: bool,
+    pub(in crate::settings) action: bool,
 }
 
 impl Screen<'_> {
-    pub(super) fn show(
+    pub(in crate::settings) fn show(
         self,
         ui: &mut egui::Ui,
         theme: &Theme,
         copy: ShareCopy<'_>,
         content: impl FnOnce(&mut egui::Ui),
     ) -> ScreenPress {
-        let focus = take_keyboard(ui) || self.focus_back;
+        let focus = take_keyboard(ui, self.page) || self.focus_back;
         let pressed = std::cell::Cell::new(false);
-        let (action, waiting) = (self.action, self.working);
+        let (page, action, waiting) = (self.page, self.action, self.working);
         let actions = |ui: &mut egui::Ui, theme: &Theme| {
             if let Some(word) = &waiting {
                 working(ui, theme, word);
             }
             if let Some(action) = &action
-                && action.show(ui, theme)
+                && action.show(ui, theme, page)
             {
                 pressed.set(true);
             }
@@ -213,7 +263,7 @@ impl Screen<'_> {
                 Some(&actions),
             );
         if shown.back_clicked {
-            remember_keyboard(ui, shown.back_focused);
+            remember_keyboard(ui.ctx(), page, shown.back_focused);
         }
         ScreenPress {
             back: shown.back_clicked,
@@ -224,7 +274,7 @@ impl Screen<'_> {
 
 impl ScreenAction {
     /// 오른쪽부터 채우는 칸에 그린다.
-    fn show(&self, ui: &mut egui::Ui, theme: &Theme) -> bool {
+    fn show(&self, ui: &mut egui::Ui, theme: &Theme, page: SharePage) -> bool {
         let button = Button::new(&self.label)
             .variant(ButtonVariant::Primary)
             .size(ControlSize::Sm)
@@ -233,7 +283,7 @@ impl ScreenAction {
         if let Some(why) = &self.refused {
             hover_tooltip_above_end(ui, theme, &button, why);
         }
-        note_press(ui, &button);
+        note_press(ui, page, &button);
         if let Some(word) = &self.working {
             working(ui, theme, word);
         }
@@ -241,17 +291,19 @@ impl ScreenAction {
     }
 }
 
-pub(super) fn working_width(ui: &egui::Ui, theme: &Theme, word: &str) -> f32 {
+pub(in crate::settings) fn working_width(ui: &egui::Ui, theme: &Theme, word: &str) -> f32 {
     busy_caption_width(ui, theme, word, theme.icon_glyph_size_sm.value())
 }
 
 /// 스피너와 진행 문구. 폭은 내용만큼이다.
-pub(super) fn working(ui: &mut egui::Ui, theme: &Theme, word: &str) {
+pub(in crate::settings) fn working(ui: &mut egui::Ui, theme: &Theme, word: &str) {
+    working_in(ui, theme, word, ControlSize::Sm.height(theme));
+}
+
+/// [`working`]과 같은 것을 `height`인 줄의 세로 가운데에 그린다.
+pub(in crate::settings) fn working_in(ui: &mut egui::Ui, theme: &Theme, word: &str, height: f32) {
     let glyph = theme.icon_glyph_size_sm.value();
-    let size = vec2(
-        working_width(ui, theme, word),
-        ControlSize::Sm.height(theme),
-    );
+    let size = vec2(working_width(ui, theme, word), height);
     ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
         let ink = theme.text_secondary().to_egui();
         busy_caption_in_ink(ui, theme, word, glyph, ink);
@@ -268,15 +320,20 @@ pub struct ShareSource {
     pub at: String,
 }
 
+/// 저장된 플랫폼 이름을 보일 글로. 모르는 이름은 그대로다.
+pub(in crate::settings) fn platform_name(platform: &str) -> &str {
+    match platform {
+        "linux" => "Linux",
+        "macos" => "macOS",
+        "windows" => "Windows",
+        "android" => "Android",
+        other => other,
+    }
+}
+
 impl ShareSource {
     fn platform_name(&self) -> &str {
-        match self.platform.as_str() {
-            "linux" => "Linux",
-            "macos" => "macOS",
-            "windows" => "Windows",
-            "android" => "Android",
-            other => other,
-        }
+        platform_name(&self.platform)
     }
 
     fn rest(&self) -> String {
@@ -306,7 +363,7 @@ impl ShareSource {
 }
 
 /// 섹션 이름 앞에 놓이는 것.
-pub(super) enum Lead<'a> {
+pub(in crate::settings) enum Lead<'a> {
     Pick {
         id: egui::Id,
         checked: &'a mut bool,
@@ -319,18 +376,18 @@ pub(super) enum Lead<'a> {
 }
 
 /// 섹션 한 행.
-pub(super) struct SectionRow<'a> {
-    pub(super) lead: Lead<'a>,
-    pub(super) name: &'a str,
-    pub(super) tags: &'a [String],
+pub(in crate::settings) struct SectionRow<'a> {
+    pub(in crate::settings) lead: Lead<'a>,
+    pub(in crate::settings) name: &'a str,
+    pub(in crate::settings) tags: &'a [String],
     /// 마지막으로 저장한 곳과, 그 플랫폼을 Tag에 담을지.
-    pub(super) source: Option<(&'a ShareSource, bool)>,
-    pub(super) reason: Option<&'a str>,
-    pub(super) lines: &'a [String],
+    pub(in crate::settings) source: Option<(&'a ShareSource, bool)>,
+    pub(in crate::settings) reason: Option<&'a str>,
+    pub(in crate::settings) lines: &'a [String],
 }
 
 impl SectionRow<'_> {
-    pub(super) fn show(self, ui: &mut egui::Ui, theme: &Theme) {
+    pub(in crate::settings) fn show(self, ui: &mut egui::Ui, theme: &Theme) {
         let detail_gap = theme.label_detail_gap.value();
         let indent = theme.checkbox_size().value() + theme.spacing_sm.value();
         let (pad, width) = (theme.spacing_xs.value(), ui.available_width());
@@ -450,7 +507,7 @@ fn show_lead(ui: &mut egui::Ui, theme: &Theme, lead: Lead<'_>, name: &str) {
 }
 
 /// `ids` 가운데 골라진 상태: (모두, 일부만).
-pub(super) fn select_state(ids: &[&str], selected: &BTreeSet<String>) -> (bool, bool) {
+pub(in crate::settings) fn select_state(ids: &[&str], selected: &BTreeSet<String>) -> (bool, bool) {
     let count = ids.iter().filter(|id| selected.contains(**id)).count();
     (
         count > 0 && count == ids.len(),
@@ -459,7 +516,7 @@ pub(super) fn select_state(ids: &[&str], selected: &BTreeSet<String>) -> (bool, 
 }
 
 /// `ids`를 모두 고르거나 모두 푼다. 다른 섹션은 그대로 둔다.
-pub(super) fn select_all(ids: &[&str], on: bool, selected: &mut BTreeSet<String>) {
+pub(in crate::settings) fn select_all(ids: &[&str], on: bool, selected: &mut BTreeSet<String>) {
     for id in ids {
         if on {
             selected.insert((*id).to_owned());
@@ -470,7 +527,7 @@ pub(super) fn select_all(ids: &[&str], on: bool, selected: &mut BTreeSet<String>
 }
 
 /// `ids` 위의 모두 고르기 상자. 일부만 골랐으면 대시를 보인다. 보이는 글이 없는 상자는 `name`을 접근성 이름으로 쓴다.
-pub(super) fn select_all_box(
+pub(in crate::settings) fn select_all_box(
     ui: &mut egui::Ui,
     theme: &Theme,
     ids: &[&str],
@@ -499,7 +556,7 @@ pub(super) fn select_all_box(
 }
 
 /// 목록의 머리 줄. 왼쪽은 `lead`, 오른쪽은 `trailing`이고 아래에 구분선이 있다.
-pub(super) fn head_line(
+pub(in crate::settings) fn head_line(
     ui: &mut egui::Ui,
     theme: &Theme,
     lead: impl FnOnce(&mut egui::Ui),
@@ -519,32 +576,36 @@ pub(super) fn head_line(
 }
 
 /// 색 상자 하나와 그 아래의 버튼.
-pub(super) struct Notice<'a> {
-    pub(super) tone: ShareTone,
-    pub(super) title: &'a str,
-    pub(super) path: Option<&'a str>,
+pub(in crate::settings) struct Notice<'a> {
+    pub(in crate::settings) page: SharePage,
+    pub(in crate::settings) tone: ShareTone,
+    /// 비어 있으면 그리지 않는다.
+    pub(in crate::settings) title: &'a str,
+    pub(in crate::settings) path: Option<&'a str>,
     /// 한 줄에 한 문장씩 놓는다.
-    pub(super) body: &'a [String],
+    pub(in crate::settings) body: &'a [String],
     /// 시스템이 준 문구 한 줄.
-    pub(super) detail: Option<&'a str>,
+    pub(in crate::settings) detail: Option<&'a str>,
     /// 첫 버튼은 secondary, 다음은 ghost다.
-    pub(super) buttons: &'a [&'a str],
+    pub(in crate::settings) buttons: &'a [&'a str],
+    /// 포커스를 받을 버튼의 순번.
+    pub(in crate::settings) focus: Option<usize>,
     /// 버튼을 누를 수 없는 이유. 버튼의 tooltip이 된다.
-    pub(super) refused: Option<&'a str>,
+    pub(in crate::settings) refused: Option<&'a str>,
     /// 이번 프레임에 이 알림이 보이도록 스크롤한다.
-    pub(super) reveal: bool,
+    pub(in crate::settings) reveal: bool,
 }
 
 /// 그린 알림.
-pub(super) struct NoticeDrawn {
+pub(in crate::settings) struct NoticeDrawn {
     /// 누른 버튼의 순번.
-    pub(super) pressed: Option<usize>,
+    pub(in crate::settings) pressed: Option<usize>,
     /// 제목이 위아래로 잘리지 않고 화면에 그려졌다.
-    pub(super) title_shown: bool,
+    pub(in crate::settings) title_shown: bool,
 }
 
 impl Notice<'_> {
-    pub(super) fn show(self, ui: &mut egui::Ui, theme: &Theme) -> NoticeDrawn {
+    pub(in crate::settings) fn show(self, ui: &mut egui::Ui, theme: &Theme) -> NoticeDrawn {
         let (glyph, ink, fill, edge) = match self.tone {
             ShareTone::Danger => (
                 tasty_icons::ALERT_CIRCLE,
@@ -586,11 +647,10 @@ impl Notice<'_> {
                         glyph.image(size, ink).paint_at(ui, rect);
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-                            let title = text(ui, theme, self.title, Face::Body, ink).rect;
-                            let clip = ui.clip_rect().y_range();
-                            title_shown = ui.is_visible()
-                                && clip.contains(title.top())
-                                && clip.contains(title.bottom());
+                            if !self.title.is_empty() {
+                                let title = text(ui, theme, self.title, Face::Body, ink).rect;
+                                title_shown = in_view(ui, title);
+                            }
                             if let Some(path) = self.path {
                                 text(ui, theme, path, Face::Mono, body);
                             }
@@ -620,11 +680,12 @@ impl Notice<'_> {
                         .variant(variant)
                         .size(ControlSize::Sm)
                         .enabled(self.refused.is_none())
+                        .request_focus(self.focus == Some(at))
                         .show(ui, theme);
                     if let Some(why) = self.refused {
                         hover_tooltip_above_end(ui, theme, &button, why);
                     }
-                    note_press(ui, &button);
+                    note_press(ui, self.page, &button);
                     if button.clicked() {
                         clicked = Some(at);
                     }

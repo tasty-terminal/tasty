@@ -4,15 +4,15 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
 use crate::tests::api::{
-    AccountOpened, CancelReason, ForgetEnd, HubLink, Item, LeftItems, Login, RecordWrite,
-    RecordsProblem, RequestError, RequestFailure, SignInFailure, SignInOptions, SignOutEnd,
-    Storage,
+    AccountOpened, CancelReason, ForgetEnd, HubLink, Item, LeftItems, Login, ReadError,
+    RecordWrite, RecordsProblem, RequestError, RequestFailure, SignInFailure, SignInOptions,
+    SignOutEnd, Snapshot, Storage,
 };
 use crate::tests::forget::fill_backups;
 use crate::tests::hub::{FakeHub, Next, OVERVIEW, REVOKE, TOKEN};
 use crate::tests::sign_in::{WAIT, open, opened_login, options, sign_in, start, until};
 use crate::tests::support::*;
-use tasty_account_hub::{NextStep, SettingsOverview};
+use tasty_account_hub::NextStep;
 
 /// 켠 뒤에는 데이터 키를 저장한 적이 없어도, 저장소가 확인해 주기 전까지 남았을 수 있다고 본다.
 const BOTH: LeftItems = LeftItems {
@@ -21,16 +21,24 @@ const BOTH: LeftItems = LeftItems {
     key_unmarked: false,
 };
 
-type Overview = Result<SettingsOverview, RequestError>;
+type Overview = Result<Snapshot, ReadError>;
 
 fn ask(login: &Login) -> Receiver<Overview> {
     let (sender, answer) = mpsc::channel();
-    login.overview(move |result| sender.send(result).expect("the test waits"));
+    login.read(move |result| sender.send(result).expect("the test waits"));
     answer
 }
 
 fn overview(login: &Login) -> Overview {
     ask(login).recv_timeout(WAIT).expect("an answer")
+}
+
+/// 읽지 못한 까닭이 요청의 실패인 것.
+fn failure(answer: Overview) -> RequestError {
+    match answer {
+        Err(ReadError::Request(error)) => error,
+        other => panic!("not a failed request: {other:?}"),
+    }
 }
 
 fn begin_sign_out(device: &Device, login: &Login) -> Receiver<SignOutEnd> {
@@ -74,7 +82,10 @@ fn a_resumed_login_refreshes_once_and_keeps_the_new_token() {
     // 여러 번 열어도 세션은 하나다. 둘이면 옛 토큰을 보내게 된다.
     let logins = [opened_login(&device), opened_login(&device)];
     for login in &logins {
-        assert_eq!(overview(login).expect("an overview").account_id, account(1));
+        assert_eq!(
+            overview(login).expect("an overview").account_id(),
+            account(1)
+        );
     }
     assert_eq!((hub.count(TOKEN), hub.count(OVERVIEW)), (2, 2));
     let stored = device.signed_in().refresh_token;
@@ -98,7 +109,7 @@ fn opening_after_a_login_gives_the_same_session() {
 fn an_expired_login_is_signed_out_on_this_device() {
     let (hub, mut device, login) = setup();
     hub.end_all();
-    let expired = overview(&login).expect_err("expired");
+    let expired = failure(overview(&login));
     assert_eq!(expired.failure, RequestFailure::LoginRequired);
     assert_eq!(expired.next_step, NextStep::LogIn);
     assert!(!device.has(Item::Login));
@@ -133,7 +144,7 @@ fn a_refresh_without_an_answer_is_made_once_more() {
         hub.next(TOKEN, Next::LoseAnswer);
     }
     let before = hub.count(TOKEN);
-    let error = overview(&login).expect_err("no answer");
+    let error = failure(overview(&login));
     assert!(
         matches!(error.failure, RequestFailure::Refresh { .. }),
         "{error:?}"
@@ -151,7 +162,7 @@ fn a_refresh_is_not_repeated_when_the_hub_asks_to_wait() {
             hub.next(TOKEN, Next::Refuse(status, wait, String::new()));
         }
         let before = hub.count(TOKEN);
-        let error = overview(&login).expect_err("refused");
+        let error = failure(overview(&login));
         assert!(
             matches!(error.failure, RequestFailure::Refresh { .. }),
             "{error:?}"
@@ -248,7 +259,7 @@ fn a_silent_hub_does_not_hold_the_sign_out() {
         matches!(
             forgotten,
             ForgetEnd::Forgotten {
-                link: HubLink::MayRemain,
+                link: Some(HubLink::MayRemain),
                 file_kept: None
             }
         ),
@@ -285,7 +296,7 @@ fn signing_out_does_not_wait_for_a_request() {
             let given = answer.recv_timeout(WAIT).expect("an answer");
             assert_eq!(given.is_ok(), !signs_out, "{given:?}");
             if let Err(error) = given {
-                assert_eq!(error.failure, RequestFailure::Dropped);
+                assert_eq!(error, ReadError::Dropped);
             }
         }
         // 기다리던 둘째 요청은 보내지도 않는다.
@@ -311,7 +322,7 @@ fn a_late_refresh_does_not_touch_the_next_login() {
     let stored = device.store.state().items[&Item::Login].clone();
     release.send(()).expect("the hub waits");
     let late = answer.recv_timeout(WAIT).expect("an answer");
-    assert_eq!(late.expect_err("late").failure, RequestFailure::Dropped);
+    assert_eq!(late.expect_err("late"), ReadError::Dropped);
     ended.recv_timeout(WAIT).expect("an end");
     until("the login of A is revoked", || hub.connected() == 1);
     assert_eq!(device.store.state().items[&Item::Login], stored);
@@ -383,7 +394,10 @@ fn forgetting_a_damaged_record_ends_the_stored_login() {
         other => panic!("not forgotten: {other:?}"),
     };
     let (hub, device) = damaged();
-    assert_eq!(link_and_file(forget(&device)), (HubLink::Ended, false));
+    assert_eq!(
+        link_and_file(forget(&device)),
+        (Some(HubLink::Ended), false)
+    );
     assert_eq!((hub.count(REVOKE), hub.connected()), (1, 0));
     // 읽은 로그인은 되살리지 않는다. 새로 로그인할 수 있다.
     assert!(matches!(open(&device), AccountOpened::SignedOut { .. }));
@@ -391,14 +405,17 @@ fn forgetting_a_damaged_record_ends_the_stored_login() {
 
     let (hub, device) = damaged();
     hub.next(REVOKE, Next::Refuse(500, None, String::new()));
-    assert_eq!(link_and_file(forget(&device)), (HubLink::MayRemain, false));
+    assert_eq!(
+        link_and_file(forget(&device)),
+        (Some(HubLink::MayRemain), false)
+    );
     assert!(!device.record().exists());
 
-    // 파일만 옮기지 못해도 연결은 끊는다. 다시 지울 때는 끊을 것이 없다.
+    // 파일만 옮기지 못해도 연결은 끊는다. 다시 지울 때는 끊을 것이 없고, 끊었다고 하지 않는다.
     let (hub, device) = damaged();
     fill_backups(&device);
-    for _ in 0..2 {
-        assert_eq!(link_and_file(forget(&device)), (HubLink::Ended, true));
+    for link in [Some(HubLink::Ended), None] {
+        assert_eq!(link_and_file(forget(&device)), (link, true));
         assert_eq!((hub.count(REVOKE), hub.connected()), (1, 0));
     }
 
@@ -409,7 +426,28 @@ fn forgetting_a_damaged_record_ends_the_stored_login() {
     assert_eq!((hub.count(REVOKE), hub.connected()), (0, 1));
 }
 
-/// 키 저장소가 사용자의 답을 기다리는 동안 막히는 것은 그 worker뿐이다. 요청, 새 로그인의 시작과 취소, 끝내기는 막히지
+/// 함수가 돌아왔을 때 이미 맡긴 일이라, 바로 이어서 맡긴 일이 그 결과를 본다. 앱을 끄는 쪽은 이것에 기댄다.
+#[test]
+fn signing_out_and_forgetting_are_queued_before_the_call_returns() {
+    for _ in 0..20 {
+        let (_hub, device, login) = setup();
+        let ended = begin_sign_out(&device, &login);
+        let next = device.local.storage(login.mark());
+        assert!(next.wait().expect("the worker").is_err(), "it came first");
+        assert_eq!(
+            ended.recv_timeout(WAIT).expect("an end"),
+            signed_out(HubLink::Ended)
+        );
+
+        let (_hub, device) = damaged();
+        let ended = begin_forget(&device);
+        device.local.flush().wait().expect("the worker");
+        assert!(!device.record().exists(), "the flush came first");
+        ended.recv_timeout(WAIT).expect("an end");
+    }
+}
+
+/// 키 저장소가 사용자의 답을 기다리는 동안 막히는 것은 그 worker뿐이다. 요청을 보내기, 새 로그인의 시작과 취소, 끝내기는 막히지
 /// 않는다.
 #[test]
 fn a_key_store_that_waits_for_the_user_holds_only_its_worker() {
@@ -424,7 +462,9 @@ fn a_key_store_that_waits_for_the_user_holds_only_its_worker() {
     let signed_out = begin_sign_out(&device, &login);
     shown.recv_timeout(WAIT).expect("the window is shown");
 
-    overview(&login).expect("a request goes on");
+    // 요청은 나간다. 읽은 것은 이 컴퓨터의 기록과 비교해야 하므로 답은 그 worker를 기다린다.
+    let waiting = ask(&login);
+    until("a request goes on", || hub.count(OVERVIEW) == 1);
 
     // 이 시험의 스레드가 앱의 메인 루프다. 여기서 막히면 시험이 끝나지 않는다.
     let (first, ended) = start(&device, options());
@@ -459,13 +499,15 @@ fn a_key_store_that_waits_for_the_user_holds_only_its_worker() {
     // 답을 받으면 맡긴 일을 마친다.
     let end = signed_out.recv_timeout(WAIT).expect("an end");
     assert_eq!(end, self::signed_out(HubLink::Ended));
+    let late = waiting.recv_timeout(WAIT).expect("an answer");
+    assert_eq!(late.expect_err("late"), ReadError::Dropped);
 }
 
 /// 앞 요청의 `done`이 panic해도 그 요청 worker는 다음 요청을 한다. 요청을 끝내지 못해도 `done`은 불린다.
 #[test]
 fn a_request_after_one_that_panicked_is_still_answered() {
     let (_hub, _device, login) = setup();
-    login.overview(|_| panic!("injected"));
+    login.read(|_| panic!("injected"));
     overview(&login).expect("an overview");
 }
 
@@ -503,7 +545,7 @@ fn an_expiry_that_could_not_be_recorded_can_be_seen() {
     assert_eq!(device.local.record().wait(), Ok(RecordWrite::Written));
     hub.end_all();
     let unblock = device.block_record();
-    let expired = overview(&login).expect_err("expired");
+    let expired = failure(overview(&login));
     assert_eq!(expired.failure, RequestFailure::LoginRequired);
     let record = device.local.record().wait();
     assert!(matches!(record, Ok(RecordWrite::InMemory(_))), "{record:?}");

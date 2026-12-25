@@ -1,17 +1,18 @@
 //! worker 스레드 안의 상태와 일.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 
-use tasty_account_envelope::DataKey;
+use tasty_account_envelope::{DataKey, Generation, KeyEpoch, Mode};
 use tasty_account_hub::{HubUrl, RefreshToken, StoreError, Uuid};
 
 use super::{
     Attempt, DataKeyRead, ForgetRecords, KeyStateHash, KeyWork, LateKey, LeftItems, LoginMark,
-    NotSignedIn, Opened, RecordWrite, SignOut, SignedIn, Storage,
+    NotSignedIn, Opened, RecordWrite, SignOut, SignedIn, Storage, lock,
 };
 use crate::records::{self, HubRecord, Records, RecordsProblem};
+use crate::standing::{self, Seen, SeenKeys, Standing, judge};
 use crate::vault::{Item, KeyError, KeySecret, KeyStore, LoginSecret};
 
 pub(super) struct Worker {
@@ -24,13 +25,20 @@ pub(super) struct Worker {
     saved: Records,
     /// 마지막 쓰기가 실패했으면 시스템의 문구.
     write_error: Option<String>,
-    attempt: Arc<Attempt>,
-    /// 데이터 키를 지운 로그아웃이 올리는 수. 그 앞에 시작한 일의 키를 거른다.
-    sign_outs: Arc<AtomicU64>,
+    shared: Shared,
     /// 성립한 로그인. 키 저장소 항목의 주인이다.
     owner: Option<Owner>,
     /// 읽었거나 받은 데이터 키.
     key: Option<HeldKey>,
+}
+
+/// 메인 루프와 요청 worker가 기다리지 않고 보는 값.
+pub(super) struct Shared {
+    pub(super) attempt: Arc<Attempt>,
+    /// 마지막으로 성립한 로그인.
+    pub(super) established: Arc<Mutex<Option<LoginMark>>>,
+    /// 데이터 키를 지운 로그아웃이 올리는 수. 그 앞에 시작한 일의 키를 거른다.
+    pub(super) sign_outs: Arc<AtomicU64>,
 }
 
 struct HeldKey {
@@ -44,13 +52,7 @@ struct Owner {
 }
 
 impl Worker {
-    pub(super) fn new(
-        home: &Path,
-        hub: &HubUrl,
-        store: Box<dyn KeyStore>,
-        attempt: Arc<Attempt>,
-        sign_outs: Arc<AtomicU64>,
-    ) -> Self {
+    pub(super) fn new(home: &Path, hub: &HubUrl, store: Box<dyn KeyStore>, shared: Shared) -> Self {
         Self {
             store,
             path: records::path_in(home),
@@ -58,8 +60,7 @@ impl Worker {
             records: None,
             saved: Records::default(),
             write_error: None,
-            attempt,
-            sign_outs,
+            shared,
             owner: None,
             key: None,
         }
@@ -231,6 +232,7 @@ impl Worker {
             storage: Storage::System,
         });
         let signed_in = owner.signed_in();
+        *lock(&self.shared.established) = Some(mark);
         Opened::SignedIn(signed_in, self.record_state())
     }
 
@@ -308,7 +310,7 @@ impl Worker {
         if self.owner_of(mark).is_ok() {
             self.replace_login(login);
             Ok(())
-        } else if self.attempt.is(mark) {
+        } else if self.shared.attempt.is(mark) {
             self.establish(login)
         } else {
             Err(StoreError("the login has ended".to_owned()))
@@ -334,7 +336,7 @@ impl Worker {
             Ok(()) => self.store_new_login(&login),
             Err(error) => Storage::MemoryNoRecord(error.to_string()),
         };
-        if !self.attempt.finish(mark) {
+        if !self.shared.attempt.finish(mark) {
             self.drop_stored_login();
             return Err(StoreError("the login was canceled".to_owned()));
         }
@@ -348,6 +350,7 @@ impl Worker {
             self.drop_key_of_another(login.account);
         }
         self.owner = Some(Owner { login, storage });
+        *lock(&self.shared.established) = Some(mark);
         // 앞의 쓰기만 실패하고 뒤의 쓰기는 됐을 수 있다.
         self.settle();
         Ok(())
@@ -448,7 +451,7 @@ impl Worker {
             Err(error) => return Ok(SignOut::KeyKept(error)),
         }
         self.key = None;
-        self.sign_outs.fetch_add(1, Ordering::SeqCst);
+        self.shared.sign_outs.fetch_add(1, Ordering::SeqCst);
         match self.delete_item(Item::Login) {
             Ok(()) => {}
             Err(error) if may_stay(&error) => left = Some(error),
@@ -482,7 +485,7 @@ impl Worker {
             Err(error) => return ForgetRecords::ItemsKept(error),
         };
         self.key = None;
-        self.sign_outs.fetch_add(1, Ordering::SeqCst);
+        self.shared.sign_outs.fetch_add(1, Ordering::SeqCst);
         let moved = tasty_utils::path::preserve_corrupt_file(&self.path);
         let file_kept = moved.err().map(|error| {
             tracing::warn!(
@@ -548,12 +551,8 @@ impl Worker {
         state: KeyStateHash,
         key: DataKey,
     ) -> Result<Storage, LateKey> {
-        let owner = self.owner_of(work.mark).map_err(|_| LateKey)?;
-        if work.sign_outs != self.sign_outs.load(Ordering::SeqCst) {
-            return Err(LateKey);
-        }
         let secret = KeySecret {
-            account: owner.login.account,
+            account: self.account_of(work)?,
             state,
             key,
         };
@@ -586,16 +585,67 @@ impl Worker {
         })
     }
 
-    pub(super) fn delete_data_key(
+    /// `work`가 아직 지금 로그인의 일이면 그 계정.
+    fn account_of(&self, work: KeyWork) -> Result<Uuid, LateKey> {
+        let owner = self.owner_of(work.mark).map_err(|_| LateKey)?;
+        if work.sign_outs != self.shared.sign_outs.load(Ordering::SeqCst) {
+            return Err(LateKey);
+        }
+        Ok(owner.login.account)
+    }
+
+    pub(super) fn accept(
         &mut self,
-        mark: LoginMark,
-    ) -> Result<Result<(), KeyError>, NotSignedIn> {
-        self.owner_of(mark)?;
-        self.key = None;
-        let deleted = self.delete_item(Item::DataKey);
-        self.write_records();
+        work: KeyWork,
+        account: Uuid,
+        seen: &Seen,
+    ) -> Result<Standing, LateKey> {
+        self.account_of(work)?;
+        let standing = judge(self.hub().accounts.get(&account), seen);
+        if let (None, SeenKeys::Known(mode, epoch)) = (standing.block, seen.keys) {
+            let keys = Some((mode, epoch));
+            self.raise(work, account, keys, seen.generations.map(Some))?;
+        }
+        Ok(standing)
+    }
+
+    pub(super) fn raise(
+        &mut self,
+        work: KeyWork,
+        account: Uuid,
+        keys: Option<(Mode, KeyEpoch)>,
+        generations: [Option<Generation>; 3],
+    ) -> Result<RecordWrite, LateKey> {
+        self.account_of(work)?;
+        if matches!(keys, Some((Mode::Plain, _))) {
+            self.key = None;
+            if self.delete_item(Item::DataKey).is_err() {
+                tracing::warn!("a data key without use stays in the key store");
+            }
+        }
+        let known = self.hub().accounts.get(&account);
+        if let Some(raised) = standing::raise(known, keys, generations) {
+            self.hub().accounts.insert(account, raised);
+        }
+        let written = self.write_records();
         self.settle();
-        Ok(deleted)
+        Ok(written)
+    }
+
+    pub(super) fn forget_account(
+        &mut self,
+        work: KeyWork,
+        account: Uuid,
+    ) -> Result<Result<RecordWrite, KeyError>, LateKey> {
+        self.account_of(work)?;
+        if let Err(error) = self.delete_item(Item::DataKey) {
+            return Ok(Err(error));
+        }
+        self.key = None;
+        self.hub().accounts.remove(&account);
+        let written = self.write_records();
+        self.settle();
+        Ok(Ok(written))
     }
 }
 

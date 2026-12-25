@@ -5,6 +5,7 @@ mod keybindings_tab;
 pub(crate) mod plugin_rules;
 #[cfg(test)]
 mod select_probe;
+pub(crate) mod settings_hub;
 pub(crate) mod settings_share;
 mod tab_focus;
 mod tabs;
@@ -28,10 +29,12 @@ pub(crate) use debug_tabs::DebugTabsApplied;
 pub(crate) use keybindings_tab::PluginShortcutDraft;
 pub use keybindings_tab::{KeyCapture, capture_any_key, capture_bare_key, capture_winit_key_combo};
 #[cfg(test)]
+pub(crate) use settings_hub::question_popup_def;
+#[cfg(test)]
 pub(crate) use settings_share::unsaved_popup_def;
 pub(crate) use settings_share::{
     EditPart, ExportEnd, ImportEnd, SaveFailure, ShareNotices, details, export_end, export_notice,
-    import_end, import_notice,
+    import_end, import_notice, slot_import_result,
 };
 #[cfg(all(test, target_os = "linux"))]
 pub(crate) use settings_share::{ShareNext, ShareState};
@@ -175,6 +178,8 @@ pub(crate) enum GeneralSubTab {
     MacosPermissions,
     /// 설정 파일로 내보내고 가져오는 화면.
     ImportExport,
+    /// Tasty Hub 로그인과 저장 칸.
+    TastyHub,
 }
 
 /// Terminal 탭의 하위 섹션.
@@ -296,6 +301,8 @@ pub struct SettingsUiState {
     pub settings_pages: Vec<SettingsPageEntry>,
     /// General › Import / Export 화면의 상태.
     pub(in crate::view::settings) share: settings_share::ShareState,
+    /// General › Tasty Hub 화면의 상태.
+    pub(in crate::view::settings) hub: settings_hub::HubState,
     /// 플러그인 설정 관계 규칙: 막힌 Save 의 결과와 이번 패스의 창 전체 어긋남.
     relation: plugin_rules::RelationState,
     /// Appearance › Bars의 창 상태(고른 변, 열린 메뉴, 편집 중 길이 글자). 초안이 아니라 Save 병합에 들지 않는다.
@@ -413,6 +420,7 @@ impl SettingsUiState {
                     "display" => GeneralSubTab::Display,
                     "macos_permissions" | "macos-permissions" => GeneralSubTab::MacosPermissions,
                     "import_export" | "import-export" => GeneralSubTab::ImportExport,
+                    "tasty_hub" | "tasty-hub" => GeneralSubTab::TastyHub,
                     _ => return false,
                 };
                 true
@@ -500,6 +508,7 @@ impl SettingsUiState {
         let mut popups = PopupManager::new();
         popups.register_def(&keybinding_conflict_def(), 1.0);
         popups.register_def(&settings_share::unsaved_popup_def(), 1.0);
+        popups.register_def(&settings_hub::question_popup_def(), 1.0);
         file_chooser::register(&mut popups);
         Self {
             setup: None,
@@ -538,6 +547,7 @@ impl SettingsUiState {
             plugin_shortcuts_draft: std::collections::BTreeMap::new(),
             settings_pages: Vec::new(),
             share: Default::default(),
+            hub: Default::default(),
             relation: plugin_rules::RelationState::default(),
             bars: Default::default(),
             toolbars: Default::default(),
@@ -868,6 +878,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
                                 }
 
                                 ui_state.open_share_question(ui, &th);
+                                ui_state.open_hub_question(ui, &th);
 
                                 // 충돌 감지 시 팝업 열기.
                                 // intent-exempt: `ui_state.popups` 는 settings 윈도우 내부의
@@ -953,6 +964,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         let cancelled = &mut ui_state.conflict_cancelled;
         let chooser = &mut ui_state.file_chooser;
         let share = &mut ui_state.share;
+        let hub = &mut ui_state.hub;
         ui_state.popups.draw_view_local(ctx, &mut |cx, ui, _| {
             if cx.id == FILE_PICKER_POPUP_ID {
                 let drawn = chooser.draw(ui, &th, &mut cx.keys);
@@ -965,6 +977,9 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
             }
             if cx.id == settings_share::UNSAVED_POPUP_ID {
                 return share.draw_question(ui, &th, cx);
+            }
+            if cx.id == settings_hub::QUESTION_POPUP_ID {
+                return hub.draw_question(ui, &th, cx);
             }
             if cx.id == KEYBINDING_CONFLICT_POPUP_ID
                 && let Some(pending) = &pending
@@ -1010,6 +1025,9 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
     }
     if closed.contains(&settings_share::UNSAVED_POPUP_ID) {
         ui_state.share.question_closed();
+    }
+    if closed.contains(&settings_hub::QUESTION_POPUP_ID) {
+        ui_state.hub.question_escaped(ctx);
     }
     // 파일 선택이 응답을 끝낸 뒤 닫혔으면 결과가 남고, 그 밖의 경로로 닫혔으면 취소다.
     if closed.contains(&FILE_PICKER_POPUP_ID) {
@@ -1111,6 +1129,7 @@ fn build_l2_sections(ui_state: &mut SettingsUiState) -> Vec<L2Section> {
                 t("settings.tab.macos_permissions"),
             ));
             items.push((GeneralSubTab::ImportExport, t("settings.share.l2")));
+            items.push((GeneralSubTab::TastyHub, t("settings.hub.l2")));
             items
                 .into_iter()
                 .map(|(tab, label)| L2Section {
@@ -1841,7 +1860,10 @@ impl SettingsUiState {
     /// 자체 여백과 스크롤을 가진 화면이라 표준 래퍼 밖에서 그린다(디자인 settings_window.jsx `fullBleed`).
     fn draws_full_bleed(&self) -> bool {
         match self.active_tab {
-            SettingsTab::General => self.general_sub_tab == GeneralSubTab::ImportExport,
+            SettingsTab::General => matches!(
+                self.general_sub_tab,
+                GeneralSubTab::ImportExport | GeneralSubTab::TastyHub
+            ),
             SettingsTab::Keybindings => matches!(
                 self.keybindings_sub_tab,
                 KeybindingsSubTab::Preset | KeybindingsSubTab::ImportExport
@@ -2031,6 +2053,11 @@ impl SettingsUiState {
         self.file_chooser.is_pending()
     }
 
+    pub(crate) fn show_hub_page_for_test(&mut self) {
+        self.active_tab = SettingsTab::General;
+        self.general_sub_tab = GeneralSubTab::TastyHub;
+    }
+
     pub(crate) fn close_chooser_for_test(&mut self) {
         self.file_chooser = Default::default();
     }
@@ -2171,6 +2198,10 @@ fn draw_active_content(
             GeneralSubTab::ImportExport => {
                 let covered = ui_state.covers_page();
                 ui_state.share.draw(ui, &crate::theme::theme(), covered);
+            }
+            GeneralSubTab::TastyHub => {
+                let covered = ui_state.covers_page();
+                ui_state.hub.draw(ui, &crate::theme::theme(), covered);
             }
             #[cfg(target_os = "macos")]
             GeneralSubTab::Display => draw_general_display_tab(ui, draft),

@@ -27,6 +27,7 @@ pub const CENTER_STATE_ERROR_GLYPH: tasty_icons::Icon = tasty_icons::ALERT_TRIAN
 /// 보조 줄 슬롯 아래에 매달리는 선택 액션(Retry·Reconnect 등). 가운데 정렬에서 빠진다.
 struct CenterStateAction<'a> {
     enabled: bool,
+    focus: bool,
     label: &'a str,
     icon: Option<tasty_icons::Icon>,
 }
@@ -93,6 +94,7 @@ impl<'a> CenterState<'a> {
             label,
             icon,
             enabled: true,
+            focus: false,
         });
         self
     }
@@ -100,6 +102,14 @@ impl<'a> CenterState<'a> {
     pub fn action_enabled(mut self, enabled: bool) -> Self {
         if let Some(action) = &mut self.action {
             action.enabled = enabled;
+        }
+        self
+    }
+
+    /// 이번 프레임에 액션이 포커스를 받는다.
+    pub fn action_focus(mut self, focus: bool) -> Self {
+        if let Some(action) = &mut self.action {
+            action.focus = focus;
         }
         self
     }
@@ -207,6 +217,7 @@ impl<'a> CenterState<'a> {
             col.set_clip_rect(clip);
             let mut button = Button::new(action.label)
                 .enabled(action.enabled)
+                .request_focus(action.focus)
                 .variant(ButtonVariant::Secondary)
                 .size(ACTION_SIZE);
             let paint_icon = |ui: &mut egui::Ui, rect: egui::Rect, c: egui::Color32| {

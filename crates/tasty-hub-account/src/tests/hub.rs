@@ -1,6 +1,6 @@
 //! 127.0.0.1에서만 듣는 가짜 Hub와 가짜 브라우저. 받은 요청은 판정하기 전에 모두 적는다.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -11,6 +11,8 @@ use std::time::Duration;
 use tasty_account_hub::Uuid;
 use url::Url;
 
+use crate::tests::stored::Stored;
+
 pub const TOKEN: &str = "POST /api/v1/app-auth/token";
 pub const REVOKE: &str = "POST /api/v1/app-auth/revoke";
 pub const OVERVIEW: &str = "GET /api/v1/me/settings";
@@ -20,10 +22,17 @@ pub struct Request {
     /// 메서드와 경로.
     pub line: String,
     pub bearer: Option<String>,
+    pub if_match: Option<String>,
     pub body: String,
 }
 
 impl Request {
+    /// `If-Match`의 세대.
+    pub fn generation(&self) -> u64 {
+        let text = self.if_match.as_deref().expect("If-Match");
+        text.trim_matches('"').parse().expect("a generation")
+    }
+
     pub fn field(&self, name: &str) -> Option<String> {
         let mut fields = url::form_urlencoded::parse(self.body.as_bytes());
         let found = fields.find(|(key, _)| key == name);
@@ -31,10 +40,22 @@ impl Request {
     }
 }
 
+type Change = Box<dyn FnOnce(&mut Stored) + Send>;
+
 /// 다음 요청 하나를 다르게 다룬다.
 pub enum Next {
     /// 요청을 처리하고 답을 보내지 않는다.
     LoseAnswer,
+    /// 요청을 받지 못한 것처럼 처리하지 않고 끊는다.
+    Cut,
+    /// 처리하지 않고 끊은 뒤 더는 연결을 받지 않는다.
+    Stop,
+    /// 처리하기 전에 다른 기기가 바꾼다.
+    Before(Change),
+    /// 처리한 뒤 답하기 전에 다른 기기가 바꾼다.
+    After(Change),
+    /// 처리한 뒤 다른 기기가 바꾸고, 답은 보내지 않는다.
+    LoseAfter(Change),
     /// 처리하지 않고 이 상태로 답한다. 둘째 값은 `Retry-After`다.
     Refuse(u16, Option<u64>, String),
     /// 요청을 처리한 뒤 풀어 줄 때까지 답을 붙잡는다. 붙잡으면 알린다.
@@ -55,6 +76,8 @@ pub struct State {
     pub next: VecDeque<(&'static str, Next)>,
     codes: Vec<(String, String, Uuid)>,
     connections: Vec<Connection>,
+    accounts: HashMap<Uuid, Stored>,
+    stopped: bool,
     issued: usize,
     /// 토큰의 앞부분. 비밀이 새는지 볼 때 눈에 띄는 값으로 바꾼다.
     pub prefix: String,
@@ -94,6 +117,8 @@ impl FakeHub {
                 next: VecDeque::new(),
                 codes: Vec::new(),
                 connections: Vec::new(),
+                accounts: HashMap::new(),
+                stopped: false,
                 issued: 0,
                 prefix: "t".to_owned(),
             })),
@@ -108,10 +133,10 @@ impl FakeHub {
         };
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
-                if closed.load(Ordering::SeqCst) {
+                let hub = serving.clone();
+                if closed.load(Ordering::SeqCst) || hub.state().stopped {
                     return;
                 }
-                let hub = serving.clone();
                 std::thread::spawn(move || hub.serve(stream));
             }
         });
@@ -137,6 +162,30 @@ impl FakeHub {
     pub fn count(&self, line: &str) -> usize {
         let state = self.state();
         state.requests.iter().filter(|r| r.line == line).count()
+    }
+
+    /// 계정의 저장 칸을 보거나 다른 기기로서 바꾼다.
+    pub fn stored<T>(&self, account: Uuid, use_it: impl FnOnce(&mut Stored) -> T) -> T {
+        let mut state = self.state();
+        let stored = state.accounts.entry(account);
+        use_it(stored.or_insert_with(|| Stored::new(account)))
+    }
+
+    /// 메서드가 `method`로 시작하는 요청의 수. 로그인의 요청은 세지 않는다.
+    pub fn settings_requests(&self, method: &str) -> usize {
+        let state = self.state();
+        let requests = state.requests.iter();
+        let settings = requests.filter(|r| r.line.contains("/me/settings"));
+        settings.filter(|r| r.line.starts_with(method)).count()
+    }
+
+    /// 다시 연결할 수 없을 때까지 기다린다.
+    fn stop(&self) {
+        self.state().stopped = true;
+        let address = self.url.strip_prefix("http://").expect("an address");
+        while TcpStream::connect(address).is_ok() {
+            tasty_utils::time::sleep(Duration::from_millis(1));
+        }
     }
 
     /// 살아 있는 연결의 수.
@@ -181,6 +230,23 @@ impl FakeHub {
                 self.answer(&request);
                 return;
             }
+            Some(Next::Cut) => return,
+            Some(Next::Stop) => return self.stop(),
+            Some(Next::LoseAfter(change)) => {
+                self.answer(&request);
+                self.change(&request, change);
+                return;
+            }
+            Some(Next::Before(change)) => {
+                self.change(&request, change);
+                let (status, body) = self.answer(&request);
+                (status, String::new(), body)
+            }
+            Some(Next::After(change)) => {
+                let (status, body) = self.answer(&request);
+                self.change(&request, change);
+                (status, String::new(), body)
+            }
             Some(Next::Hold(held, released)) => {
                 let (status, body) = self.answer(&request);
                 held.send(()).ok();
@@ -201,6 +267,11 @@ impl FakeHub {
         stream.write_all(answer.as_bytes()).ok();
     }
 
+    fn change(&self, request: &Request, change: Change) {
+        let account = self.state().account_of(request).expect("signed in");
+        self.stored(account, change);
+    }
+
     fn answer(&self, request: &Request) -> (u16, String) {
         let mut state = self.state();
         match request.line.as_str() {
@@ -213,7 +284,15 @@ impl FakeHub {
                 }
                 (200, "{}".to_owned())
             }
-            OVERVIEW => state.overview(request),
+            line if line.contains("/me/settings") => match state.account_of(request) {
+                Some(account) => {
+                    let stored = state.accounts.entry(account);
+                    stored
+                        .or_insert_with(|| Stored::new(account))
+                        .answer(request)
+                }
+                None => (401, r#"{"code":"unauthorized"}"#.to_owned()),
+            },
             _ => (404, "{}".to_owned()),
         }
     }
@@ -302,24 +381,9 @@ impl State {
         (200, body.to_string())
     }
 
-    fn overview(&self, request: &Request) -> (u16, String) {
+    fn account_of(&self, request: &Request) -> Option<Uuid> {
         let known = |c: &&Connection| !c.ended && Some(&c.access) == request.bearer.as_ref();
-        let Some(connection) = self.connections.iter().find(known) else {
-            return (401, r#"{"code":"unauthorized"}"#.to_owned());
-        };
-        let slot = |n: u8| {
-            serde_json::json!({
-                "slot": n, "generation": 0, "empty": true, "saved_at": null, "size": 0
-            })
-        };
-        let body = serde_json::json!({
-            "account_id": connection.account.to_string(),
-            "account": { "display_name": "mina", "login_provider": "github" },
-            "account_revision": 0,
-            "key_state": null,
-            "slots": [slot(1), slot(2), slot(3)],
-        });
-        (200, body.to_string())
+        self.connections.iter().find(known).map(|c| c.account)
     }
 }
 
@@ -348,7 +412,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     reader.read_line(&mut line).ok()?;
     let mut parts = line.split(' ');
     let line = format!("{} {}", parts.next()?, parts.next()?);
-    let (mut bearer, mut length) = (None, 0);
+    let (mut bearer, mut if_match, mut length) = (None, None, 0);
     loop {
         let mut header = String::new();
         reader.read_line(&mut header).ok()?;
@@ -358,6 +422,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
         match name.to_ascii_lowercase().as_str() {
             "content-length" => length = value.parse().ok()?,
             "authorization" => bearer = value.strip_prefix("Bearer ").map(str::to_owned),
+            "if-match" => if_match = Some(value.to_owned()),
             _ => {}
         }
     }
@@ -366,6 +431,7 @@ fn read_request(stream: &TcpStream) -> Option<Request> {
     Some(Request {
         line,
         bearer,
+        if_match,
         body: String::from_utf8(body).ok()?,
     })
 }

@@ -12,7 +12,10 @@ use tasty_hub_account::{Item, KeyError, KeyStore};
 use url::Url;
 use zeroize::Zeroizing;
 
+use super::stored::Stored;
+
 pub(crate) const ACCOUNT: &str = "00000000-0000-4000-8000-000000000001";
+pub(crate) const OTHER_ACCOUNT: &str = "00000000-0000-4000-8000-000000000002";
 /// 토큰과 코드에 들어 있는 눈에 띄는 값.
 pub(crate) const SECRET: &str = "SECRET-93";
 
@@ -22,8 +25,11 @@ struct HubState {
     requests: Vec<(String, String)>,
     /// 이 경로의 요청을 이 상태와 본문으로 거절한다.
     refuse: HashMap<&'static str, (u16, String)>,
-    /// 다음 폐기 요청의 답을 손잡이가 사라질 때까지 붙잡는다.
-    hold_revoke: Option<(Sender<()>, Receiver<()>)>,
+    /// 이 경로의 다음 요청을 처리한 뒤 답을 손잡이가 사라질 때까지 붙잡는다.
+    hold: HashMap<&'static str, (Sender<()>, Receiver<()>)>,
+    /// 이 경로의 다음 요청에 답하지 않고 끊는다. 참이면 처리한 뒤다.
+    cut: HashMap<&'static str, bool>,
+    stored: Stored,
     issued: usize,
 }
 
@@ -51,6 +57,8 @@ pub(crate) struct FakeHub {
 
 pub(crate) const TOKEN: &str = "/api/v1/app-auth/token";
 pub(crate) const REVOKE: &str = "/api/v1/app-auth/revoke";
+/// 저장 칸의 요청은 메서드와 함께 적는다.
+pub(crate) const OVERVIEW: &str = "GET /api/v1/me/settings";
 
 impl FakeHub {
     pub(crate) fn start() -> Self {
@@ -94,11 +102,31 @@ impl FakeHub {
         self.state().refuse.insert(path, (status, body.to_owned()));
     }
 
-    /// 돌려준 첫 값은 폐기 요청을 받았다는 알림, 둘째 값은 버리면 답을 풀어 주는 손잡이다.
-    pub(crate) fn hold_revoke(&self) -> (Receiver<()>, Sender<()>) {
+    pub(crate) fn accept(&self, path: &'static str) {
+        self.state().refuse.remove(path);
+    }
+
+    /// 로그인이 Hub에서 끝난 것처럼 답한다.
+    pub(crate) fn end_login(&self) {
+        self.refuse(OVERVIEW, 401, r#"{"code":"unauthorized"}"#);
+        self.refuse(TOKEN, 400, r#"{"error":"invalid_grant"}"#);
+    }
+
+    /// `after`면 요청은 처리하고 답만 잃는다.
+    pub(crate) fn cut(&self, path: &'static str, after: bool) {
+        self.state().cut.insert(path, after);
+    }
+
+    /// 저장 칸을 보거나 다른 기기로서 바꾼다.
+    pub(crate) fn stored<T>(&self, use_it: impl FnOnce(&mut Stored) -> T) -> T {
+        use_it(&mut self.state().stored)
+    }
+
+    /// 돌려준 첫 값은 `path`의 요청을 받았다는 알림, 둘째 값은 버리면 답을 풀어 주는 손잡이다.
+    pub(crate) fn hold(&self, path: &'static str) -> (Receiver<()>, Sender<()>) {
         let (held, holding) = channel();
         let (release, released) = channel();
-        self.state().hold_revoke = Some((held, released));
+        self.state().hold.insert(path, (held, released));
         (holding, release)
     }
 
@@ -113,18 +141,35 @@ impl FakeHub {
     }
 
     fn serve(&self, mut stream: TcpStream) {
-        let Some((path, body)) = read_request(&stream) else {
+        let Some((method, path, if_match, body)) = read_request(&stream) else {
             return;
         };
-        let (refused, held) = {
+        let settings = path.strip_prefix("/api/v1/me/settings").map(str::to_owned);
+        let path = match settings {
+            Some(_) => format!("{method} {path}"),
+            None => path,
+        };
+        let (refused, held, cut) = {
             let mut state = self.state();
             state.requests.push((path.clone(), body));
-            let held = (path == REVOKE).then(|| state.hold_revoke.take()).flatten();
-            (state.refuse.get(path.as_str()).cloned(), held)
+            let cut = state.cut.remove(path.as_str());
+            if cut == Some(false) {
+                return;
+            }
+            let mut refused = state.refuse.get(path.as_str()).cloned();
+            if let Some(settings) = settings
+                && refused.is_none()
+            {
+                refused = Some(state.stored.answer(&method, &settings, if_match));
+            }
+            (refused, state.hold.remove(path.as_str()), cut)
         };
         if let Some((holding, released)) = held {
             holding.send(()).ok();
             released.recv().ok();
+        }
+        if cut.is_some() {
+            return;
         }
         let (status, body) = refused.unwrap_or_else(|| match path.as_str() {
             TOKEN => (200, self.tokens()),
@@ -149,7 +194,7 @@ impl FakeHub {
             "expires_in": 3600,
             "refresh_token": format!("refresh-{n}-{SECRET}"),
             "scope": "settings-slots",
-            "account_id": ACCOUNT,
+            "account_id": state.stored.account(),
         })
         .to_string()
     }
@@ -180,15 +225,17 @@ fn browse(address: &str, answer: &[(&str, &str)]) -> std::thread::JoinHandle<Str
     })
 }
 
-fn read_request(stream: &TcpStream) -> Option<(String, String)> {
+/// 메서드, 경로, `If-Match`의 세대, 본문.
+fn read_request(stream: &TcpStream) -> Option<(String, String, Option<u64>, String)> {
     stream
         .set_read_timeout(Some(Duration::from_secs(20)))
         .ok()?;
     let mut reader = BufReader::new(stream);
     let mut line = String::new();
     reader.read_line(&mut line).ok()?;
-    let path = line.split(' ').nth(1)?.to_owned();
-    let mut length = 0;
+    let mut words = line.split(' ');
+    let (method, path) = (words.next()?.to_owned(), words.next()?.to_owned());
+    let (mut length, mut if_match) = (0, None);
     loop {
         let mut header = String::new();
         reader.read_line(&mut header).ok()?;
@@ -197,11 +244,13 @@ fn read_request(stream: &TcpStream) -> Option<(String, String)> {
         };
         if name.eq_ignore_ascii_case("content-length") {
             length = value.parse().ok()?;
+        } else if name.eq_ignore_ascii_case("if-match") {
+            if_match = value.trim_matches('"').parse().ok();
         }
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).ok()?;
-    Some((path, String::from_utf8(body).ok()?))
+    Some((method, path, if_match, String::from_utf8(body).ok()?))
 }
 
 #[derive(Default)]

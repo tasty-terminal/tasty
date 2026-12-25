@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use tasty_account_hub::{
     ApiError, InvalidInput, NextStep, OAuthErrorCode, ProblemCode, SessionError, TokenError,
-    Transient, UnconfirmedKind,
+    Transient, TransientKind, UnconfirmedKind,
 };
 
 use crate::describe;
@@ -50,10 +50,45 @@ pub enum RequestFailure {
         /// 결과를 확인하지 못한 까닭.
         cause: Box<RequestError>,
     },
-    /// 로그아웃했거나 요청을 끝내지 못해 결과를 버렸다. 사용자에게 알릴 것이 없다.
-    Dropped,
     /// 이 크레이트가 모르는 갈래.
     Unknown,
+}
+
+/// 화면에 보일 이유.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    /// 요청이 너무 많아 Hub가 기다리라고 했다(429).
+    Busy,
+    /// Hub에 연결하지 못했다.
+    Unreachable,
+    /// 암호를 처리할 메모리가 모자란다.
+    Memory,
+    /// 그 밖의 모든 것.
+    Server,
+}
+
+/// 쓰기의 실패를 바뀐 것이 있는지로 나눈 것.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Failed {
+    /// 로그인이 만료됐다. 바뀐 것이 없다.
+    LoginEnded,
+    /// 바뀐 것이 없다.
+    Nothing(Reason),
+    /// 적용됐는지 알 수 없다.
+    Unconfirmed {
+        kind: UnconfirmedKind,
+        reason: Reason,
+        login_ended: bool,
+    },
+}
+
+impl Failed {
+    pub(crate) fn reason(&self) -> Reason {
+        match self {
+            Self::LoginEnded => Reason::Server,
+            Self::Nothing(reason) | Self::Unconfirmed { reason, .. } => *reason,
+        }
+    }
 }
 
 /// 토큰을 갱신하지 못한 까닭.
@@ -69,12 +104,59 @@ pub enum RefreshFailure {
 }
 
 impl RequestError {
-    pub(crate) fn dropped() -> Self {
-        Self {
-            failure: RequestFailure::Dropped,
-            next_step: NextStep::DoNotRetry,
-            text: "the result was dropped because the login ended or the request stopped"
-                .to_owned(),
+    /// 화면에 보일 이유.
+    pub fn reason(&self) -> Reason {
+        let transient = match &self.failure {
+            RequestFailure::Transient(transient)
+            | RequestFailure::Refresh {
+                failure: RefreshFailure::Transient(transient),
+                ..
+            } => transient,
+            RequestFailure::Unconfirmed { cause, .. } => return cause.reason(),
+            _ => return Reason::Server,
+        };
+        match transient.kind {
+            TransientKind::RateLimited => Reason::Busy,
+            TransientKind::NotConnected => Reason::Unreachable,
+            _ => Reason::Server,
+        }
+    }
+
+    /// 로그인이 만료됐다.
+    pub fn login_ended(&self) -> bool {
+        match &self.failure {
+            RequestFailure::LoginRequired => true,
+            RequestFailure::Unconfirmed { cause, .. } => cause.login_ended(),
+            _ => false,
+        }
+    }
+
+    /// 쓰기가 아무것도 바꾸지 않았고, 부른 쪽이 본 상태가 달라졌다는 뜻도 아니다. 409와 412는 그 상태가 옛것일 수 있다.
+    pub(crate) fn leaves_all_unchanged(&self) -> bool {
+        let refused_for_state = matches!(
+            self.failure,
+            RequestFailure::Refused {
+                status: 409 | 412,
+                ..
+            }
+        );
+        !refused_for_state && !matches!(self.sort(), Failed::Unconfirmed { .. })
+    }
+
+    /// 쓰기의 실패를 나눈다. 라이브러리는 적용됐을 수 있는 쓰기를 빠짐없이 `Unconfirmed`로 주므로 HTTP 상태로 다시
+    /// 판단하지 않는다.
+    pub(crate) fn sort(&self) -> Failed {
+        let unconfirmed = |kind| Failed::Unconfirmed {
+            kind,
+            reason: self.reason(),
+            login_ended: self.login_ended(),
+        };
+        match &self.failure {
+            RequestFailure::LoginRequired => Failed::LoginEnded,
+            RequestFailure::Unconfirmed { kind, .. } => unconfirmed(*kind),
+            // 모르는 갈래를 바뀐 것이 없다고 할 수 없다.
+            RequestFailure::Unknown => unconfirmed(UnconfirmedKind::NoResponse),
+            _ => Failed::Nothing(self.reason()),
         }
     }
 }

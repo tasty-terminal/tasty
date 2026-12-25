@@ -454,6 +454,8 @@ tasty-doc-guards = { path = "crates/tasty-doc-guards" }
 tasty-latency-control = { path = "crates/tasty-latency-control" }
 # 시험용 키 저장소가 `KeyStore`를 구현할 때 쓴다.
 zeroize = "1.9.2"
+# 시험용 Hub가 저장 칸의 내용을 만들 때 쓴다.
+tasty-account-envelope = { workspace = true }
 enigo = "0.6"
 tempfile = "3"
 # soak 하네스에서 프로세스 트리와 RSS를 조회한다.

@@ -7,23 +7,25 @@ use std::fmt;
 use std::io;
 use std::panic::AssertUnwindSafe;
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tasty_account_hub::{
-    AppClient, HubClient, HubUrl, NextStep, Session, SessionError, SettingsOverview, SetupError,
-    TokenError, TokenSet, Uuid,
+    AccountProfile, AppClient, HubClient, HubUrl, Session, SetupError, TokenError, TokenSet, Uuid,
 };
 
 use crate::describe;
 use crate::local::{
-    ForgetRecords, LeftItems, Local, LoginMark, Opened, RecordWrite, SignOut, SignedIn, Storage,
+    ForgetRecords, KeyWork, LeftItems, Local, LoginMark, NotSignedIn, Opened, RecordWrite, Reply,
+    SignOut, SignedIn, Stopped, Storage,
 };
 use crate::login::SignIn;
 use crate::records::RecordsProblem;
-use crate::request::RequestError;
+use crate::shown::Shown;
 use crate::vault::{KeyError, KeyStore};
+use crate::work::{Dropped, Late, Work};
 
 /// 로그아웃할 때 Hub의 답을 기다리는 시간. 그 뒤에 온 답은 버린다.
 const REVOKE_LIMIT: Duration = Duration::from_secs(5);
@@ -75,7 +77,7 @@ pub enum AccountOpened {
 /// Hub에 남은 이 앱의 연결.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HubLink {
-    /// 끊었거나, 끊을 것이 없었다.
+    /// 끊었거나, 이미 끝난 연결이었다.
     Ended,
     /// 끊지 못했거나 답을 제때 받지 못했다. Hub 웹의 연결된 앱 목록에서 끊을 수 있다.
     MayRemain,
@@ -112,7 +114,9 @@ pub enum ForgetEnd {
     /// 키 저장소의 항목을 읽지 못했거나 지우지 못해 멈췄다. 파일은 그대로고 Hub에 알리지 않았다.
     ItemsKept(KeyError),
     Forgotten {
-        link: HubLink,
+        /// 지운 로그인의 연결. 읽히는 로그인이 없어 Hub에 요청하지 않았으면 `None`이다. 그때는 앞서 끊지 못한 연결이 있었는지
+        /// 알 수 없다.
+        link: Option<HubLink>,
         /// 파일을 옮기지 못했으면 시스템의 문구.
         file_kept: Option<String>,
     },
@@ -150,22 +154,52 @@ impl Account {
         })
     }
 
+    /// 앞서 맡긴 일이 끝난 뒤, 바뀐 기록이 파일에 있는지와 `login`의 토큰을 둔 곳을 읽는다. 그 로그인이 끝났으면 둔 곳은
+    /// `None`이다.
+    ///
+    /// 결과에 [`RecordWrite`]가 없는 일(저장 칸 읽기, 토큰 갱신과 만료) 뒤에 부른다. 기록을 다시 쓰는 데 성공한 일은 메모리에만
+    /// 있던 토큰을 키 저장소로 옮기므로 둔 곳도 달라질 수 있다. 파일을 쓰지 않고 키 저장소를 부르지 않는다.
+    pub fn settled(
+        &self,
+        login: Option<&Login>,
+        done: impl FnOnce(RecordWrite, Option<Storage>) + Send + 'static,
+    ) -> io::Result<()> {
+        let local = self.shared.local.clone();
+        let mark = login.map(Login::mark);
+        spawn("hub-settled", move || {
+            let storage = mark.and_then(|mark| local.storage(mark).wait().ok()?.ok());
+            // 답이 없으면 worker가 끝났다. 앱을 끄는 중이라 알릴 것이 없다.
+            if let Ok(record) = local.record().wait() {
+                done(record, storage);
+            }
+        })
+    }
+
     /// 이 컴퓨터에서 로그아웃하고, 되었을 때만 Hub에 알린다. 그 로그인의 요청이 끝나기를 기다리지 않는다. 늦게 온 요청의
     /// 결과는 버린다. Hub의 답은 5초까지만 기다린다.
+    ///
+    /// 돌아왔을 때는 이미 [`Local`]의 worker에 맡겼다. 그 뒤에 부른 [`Local::flush`]는 이 로그아웃 다음에 끝난다.
     pub fn sign_out(
         &self,
         login: &Login,
         done: impl FnOnce(SignOutEnd) + Send + 'static,
     ) -> io::Result<()> {
-        let (shared, login) = (self.shared.clone(), login.clone());
-        spawn("hub-sign-out", move || done(shared.sign_out(login)))
+        let shared = self.shared.clone();
+        let ask = || self.shared.local.sign_out(login.mark());
+        spawn_after("hub-sign-out", ask, {
+            let login = login.clone();
+            move |result| done(shared.sign_out(login, result))
+        })
     }
 
     /// 손상된 기록과 키 저장소의 항목을 지우고, 읽히는 로그인이 있었으면 Hub와의 연결을 끊는다. 사용자의 확인을 받고
-    /// 부른다.
+    /// 부른다. [`sign_out`](Self::sign_out)처럼 돌아왔을 때는 이미 맡겼다.
     pub fn forget_records(&self, done: impl FnOnce(ForgetEnd) + Send + 'static) -> io::Result<()> {
         let shared = self.shared.clone();
-        spawn("hub-forget", move || done(shared.forget_records()))
+        let ask = || self.shared.local.forget_records();
+        spawn_after("hub-forget", ask, move |result| {
+            done(shared.forget_records(result));
+        })
     }
 }
 
@@ -269,8 +303,13 @@ impl Shared {
         Ok((login, replaced))
     }
 
-    fn sign_out(&self, login: Login) -> SignOutEnd {
-        let (items_left, record) = match self.local.sign_out(login.mark()).wait() {
+    /// worker가 로그아웃한 결과를 받아 마무리한다.
+    fn sign_out(
+        &self,
+        login: Login,
+        result: Result<Result<SignOut, NotSignedIn>, Stopped>,
+    ) -> SignOutEnd {
+        let (items_left, record) = match result {
             Ok(Ok(SignOut::Done(record))) => (None, record),
             Ok(Ok(SignOut::ItemsLeft(items, error, record))) => (Some((items, error)), record),
             Ok(Ok(SignOut::KeyKept(error))) => return SignOutEnd::KeyKept(error),
@@ -291,8 +330,9 @@ impl Shared {
         }
     }
 
-    fn forget_records(&self) -> ForgetEnd {
-        let (login, file_kept) = match self.local.forget_records().wait() {
+    /// worker가 기록을 지운 결과를 받아 마무리한다.
+    fn forget_records(&self, result: Result<ForgetRecords, Stopped>) -> ForgetEnd {
+        let (login, file_kept) = match result {
             Ok(ForgetRecords::Forgotten { login, file_kept }) => (login, file_kept),
             Ok(ForgetRecords::NotDamaged(opened)) => {
                 return ForgetEnd::NotDamaged(self.adopt(opened));
@@ -303,17 +343,34 @@ impl Shared {
             }
         };
         let link = match (login, self.client()) {
-            (None, _) => HubLink::Ended,
-            (Some(token), Ok(client)) => {
-                end_link(move || client.revoke(AppClient::Desktop, token.expose()))
-            }
+            (None, _) => None,
+            (Some(token), Ok(client)) => Some(end_link(move || {
+                client.revoke(AppClient::Desktop, token.expose())
+            })),
             (Some(_), Err(error)) => {
                 tracing::warn!("could not disconnect from the Tasty Hub: {error}");
-                HubLink::MayRemain
+                Some(HubLink::MayRemain)
             }
         };
         ForgetEnd::Forgotten { link, file_kept }
     }
+}
+
+/// `ask`는 부른 스레드에서 worker에 맡기고 답은 새 스레드에서 기다린다. 그래서 바로 이어서 앱을 꺼도 맡긴 일이 끝내기보다
+/// 앞선다. 스레드를 먼저 띄우므로 오류면 맡긴 것이 없다.
+fn spawn_after<T: Send + 'static>(
+    name: &str,
+    ask: impl FnOnce() -> Reply<T>,
+    finish: impl FnOnce(Result<T, Stopped>) + Send + 'static,
+) -> io::Result<()> {
+    let (give, given) = mpsc::channel::<Reply<T>>();
+    spawn(name, move || {
+        finish(given.recv().map_err(|_| Stopped).and_then(Reply::wait));
+    })?;
+    if give.send(ask()).is_err() {
+        tracing::error!("the thread that waits for the login data has stopped");
+    }
+    Ok(())
 }
 
 /// 연결을 끊는 요청을 보내고 [`REVOKE_LIMIT`]까지만 기다린다. 요청은 그 뒤에도 끝까지 한다.
@@ -353,6 +410,11 @@ struct LoginInner {
     mark: LoginMark,
     session: Session,
     jobs: Sender<Job>,
+    profile: Mutex<Option<AccountProfile>>,
+    /// 요청의 답에서 본 계정의 마지막 상태.
+    shown: Mutex<Shown>,
+    /// 받기를 맡긴 횟수.
+    fetches: AtomicU64,
 }
 
 impl Login {
@@ -362,6 +424,9 @@ impl Login {
             mark,
             session,
             jobs,
+            profile: Mutex::default(),
+            shown: Mutex::default(),
+            fetches: AtomicU64::new(0),
         }))
     }
 
@@ -374,41 +439,54 @@ impl Login {
         self.0.session.account_id()
     }
 
-    /// 키 상태와 저장 칸 셋의 요약을 읽는다. 기다리지 않고 맡긴다. `done`은 꼭 한 번 부른다.
+    /// 마지막으로 읽은 계정의 표시 이름과 로그인 서비스. 저장 칸을 한 번 읽기 전에는 `None`이다. 보이기만 하고 메모리에만
+    /// 둔다. 같은 계정인지는 id로 본다.
+    pub fn profile(&self) -> Option<AccountProfile> {
+        lock(&self.0.profile).clone()
+    }
+
+    pub(crate) fn set_profile(&self, profile: AccountProfile) {
+        *lock(&self.0.profile) = Some(profile);
+    }
+
+    pub(crate) fn shown(&self) -> MutexGuard<'_, Shown> {
+        lock(&self.0.shown)
+    }
+
+    pub(crate) fn session(&self) -> &Session {
+        &self.0.session
+    }
+
+    pub(crate) fn local(&self) -> &Local {
+        &self.0.local
+    }
+
+    /// 새 받기의 번호. 앞의 번호로 줄 서 있는 받기는 시작하지 않는다.
+    pub(crate) fn next_fetch(&self) -> u64 {
+        self.0.fetches.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    pub(crate) fn is_last_fetch(&self, turn: u64) -> bool {
+        self.0.fetches.load(Ordering::SeqCst) == turn
+    }
+
+    /// 작업을 요청 worker에 맡기고 바로 돌아온다. `done`은 꼭 한 번 부른다.
     ///
-    /// [`RequestFailure::LoginRequired`]면 로그인이 만료됐고 이 컴퓨터의 토큰은 지워졌다. 요청하는 동안이나 하기 전에
-    /// 로그아웃했으면(토큰을 지우지 못해 로그인이 그대로인 [`SignOutEnd::LoginKept`]도) 결과를 버리고
-    /// [`RequestFailure::Dropped`]를 준다. 요청하다 panic했을 때도 그렇다. 요청 worker를 쓸 수 없으면 `done`을 부른
-    /// 스레드에서 바로 부른다.
-    ///
-    /// [`RequestFailure::LoginRequired`]: crate::RequestFailure::LoginRequired
-    /// [`RequestFailure::Dropped`]: crate::RequestFailure::Dropped
-    pub fn overview(
+    /// `started`는 작업이 바탕으로 삼은 상태를 읽을 때의 번호다. 그 뒤에 로그아웃했거나 로그인이 바뀌었으면, 그리고 다른
+    /// 로그인에서 온 것이면 요청하지 않고 버린다.
+    pub(crate) fn submit<T: Dropped + 'static>(
         &self,
-        done: impl FnOnce(Result<SettingsOverview, RequestError>) + Send + 'static,
+        started: KeyWork,
+        done: impl FnOnce(T) + Send + 'static,
+        run: impl FnOnce(&mut Work<'_>) -> Result<T, Late> + Send + 'static,
     ) {
         let login = self.clone();
         let done = Answer::new(done);
-        // 로그아웃이 데이터 키를 지우면 값이 달라진다. 토큰을 지우지 못해 로그인이 그대로여도 앞선 결과를 버린다.
-        let work = self.0.local.key_work(self.mark());
         let job: Job = Box::new(move || {
-            let ended = || login.0.local.key_work(login.mark()) != work;
-            if ended() {
-                return done.give(Err(RequestError::dropped()));
-            }
-            let mut result = login.0.session.overview();
-            if result.as_ref().is_err_and(refreshes_again) && !ended() {
-                result = login.0.session.overview();
-            }
-            if let Err(error) = &result {
-                let error = describe::session(error);
-                tracing::warn!("could not read the settings on the Tasty Hub: {error}");
-            }
-            done.give(if ended() {
-                Err(RequestError::dropped())
-            } else {
-                result.map_err(|error| RequestError::from(&error))
-            });
+            let mut work = Work::new(&login, started);
+            let result = work.check().and_then(|()| run(&mut work));
+            let result = result.and_then(|end| work.check().map(|()| end));
+            done.give(result.unwrap_or_else(|Late| T::dropped()));
         });
         if self.0.jobs.send(job).is_err() {
             tracing::error!("the worker for Tasty Hub requests has stopped");
@@ -425,27 +503,25 @@ impl Login {
     }
 }
 
-type Done = Box<dyn FnOnce(Result<SettingsOverview, RequestError>) + Send>;
+/// 작업 하나의 답. 주지 않고 버려지면 버렸다고 알린다.
+struct Answer<T: Dropped>(Option<Box<dyn FnOnce(T) + Send>>);
 
-/// 요청 하나의 답. 주지 않고 버려지면 버렸다고 알린다.
-struct Answer(Option<Done>);
-
-impl Answer {
-    fn new(done: impl FnOnce(Result<SettingsOverview, RequestError>) + Send + 'static) -> Self {
+impl<T: Dropped> Answer<T> {
+    fn new(done: impl FnOnce(T) + Send + 'static) -> Self {
         Self(Some(Box::new(done)))
     }
 
-    fn give(mut self, result: Result<SettingsOverview, RequestError>) {
+    fn give(mut self, result: T) {
         if let Some(done) = self.0.take() {
             done(result);
         }
     }
 }
 
-impl Drop for Answer {
+impl<T: Dropped> Drop for Answer<T> {
     fn drop(&mut self) {
         if let Some(done) = self.0.take() {
-            done(Err(RequestError::dropped()));
+            done(T::dropped());
         }
     }
 }
@@ -458,12 +534,6 @@ impl fmt::Debug for Login {
             .field("account", &self.account())
             .finish_non_exhaustive()
     }
-}
-
-/// 갱신의 답을 잃어 Hub가 토큰을 바꿨을 수 있다. Hub는 60초 동안만 옛 토큰에 새 쌍을 주므로 사용자의 다음 조작을
-/// 기다리지 않고 한 번 더 한다. Hub가 기다리라고 했으면 세션이 그때까지 보내지 않는다.
-fn refreshes_again(error: &SessionError) -> bool {
-    matches!(error.next_step(), NextStep::RefreshAgain { .. })
 }
 
 /// 로그인 하나의 요청을 받은 순서대로 하나씩 하는 worker.
@@ -494,19 +564,18 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::request::RequestFailure;
+    use crate::slots::SaveEnd;
 
-    /// 요청이 끝나기 전에 panic하거나 worker가 없어 버려져도 답은 한 번 온다.
+    /// 작업이 끝나기 전에 panic하거나 worker가 없어 버려져도 답은 한 번 온다.
     #[test]
     fn an_answer_is_given_once_even_when_it_is_dropped() {
         let (sender, answers) = mpsc::channel();
         let answer = || {
             let sender = sender.clone();
-            Answer::new(move |result| sender.send(result).expect("the test waits"))
+            Answer::new(move |end: SaveEnd| sender.send(end).expect("the test waits"))
         };
-        let dropped = Err(RequestError::dropped());
         drop(answer());
-        assert_eq!(answers.try_recv(), Ok(dropped.clone()));
+        assert_eq!(answers.try_recv(), Ok(SaveEnd::Dropped));
         let jobs = start_requests().expect("a worker");
         let broken = answer();
         let job: Job = Box::new(move || {
@@ -514,10 +583,9 @@ mod tests {
             panic!("injected");
         });
         jobs.send(job).expect("the worker");
-        assert_eq!(answers.recv(), Ok(dropped));
-        answer().give(Err(RequestError::dropped()));
-        let given = answers.try_recv().expect("an answer");
-        assert_eq!(given.expect_err("dropped").failure, RequestFailure::Dropped);
+        assert_eq!(answers.recv(), Ok(SaveEnd::Dropped));
+        answer().give(SaveEnd::TooLarge);
+        assert_eq!(answers.try_recv(), Ok(SaveEnd::TooLarge));
         assert!(answers.try_recv().is_err());
     }
 }

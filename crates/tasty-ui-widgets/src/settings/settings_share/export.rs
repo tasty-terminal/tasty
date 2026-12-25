@@ -9,7 +9,7 @@ use super::parts::{
     Face, Lead, Notice, Screen, ScreenAction, SectionRow, ShareWait, head_line, select_all_box,
     text,
 };
-use super::{SHARE_GROUPS, ShareCopy, ShareExportCause, ShareTone, share_sections};
+use super::{SHARE_GROUPS, ShareCopy, ShareExportCause, SharePage, ShareTone, share_sections};
 
 pub struct ShareExportView<'a> {
     pub phase: ShareExportPhase<'a>,
@@ -59,6 +59,7 @@ pub fn share_export(
         .is_empty()
         .then(|| copy.get("settings.share.none_selected"));
     let screen = Screen {
+        page: SharePage::Files,
         id: "settings_share_export",
         session: view.session,
         title: copy.get("settings.share.export_screen"),
@@ -106,12 +107,14 @@ fn notice(
         ShareExportPhase::Failed { path, cause } => {
             let (why, detail) = cause.reason(copy);
             Notice {
+                page: SharePage::Files,
                 tone: ShareTone::Danger,
                 title: &copy.get("settings.share.export_failed"),
                 path: Some(path),
                 body: &[why],
                 detail,
                 buttons: &[&again, &copy.get("settings.share.other_location")],
+                focus: None,
                 refused,
                 reveal: view.reveal,
             }
@@ -120,12 +123,14 @@ fn notice(
         }
         ShareExportPhase::Unsure { path } => {
             Notice {
+                page: SharePage::Files,
                 tone: ShareTone::Warning,
                 title: &copy.get("settings.share.export_unsure"),
                 path: Some(path),
                 body: &[copy.get("settings.share.export_unsure_desc")],
                 detail: None,
                 buttons: &[&again],
+                focus: None,
                 refused,
                 reveal: view.reveal,
             }

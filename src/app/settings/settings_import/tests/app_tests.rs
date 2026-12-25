@@ -16,7 +16,7 @@ use super::shortcuts;
 use crate::app::App;
 use crate::app::plugins::plugin_file_lifecycle::{Failure, Reply};
 use crate::app::settings::settings_export::{ExportFailure, ExportJob, all_sections};
-use crate::app::settings::settings_import::ImportOptions;
+use crate::app::settings::settings_import::{ImportOptions, ImportSource};
 use crate::test_support::IsolatedHome;
 use tasty_settings::import_record::IMPORT_RECORD_FILE;
 
@@ -128,7 +128,7 @@ impl Rig {
 
     fn start(&mut self, path: &Path, dry_run: bool) -> Reply {
         self.start_with(ImportOptions {
-            path: path.to_owned(),
+            source: ImportSource::File(path.to_owned()),
             sections: None,
             dry_run,
             preview: Default::default(),
@@ -363,7 +363,7 @@ fn each_failure_has_its_own_reason(make: impl FnOnce() -> App) {
         (one, theme, "section_not_in_document"),
     ] {
         let reply = rig.start_with(ImportOptions {
-            path,
+            source: ImportSource::File(path),
             sections,
             dry_run: false,
             preview: Default::default(),
@@ -423,6 +423,7 @@ fn every_case(make: impl Fn() -> App) {
     cases::a_shortcut_edit_behind_the_import_keeps_both(&make);
     cases::a_change_during_the_import_cannot_make_it_invalid(&make);
     cases::plugin_values_that_do_not_fit_this_device_are_reported(&make);
+    cases::a_waiting_document_counts_towards_the_queue(&make);
     cases::a_recovery_event_is_kept_for_queries(&make);
     cases::a_request_before_the_app_is_ready_says_so(&make);
     #[cfg(feature = "gui")]
