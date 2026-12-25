@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-25
+
 ### Changed
 
 - (BREAK) `events::payloads::SplitRatioChanged`에서 `group_id`를 빼고 분할 트리를 가진 workspace 또는 탭의 ID인 `owner_id`와 루트에서의 경로 `path`(`SplitSide`의 배열)를 넣었다. 호스트가 `split.ratio_changed`를 로컬 workspace의 분할에 대해 처음 발행하므로(mirror workspace에서는 발행하지 않는다) 옛 필드로 받던 이벤트는 없다. 이 타입을 직접 만들거나 필드를 읽는 Rust 소스는 고쳐야 다시 컴파일된다. [사건 목록](../../docs/reference/event-catalog.md)을 참고한다.
