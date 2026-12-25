@@ -1309,7 +1309,7 @@ checksum = "75b325c5dbd37f80359721ad39aca5a29fb04c89279657cffdda8736d0c0b9d2"
 [[package]]
 name = "dpi"
 version = "0.1.1"
-source = "git+https://github.com/tasty-terminal/winit-ime-fix.git?rev=72e7ab2243d4847e96129f0f8ba4004143a1e317#72e7ab2243d4847e96129f0f8ba4004143a1e317"
+source = "git+https://github.com/tasty-terminal/winit-ime-fix.git?rev=e459d49b2ebb8d2faebccdb740eabcafc982e321#e459d49b2ebb8d2faebccdb740eabcafc982e321"
 
 [[package]]
 name = "dpi"
@@ -7120,6 +7120,7 @@ dependencies = [
  "toml 0.8.23",
  "ttf-parser",
  "unicode-segmentation",
+ "zeroize",
 ]
 
 [[package]]
@@ -9139,7 +9140,7 @@ checksum = "d6bbff5f0aada427a1e5a6da5f1f98158182f26556f345ac9e04d36d0ebed650"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/tasty-terminal/winit-ime-fix.git?rev=72e7ab2243d4847e96129f0f8ba4004143a1e317#72e7ab2243d4847e96129f0f8ba4004143a1e317"
+source = "git+https://github.com/tasty-terminal/winit-ime-fix.git?rev=e459d49b2ebb8d2faebccdb740eabcafc982e321#e459d49b2ebb8d2faebccdb740eabcafc982e321"
 dependencies = [
  "ahash",
  "android-activity",

@@ -25,17 +25,18 @@ fn end_composition(ctx: &Context, widget: egui::Id) {
     state.store(ctx, widget);
 }
 
-/// What egui-winit does with the window's IME when a text field reports its caret, kept as it was
-/// before egui 0.37:
+/// What egui-winit does with the window's IME when a text field reports its caret. Two things stay
+/// as they were before egui 0.37:
 /// - a focus request does not restart the IME. [`draw`] and the popups ask for focus on passes in
 ///   the middle of a composition, and a restart would drop the letters being composed.
 /// - the candidate window stands at the field, not at the caret inside it.
-/// - the IME is not told that a password field has focus.
+///
+/// The purpose passes through as the field set it: `Password` from a
+/// [`tasty_ui_widgets::SecretInput`], hidden or shown, and `Normal` from every other field.
 pub(super) fn keep_ime_output(output: &mut egui::PlatformOutput) {
     if let Some(ime) = &mut output.ime {
         ime.should_interrupt_composition = false;
         ime.cursor_rect = ime.rect;
-        ime.purpose = egui::IMEPurpose::Normal;
     }
 }
 
@@ -168,6 +169,52 @@ mod tests {
         let ime = output.ime.expect("the field still reports its caret");
         assert!(!ime.should_interrupt_composition);
         assert_eq!(ime.cursor_rect, field);
-        assert_eq!(ime.purpose, egui::IMEPurpose::Normal);
+    }
+
+    /// The purpose of the last IME output for the platform, with `focus` focused among an ordinary
+    /// field, a secret field and another ordinary field.
+    fn purpose_with_focus(focus: &str, shown: bool) -> Option<egui::IMEPurpose> {
+        use tasty_ui_widgets::{Input, SecretField, SecretInput};
+        let id = |name: &str| egui::Id::unique(name);
+        let ctx = tasty_egui_theme::new_context();
+        let theme = tasty_themes::mocha_fallback();
+        let (mut before, mut after) = (String::from("a"), String::from("b"));
+        let mut secret = SecretField::new(id("secret"));
+        secret.fill("correct horse");
+        secret.set_shown(shown);
+        ctx.memory_mut(|m| m.request_focus(id(focus)));
+        let mut last = None;
+        for _ in 0..2 {
+            let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+                ctx.root_ui(|ui| {
+                    Input::new().id(id("before")).show(ui, &theme, &mut before);
+                    SecretInput::new("Show", "Hide").show(ui, &theme, &mut secret);
+                    Input::new().id(id("after")).show(ui, &theme, &mut after);
+                });
+            });
+            output.textures_delta.clear();
+            let mut platform = output.platform_output;
+            keep_ime_output(&mut platform);
+            last = platform.ime;
+        }
+        last.map(|ime| ime.purpose)
+    }
+
+    #[test]
+    fn only_a_secret_field_tells_the_ime_it_is_a_password() {
+        for shown in [false, true] {
+            assert_eq!(
+                purpose_with_focus("secret", shown),
+                Some(egui::IMEPurpose::Password),
+                "shown: {shown}"
+            );
+            for ordinary in ["before", "after"] {
+                assert_eq!(
+                    purpose_with_focus(ordinary, shown),
+                    Some(egui::IMEPurpose::Normal),
+                    "{ordinary}, shown: {shown}"
+                );
+            }
+        }
     }
 }

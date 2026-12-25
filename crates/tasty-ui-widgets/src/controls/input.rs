@@ -45,6 +45,8 @@ pub struct Input<'a> {
     ground: crate::Ground,
     /// TextEdit이 가로 padding과 글자 줄 위아래 여백까지 상자 전체를 덮는다. [`Input::text_covers_padding`].
     text_covers_padding: bool,
+    /// 글자마다 점 하나로 가린다. [`crate::SecretInput`]만 켠다.
+    masked: bool,
 }
 
 /// 상자 채움. disabled > readonly > 기본 순이며 raised 바탕이면 raised 토큰이다.
@@ -101,7 +103,13 @@ impl<'a> Input<'a> {
             idle_text: None,
             ground: crate::Ground::Panel,
             text_covers_padding: false,
+            masked: false,
         }
+    }
+
+    pub(crate) fn masked(mut self, masked: bool) -> Self {
+        self.masked = masked;
+        self
     }
 
     /// 놓인 바탕(시안 `ground`). surface-raised 위에서는 `Ground::Raised`.
@@ -363,6 +371,7 @@ impl<'a> Input<'a> {
             let te = egui::TextEdit::singleline(text)
                 .hint_text(hint)
                 .font(font.clone())
+                .password(self.masked)
                 // 원문은 입력·복사·커서용으로 남기고 표시 글자만 아래에서 덧그린다.
                 .text_color(
                     self.idle_text

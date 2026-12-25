@@ -12,7 +12,7 @@ tasty-ui-widgets     layout / 위젯 primitive (본 문서)
    tasty (본체)    tasty-gallery
 ```
 
-- 의존: `egui`, `egui_extras`, `tasty-icons`, `tasty-egui-theme`, `tasty-design-tokens`(굵은 UI 글꼴 선택), `tasty-type-appearance`(Theme schema), `tasty-type-geometry`(`LogicalPx`/`PhysicalPx`), `tasty-dag-layout`(공통 그래프 뷰의 레이어 배치), `icu_normalizer`·`unicode-segmentation`(표시용 NFC와 원문 강조 범위 대응).
+- 의존: `egui`, `egui_extras`, `tasty-icons`, `tasty-egui-theme`, `tasty-design-tokens`(굵은 UI 글꼴 선택), `tasty-type-appearance`(Theme schema), `tasty-type-geometry`(`LogicalPx`/`PhysicalPx`), `tasty-dag-layout`(공통 그래프 뷰의 레이어 배치), `icu_normalizer`·`unicode-segmentation`(표시용 NFC와 원문 강조 범위 대응), `zeroize`(비밀 입력칸의 버퍼를 덮어쓰기).
 - **본체(`tasty`) 미의존** — widgets crate 는 본체 state·plugin·전역 `theme()` 를 모른다. 그리기 함수는 `&Theme` 을 **명시적 인자**로 받는다.
 - 갤러리는 본체 빌드와 분리 — `cargo build` 기본 타깃이 `tasty-gallery` 를 의존하지 않는다. `cargo run -p tasty-gallery` 로만 실행되는 standalone 데모.
 

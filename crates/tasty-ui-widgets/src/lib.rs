@@ -111,6 +111,7 @@ pub use controls::searchable_select::{
     SearchableSelectSpecimen, searchable_select_filter, searchable_select_popup_id,
     searchable_select_search_id,
 };
+pub use controls::secret_input::{SecretField, SecretInput};
 pub use controls::segmented::{segment_row, segmented};
 pub use controls::select::{
     SelectLook, SelectOption, select, select_by_id, select_list, select_list_width, select_on,

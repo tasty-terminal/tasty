@@ -2,16 +2,17 @@
 
 외부 의존성에서 비롯돼 우리 코드로 즉시 해결할 수 없는 빌드 이슈 추적.
 
-## `winit` — 포크 핀 (IME · X11 서버 재연결 · X11 커서 진입 · X11 키 출처 · 외부 토큰 활성화 · Windows 커서 복귀)
+## `winit` — 포크 핀 (IME · Wayland 비밀 칸 조합 · X11 서버 재연결 · X11 커서 진입 · X11 키 출처 · 외부 토큰 활성화 · Windows 커서 복귀)
 
-`Cargo.toml` 의 `[patch.crates-io]` 가 winit 을 포크 `tasty-terminal/winit-ime-fix` 의 `tasty-macos-first-hangul` 브랜치에 공개된 커밋에 핀:
+`Cargo.toml` 의 `[patch.crates-io]` 가 winit 을 포크 `tasty-terminal/winit-ime-fix` 의 `tasty/wayland-secret-ime-20261224` 브랜치에 공개된 커밋에 핀:
 
 ```toml
-winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "72e7ab2243d4847e96129f0f8ba4004143a1e317" }
+winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "e459d49b2ebb8d2faebccdb740eabcafc982e321" }
 ```
 
 - **포크가 담은 패치**: 업스트림 winit 0.30.13 위에 아래 변경을 얹었다.
   - 한글·CJK IME 입력 수정(macOS 한글 IME 트리거 키, 입력 소스 전환 뒤 첫 글자, 2벌식이 선택된 채 처음 활성화됐을 때의 첫 자모, Cmd 키를 누른 동안 IME 처리 건너뛰기). 업스트림 PR [#4478](https://github.com/rust-windowing/winit/pull/4478) 에는 이 중 한글 IME 트리거 키(조합을 확정시킨 스페이스 등의 중복·누락) 수정만 들어 있다. 나머지 셋은 이 PR 에 없다.
+  - Linux Wayland 에서 `ImePurpose::Password` 를 text-input-v3 의 목적 `normal` 과 힌트 `sensitive_data` 로 보낸다. 업스트림은 목적 `password` 와 같은 힌트를 보낸다. 목적이 `password` 이면 ibus-hangul 과 기본 설정의 fcitx5 가 조합을 하지 않고, GNOME Shell 은 ibus 가 아닌 자판이 함께 있으면 ibus 입력 소스를 끈다. 그러면 다른 기기에서 정한 한글 암호를 비밀 입력칸(`SecretInput`)에 칠 수 없다. 힌트가 남아 있어 입력기는 민감한 글자라는 것을 안다. `Normal` 과 `Terminal` 이 보내는 값과 다른 OS 의 동작은 업스트림과 같다. 업스트림에는 이 변경이 없다. 시험: 포크의 Wayland `text_input` 모듈 안 단위 시험(`password_is_sensitive_normal_text`).
   - macOS `NSApplicationDelegate` 를 외부에서 바꿔도 panic 하지 않게 하는 수정.
   - Linux X11 원격 XIM을 이벤트 기반 프로토콜로 처리하고 응답 기한이 지나면 연결 세대를 폐기한다. 서버 광고 또는 재시도 기한 뒤 다시 연결한다. local Compose와 키의 불확실한 결과, 자원 수명 및 검증 한계는 [X11 IME 서버 복구](x11-ime-recovery.md)에 있다.
   - Windows `WM_MOUSELEAVE` 에서 마지막 커서 위치를 비운다. 업스트림은 이 값을 남겨, 포인터가 창(또는 자식 창인 WebView)을 떠났다가 떠난 화소로 곧바로 돌아오면 같은 좌표의 이동으로 보고 `CursorMoved` 를 내지 않는다. 그러면 다음 누름에서 둘이 따로 어긋난다. Tasty 는 좌표 없는 버튼 사건을 받아 누름이 닿은 대상을 찾지 못하고 pane 을 활성화하지 못한다(`src/view/main/pointer/mouse.rs` 의 `MainView::pointer_hit_now` 가 마지막 커서 위치로 찾는다). egui-winit 은 `CursorLeft` 에서 비운 포인터 위치가 다시 채워지지 않아 그 누름으로 egui `PointerButton` 을 만들지 않는다(`State::on_window_event` 의 `CursorLeft` 처리, `State::on_mouse_button_input`).
@@ -21,7 +22,7 @@ winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "72
   - macOS 조합 취소 `WindowExtMacOS::discard_ime_preedit`. 앱이 조합 중인 글자를 이미 처리했을 때 OS 입력기에 남은 조합(marked text)을 버린다. 조합 중이 아니면 아무 일도 하지 않는다. 업스트림에는 대응 API 가 없다. Tasty 는 이 API 를 직접 호출한다(`src/view/main/keys/ime.rs` 의 `discard_native_preedit`). 그래서 `[patch.crates-io]` 를 걷으면 macOS 컴파일이 실패한다.
 - **빌드 결합**: X11 프로토콜 처리는 선택 의존성 `xim-parser = 0.2.2`, `xim-ctext = 0.4.1`을 사용한다. 포크의 최소 Rust 버전은 1.82이며 본체의 고정 도구 체인 1.96.0이 이를 충족한다. Wayland·macOS·Windows 입력 구현은 이 프로토콜을 사용하지 않는다.
 - **왜 `rev` 핀인가**: `branch =` 핀은 브랜치가 움직이면(force-push 포함) 빌드 입력이 조용히 바뀌어 재현성이 깨진다. 고정 commit(`rev`)에 핀해 빌드 입력을 동결한다. 포크 갱신이 필요하면 `rev` 를 의도적으로 갱신한다.
-- **리스크**: 포크 레포가 사라지거나 commit 이 GC 되면 빌드 재현 불가. 핀한 커밋을 가리키는 `tasty-macos-first-hangul` 브랜치를 보존한다. 앞 핀 커밋을 가리키는 `tasty-macos-cmd-preedit`·`tasty/cursor-enter-20261128`·`tasty/win-leave-20261128`·`tasty/xim-bounded-20261024` 브랜치도 지우지 않는다. 이 커밋에 도달하는 참조를 모두 지우거나 force-push 하면 GC 대상이 된다. 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). winit 0.30 업스트림 업그레이드는 포크가 따라가야 가능(wgpu/egui-winit 업글과 충돌 여지).
+- **리스크**: 포크 레포가 사라지거나 commit 이 GC 되면 빌드 재현 불가. 핀한 커밋을 가리키는 `tasty/wayland-secret-ime-20261224` 브랜치를 보존한다. 앞 핀 커밋을 가리키는 `tasty-macos-first-hangul`·`tasty-macos-cmd-preedit`·`tasty/cursor-enter-20261128`·`tasty/win-leave-20261128`·`tasty/xim-bounded-20261024` 브랜치도 지우지 않는다. 이 커밋에 도달하는 참조를 모두 지우거나 force-push 하면 GC 대상이 된다. 포크 rev 를 바꿀 때는 새 커밋이 원격 브랜치에 push 된 뒤 바꾼다(그 전에는 새 clone 의 `--locked` 빌드가 fetch 에 실패한다). winit 0.30 업스트림 업그레이드는 포크가 따라가야 가능(wgpu/egui-winit 업글과 충돌 여지).
 
 ### 점검 / 전환 트리거
 
@@ -31,6 +32,7 @@ winit = { git = "https://github.com/tasty-terminal/winit-ime-fix.git", rev = "72
   - macOS 에서 2벌식이 선택된 채 처음 활성화됐을 때 첫 자모를 조합하는 상류 수정.
   - macOS 에서 Cmd 키를 누른 동안 IME 처리를 건너뛰는 상류 수정.
   - X11 XIM 서버 종료·교체 시 동기 요청 보호와 fallback 이후 재연결을 제공하는 상류 수정. 전환할 때 [복구 계약](x11-ime-recovery.md)의 생존 확인·콜백 경계를 대조한다.
+  - Wayland 에서 비밀 칸을 목적 `password` 없이 민감 정보 힌트만으로 알릴 수 있는 상류 수정이나 API. 또는 ibus-hangul·fcitx5(기본 설정)·GNOME Shell 이 목적 `password` 에서도 조합을 하게 되면 이 패치는 필요 없다.
   - 이미 있는 창을 외부 xdg-activation 토큰으로 활성화하는 상류 API. 들어오면 `window_activation.rs` 의 Wayland 호출을 그 API 로 바꾼다.
   - Windows 에서 `WM_MOUSELEAVE` 뒤 같은 좌표로 들어오는 이동도 `CursorMoved` 로 알리는 상류 수정.
   - Linux X11 에서 커서 진입 좌표를 마지막 커서 위치로 기록하는 상류 수정.

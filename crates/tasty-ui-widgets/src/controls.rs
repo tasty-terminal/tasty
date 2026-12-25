@@ -20,6 +20,7 @@ pub(super) mod number_field;
 pub(super) mod path_field;
 pub(super) mod plugin_avatar;
 pub(super) mod searchable_select;
+pub(super) mod secret_input;
 pub(super) mod segmented;
 pub(super) mod select;
 pub(super) mod selectable_text;
