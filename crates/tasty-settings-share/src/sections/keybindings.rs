@@ -12,6 +12,13 @@ use tasty_settings::{KeybindingSettings, Settings, SwitchAxis, SwitchStep};
 use super::error;
 use crate::PluginShortcuts;
 
+/// 플러그인 명령이 따르는 동작 가운데 앱과 문서의 이름이 다른 것(앱의 이름, 문서의 이름).
+const INHERITED_NAMES: [(&str, &str); 3] = [
+    ("clipboard.copy", "copy"),
+    ("clipboard.paste", "paste"),
+    ("clipboard.cut", "cut"),
+];
+
 /// 문서에 쓸 수 없는 키 이름이 하나라도 있으면 섹션을 만들지 않고 그 자리를 알린다.
 pub(crate) fn to_doc(
     settings: &Settings,
@@ -142,7 +149,10 @@ fn commands_to_doc(
                     value,
                     &format!("keybindings.plugin_commands.{plugin:?}.{command:?}.value"),
                 )?),
-                ShortcutOverride::Inherit { source } => PluginCommand::Inherit(source.clone()),
+                ShortcutOverride::Inherit { source } => {
+                    let name = INHERITED_NAMES.iter().find(|(app, _)| app == source);
+                    PluginCommand::Inherit(name.map_or(source.as_str(), |(_, doc)| doc).to_owned())
+                }
                 ShortcutOverride::None => PluginCommand::None,
             };
             out.insert(command.clone(), shortcut);
@@ -231,7 +241,12 @@ fn commands_from_doc(
         PluginCommand::Key(tokens) => ShortcutOverride::Key {
             value: tokens.iter().map(KeyToken::to_string).collect(),
         },
-        PluginCommand::Inherit(source) => ShortcutOverride::Inherit { source },
+        PluginCommand::Inherit(source) => {
+            let name = INHERITED_NAMES.iter().find(|(_, doc)| *doc == source);
+            ShortcutOverride::Inherit {
+                source: name.map_or(source, |(app, _)| (*app).to_owned()),
+            }
+        }
         PluginCommand::None => ShortcutOverride::None,
     };
     plugins

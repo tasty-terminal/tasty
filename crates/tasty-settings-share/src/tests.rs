@@ -4,6 +4,7 @@ use tasty_account_doc::{
     Document, DropReason, ImportError, Platform, Problem, SaveInfo, SectionKind, Target, Timestamp,
     actions,
 };
+use tasty_host_plugin::host_actions::{INHERITABLE_HOST_ACTIONS, host_action_for};
 use tasty_host_plugin::registry_state::ShortcutOverride;
 use tasty_settings::keybindings::SubEventAction;
 use tasty_settings::terminal_input::TerminalInputRule;
@@ -275,7 +276,7 @@ fn customized() -> Device {
             (
                 "close".to_owned(),
                 ShortcutOverride::Inherit {
-                    source: "close_surface".into(),
+                    source: "clipboard.copy".into(),
                 },
             ),
             ("open".to_owned(), ShortcutOverride::None),
@@ -304,6 +305,36 @@ fn every_section_survives_a_round_trip() {
     let again = receiver.plan(&first, &all);
     assert!(again.sections.iter().all(|s| s.changed.is_empty()));
     assert_eq!(again.new_theme, None);
+}
+
+/// 플러그인 명령이 따를 수 있는 동작은 모두 문서에서 같은 단축키의 이름으로 적히고, 가져오면 앱의 이름으로 돌아온다.
+#[test]
+fn every_action_a_plugin_command_can_follow_survives_a_round_trip() {
+    let kinds = [SectionKind::Keybindings];
+    let keys = &booted().keybindings;
+    for source in INHERITABLE_HOST_ACTIONS {
+        let mut sender = Device::new(booted()).with_plugin(PLUGIN);
+        let shortcut = ShortcutOverride::Inherit {
+            source: (*source).to_owned(),
+        };
+        let commands = BTreeMap::from([("run".to_owned(), shortcut)]);
+        sender.shortcuts.insert(PLUGIN.to_owned(), commands);
+        let document = sender.document(&kinds);
+
+        let table: toml::Table = document.as_str().parse().expect("toml");
+        let written = &table["keybindings"]["plugin_commands"][PLUGIN]["run"];
+        let name = written["source"].as_str().expect("a name");
+        assert_eq!(
+            keys.get_bindings(name),
+            host_action_for(keys, source).map(Vec::as_slice),
+            "{source} {name}"
+        );
+
+        let receiver = Device::new(booted()).with_plugin(PLUGIN);
+        let plan = receiver.plan(&document, &kinds);
+        assert_eq!(plan.dropped, [], "{source}");
+        assert_eq!(plan.shortcuts, sender.shortcuts, "{source}");
+    }
 }
 
 #[test]

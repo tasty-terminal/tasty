@@ -380,7 +380,6 @@ fn values_of_an_installed_plugin_the_section_lacks_are_resets() {
 fn a_plugin_command_counts_once() {
     let mut own = Device::new(booted()).with_plugin(PLUGIN);
     own.shortcuts = customized().shortcuts;
-    own.set_command("close", inherit("clipboard.copy"));
     own.plugins.commands = ["reload", "close", "open"]
         .map(|command| (command.to_owned(), key("f5")))
         .into();
@@ -392,7 +391,6 @@ fn a_plugin_command_counts_once() {
     assert_eq!((section.reset, section.changes), (3, 3));
 
     // 문서에 있는 명령의 키가 바뀌는 것은 1이고 빠진 값이 아니다.
-    own.set_command("close", inherit("close_surface"));
     let mut sender = Device::new(booted()).with_plugin(PLUGIN);
     sender.shortcuts = own.shortcuts.clone();
     let commands = sender.shortcuts.get_mut(PLUGIN).expect("commands");
@@ -412,7 +410,6 @@ fn a_plugin_command_counts_once() {
 fn a_plugin_command_with_an_unknown_key_is_not_counted_again() {
     let mut own = Device::new(booted()).with_plugin(PLUGIN);
     own.shortcuts = customized().shortcuts;
-    own.set_command("close", inherit("clipboard.copy"));
     own.plugins.commands = ["reload", "close", "open"]
         .map(|command| (command.to_owned(), key("f5")))
         .into();
@@ -523,6 +520,36 @@ fn a_plugin_command_is_compared_by_mode_and_key() {
             body_counts(&own, SectionKind::Keybindings, NO_ACTIONS),
             (count, 0, count),
             "{stored:?} {default:?}"
+        );
+    }
+}
+
+/// 앱 동작을 따르는 것이 기본값인 명령은 문서에 그 동작의 이름으로 적혀 있어도 기본값과 같다.
+#[test]
+fn a_followed_action_in_the_document_is_compared_with_the_default() {
+    let (copy, paste) = (|| inherit("clipboard.copy"), || inherit("clipboard.paste"));
+    // (저장된 것, 문서에 있는 것, reset, 바뀌는 값의 수)
+    for (stored, sent, reset, changes) in [
+        (None, Some(copy()), 0, 0),
+        (None, Some(paste()), 0, 1),
+        (Some(paste()), Some(copy()), 0, 1),
+        (Some(copy()), None, 0, 0),
+        (Some(paste()), None, 1, 1),
+    ] {
+        let device = |shortcut: &Option<ShortcutOverride>| {
+            let mut device = Device::new(booted()).with_plugin(PLUGIN);
+            if let Some(shortcut) = shortcut {
+                device.set_command("run", shortcut.clone());
+            }
+            device
+        };
+        let mut own = device(&stored);
+        own.plugins.commands = [("run".to_owned(), copy())].into();
+        let document = device(&sent).document(&[SectionKind::Keybindings]);
+        assert_eq!(
+            counts(&own, SectionKind::Keybindings, &document),
+            (reset, 0, changes),
+            "{stored:?} {sent:?}"
         );
     }
 }
