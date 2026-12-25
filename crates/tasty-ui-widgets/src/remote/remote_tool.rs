@@ -317,21 +317,8 @@ fn title_text(
         job
     };
     // 칸 폭은 말줄임한 글자 폭이다. 짧은 이름이 뒤 칩을 오른쪽 끝으로 밀지 않게 한다.
-    let content_w = ui.fonts_mut(|f| f.layout_job(job_for(text))).size().x;
-    // 변경할 수 없는 버퍼라 egui가 캐럿·IME를 내지 않고 키 입력을 넣지 않는다.
-    let mut buffer: &str = text;
-    let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, _wrap_width: f32| {
-        ui.fonts_mut(|f| f.layout_job(job_for(text.as_str())))
-    };
-    ui.add(
-        tasty_egui_theme::TextField::new(
-            egui::TextEdit::multiline(&mut buffer)
-                .desired_rows(1)
-                .layouter(&mut layouter),
-        )
-        .frameless()
-        .desired_width(content_w),
-    )
+    let content_w = LogicalPx(ui.fonts_mut(|f| f.layout_job(job_for(text))).size().x);
+    crate::controls::selectable_text::selectable_job(ui, text, content_w, |text, _| job_for(text))
 }
 
 // ── 3탭 언더라인 탭 스트립 ───────────────────────────────────────────────

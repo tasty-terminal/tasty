@@ -70,12 +70,10 @@ pub fn selectable_text_tracked(
     } else {
         egui::FontId::proportional(size.value())
     };
-    // 변경할 수 없는 버퍼라 egui가 캐럿·IME를 내지 않고 키 입력을 넣지 않는다.
-    let mut buffer: &str = text;
-    let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+    let job_for = move |text: &str, wrap_width: LogicalPx| {
         let mut job = egui::text::LayoutJob::default();
         job.append(
-            text.as_str(),
+            text,
             0.0,
             egui::TextFormat {
                 font_id: font_id.clone(),
@@ -88,7 +86,7 @@ pub fn selectable_text_tracked(
         match wrap {
             TextWrap::None => job.wrap.max_width = f32::INFINITY,
             TextWrap::Wrap => {
-                job.wrap.max_width = wrap_width;
+                job.wrap.max_width = wrap_width.value();
                 job.break_on_newline = true;
             }
             TextWrap::Truncate(w) => {
@@ -97,13 +95,30 @@ pub fn selectable_text_tracked(
                 job.wrap.break_anywhere = true;
             }
         }
-        ui.fonts_mut(|f| f.layout_job(job))
+        job
     };
     // Wrap만 가용 폭을 채운다. 나머지는 내용 폭을 사용해 짧은 텍스트가 정렬 공간을 독점하지 않게 한다.
     let desired_width = if matches!(wrap, TextWrap::Wrap) {
-        f32::INFINITY
+        LogicalPx(f32::INFINITY)
     } else {
-        0.0
+        LogicalPx(0.0)
+    };
+    selectable_job(ui, text, desired_width, job_for)
+}
+
+/// `job_for`(글자, 줄바꿈 폭)가 만든 모양으로 선택 가능한 글자를 그린다. 한 줄 안에서 색을 나누는 것처럼
+/// [`selectable_text`]의 인자로 적을 수 없는 모양에 쓴다. `desired_width`는 칸의 최소 폭이다.
+pub(crate) fn selectable_job(
+    ui: &mut egui::Ui,
+    text: &str,
+    desired_width: LogicalPx,
+    job_for: impl Fn(&str, LogicalPx) -> egui::text::LayoutJob,
+) -> egui::Response {
+    // 변경할 수 없는 버퍼라 egui가 캐럿·IME를 내지 않고 키 입력을 넣지 않는다.
+    let mut buffer: &str = text;
+    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap_width: f32| {
+        let job = job_for(text.as_str(), LogicalPx(wrap_width));
+        ui.fonts_mut(|f| f.layout_job(job))
     };
     ui.add(
         tasty_egui_theme::TextField::new(
@@ -112,7 +127,7 @@ pub fn selectable_text_tracked(
                 .layouter(&mut layouter),
         )
         .frameless()
-        .desired_width(desired_width),
+        .desired_width(desired_width.value()),
     )
 }
 
