@@ -473,6 +473,9 @@ fn draw_plugin_popups_with_keys(
                     region: physical,
                 }),
             }));
+        } else {
+            // 첫 프레임 전에는 콘텐츠 자리가 비어 있다. 구멍을 내면 페이지 대신 빈 자리가 보인다.
+            state.popup_paint.plugin_clips.remove(&snap.instance_id);
         }
         let w_px = physical.width.value().round().max(1.0) as u32;
         let h_px = physical.height.value().round().max(1.0) as u32;

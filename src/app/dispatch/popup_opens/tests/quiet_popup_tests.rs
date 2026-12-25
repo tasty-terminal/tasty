@@ -52,10 +52,27 @@ fn open_declared(
             target_surface,
         });
     open_pending_popups(Some(mgr), std::iter::once((state, session.borrow_mut())));
-    mgr.popup_instances()
+    let id = mgr
+        .popup_instances()
         .map(|(id, _)| id)
         .find(|id| !before.contains(id))
-        .expect("opened")
+        .expect("opened");
+    // 첫 프레임을 받은 팝업만 구멍을 낸다.
+    mgr.insert_popup_mesh_frame_for_test(id, first_frame());
+    id
+}
+
+fn first_frame() -> tasty_host_plugin::EguiMeshFrame {
+    tasty_host_plugin::EguiMeshFrame {
+        plugin_id: PLUGIN.into(),
+        buffer_id: tasty_plugin_protocol::SharedBufferId(1),
+        generation: 1,
+        frame_seq: 1,
+        full_textures: true,
+        byte_len: 0,
+        ime_cursor: None,
+        banner_body_cut: None,
+    }
 }
 
 fn top_at_center(state: &MainViewState) -> Option<PopupNode> {
@@ -183,6 +200,41 @@ fn only_a_keyless_popup_that_neither_covers_nor_closes_outside_cuts_a_hole() {
             }
         }
     }
+}
+
+/// Given 구멍을 내는 선언의 팝업, When 첫 프레임을 받기 전에 그리면, Then 구멍을 내지 않아 페이지가 그대로 보이고, 프레임을
+/// 받은 뒤 그리면 구멍을 낸다.
+#[test]
+fn a_popup_cuts_no_hole_before_its_first_frame() {
+    let (mut mgr, _stub) = manager();
+    let (mut state, mut session) = crate::state::tests::test_state();
+    mgr.declare_popup(
+        PLUGIN,
+        "viewer",
+        decl(serde_json::json!({
+            "keyboard": "none", "covers_scope": false, "outside_click": "ignore",
+        })),
+    )
+    .expect("declare");
+    state
+        .pending_popup_opens
+        .push(crate::state::PendingPopupOpen {
+            plugin_id: PLUGIN.into(),
+            popup_id: "viewer".into(),
+            context: serde_json::Value::Null,
+            target_surface: None,
+        });
+    open_pending_popups(
+        Some(&mut mgr),
+        std::iter::once((&mut state, session.borrow_mut())),
+    );
+    let (id, _) = mgr.popup_instances().next().expect("opened");
+    assert_eq!(drawn(&mut state, &session.borrow_mut().read(), &mgr), [id]);
+    assert!(webview_notice_cards(&state, 1.0).is_empty());
+
+    mgr.insert_popup_mesh_frame_for_test(id, first_frame());
+    assert_eq!(drawn(&mut state, &session.borrow_mut().read(), &mgr), [id]);
+    assert_eq!(webview_notice_cards(&state, 1.0).len(), 1);
 }
 
 /// Given 선언 크기보다 좁은 surface에 접힌 `keyboard: none` 팝업, When 그리면, Then 펼친 팝업과 같은 선언으로 구멍이나
