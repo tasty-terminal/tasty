@@ -4,6 +4,7 @@
 
 use std::collections::HashSet;
 
+use egui::emath::GuiRounding as _;
 use egui::{Context, Event, Id, ImeEvent, Pos2, Rect, Stroke, Vec2};
 use tasty_plugin_manifest::PopupRendering;
 #[cfg(test)]
@@ -313,7 +314,10 @@ fn draw_plugin_popups_with_keys(
         } else {
             rect
         };
-        let content_rect = shell_rect.shrink(popup::content_margin().value());
+        // 배율을 곱한 여백은 정수 픽셀이 아닐 수 있어 안쪽 상자도 물리 픽셀에 맞춘다.
+        let content_rect = shell_rect
+            .shrink(popup::content_margin().value())
+            .round_to_pixels(ppp);
         // 창에 맞춘 펼친 프레임보다 큰 내용은 필요 크기로 그리고 창 끝에서 잘린다.
         let mesh_rect = if expanded {
             let full = snap.size + Vec2::new(0.0, popup::title_bar_height().value());
@@ -3180,6 +3184,28 @@ mod tests {
         let times = scene.times(1);
         assert_eq!(times.len(), 2, "{times:?}");
         assert_nondecreasing_host_times(&times);
+    }
+
+    /// Given 폭이 홀수인 surface 가운데에 놓인 plugin 팝업(시작 자리가 픽셀 사이다), When 그리면, Then 콘텐츠 mesh 의
+    /// 시작 자리는 정수 물리 픽셀이다. 픽셀 사이에 합성하면 글자가 흐려진다.
+    #[test]
+    fn a_centered_popup_body_starts_on_a_whole_pixel() {
+        for ppp in [1.0, 1.25, 1.5, 2.0] {
+            let mut scene = surface_key_wire_scene();
+            let sid = scene.layout.surface_rects[0].0;
+            let rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(533.0, 305.0));
+            scene.layout = layout_with_surface(sid, rect);
+            scene.ctx.set_pixels_per_point(ppp);
+            scene.pass(Vec::new());
+            scene.pass(Vec::new());
+            let regions = &scene.state.plugin_mesh_popup_regions;
+            assert_eq!(regions.len(), 1, "ppp {ppp}");
+            let r = regions[0].1;
+            for v in [r.x, r.y, r.width, r.height] {
+                let v = v.value();
+                assert!((v - v.round()).abs() < 1e-3, "ppp {ppp}: {r:?}");
+            }
+        }
     }
 
     /// Given 팝업 1 이 A 누름을 받았다, When 그 범위가 숨은 동안 A 를 떼면, Then 그리지 않는 1 에 가는 뗌 context 도

@@ -1,5 +1,6 @@
 //! Placement shared by host hit testing and the plugin paint pass.
 
+use egui::emath::GuiRounding as _;
 use egui::{Context, Pos2, Rect};
 
 use super::{MeshSnap, SnapDisplay, mesh_snapshots, place_visible, scrim_plan};
@@ -44,7 +45,7 @@ pub(crate) fn prepare_plugin_popups(
     let pointer = crate::adapters::ui::popup::key_input::route::RoutedPress::egui_press(ctx)
         .map(|(pos, _)| state.press_snapshot.map_or(pos, |s| s.pos))
         .or_else(|| ctx.input(|i| i.pointer.hover_pos()));
-    let placed = place_visible(
+    let mut placed = place_visible(
         snaps,
         layout,
         ctx.viewport_rect(),
@@ -52,6 +53,14 @@ pub(crate) fn prepare_plugin_popups(
         |id| state.popups.plugin_is_expanded(id),
         display::collapsed_frames(ctx),
     );
+    // 가운데 정렬은 상자를 픽셀 사이에 놓을 수 있다. 콘텐츠 mesh 는 그 자리에 그대로 합성되어 글자가 흐려지므로
+    // 상자를 물리 픽셀에 맞춘다.
+    let ppp = ctx.pixels_per_point();
+    for (snap, rect) in &mut placed {
+        if !matches!(snap.display, SnapDisplay::Collapsed(_)) {
+            *rect = rect.round_to_pixels(ppp);
+        }
+    }
     let scrims = scrim_plan(&placed, layout, ctx.viewport_rect());
     let prepared = PreparedPopups {
         placed,
