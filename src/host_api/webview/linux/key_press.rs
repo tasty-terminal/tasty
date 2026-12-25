@@ -42,7 +42,8 @@ pub(super) fn connect(
             Err(propagation) => return propagation,
         };
         // 이 press 신호에는 repeat 플래그가 없어 반복 입력도 host로 전달한다.
-        if ev.is_modifier() {
+        // `ev.is_modifier()`는 실제 수식키에도 거짓이라 keysym으로 판정한다(`modifier_notify`).
+        if modifier_notify::is_modifier_keysym(*ev.keyval()) {
             return key_replay.pass_page_press(wv, ev);
         }
         // host가 직접 시작한 선택 질의는 이 키 뒤에 실행하지 않는다.

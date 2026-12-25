@@ -690,7 +690,7 @@ impl NativeInputConsumer for App {
                 .get(&surface_id)
                 .is_some_and(|wv| wv.holds_keyboard_focus())
         };
-        if press_needs_sync(
+        let needs_sync = press_needs_sync(
             &mut main.state,
             engine.core,
             &main.webview_key_bridge,
@@ -698,7 +698,9 @@ impl NativeInputConsumer for App {
             kind,
             &bound,
             holds,
-        ) {
+        );
+        // 페이지가 이미 포커스를 가졌으면 누름만으로는 다시 그리지 않는다. 메뉴 요청은 그릴 때 꺼내므로 따로 그린다.
+        if needs_sync || main.webview_key_bridge.has_menu() {
             main.mark_dirty();
         }
     }

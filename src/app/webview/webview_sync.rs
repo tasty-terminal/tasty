@@ -807,7 +807,8 @@ fn sync_webviews(
     let held_give = key_give::give_webview_key_focus(
         &mut view.state.webview_key_give,
         &view.webview_key_bridge,
-        published,
+        // 폴백 메뉴가 열려 있는 동안 페이지에 키 포커스를 주면 메뉴의 키가 페이지로 간다.
+        published.filter(|_| view.fallback_cont.is_none()),
         &revealed,
         &webviews,
     );

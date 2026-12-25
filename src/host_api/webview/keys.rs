@@ -1023,6 +1023,13 @@ pub(crate) fn route_key_down(
     }
 }
 
+impl WebViewKeyBridge {
+    /// 페이지가 연 메뉴 요청이 다음 프레임을 기다리는가. 요청은 남긴다.
+    pub(crate) fn has_menu(&self) -> bool {
+        self.menu.get().is_some()
+    }
+}
+
 impl WebViewKeySink for WebViewKeyBridge {
     fn context_menu(&self, surface_id: u32, x: f64, y: f64) {
         if self.modal_open.get()
