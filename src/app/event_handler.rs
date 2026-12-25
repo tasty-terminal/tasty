@@ -676,6 +676,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.dispatch_pending_palette_plugin_commands();
         // 끝난 설치의 등록을 바로 아래에서 처리한다.
         self.poll_hub_installs();
+        self.poll_hub_account();
         self.dispatch_pending_intents();
         self.refresh_lua_snapshot_for_pending_jobs();
         self.dispatch_pending_lua_commands();
@@ -1356,6 +1357,7 @@ impl App {
         };
 
         self.process_settings_share_requests(id);
+        self.process_hub_asks(id);
         self.apply_picked_ui_scale(id);
         match action {
             ViewAction::None => {}

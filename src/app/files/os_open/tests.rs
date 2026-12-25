@@ -265,9 +265,11 @@ fn the_cap_refuses_at_once_and_every_end_wakes_the_loop() {
         failure: String::new(),
     };
     for _ in 0..MAX_RUNNING {
-        assert!(opens.start("a".into(), origin()).is_ok());
+        assert!(opens.start(OpenTarget::Uri("a".into()), origin()).is_ok());
     }
-    let refused = opens.start("a".into(), origin()).expect_err("over the cap");
+    let refused = opens
+        .start(OpenTarget::Uri("a".into()), origin())
+        .expect_err("over the cap");
     assert!(!refused.opened);
     *gate.0.lock().expect("gate") = true;
     gate.1.notify_all();
@@ -278,7 +280,7 @@ fn the_cap_refuses_at_once_and_every_end_wakes_the_loop() {
     }
     // 결과를 처리하기 전이어도 끝난 열기는 자리를 차지하지 않는다.
     assert!(
-        opens.start("a".into(), origin()).is_ok(),
+        opens.start(OpenTarget::Uri("a".into()), origin()).is_ok(),
         "ended opens count"
     );
     while wakes.load(Ordering::SeqCst) <= MAX_RUNNING {
@@ -289,7 +291,10 @@ fn the_cap_refuses_at_once_and_every_end_wakes_the_loop() {
     assert_eq!(done.len(), MAX_RUNNING + 1);
     assert!(done.iter().all(|done| !done.opened));
     assert_eq!(opens.poll_shutdown(), 0);
-    assert!(opens.start("a".into(), origin()).is_err(), "after shutdown");
+    assert!(
+        opens.start(OpenTarget::Uri("a".into()), origin()).is_err(),
+        "after shutdown"
+    );
 }
 
 /// 창 없이 보관된 세션이 낸 열기도 바로 시작하고 실행 기록을 끝낸다.
@@ -344,4 +349,49 @@ fn an_open_survives_the_macos_minimize_of_its_window() {
             state_of(run) == RunState::Succeeded.as_str()
         });
     });
+}
+
+/// 받지 않은 열기와 panic한 열기의 로그에 로그인 주소가 없다. 다른 주소는 지금처럼 남는다.
+#[test]
+fn a_sign_in_address_is_not_logged_when_its_open_is_refused_or_panics() {
+    let name = "a_sign_in_address_is_not_logged_when_its_open_is_refused_or_panics";
+    if crate::test_support::rerun_alone(module_path!(), name) {
+        return;
+    }
+    let log = crate::app::hub_account::tests::GlobalLog::install();
+    let mut opens = OsOpens::new(Arc::new(|| {}));
+    opens.set_opener(|_| panic!("injected"));
+    let targets = || {
+        let address = PrivateUri::new("https://hub.example.test/authorize?state=SECRET-93");
+        [
+            OpenTarget::HubSignIn(address),
+            OpenTarget::Uri("https://plain.example.test".into()),
+        ]
+    };
+    for target in targets() {
+        assert!(opens.start(target, Origin::HubSignIn(1)).is_ok());
+    }
+    let deadline = Instant::now() + LIMIT;
+    while opens.poll_shutdown() != 0 {
+        assert!(Instant::now() < deadline, "the opens never ended");
+        tasty_utils::time::sleep(Duration::from_millis(1));
+    }
+    for target in targets() {
+        assert!(opens.start(target, Origin::HubSignIn(2)).is_err());
+    }
+    let log = log.text();
+    for (what, said) in [("panic", "panicked: "), ("refusal", "not accepted: ")] {
+        assert!(
+            log.contains(&format!("{said}the Tasty Hub sign-in address")),
+            "{what}: {log}"
+        );
+        assert!(
+            log.contains(&format!("{said}https://plain.example.test")),
+            "{what}: {log}"
+        );
+    }
+    assert!(
+        !log.contains("SECRET") && !log.contains("hub.example"),
+        "{log}"
+    );
 }

@@ -74,6 +74,7 @@ impl App {
         };
         if let Some(settings_modal) = modal.as_any_mut().downcast_mut::<view::SettingsView>() {
             self.state.share_notices.window_closed();
+            self.state.hub_account.window_closed();
             // 창이 열린 동안 다른 경로가 바꾼 설정을 저장이 되돌리지 않도록 필드 단위로 병합한다. 푸터 Save 면
             // 판정한 후보를 그대로 쓴다(검사한 값 = 적용한 값).
             let new_settings = match check {

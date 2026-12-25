@@ -40,6 +40,7 @@
 | 팝업과 튜토리얼이 화면에 보이는 설정 파일의 다시 읽기 | `src/adapters/ui/file_view.rs`의 `FileView` |
 | 자동실행 스크립트의 읽기와 승인 확인 | Lua worker(`LuaEngine::submit_loaded`) |
 | 창 캡처의 GPU 결과 대기와 PNG 저장 | `src/gfx/gpu/screenshot.rs`의 `Saves`. 스레드 하나가 받은 순서대로 쓴다 |
+| Tasty Hub 로그인의 키 저장소·기록 파일·Hub 요청 | `src/app/hub_account.rs`의 `HubAccount`. 메인 루프는 맡기고, 취소를 표시하고, 결과를 거둔다. 종료 때는 키 저장소와 기록 파일에 맡긴 일만 탐색기 파일 작업과 같은 기한 안에서 기다린다 |
 | 경로가 폴더인지, 있는지 한 번 묻기 | `tasty_utils::path_probe` |
 
 한 번으로 끝나는 일은 이름을 붙인 스레드 하나에 맡긴다. `pty.spawn`(`pty-spawn`), X11 클립보드 읽기(`x11-clipboard-read`), SSH 설정 읽기(`ssh-config-read`), 테마 훑기(`theme-scan`), hub 설치(`hub-install`, 끝난 뒤의 등록까지 App이 맡아 팝업이 닫혀도 이어진다), 알림음(`bell`)이 그렇다. 결과를 IPC로 답할 때는 `AppServices::reply_with_file`로 응답을 미루고 `reply_wake`로 루프를 깨운다.

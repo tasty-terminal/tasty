@@ -3,6 +3,7 @@
 //! 요청마다 스레드를 하나 띄워 오래 도는 브라우저가 다른 열기를 막지 않게 한다. 결과가 오면 요청한 창의
 //! 실패 안내, 실행 기록, 플러그인 답을 메인 루프에서 처리한다.
 
+use std::fmt;
 use std::sync::{Arc, mpsc};
 
 use tasty_host_plugin::manager::PendingPluginCall;
@@ -14,6 +15,44 @@ use crate::file::handler::HandlerId;
 
 /// 끝나지 않은 열기의 상한. 넘은 요청은 열지 못한 것으로 답한다.
 const MAX_RUNNING: usize = 16;
+
+/// 로그에 남기지 않을 주소. `Debug`가 내용을 가리고 `Display`는 없다.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct PrivateUri(Arc<str>);
+
+impl PrivateUri {
+    pub(crate) fn new(uri: &str) -> Self {
+        Self(uri.into())
+    }
+
+    /// 주소. 브라우저에 넘기거나 사용자가 복사할 때만 쓴다.
+    pub(crate) fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for PrivateUri {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("PrivateUri([redacted])")
+    }
+}
+
+/// 열 대상. 로그에는 `Display`로만 적는다.
+#[derive(Debug)]
+pub(crate) enum OpenTarget {
+    Uri(String),
+    /// Tasty Hub 로그인 주소. 로그인 한 번의 `state`가 들어 있어 로그와 debug 기록에 남기지 않는다.
+    HubSignIn(PrivateUri),
+}
+
+impl fmt::Display for OpenTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Uri(uri) => uri,
+            Self::HubSignIn(_) => "the Tasty Hub sign-in address",
+        })
+    }
+}
 
 /// 작업 공간 창이 낸 열기 요청. App이 매 회차 거둔다.
 #[derive(Debug)]
@@ -41,6 +80,8 @@ enum Origin {
         failure: String,
     },
     Plugin(PendingPluginCall),
+    /// 이 번호의 Tasty Hub 로그인 시도.
+    HubSignIn(u64),
 }
 
 struct Finished {
@@ -48,7 +89,7 @@ struct Finished {
     opened: bool,
 }
 
-type Opener = Arc<dyn Fn(&str) -> bool + Send + Sync>;
+type Opener = Arc<dyn Fn(&OpenTarget) -> bool + Send + Sync>;
 
 pub(crate) struct OsOpens {
     opener: Opener,
@@ -78,14 +119,17 @@ impl OsOpens {
     /// 시험에서 OS 열기를 대신할 함수를 넣는다.
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn set_opener(&mut self, opener: impl Fn(&str) -> bool + Send + Sync + 'static) {
-        self.opener = Arc::new(opener);
+        self.opener = Arc::new(move |target| match target {
+            OpenTarget::Uri(uri) => opener(uri),
+            OpenTarget::HubSignIn(uri) => opener(uri.expose()),
+        });
     }
 
     /// 열기를 시작하고 바로 돌아온다. 시작하지 못하면 열지 못한 결과로 돌려준다.
-    fn start(&mut self, uri: String, origin: Origin) -> Result<(), Finished> {
+    fn start(&mut self, target: OpenTarget, origin: Origin) -> Result<(), Finished> {
         self.collect();
         if self.stopping || self.running >= MAX_RUNNING {
-            tracing::warn!(running = self.running, "OS open not accepted: {uri}");
+            tracing::warn!(running = self.running, "OS open not accepted: {target}");
             return Err(Finished {
                 origin,
                 opened: false,
@@ -106,9 +150,9 @@ impl OsOpens {
                 };
                 // 열기가 panic해도 결과를 보내야 기다리는 플러그인과 실행 기록이 끝난다.
                 let opened =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| opener(&uri)))
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| opener(&target)))
                         .unwrap_or_else(|_| {
-                            tracing::error!("OS open panicked: {uri}");
+                            tracing::error!("OS open panicked: {target}");
                             false
                         });
                 if results.send(Finished { origin, opened }).is_err() {
@@ -166,7 +210,7 @@ impl App {
                 picked,
             } = open;
             self.start_os_open(
-                uri,
+                OpenTarget::Uri(uri),
                 Origin::Window {
                     window,
                     failure,
@@ -216,16 +260,24 @@ impl App {
         uri: String,
         failure: String,
     ) {
-        self.start_os_open(uri, Origin::PluginsWindow { window, failure });
+        self.start_os_open(
+            OpenTarget::Uri(uri),
+            Origin::PluginsWindow { window, failure },
+        );
     }
 
     /// 플러그인의 `webview.open_external`. 답은 열기가 끝난 뒤에 보낸다.
     pub(crate) fn open_for_plugin(&mut self, uri: String, call: PendingPluginCall) {
-        self.start_os_open(uri, Origin::Plugin(call));
+        self.start_os_open(OpenTarget::Uri(uri), Origin::Plugin(call));
     }
 
-    fn start_os_open(&mut self, uri: String, origin: Origin) {
-        if let Err(refused) = self.os_opens.start(uri, origin) {
+    /// `attempt`번 로그인의 주소를 브라우저에서 연다.
+    pub(crate) fn open_hub_sign_in(&mut self, attempt: u64, uri: PrivateUri) {
+        self.start_os_open(OpenTarget::HubSignIn(uri), Origin::HubSignIn(attempt));
+    }
+
+    fn start_os_open(&mut self, target: OpenTarget, origin: Origin) {
+        if let Err(refused) = self.os_opens.start(target, origin) {
             self.finish_os_open(refused);
         }
     }
@@ -273,6 +325,10 @@ impl App {
                     let result = serde_json::json!({ "opened": opened });
                     manager.send_plugin_call_result(&call, Some(result), None, None);
                 }
+            }
+            Origin::HubSignIn(attempt) => {
+                self.state.hub_account.browser_answered(attempt, opened);
+                self.show_hub_account();
             }
         }
     }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 use winit::event::WindowEvent;
 
 use crate::adapters::ui::{LayoutContext, ToastManager, ToastScope};
+use crate::app::hub_account::{HubAccountState, HubAsks};
 use crate::gpu::GpuState;
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
 use crate::runtime::file_catalog::HandlerCatalog as FileHandlerRegistry;
@@ -36,6 +37,10 @@ pub struct SettingsView {
     /// 창을 열 때의 설정. 저장할 때 창이 바꾸지 않은 값을 그사이 다른 경로가 바꿨는지 가린다.
     opened_settings: Settings,
     pub(crate) toasts: ToastManager,
+    /// 이 프레임에 Tasty Hub 페이지에서 누른 것. App이 거둔다.
+    hub_asks: HubAsks,
+    /// App이 준 Tasty Hub 로그인의 상태.
+    hub_account: HubAccountState,
     /// This window's clipboard: egui widget copies go through the copy door with it.
     clipboard: crate::clipboard::terminal::TerminalClipboard,
     /// Linux는 OS 장식을 끄고 제목 줄·창 가장자리를 앱이 맡는다.
@@ -91,6 +96,18 @@ impl SettingsView {
     /// App이 드는 결과 알림을 함께 본다. 첫 프레임 전에 부른다.
     pub(crate) fn set_share_notices(&mut self, notices: settings_ui::ShareNotices) {
         self.settings_ui_state.share.set_notices(notices);
+    }
+
+    pub(crate) fn take_hub_asks(&mut self) -> HubAsks {
+        std::mem::take(&mut self.hub_asks)
+    }
+
+    /// Tasty Hub 로그인의 상태가 바뀌었으면 옮기고 다시 그린다.
+    pub(crate) fn show_hub_account(&mut self, state: &HubAccountState) {
+        if self.hub_account != *state {
+            self.hub_account = state.clone();
+            self.mark_dirty();
+        }
     }
 
     /// 가져오기가 끝났는지 모른다는 알림이 새로 생겼다.
@@ -201,6 +218,8 @@ impl SettingsView {
             captured_double_tap: None,
             close: SettingsClose::default(),
             toasts: ToastManager::for_settings_window(),
+            hub_asks: HubAsks::default(),
+            hub_account: HubAccountState::default(),
         }
     }
 
@@ -847,6 +866,10 @@ impl SettingsView {
 /// App 시험이 설정 창에 넣는 두 입력. 쓰는 시험이 X11 창을 열므로 Linux에서만 컴파일한다.
 #[cfg(all(test, target_os = "linux"))]
 impl SettingsView {
+    pub(crate) fn hub_for_test(&mut self) -> (&mut HubAsks, &HubAccountState) {
+        (&mut self.hub_asks, &self.hub_account)
+    }
+
     /// Hub 설치가 끝난 테마를 초안에 반영한다. 첫 프레임이 초안을 만들므로 앞뒤로 한 프레임씩 그린다.
     pub(crate) fn end_theme_update_for_test(&mut self, theme: &str) {
         self.draw_for_test();

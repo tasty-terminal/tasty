@@ -1,7 +1,7 @@
 //! 데스크톱 설정과 설정 문서(TOML) 사이의 변환.
 //!
-//! [`export`]는 지금 설정에서 고른 섹션으로 문서를 만들고, [`import`]는 문서에서 고른 섹션을 지금 설정에
-//! 적용한 결과([`ImportPlan`])를 만든다. 파일을 읽거나 쓰지 않는다. 문서 형식과 섹션 정의는
+//! [`make_sections`]는 지금 설정에서 고른 섹션을 문서에 넣을 꼴로 만들고, [`import`]는 문서에서 고른 섹션을 지금
+//! 설정에 적용한 결과([`ImportPlan`])를 만든다. 파일을 읽거나 쓰지 않는다. 문서 형식과 섹션 정의는
 //! `tasty-account-doc`이 정본이다.
 
 #![forbid(unsafe_code)]
@@ -24,7 +24,7 @@ use tasty_host_plugin::registry_state::ShortcutOverride;
 use tasty_settings::{PluginSettingValue, Settings};
 use tasty_themes::ThemeEntry;
 
-pub use export::{Exported, SkippedSection, export};
+pub use export::{MadeSections, SkippedSection, make_sections};
 pub use import::{
     AdjustedPlugin, DropCause, DroppedValue, ImportPlan, ImportRequest, NotInstalledPlugin,
     PlanError, SectionChange, check_plugin_rules, import,

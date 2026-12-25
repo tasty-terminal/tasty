@@ -14,11 +14,16 @@ pub const ENV: &str = "TASTY_DEBUG_OS_OPEN_LOG";
 /// `via` 는 어느 자리가 열려 했는지(`open_uri` · `open_path` …), `target` 은 넘기려던 값이다.
 /// 기록 줄은 `<via>\t<target>\n` 이다.
 pub fn intercepted(via: &str, target: &str) -> bool {
-    record(std::env::var_os(ENV), via, target)
+    record(std::env::var_os(ENV), via, Some(target))
+}
+
+/// [`intercepted`]와 같되 대상을 기록과 로그에 남기지 않는다. 기록 줄은 `<via>\n` 이다.
+pub fn intercepted_unnamed(via: &str) -> bool {
+    record(std::env::var_os(ENV), via, None)
 }
 
 /// 환경변수를 직접 변경하지 않고 억제 규칙을 시험할 수 있도록 분리한다.
-fn record(dest: Option<OsString>, via: &str, target: &str) -> bool {
+fn record(dest: Option<OsString>, via: &str, target: Option<&str>) -> bool {
     let Some(dest) = dest else {
         return false;
     };
@@ -35,7 +40,10 @@ fn record(dest: Option<OsString>, via: &str, target: &str) -> bool {
         .create(true)
         .append(true)
         .open(path)
-        .and_then(|mut f| writeln!(f, "{via}\t{target}"));
+        .and_then(|mut f| match target {
+            Some(target) => writeln!(f, "{via}\t{target}"),
+            None => writeln!(f, "{via}"),
+        });
     if let Err(err) = appended {
         tracing::warn!(%err, via, target, path = %path.display(), "OS open suppressed but not recorded");
     }
@@ -49,7 +57,7 @@ mod tests {
 
     #[test]
     fn absent_variable_lets_the_open_through() {
-        assert!(!record(None, "open_uri", "https://example.com"));
+        assert!(!record(None, "open_uri", Some("https://example.com")));
     }
 
     #[test]
@@ -59,21 +67,29 @@ mod tests {
         assert!(record(
             Some(log.clone().into_os_string()),
             "open_uri",
-            "file:///tmp/a"
+            Some("file:///tmp/a")
         ));
         assert!(record(
             Some(log.clone().into_os_string()),
             "open_path",
-            "/tmp/b"
+            Some("/tmp/b")
+        ));
+        assert!(record(
+            Some(log.clone().into_os_string()),
+            "hub_sign_in",
+            None
         ));
         let text = std::fs::read_to_string(&log).expect("log written");
-        assert_eq!(text, "open_uri\tfile:///tmp/a\nopen_path\t/tmp/b\n");
+        assert_eq!(
+            text,
+            "open_uri\tfile:///tmp/a\nopen_path\t/tmp/b\nhub_sign_in\n"
+        );
     }
 
     /// 기록 실패는 억제를 풀지 않는다 — 풀면 경로 오타 하나가 사용자 브라우저를 연다.
     #[test]
     fn empty_or_unwritable_destination_still_suppresses() {
-        assert!(record(Some(OsString::new()), "open_uri", "https://x"));
+        assert!(record(Some(OsString::new()), "open_uri", Some("https://x")));
         let dir = tempfile::tempdir().expect("tempdir");
         let unwritable = dir
             .path()
@@ -82,8 +98,37 @@ mod tests {
         assert!(record(
             Some(unwritable.clone().into_os_string()),
             "open_uri",
-            "https://x"
+            Some("https://x")
         ));
         assert!(!unwritable.exists());
+    }
+
+    /// 이름 없는 열기는 기록하지 못해도 대상을 로그에 남기지 않는다. 대상이 있는 열기는 남긴다.
+    #[test]
+    fn an_unnamed_open_never_shows_a_target() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let unwritable = dir.path().join_local("missing-dir").join_local("log");
+        for dest in [OsString::new(), unwritable.into_os_string()] {
+            let named =
+                logged(|| assert!(record(Some(dest.clone()), "open_uri", Some("https://x"))));
+            assert!(named.contains("target=\"https://x\""), "{named}");
+            let unnamed = logged(|| assert!(record(Some(dest.clone()), "hub_sign_in", None)));
+            assert!(unnamed.contains("hub_sign_in"), "{unnamed}");
+            assert!(!unnamed.contains("target="), "{unnamed}");
+        }
+    }
+
+    fn logged(run: impl FnOnce()) -> String {
+        let file = tempfile::NamedTempFile::new().expect("tempfile");
+        let sink = std::sync::Arc::new(file.reopen().expect("reopen"));
+        let subscriber = tracing_subscriber::fmt()
+            .with_ansi(false)
+            .with_writer(sink)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::callsite::rebuild_interest_cache();
+            run();
+        });
+        std::fs::read_to_string(file.path()).expect("the log")
     }
 }

@@ -6,6 +6,13 @@ members = ["crates/*"]
 exclude = ["crates/tasty-plugin-sdk-wasm", "vendor/tiny_http", "vendor/vtparse"]
 resolver = "2"
 
+[workspace.dependencies]
+# 설정 문서의 형식, 저장 칸의 암호화, Tasty Hub 요청. 태그가 없는 저장소라 커밋으로 고정한다. 같은 저장소의 크레이트는 rev가 다르면 문서 타입이 두
+# 벌이 되므로 여기에만 적는다.
+tasty-account-doc = { git = "https://github.com/tasty-terminal/tasty-account", rev = "076ed10eac7b513dcbdb7ca4bd792804def82538" }
+tasty-account-envelope = { git = "https://github.com/tasty-terminal/tasty-account", rev = "076ed10eac7b513dcbdb7ca4bd792804def82538" }
+tasty-account-hub = { git = "https://github.com/tasty-terminal/tasty-account", rev = "076ed10eac7b513dcbdb7ca4bd792804def82538" }
+
 # 각 패키지가 [lints] workspace = true로 공통 규칙을 사용한다.
 [workspace.lints.clippy]
 # unsafe 블록에는 SAFETY 주석으로 전제를 설명한다.
@@ -189,6 +196,9 @@ tasty-platform = { path = "crates/tasty-platform" }
 tasty-key-match = { path = "crates/tasty-key-match", optional = true }
 tasty-themes = { path = "crates/tasty-themes" }
 tasty-hub = { path = "crates/tasty-hub" }
+# 로그인은 화면에서만 한다. headless에는 키 저장소와 암호 의존이 들어가지 않는다.
+tasty-hub-account = { path = "crates/tasty-hub-account", optional = true }
+tasty-account-hub = { workspace = true, optional = true }
 # headless에서는 egui 테마 변환을 사용하지 않는다.
 tasty-egui-theme = { path = "crates/tasty-egui-theme", optional = true }
 # egui 렌더링 기능은 아래 gui feature에서만 활성화한다.
@@ -379,6 +389,8 @@ gui = [
     # 이 feature가 선택 의존성인 tasty-key-match도 활성화한다.
     "tasty-key-match/egui-input",
     "dep:tasty-egui-theme",
+    "dep:tasty-hub-account",
+    "dep:tasty-account-hub",
     "dep:tasty-tutorial",
     "dep:tasty-ui-widgets",
     "dep:tasty-sidebar",
@@ -440,6 +452,8 @@ tasty-ui-widgets = { path = "crates/tasty-ui-widgets", features = ["test-support
 tasty-doc-guards = { path = "crates/tasty-doc-guards" }
 # 지연 시험의 대조 측정용이다. docs/dev-guide/self-verification.md#시간-측정과-실패-진단
 tasty-latency-control = { path = "crates/tasty-latency-control" }
+# 시험용 키 저장소가 `KeyStore`를 구현할 때 쓴다.
+zeroize = "1.9.2"
 enigo = "0.6"
 tempfile = "3"
 # soak 하네스에서 프로세스 트리와 RSS를 조회한다.

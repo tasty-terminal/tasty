@@ -18,6 +18,8 @@ pub(crate) mod event;
 pub(crate) mod event_handler;
 pub(crate) mod files;
 pub(crate) mod frame;
+#[cfg(feature = "gui")]
+pub(crate) mod hub_account;
 pub(crate) mod journal;
 pub(crate) mod notices;
 pub(crate) mod plugins;

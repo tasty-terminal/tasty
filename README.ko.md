@@ -9,7 +9,7 @@ English: [README.md](README.md)
 [![Version](https://img.shields.io/badge/version-0.18.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](#라이선스)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](docs/installation.md)
-[![Workspace](https://img.shields.io/badge/workspace-66%20crates-orange)](crates/)
+[![Workspace](https://img.shields.io/badge/workspace-72%20crates-orange)](crates/)
 
 Tasty에서는 사람이 키보드·마우스로 작업하는 동안 에이전트도 IPC·CLI로 자기 작업을 수행할 수 있다. 에이전트 기능은 현재 포커스에 의존하지 않는다.
 

@@ -19,6 +19,9 @@ pub(crate) struct AppState {
     pub(crate) share_unfinished_toast: bool,
     #[cfg(feature = "gui")]
     pub(crate) hub_installs: Vec<crate::app::settings::hub_installs::Running>,
+    /// Tasty Hub 로그인. 설정 창과 상관없이 하나다.
+    #[cfg(feature = "gui")]
+    pub(crate) hub_account: crate::app::hub_account::HubAccount,
     #[cfg(feature = "gui")]
     pub(crate) remote_browsers:
         std::collections::HashMap<u64, crate::app::remote::remote_browser::BrowserTarget>,

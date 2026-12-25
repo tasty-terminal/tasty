@@ -125,6 +125,7 @@ impl App {
         self.journal.drop_held_images();
         self.end_queue_paste_at_shutdown();
         self.explorer_files.begin_shutdown();
+        self.state.hub_account.begin_shutdown();
         self.tutorial_progress.stop();
         self.workflow_reads.begin_shutdown();
         for session in self.engines.all_sessions() {
@@ -500,7 +501,8 @@ impl App {
             + self.local_reads.poll_shutdown()
             + self.workflow_reads.poll_shutdown()
             + self.host_jobs.poll_shutdown()
-            + self.os_opens.poll_shutdown();
+            + self.os_opens.poll_shutdown()
+            + self.state.hub_account.poll_shutdown();
         if let Some(state) = self.state.shutdown.as_mut() {
             return explorer_shutdown_wait::keep_waiting(
                 remaining,
@@ -746,6 +748,10 @@ mod settings_export_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "shutdown_machine/tests/settings_share_tests.rs"]
 mod settings_share_tests;
+
+#[cfg(all(test, target_os = "linux"))]
+#[path = "shutdown_machine/tests/hub_account_tests.rs"]
+mod hub_account_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 #[path = "plugin_file_lifecycle/tests/gui_shutdown_tests.rs"]

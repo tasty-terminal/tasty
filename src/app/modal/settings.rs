@@ -114,6 +114,7 @@ impl App {
         );
         modal.set_plugin_shortcuts(self.snapshot_plugin_shortcuts());
         modal.set_share_notices(self.state.share_notices.clone());
+        modal.show_hub_account(self.state.hub_account.state());
         modal.set_plugin_settings_pages(init.plugin_pages);
         modal.set_bar_badges(self.bar_badges());
         modal.set_budget_facts(crate::app::settings::budget_settings::facts(

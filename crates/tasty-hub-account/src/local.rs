@@ -1,0 +1,482 @@
+//! 키 저장소와 기록 파일을 혼자 다루는 worker.
+//!
+//! 받은 일을 순서대로 하나씩 한다. 같은 키 저장소 항목을 여러 스레드가 다루면 순서가 보장되지 않고, 로그인을 바꾸는
+//! 동안 앞 로그인의 늦은 저장과 삭제가 끼어들 수 있기 때문이다. `Session`을 부르지 않는다. 세션은 잠금을 쥔 채
+//! [`LoginStore`]의 답을 기다리므로 부르면 교착한다.
+
+mod worker;
+
+use std::fmt;
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use sha2::{Digest, Sha256};
+use tasty_account_envelope::{DataKey, DeviceRecord, KeyState, OsRandom, RandomSource};
+use tasty_account_hub::{DeviceName, HubUrl, RefreshToken, StoreError, TokenSet, TokenStore, Uuid};
+
+use crate::records::RecordsProblem;
+use crate::vault::{KeyError, KeyStore};
+use worker::Worker;
+
+/// 로그인을 시도할 때마다 새로 만드는 무작위 값. 비밀이 아니다.
+///
+/// 키 저장소의 로그인 항목과 기록 파일에 같은 값이 있어야 성립한 로그인이다. 다시 쓰지 않으므로 앞 로그인의 늦은
+/// 일을 구별하는 데도 쓴다.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub struct LoginMark(pub(crate) [u8; 16]);
+
+impl LoginMark {
+    fn new() -> Result<Self, StoreError> {
+        let mut bytes = [0; 16];
+        OsRandom
+            .fill(&mut bytes)
+            .map_err(|_| StoreError("the system gave no random numbers".to_owned()))?;
+        Ok(Self(bytes))
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        let digits = text.len() == 32 && text.bytes().all(|c| c.is_ascii_hexdigit());
+        let value = digits.then(|| u128::from_str_radix(text, 16).ok())??;
+        Some(Self(value.to_be_bytes()))
+    }
+}
+
+impl fmt::Display for LoginMark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:032x}", u128::from_be_bytes(self.0))
+    }
+}
+
+impl fmt::Debug for LoginMark {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "LoginMark({self})")
+    }
+}
+
+/// 키 상태의 SHA-256. 데이터 키가 어느 키 상태의 것인지 가린다.
+///
+/// 키 세대 번호로는 부족하다. Hub가 백업에서 되살아난 뒤 다른 변경으로 같은 세대에 이를 수 있다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct KeyStateHash(pub(crate) [u8; 32]);
+
+impl KeyStateHash {
+    pub fn of(state: &KeyState) -> Self {
+        Self(Sha256::digest(state.to_json().as_bytes()).into())
+    }
+}
+
+/// 비밀을 둔 곳.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Storage {
+    /// OS의 키 저장소. Tasty를 다시 켜도 남는다.
+    System,
+    /// 키 저장소에 두지 못해 메모리에만 있다.
+    MemoryNoKeyStore(KeyError),
+    /// 기록 파일을 쓰지 못해 메모리에만 있다. 까닭은 시스템의 문구다. 다음에 기록을 쓰는 일이 성공하면 키 저장소로
+    /// 옮기므로, 기록을 쓴 뒤에는 [`Local::storage`]를 다시 읽는다.
+    MemoryNoRecord(String),
+}
+
+/// 이 기기에 성립해 있는 로그인.
+#[derive(Debug, Clone)]
+pub(crate) struct SignedIn {
+    pub mark: LoginMark,
+    pub account: Uuid,
+    pub refresh_token: RefreshToken,
+}
+
+/// 로그아웃했는데 키 저장소에 남았을 수 있는 항목. `key_unmarked`가 거짓이면 쓰이지 않는다.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LeftItems {
+    /// 전에 저장한 로그인. 그 연결은 Hub에도 남았을 수 있다.
+    pub login: bool,
+    /// 데이터 키. 만료된 로그인의 키는 다시 로그인하면 쓰므로 여기에 들지 않는다.
+    pub key: bool,
+    /// 그 데이터 키를 버린다고 기록 파일에 적지도 못했다. 이번 실행에서는 쓰지 않고, 다음에 기록을 쓸 때와 끝날 때 다시
+    /// 적는다. 끝내 적지 못하고 꺼지면 다음 실행에서 같은 계정으로 로그인했을 때 그 키가 쓰일 수 있다. 다른 계정에서는
+    /// 쓰이지 않는다.
+    pub key_unmarked: bool,
+}
+
+/// [`Local::open`]의 결과.
+#[derive(Debug, Clone)]
+pub(crate) enum Opened {
+    SignedIn(SignedIn, RecordWrite),
+    /// 로그인되어 있지 않다. `key_store`가 있으면 키 저장소를 쓸 수 없다. 그래도 로그인은 된다.
+    SignedOut {
+        key_store: Option<KeyError>,
+        /// 앞선 로그아웃이 남긴 항목을 지워 본 뒤에도 남았을 수 있는 것.
+        left: LeftItems,
+        record: RecordWrite,
+    },
+    /// 로그인한 기록은 있는데 키 저장소가 잠겼거나 거부했다. 아무것도 지우지 않았다. 다시 부르면 다시 읽는다.
+    Locked(KeyError),
+    /// 기록 파일을 쓸 수 없다. 로그인과 저장 칸 작업을 받지 않는다. 다시 부르면 다시 읽는다.
+    Unusable(RecordsProblem),
+}
+
+/// [`Local::data_key`]의 결과.
+#[derive(Debug, Clone)]
+pub enum DataKeyRead {
+    /// 계정과 키 상태가 모두 맞는 키.
+    Key(DataKey),
+    /// 쓸 수 있는 키가 없다. 암호화된 계정은 잠긴 상태다.
+    None,
+    /// 키 저장소가 잠겼거나 거부했다. 아무것도 지우지 않았다.
+    Locked(KeyError),
+}
+
+/// [`Local::sign_out`]의 결과.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum SignOut {
+    /// 데이터 키와 토큰을 모두 지웠다.
+    Done(RecordWrite),
+    /// 데이터 키를 지우지 못해 거기서 멈췄다. 바뀐 것이 없다.
+    KeyKept(KeyError),
+    /// 데이터 키는 지웠거나 쓰지 않게 했고, 토큰은 지우지 못했다. 로그인은 그대로다. 앞서 시작한 일의 데이터 키는 더 받지
+    /// 않는다.
+    LoginKept(KeyError, RecordWrite),
+    /// 메모리에만 있던 로그인을 로그아웃했다. 키 저장소가 없어져, 앞서 저장한 토큰이나 데이터 키가 거기 남았을 수 있다.
+    /// 남은 것은 쓰지 않고([`LeftItems::key_unmarked`]만 예외다), 저장소를 다시 쓸 수 있을 때 [`Local::open`]과 다음 로그인이 지운다. 그 뒤에 무엇이 남았는지는
+    /// [`Opened::SignedOut`]이 알려 준다.
+    ItemsLeft(LeftItems, KeyError, RecordWrite),
+}
+
+/// [`Local::forget_records`]의 결과.
+#[derive(Debug, Clone)]
+pub(crate) enum ForgetRecords {
+    /// 기록이 이제 손상되지 않았다. 지운 것이 없다. 다시 읽은 결과다.
+    NotDamaged(Opened),
+    /// 키 저장소의 항목을 읽지 못했거나 지우지 못해 멈췄다. 파일은 그대로다.
+    ItemsKept(KeyError),
+    /// 항목을 지웠다.
+    Forgotten {
+        /// 지운 로그인의 토큰. Hub와의 연결을 끊는 데만 쓴다.
+        login: Option<RefreshToken>,
+        /// 파일을 옮기지 못했으면 시스템의 문구. 다시 부르면 파일만 옮긴다.
+        file_kept: Option<String>,
+    },
+}
+
+/// 바뀐 기록이 파일에 있는지. 어느 쪽이든 [`Local`]은 새 값을 쓴다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RecordWrite {
+    Written,
+    /// 파일에는 쓰지 못했다. 다음에 기록을 쓸 때와 끝날 때 다시 쓴다. 까닭은 시스템의 문구다.
+    InMemory(String),
+}
+
+/// 그 표식의 로그인이 이 기기에 성립해 있지 않다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("this login is not the one signed in on this device")]
+pub struct NotSignedIn;
+
+/// 데이터 키를 만들거나 읽는 일 하나가 시작한 때. [`Local::key_work`]가 준다.
+///
+/// 로그아웃이 데이터 키를 지우면 그 앞에 받은 값은 새로 받은 값과 달라진다. 그래서 늦게 끝난 일을 가려낼 수 있다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyWork {
+    mark: LoginMark,
+    sign_outs: u64,
+}
+
+/// 데이터 키를 받지 않았다. 그 일을 시작한 뒤에 로그아웃했거나 로그인이 바뀌었다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the data key belongs to work that began before the login ended")]
+pub struct LateKey;
+
+/// worker가 끝나 답이 오지 않는다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the worker for the login data has stopped")]
+pub struct Stopped;
+
+/// worker에 맡긴 일의 답. 버려도 일은 한다.
+#[must_use]
+pub struct Reply<T>(Receiver<T>);
+
+impl<T> Reply<T> {
+    /// 답이 올 때까지 막는다. 키 저장소의 잠금 해제 창을 기다릴 수 있으므로 메인 루프에서 부르지 않는다.
+    pub fn wait(self) -> Result<T, Stopped> {
+        self.0.recv().map_err(|_| Stopped)
+    }
+
+    /// `limit`까지만 기다린다. 아직 답이 없으면 `None`이다.
+    pub fn wait_for(&self, limit: Duration) -> Option<Result<T, Stopped>> {
+        match self.0.recv_timeout(limit) {
+            Ok(value) => Some(Ok(value)),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => Some(Err(Stopped)),
+        }
+    }
+
+    /// 기다리지 않고 본다.
+    pub fn poll(&self) -> Option<Result<T, Stopped>> {
+        match self.0.try_recv() {
+            Ok(value) => Some(Ok(value)),
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => Some(Err(Stopped)),
+        }
+    }
+}
+
+type Job = Box<dyn FnOnce(&mut Worker) + Send>;
+
+/// 아직 성립하지 않은 시도의 표식. 메인 루프가 기다리지 않고 취소할 수 있게 worker 밖에 둔다. 잠금을 쥔 채 다른
+/// 일을 하지 않는다.
+#[derive(Default)]
+struct Attempt(Mutex<Option<LoginMark>>);
+
+impl Attempt {
+    fn lock(&self) -> MutexGuard<'_, Option<LoginMark>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is(&self, mark: LoginMark) -> bool {
+        *self.lock() == Some(mark)
+    }
+
+    /// `mark`가 아직 지금 시도이면 끝내고 참을 돌려준다.
+    fn finish(&self, mark: LoginMark) -> bool {
+        self.lock().take_if(|current| *current == mark).is_some()
+    }
+}
+
+/// worker의 손잡이. 사본은 같은 worker를 쓴다. 모두 사라지면 worker는 받은 일을 마치고 끝난다.
+///
+/// [`Reply`]를 주는 함수는 일을 맡기기만 하고 바로 돌아온다. 한 Tasty 홈에는 하나만 둔다.
+///
+/// 로그인의 성립, 로그아웃, 기록 지우기는 Hub의 연결과 세션을 함께 다뤄야 하므로 여기서 공개하지 않는다.
+/// [`Account`](crate::Account)가 한다.
+#[derive(Clone)]
+pub struct Local {
+    jobs: Sender<Job>,
+    attempt: Arc<Attempt>,
+    sign_outs: Arc<AtomicU64>,
+}
+
+impl Local {
+    /// worker를 띄운다. 키 저장소와 파일은 아직 읽지 않는다.
+    pub(crate) fn start(
+        home: &Path,
+        hub: &HubUrl,
+        store: Box<dyn KeyStore>,
+    ) -> std::io::Result<Self> {
+        let (jobs, inbox) = mpsc::channel::<Job>();
+        let attempt = Arc::new(Attempt::default());
+        let sign_outs = Arc::new(AtomicU64::new(0));
+        let mut worker = Worker::new(home, hub, store, attempt.clone(), sign_outs.clone());
+        std::thread::Builder::new()
+            .name("hub-local".to_owned())
+            .spawn(move || {
+                for job in inbox {
+                    job(&mut worker);
+                }
+                worker.flush();
+            })?;
+        Ok(Self {
+            jobs,
+            attempt,
+            sign_outs,
+        })
+    }
+
+    fn ask<T: Send + 'static>(
+        &self,
+        run: impl FnOnce(&mut Worker) -> T + Send + 'static,
+    ) -> Reply<T> {
+        let (answer, reply) = mpsc::sync_channel(1);
+        let job: Job = Box::new(move |worker| {
+            if answer.send(run(worker)).is_err() {
+                tracing::debug!("nobody waits for this answer about the login data");
+            }
+        });
+        if self.jobs.send(job).is_err() {
+            tracing::error!("the worker for the login data has stopped");
+        }
+        Reply(reply)
+    }
+
+    /// 이 기기의 로그인을 읽는다. 로그인한 기록이나 남은 항목이 없으면 키 저장소를 부르지 않는다.
+    ///
+    /// 키 저장소가 잠겨 있으면 OS가 잠금 해제 창을 띄우므로 앱을 켤 때가 아니라 필요할 때 부른다.
+    pub(crate) fn open(&self) -> Reply<Opened> {
+        self.ask(Worker::open)
+    }
+
+    /// 로그아웃한 뒤 남았을 수 있는 항목과 기록의 상태. 키 저장소를 부르지 않는다.
+    pub(crate) fn left_items(&self) -> Reply<(LeftItems, RecordWrite)> {
+        self.ask(|worker| (worker.left_items(), worker.record_state()))
+    }
+
+    /// 앞의 일이 바꾼 기록이 파일에 있는지. 결과에 이것이 없는 일(로그인, 토큰 갱신과 만료, 데이터 키를 두거나 읽거나 지우기)
+    /// 뒤에 읽어 쓰지 못한 기록을 사용자에게 알린다. 파일을 쓰지 않고 키 저장소를 부르지 않는다.
+    pub fn record(&self) -> Reply<RecordWrite> {
+        self.ask(|worker| worker.record_state())
+    }
+
+    /// 새 로그인 시도를 지금 시도로 둔다. 앞 시도는 더 성립할 수 없다. 기다리지 않는다.
+    ///
+    /// 토큰을 받으면 [`login_store`](Self::login_store)를 `Session::start`에 준다. 거기서 하는 첫 저장이 성공하면
+    /// 로그인이 성립한 것이다.
+    pub(crate) fn begin_attempt(&self) -> Result<LoginMark, StoreError> {
+        let mark = LoginMark::new()?;
+        *self.attempt.lock() = Some(mark);
+        Ok(mark)
+    }
+
+    /// 아직 성립하지 않은 시도를 취소한다. 기다리지 않는다. 이미 성립했거나 지금 시도가 아니면 거짓이고 바뀌는 것이
+    /// 없다.
+    pub(crate) fn cancel_attempt(&self, mark: LoginMark) -> bool {
+        self.attempt.finish(mark)
+    }
+
+    /// `mark` 로그인의 토큰을 받는 곳.
+    pub(crate) fn login_store(&self, mark: LoginMark) -> LoginStore {
+        LoginStore {
+            local: self.clone(),
+            mark,
+        }
+    }
+
+    /// 로그인 `mark`의 토큰이 지금 어디에 있는지.
+    pub fn storage(&self, mark: LoginMark) -> Reply<Result<Storage, NotSignedIn>> {
+        self.ask(move |worker| worker.storage(mark))
+    }
+
+    /// 로그인한 계정의 데이터 키를 읽는다. `state`는 지금 Hub에 있는 키 상태의 해시다.
+    pub fn data_key(
+        &self,
+        mark: LoginMark,
+        state: KeyStateHash,
+    ) -> Reply<Result<DataKeyRead, NotSignedIn>> {
+        self.ask(move |worker| worker.data_key(mark, state))
+    }
+
+    /// 데이터 키를 만들거나 읽는 일을 시작할 때 받는다. 기다리지 않는다.
+    ///
+    /// 끝난 뒤에 받은 값과 다르면 그사이 로그아웃이 데이터 키를 지운 것이다. 그 일의 결과를 쓰지 않는다.
+    pub fn key_work(&self, mark: LoginMark) -> KeyWork {
+        KeyWork {
+            mark,
+            sign_outs: self.sign_outs.load(Ordering::SeqCst),
+        }
+    }
+
+    /// `work`에서 얻은 데이터 키를 둔다. 앞의 키는 바뀐다. 실행하는 순간 `work`를 대조하므로, 로그아웃보다 늦게 온 키가
+    /// 방금 지운 키를 되살리지 못한다.
+    pub fn store_data_key(
+        &self,
+        work: KeyWork,
+        state: KeyStateHash,
+        key: DataKey,
+    ) -> Reply<Result<Storage, LateKey>> {
+        self.ask(move |worker| worker.store_data_key(work, state, key))
+    }
+
+    /// 데이터 키를 지운다. 지우지 못해도 남은 키는 키 상태가 맞아야 쓰인다.
+    pub fn delete_data_key(
+        &self,
+        mark: LoginMark,
+    ) -> Reply<Result<Result<(), KeyError>, NotSignedIn>> {
+        self.ask(move |worker| worker.delete_data_key(mark))
+    }
+
+    /// 데이터 키를 지우고, 그다음 토큰을 지운다. Hub에는 알리지 않는다.
+    pub(crate) fn sign_out(&self, mark: LoginMark) -> Reply<Result<SignOut, NotSignedIn>> {
+        self.ask(move |worker| worker.sign_out(mark))
+    }
+
+    /// 손상된 기록([`RecordsProblem::Damaged`])과 키 저장소의 항목을 지운다. 파일은 `.bak`을 붙인 이름으로 옮긴다. 처음
+    /// 쓰는 기기가 되므로 사용자의 확인을 받고 부른다. Hub에는 알리지 않는다.
+    pub(crate) fn forget_records(&self) -> Reply<ForgetRecords> {
+        self.ask(Worker::forget_records)
+    }
+
+    /// 저장된 기기 이름. 파일에 적힌 그대로이므로 `DeviceName`의 규칙에 맞지 않을 수 있다.
+    pub fn device_name(&self) -> Reply<Result<Option<String>, RecordsProblem>> {
+        self.ask(|worker| Ok(worker.records()?.device_name.clone()))
+    }
+
+    pub fn set_device_name(
+        &self,
+        name: Option<DeviceName>,
+    ) -> Reply<Result<RecordWrite, RecordsProblem>> {
+        self.ask(move |worker| {
+            worker.records()?.device_name = name.map(|name| name.as_str().to_owned());
+            let written = worker.write_records();
+            worker.settle();
+            Ok(written)
+        })
+    }
+
+    /// 이 기기가 `account`에서 마지막으로 본 상태. 로그인하지 않았어도 읽는다.
+    pub fn device_record(
+        &self,
+        account: Uuid,
+    ) -> Reply<Result<Option<DeviceRecord>, RecordsProblem>> {
+        self.ask(move |worker| {
+            worker.records()?;
+            Ok(worker.hub().accounts.get(&account).copied())
+        })
+    }
+
+    pub fn set_device_record(
+        &self,
+        account: Uuid,
+        record: DeviceRecord,
+    ) -> Reply<Result<RecordWrite, RecordsProblem>> {
+        self.ask(move |worker| {
+            worker.records()?;
+            worker.hub().accounts.insert(account, record);
+            let written = worker.write_records();
+            worker.settle();
+            Ok(written)
+        })
+    }
+
+    /// 앞서 쓰지 못한 기록이 있으면 다시 쓴다. 앱을 끌 때 [`Reply::wait_for`]로 기다린다. 메모리에만 둔 비밀은 옮기지
+    /// 않으므로 키 저장소를 부르지 않는다.
+    pub fn flush(&self) -> Reply<()> {
+        self.ask(Worker::flush)
+    }
+}
+
+/// 로그인 하나의 토큰을 [`Local`]에 맡기는 `TokenStore`.
+///
+/// worker가 실행하는 순간 표식을 대조한다. 그래서 로그아웃했거나 바뀐 로그인의 늦은 저장과 삭제는 지금 로그인을
+/// 건드리지 못한다.
+///
+/// `save`와 `clear`는 worker가 답할 때까지 기한 없이 막는다. worker는 OS의 잠금 해제 창이나 응답하지 않는 키 저장소를
+/// 기다릴 수 있다. 그래서 이것을 쓰는 `Session`의 함수도 메인 루프에서 부르지 않는다.
+///
+/// 키 저장소나 기록 파일에 쓰지 못하고 메모리에만 둔 것은 실패가 아니다. [`Local::storage`]가 어디에 있는지 알려
+/// 준다.
+pub(crate) struct LoginStore {
+    local: Local,
+    mark: LoginMark,
+}
+
+impl TokenStore for LoginStore {
+    fn save(&self, tokens: &TokenSet) -> Result<(), StoreError> {
+        let (mark, account, token) = (self.mark, tokens.account_id, tokens.refresh_token.clone());
+        self.local
+            .ask(move |worker| worker.save(mark, account, token))
+            .wait()
+            .unwrap_or_else(|stopped| Err(StoreError(stopped.to_string())))
+    }
+
+    fn clear(&self) {
+        let mark = self.mark;
+        if self
+            .local
+            .ask(move |worker| worker.clear(mark))
+            .wait()
+            .is_err()
+        {
+            tracing::error!("could not delete the login: the worker has stopped");
+        }
+    }
+}

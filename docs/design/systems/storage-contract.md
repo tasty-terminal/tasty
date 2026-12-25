@@ -367,6 +367,7 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 | `file-handlers.toml` | `FileRules::submit`이 합친 snapshot 접수, file writer가 교체 | file writer | 예(공용 교체, fsync 없음) | 참여자 잠금·원본 fingerprint/링크 대상 비교 |
 | `themes/mocha.toml`·`themes/latte.toml` | `ThemeFiles` 초기 seed·sync·명시 복구 | 첫 로딩 프레임 전 bootstrap barrier | 예(공용 안전 교체, fsync 없음) | 참여 잠금·관측한 원본/링크 비교. 읽기·UTF-8 실패 원본 보호. runtime fallback은 내장 색상만 적용 |
 | `themes/hub-installed.json`와 hub에서 받은 `themes/<id>.toml` | `InstalledThemes::install`·`remove` | 설정 창과 첫 실행 마법사의 작업 스레드 | 예(공용 교체, fsync 없음) | 기록 파일의 참여 잠금 안에서 테마 파일 다음에 기록을 쓴다. 파일의 SHA-256이 기록과 다르면 사용자 파일로 보고 덮어쓰거나 지우지 않는다. 두 파일 사이 transaction은 없음 |
+| `hub-account.json` | `tasty-hub-account`의 `Local`(로그인 성립·갱신·로그아웃·기록 지우기). 지울 때는 `.bak`을 붙인 이름으로 옮긴다 | `hub-local` 스레드 하나. 앱은 `src/app/hub_account.rs`에서 일을 맡기고 결과만 거둔다 | 예(공용 교체·fsync) | 없음. OS 키 저장소의 항목과 쓰는 순서는 [Tasty Hub 로그인](storage.md#tasty-hub-로그인)이 정한다 |
 | `debug.log`·crash/hang 보고·`launch.log`·observer file sink | 로그 기록 | 각 기록 스레드 | append | `launch.log`는 두 번째 프로세스가 파일 잠금 안에서 쓴다 |
 
 plugin 설정 파일의 [런타임 저장](../../dev-guide/plugin-persistence.md)은 공용 writer의 실제 receipt 뒤 다음 효과로 이어진다. GUI boot worker와 headless pre-loop의 builtin 설치, 최초 headless attach 등을 위한 lazy builtin bootstrap 재시도, 기존 동기 library API는 같은 안전 backend의 파일 완료를 기다리는 lifecycle barrier로 남는다. 모든 동기 호출이 부팅 전에만 실행되거나 공용 writer로 이행된 것은 아니다.

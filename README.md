@@ -9,7 +9,7 @@
 [![Version](https://img.shields.io/badge/version-0.18.0-blue)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](#license)
 [![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey)](docs/installation.md)
-[![Workspace](https://img.shields.io/badge/workspace-66%20crates-orange)](crates/)
+[![Workspace](https://img.shields.io/badge/workspace-72%20crates-orange)](crates/)
 
 People can work with the keyboard and mouse while agents perform their own tasks through IPC/CLI. Agent commands do not depend on which terminal the user has focused.
 

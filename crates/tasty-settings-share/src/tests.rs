@@ -77,6 +77,16 @@ impl InstalledPlugins for Plugins {
     }
 }
 
+/// 만든 섹션을 새 문서에 쓴 결과.
+#[derive(Debug)]
+struct Exported {
+    /// 만든 섹션이 없으면 `None`이다.
+    document: Option<Document>,
+    sections: Vec<SectionKind>,
+    repaired: Vec<String>,
+    skipped: Vec<SkippedSection>,
+}
+
 /// 한 기기의 상태.
 struct Device {
     platform: Platform,
@@ -114,7 +124,14 @@ impl Device {
     }
 
     fn export(&self, chosen: &[SectionKind]) -> Exported {
-        export(&self.source(), chosen, &info(self.platform)).expect("export")
+        let made = make_sections(&self.source(), chosen);
+        let write = || Document::create(&info(self.platform), &made.sections).expect("write");
+        Exported {
+            document: (!made.sections.is_empty()).then(write),
+            sections: made.sections.iter().map(|section| section.kind()).collect(),
+            repaired: made.repaired,
+            skipped: made.skipped,
+        }
     }
 
     fn document(&self, chosen: &[SectionKind]) -> Document {
@@ -326,6 +343,42 @@ fn sections_that_are_not_chosen_and_values_that_are_not_shared_stay() {
     assert_eq!(
         s.keybindings.script_binding_combo("script"),
         Some("ctrl+alt+t")
+    );
+}
+
+/// 새 문서의 바이트. 섹션의 순서와 문서에 적는 정보까지 본다.
+#[test]
+fn a_new_document_has_these_bytes() {
+    let mut settings = Settings::default();
+    settings.general.language = "ko".to_owned();
+    let mut device = Device::new(settings);
+    device.platform = Platform::Linux;
+    let document = device.document(&[SectionKind::Overlay, SectionKind::Language]);
+    assert_eq!(
+        document.as_str(),
+        r#"[tasty_export]
+format = "tasty-settings"
+version = 1
+created_at = "2027-01-15T08:00:00Z"
+
+[tasty_export.sections.overlay]
+platform = "linux"
+app_version = "0.1.0"
+saved_at = "2027-01-15T08:00:00Z"
+schema = 1
+
+[tasty_export.sections.language]
+platform = "linux"
+app_version = "0.1.0"
+saved_at = "2027-01-15T08:00:00Z"
+schema = 1
+
+[overlay]
+toast_duration_ms = 2000
+
+[language]
+code = "ko"
+"#
     );
 }
 

@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 use tasty_host_plugin::file_persistence::ShortcutOverrides;
 use tasty_settings::Settings;
-use tasty_settings_share::doc::{Platform, SaveInfo, SectionKind, Timestamp};
-use tasty_settings_share::{Source, current_platform};
+use tasty_settings_share::doc::{Document, Platform, SaveInfo, SectionKind, Timestamp};
+use tasty_settings_share::{MadeSections, SkippedSection, Source, current_platform};
 use tasty_utils::file_replace;
 
 use crate::app::App;
@@ -15,6 +15,9 @@ use crate::app::files::file_writer::command::{
     self, CommandDisposition, CommandOutcome, Ticket, value_bytes,
 };
 use crate::app::settings::settings_import::{NOT_ACCEPTED, NOT_READY, OUTCOME_UNKNOWN};
+
+/// 고른 섹션으로 문서를 만들 수 없다.
+const NOT_EXPORTABLE: &str = "not_exportable";
 
 /// 내보내기 요청.
 pub(crate) struct ExportOptions {
@@ -178,44 +181,48 @@ impl ExportJob {
         if !self.overwrite && std::fs::symlink_metadata(&self.path).is_ok() {
             return Err(self.exists());
         }
-        let themes = tasty_themes::rescan()
-            .map_err(|error| ExportFailure::new("themes_unreadable", error))?;
-        let platform = current_platform();
-        let exported = tasty_settings_share::export(
-            &Source {
-                platform,
-                settings: &self.settings,
-                shortcuts: &self.shortcuts,
-                themes: &themes,
-            },
-            &self.sections,
-            &save_info(platform, self.device_name.take())?,
-        )
-        .map_err(|error| ExportFailure::new("not_exportable", error))?;
-        let skipped: Vec<Value> = exported
-            .skipped
-            .iter()
-            .map(|section| {
-                json!({ "name": section.kind.name(), "error": section.error.to_string() })
-            })
-            .collect();
-        let Some(document) = exported.document else {
-            return Err(ExportFailure::new(
-                "not_exportable",
-                format!(
-                    "no chosen section can be exported: {}",
-                    Value::from(skipped)
-                ),
-            ));
-        };
+        let made = make_sections(&self.settings, &self.shortcuts, &self.sections)?;
+        let info = save_info(current_platform(), self.device_name.take())?;
+        let document = Document::create(&info, &made.sections)
+            .map_err(|error| ExportFailure::new(NOT_EXPORTABLE, error))?;
         self.publish(document.as_str().as_bytes())?;
         Ok(json!({
             "path": self.path.display().to_string(),
-            "sections": exported.sections.iter().map(|kind| kind.name()).collect::<Vec<_>>(),
-            "repaired": exported.repaired,
-            "skipped": skipped,
+            "sections": made.sections.iter().map(|section| section.kind().name()).collect::<Vec<_>>(),
+            "repaired": made.repaired,
+            "skipped": skipped_report(&made.skipped),
         }))
     }
+}
+
+/// 고른 섹션을 만든다. 테마를 폴더에서 다시 읽으므로 작업 스레드에서 부른다. 하나도 만들지 못하면 실패다.
+fn make_sections(
+    settings: &Settings,
+    shortcuts: &ShortcutOverrides,
+    chosen: &[SectionKind],
+) -> Result<MadeSections, ExportFailure> {
+    let themes =
+        tasty_themes::rescan().map_err(|error| ExportFailure::new("themes_unreadable", error))?;
+    let source = Source {
+        platform: current_platform(),
+        settings,
+        shortcuts,
+        themes: &themes,
+    };
+    let made = tasty_settings_share::make_sections(&source, chosen);
+    if made.sections.is_empty() {
+        let skipped = Value::from(skipped_report(&made.skipped));
+        return Err(ExportFailure::new(
+            NOT_EXPORTABLE,
+            format!("no chosen section can be exported: {skipped}"),
+        ));
+    }
+    Ok(made)
+}
+
+fn skipped_report(skipped: &[SkippedSection]) -> Vec<Value> {
+    let report = |section: &SkippedSection| json!({ "name": section.kind.name(), "error": section.error.to_string() });
+    skipped.iter().map(report).collect()
 }
 
 fn save_info(platform: Platform, device_name: Option<String>) -> Result<SaveInfo, ExportFailure> {
