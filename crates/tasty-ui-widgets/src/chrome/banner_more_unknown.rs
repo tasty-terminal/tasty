@@ -196,6 +196,7 @@ fn disabled_row(
         egui::vec2(width.value(), row_height(theme, &galley).value()),
         egui::Sense::hover(),
     );
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, false, text));
     let glyph = theme.icon_glyph_size_md.value();
     let x = rect.left() + theme.menu_item_padding_x().value();
     let cy = rect.center().y;

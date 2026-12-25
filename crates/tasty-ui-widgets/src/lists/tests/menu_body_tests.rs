@@ -561,3 +561,60 @@ fn a_step_that_keeps_the_mark_keeps_the_scroll() {
     show(Vec::new(), &[]);
     assert_eq!(show(Vec::new(), &[]), start);
 }
+
+/// 행을 누르면 egui가 접근성 사건에 라벨을 싣는다. 선택 목록의 행은 선택됐는지도 싣는다.
+#[test]
+fn a_clicked_row_reports_its_label_and_selection() {
+    let (ctx, th) = (context(), theme());
+    let click = |draw: &dyn Fn(&mut egui::Ui) -> egui::Response| {
+        let run = |events| {
+            let mut rect = egui::Rect::NOTHING;
+            let mut out = ctx.run_pass(
+                egui::RawInput {
+                    events,
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, ROOM)),
+                    ..Default::default()
+                },
+                |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default().show(root_ui, |ui| rect = draw(ui).rect);
+                    });
+                },
+            );
+            out.textures_delta.clear();
+            (rect, out.platform_output.events)
+        };
+        let at = run(vec![]).0.center();
+        run(vec![egui::Event::PointerMoved(at)]);
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let mut events = run(vec![press(true)]).1;
+        events.extend(run(vec![press(false)]).1);
+        events
+            .into_iter()
+            .find_map(|event| match event {
+                egui::output::OutputEvent::Clicked(info) => Some((info.label, info.selected)),
+                _ => None,
+            })
+            .expect("a click")
+    };
+    let item = click(&|ui| {
+        super::super::menu_item::menu_item(
+            ui,
+            &th,
+            None,
+            "Close",
+            None,
+            super::super::menu_item::MenuItemVariant::Normal,
+            false,
+            true,
+        )
+    });
+    assert_eq!(item, (Some("Close".to_owned()), None));
+    let option = click(&|ui| super::super::menu_item::menu_option(ui, &th, "Dark", true));
+    assert_eq!(option, (Some("Dark".to_owned()), Some(true)));
+}

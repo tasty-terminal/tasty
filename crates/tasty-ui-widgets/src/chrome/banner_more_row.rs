@@ -227,6 +227,10 @@ pub fn banner_more_row(
     // 높이는 색과 무관하므로 먼저 재고, 호버를 안 뒤 색을 넣어 다시 배치한다.
     let height = banner_more_row_height(ui.ctx(), theme, label, width);
     let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    resp.widget_info(|| {
+        let text = format!("{}{}{}", label.prefix, label.app, label.suffix);
+        egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text)
+    });
     let hovered = force_hover || resp.hovered();
     let radius = theme.menu_item_radius().value();
     if active {

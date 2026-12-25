@@ -291,6 +291,15 @@ fn menu_item_inner(
     } else {
         ui.allocate_exact_size(size, sense)
     };
+    resp.widget_info(|| {
+        let enabled = enabled && ui.is_enabled();
+        match option {
+            Some(selected) => {
+                egui::WidgetInfo::selected(egui::Role::Button, enabled, selected, label)
+            }
+            None => egui::WidgetInfo::labeled(egui::Role::Button, enabled, label),
+        }
+    });
     // 옵션 행은 Tab 으로 포커스를 받고 Space/Enter 로 고른다. egui 선택 행처럼 포커스 행을 보이게
     // 키보드 active(surface-active) 채움으로 그린다. 선택 행이라도 채움은 포커스일 때만이다.
     let active = active || (option.is_some() && resp.has_focus());
