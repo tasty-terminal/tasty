@@ -2,7 +2,7 @@
 
 use tasty_account_hub::SlotId;
 
-use super::was_cleared;
+use super::cleaning::was_cleared;
 use crate::snapshot::Snapshot;
 
 /// 이 컴퓨터가 비웠거나 비웠을 수 있는 칸과 그때의 세대. 여러 번 비웠으면 더해 둔다.

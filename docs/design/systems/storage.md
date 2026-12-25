@@ -25,7 +25,7 @@ tasty 의 영속 데이터는 텍스트 파일과 SQLite에 나눠 저장된다.
 
 ## Tasty Hub 로그인
 
-`tasty-hub-account` 크레이트가 정한 저장 방식이다. 앱은 `src/app/hub_account.rs`에서 이 크레이트를 쓴다. 로그인 화면이 아직 없으므로 사용자는 로그인할 수 없고, 지금은 아래의 파일과 항목이 생기지 않는다.
+`tasty-hub-account` 크레이트가 정한 저장 방식이다. 앱은 `src/app/hub_account.rs`에서 이 크레이트를 쓰고, 화면은 설정의 [Tasty Hub](../../features/settings/index.md#tasty-hub)다.
 
 비밀은 OS의 키 저장소에 둔다. Linux는 Secret Service, macOS는 로그인 키체인, Windows는 자격 증명 관리자다. Windows에서는 다른 컴퓨터로 옮겨지지 않게 `Local`로 저장한다. 항목은 Tasty 홈과 Hub 주소마다 둘이고 서비스 이름은 `tasty-hub`다.
 

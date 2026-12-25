@@ -148,6 +148,10 @@ Terminal › Performance 로 바뀐 것을 캡처로 확인했다. `close` 뒤 `
 
 존재하지 않는 id 는 `Window id <id> not found` 로 거절된다.
 
+### Tasty Hub 페이지
+
+`tasty debug settings open --tab general --subtab tasty_hub`로 연다. 로그인한 상태를 찍으려면 디버그 빌드를 환경 변수 `TASTY_HUB_ADDRESS`로 이 컴퓨터의 시험용 서버(`http://127.0.0.1:<포트>`)에 붙이고, 사용자의 로그인과 섞이지 않게 별도의 Tasty 홈에서 띄운다. 복구 키가 보이는 화면을 찍은 그림에는 그 키가 그대로 남으므로 시험용 계정에서만 찍는다.
+
 CLI 없이 raw JSON-RPC(개행 구분)를 포트로 직접 보낼 수도 있다. 포트 파일은 debug 빌드면
 **debug 루트** `~/.tasty-debug/tasty.port`, release 면 `~/.tasty/tasty.port` 다(루트 분리 —
 격리 표 [self-verification 독립 검증](../dev-guide/self-verification.md#독립-검증--개발도-agent-가-스스로-확인할-수-있어야-한다), 구현

@@ -250,7 +250,7 @@ mod tests {
     use windows_sys::Win32::Security::{
         DACL_SECURITY_INFORMATION, GROUP_SECURITY_INFORMATION, GetFileSecurityW,
         LABEL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION,
-        PROTECTED_DACL_SECURITY_INFORMATION, SetFileSecurityW,
+        PROTECTED_DACL_SECURITY_INFORMATION, SE_DACL_AUTO_INHERITED, SetFileSecurityW,
     };
     fn wide(path: &std::path::Path) -> Vec<u16> {
         path.as_os_str().encode_wide().chain(Some(0)).collect()
@@ -316,6 +316,14 @@ mod tests {
         assert_eq!(descriptor(&path), expected);
     }
 
+    /// DACL이 자동 상속을 거쳤다는 표시만 지운 설명자. 만들 때 준 설명자에서는 Windows가 이 표시를 지우지만 소유자와 권한은 같다.
+    fn without_inheritance_mark(mut descriptor: Vec<u8>) -> Vec<u8> {
+        let [mark, ..] = (SE_DACL_AUTO_INHERITED >> 8).to_le_bytes();
+        // SECURITY_DESCRIPTOR의 Control은 2바이트째부터 little endian 두 바이트다.
+        descriptor[3] &= !mark;
+        descriptor
+    }
+
     /// 다른 사용자가 읽을 수 있던 파일을 비밀로 덮어쓰면, 내용을 쓰기 전부터 폴더에서 물려받은 권한뿐이다. 다른 교체는 원본의
     /// 권한을 지킨다. 링크로 골라도 같다.
     #[test]
@@ -333,10 +341,10 @@ mod tests {
                 .output()
                 .unwrap();
             assert!(granted.status.success(), "{granted:?}");
-            let wide = descriptor(&path);
-            assert_ne!(wide, inherited);
+            let wide = without_inheritance_mark(descriptor(&path));
+            assert_ne!(wide, without_inheritance_mark(inherited.clone()));
             super::super::replace(&path, b"settings").unwrap();
-            assert_eq!(descriptor(&path), wide);
+            assert_eq!(without_inheritance_mark(descriptor(&path)), wide);
 
             let link = dir.path().join_local(format!("link-{linked}"));
             let chosen = if linked {

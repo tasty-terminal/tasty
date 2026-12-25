@@ -30,6 +30,8 @@ pub(crate) enum HubEvent {
     ClearExpired,
     /// 칸을 비우다 다른 변경을 만났다.
     Conflict,
+    /// 세 칸을 모두 비우고 암호를 껐다.
+    AllCleared,
     /// 이 번호의 칸에 저장했다.
     Saved(u8),
     /// 저장이 다르게 끝났고 저장 화면이 보이지 않는다.
@@ -93,6 +95,7 @@ impl HubEvent {
             Self::SignedIn => return done("settings.hub.signed_in"),
             Self::DeviceSaved => return done("settings.hub.device_saved"),
             Self::Forgotten => return done("settings.hub.forget_done"),
+            Self::AllCleared => return done("settings.hub.reset_done"),
             Self::Cleared(n) => {
                 let words = t_fmt("settings.hub.cleared", &n.to_string());
                 return Some((words, ToastKind::Success));

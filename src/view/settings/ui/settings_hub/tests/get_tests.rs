@@ -238,6 +238,17 @@ fn signing_out_drops_the_preview_but_not_the_import() {
     }
 }
 
+/// 미리보기를 만드는 동안 저장 화면을 열면 받은 문서를 버린다.
+#[test]
+fn opening_the_save_screen_drops_a_slot_that_is_not_open_yet() {
+    let mut page = signed_in();
+    page.read();
+    assert!(page.window.st.hub.get.is_some());
+    page.window.st.hub.open_save(1);
+    assert!(page.window.st.hub.save.is_some());
+    assert!(page.window.st.hub.get.is_none());
+}
+
 /// 받는 동안 다른 페이지로 가면 온 문서를 열지 않는다. 미리보기를 만드는 동안이어도 같다.
 #[test]
 fn leaving_the_page_drops_the_slot_that_is_not_open_yet() {

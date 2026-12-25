@@ -622,10 +622,15 @@ fn the_end_of_a_save_decides_the_focus() {
             }
         }
     }
-    // 질문을 취소하면 저장 버튼으로 돌아온다.
+    // 질문이 덮은 동안에는 받지 않고, 취소하면 저장 버튼으로 돌아온다.
     let mut save = Save::new(form(&["theme"], HubSaveMode::Overwrite));
     save.show(&opened(&own));
     hub_popup_closed_by_key(&save.window.ctx);
+    let covered = HubSaveView {
+        step: HubSaveStep::Covered,
+        ..opened(&own)
+    };
+    assert_eq!(save.show(&covered).1, None);
     let canceled = HubSaveView {
         step: HubSaveStep::Canceled,
         ..opened(&own)
@@ -1057,7 +1062,8 @@ fn many_rows_scroll_between_the_title_and_the_buttons() {
     let line = key(egui::Key::ArrowDown);
     assert!(line > 0.0);
     let page = key(egui::Key::PageDown) - line;
-    assert!((page - 9.0 * line).abs() < 2.0, "{page} {line}");
+    // 글의 자리는 화소에 맞춰진다. 한 줄에서 0.5까지 어긋난 것이 아홉 배가 된다.
+    assert!((page - 9.0 * line).abs() <= 5.0, "{page} {line}");
     assert!((key(egui::Key::ArrowUp) - page).abs() < 2.0);
     for _ in 0..3 {
         key(egui::Key::PageUp);

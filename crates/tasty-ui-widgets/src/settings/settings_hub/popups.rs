@@ -5,11 +5,12 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
 use super::parts::{block, status_line};
+use super::results::HubReason;
 use super::slots::{HubSlot, HubSlotState, sentences};
 use crate::settings::hub_themes::hub_themes_rule as rule;
 use crate::settings::settings_share::parts::{
-    Face, Notice, note_press, one_line, platform_name, remember_keyboard, scroll_by_key, text,
-    working_in, working_width,
+    Face, Notice, PopupScroll, note_press, one_line, platform_name, popup_scroll,
+    remember_keyboard, scroll_by_key, text, working_in, working_width,
 };
 use crate::{Button, ButtonVariant, ControlSize, ShareCopy, SharePage, ShareTone, ShareWait};
 
@@ -57,6 +58,14 @@ pub enum HubPopup<'a> {
     Loss(&'a [HubLoss]),
     /// 이 컴퓨터가 내용을 보일 수 없는 칸에 저장한다.
     Replace(&'a HubSlot),
+    /// 공유 암호의 작업을 하기 전에, 열리지 않는 이 칸들을 비운다.
+    Damaged {
+        slots: &'a [HubSlot],
+        /// 비우는 중이면 두 버튼이 모두 비활성이다.
+        working: Option<ShareWait>,
+        /// 앞서 확인받은 칸을 비웠는지 확인하지 못했다.
+        failed: Option<HubReason>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,7 +85,7 @@ pub fn hub_popup_height(
     width: f32,
 ) -> f32 {
     probe(ui, width, |ui| {
-        draw(ui, theme, copy, popup, false, false);
+        draw(ui, theme, copy, popup, false, None, false);
     })
 }
 
@@ -115,7 +124,21 @@ pub fn hub_popup(
     popup: HubPopup<'_>,
     focus: bool,
 ) -> Option<HubPopupPress> {
-    draw(ui, theme, copy, popup, focus, true)
+    draw(ui, theme, copy, popup, focus, focus.then_some(0.0), true)
+}
+
+/// 표본에 쓴다. 넘치는 내용을 `from`만큼 내린 모습이다. 0이 맨 위, 1이 맨 끝이다.
+pub fn hub_popup_scrolled(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    copy: ShareCopy<'_>,
+    popup: HubPopup<'_>,
+    from: f32,
+) -> Option<HubPopupPress> {
+    let width = ui.available_width();
+    let over = hub_popup_height(ui, theme, copy, popup, width) - ui.available_height();
+    let offset = Some(from * over.max(0.0));
+    draw(ui, theme, copy, popup, false, offset, true)
 }
 
 /// `scrolls`가 거짓이면 높이를 재려고 모두 펼친다.
@@ -125,6 +148,7 @@ fn draw(
     copy: ShareCopy<'_>,
     popup: HubPopup<'_>,
     focus: bool,
+    offset: Option<f32>,
     scrolls: bool,
 ) -> Option<HubPopupPress> {
     let face = popup.face(copy);
@@ -132,7 +156,7 @@ fn draw(
         theme,
         title: &face.title,
         tone: face.tone,
-        to_top: focus,
+        offset,
         scrolls,
     };
     shell.show(
@@ -148,55 +172,40 @@ pub(super) struct Shell<'a> {
     pub(super) title: &'a str,
     /// 있으면 제목 앞에 경고 글리프를 둔다.
     pub(super) tone: Option<ShareTone>,
-    /// 내용을 맨 위로 올린다.
-    pub(super) to_top: bool,
+    /// 있으면 내용을 맨 위에서 이만큼 내린다.
+    pub(super) offset: Option<f32>,
     /// 거짓이면 높이를 재려고 모두 펼친다.
     pub(super) scrolls: bool,
 }
 
 impl Shell<'_> {
     /// `footer`의 두 번째 값이 참이면 높이만 재는 것이다. 보이지 않고, 포커스를 부탁하면 안 된다.
-    pub(super) fn show(
+    pub(super) fn show<P>(
         &self,
         ui: &mut egui::Ui,
         content: impl FnOnce(&mut egui::Ui),
-        footer: impl Fn(&mut egui::Ui, bool) -> Footer,
-    ) -> Option<HubPopupPress> {
+        footer: impl Fn(&mut egui::Ui, bool) -> Footer<P>,
+    ) -> Option<P> {
         let theme = self.theme;
         let pad = crate::margin_all(theme.spacing_md);
         ui.spacing_mut().item_spacing = vec2(theme.spacing_sm.value(), 0.0);
         egui::Frame::new()
             .inner_margin(egui::Margin { bottom: 0, ..pad })
             .show(ui, |ui| title(ui, theme, self.title, self.tone));
-        let content = |ui: &mut egui::Ui| {
-            egui::Frame::new()
-                .inner_margin(egui::Margin {
-                    top: crate::margin_all(theme.spacing_sm).top,
-                    bottom: 0,
-                    ..pad
-                })
-                .show(ui, |ui| block(ui, theme.spacing_md, content));
-        };
-        let scrolled = if self.scrolls {
+        let scroll = self.scrolls.then(|| {
             let width = ui.available_width() - pad.sum().x;
             let buttons = probe(ui, width, |ui| {
                 footer(ui, true);
             });
-            let below = buttons + pad.sum().y;
-            let mut area = egui::ScrollArea::vertical()
-                .id_salt("settings_hub_popup")
-                .auto_shrink([false, true])
-                .min_scrolled_height(0.0)
-                .max_height((ui.available_height() - below).max(0.0))
-                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
-            if self.to_top {
-                area = area.vertical_scroll_offset(0.0);
+            PopupScroll {
+                id_salt: "settings_hub_popup",
+                below: buttons + pad.sum().y,
+                offset: self.offset,
             }
-            Some(area.show(ui, content))
-        } else {
-            content(ui);
-            None
-        };
+        });
+        let scrolled = popup_scroll(ui, theme, scroll, |ui| {
+            block(ui, theme.spacing_md, content);
+        });
         let row = egui::Frame::new().inner_margin(pad);
         let footer = row.show(ui, |ui| footer(ui, false)).inner;
         if let (Some(scrolled), Some(button)) = (scrolled, footer.focused) {
@@ -216,15 +225,23 @@ struct PopupFace {
     /// 처음 포커스가 취소에 있다. 거짓이면 확인에 있다.
     cancel_first: bool,
     working: Option<ShareWait>,
+    /// 처리하는 동안의 말.
+    working_word: &'static str,
 }
 
 impl HubPopup<'_> {
     fn step(&self) -> HubPopupStep<'_> {
         match *self {
             Self::SignOut(step) | Self::DeleteRecord(step) => step,
-            Self::Clear(_) | Self::Forget(_) | Self::Loss(_) | Self::Replace(_) => {
-                HubPopupStep::Ask
-            }
+            Self::Damaged {
+                working: Some(wait),
+                ..
+            } => HubPopupStep::Working(wait),
+            Self::Clear(_)
+            | Self::Forget(_)
+            | Self::Loss(_)
+            | Self::Replace(_)
+            | Self::Damaged { .. } => HubPopupStep::Ask,
         }
     }
 
@@ -255,6 +272,11 @@ impl HubPopup<'_> {
                 copy.fill("settings.hub.replace_title", &[&slot.n.to_string()]),
                 Some(ShareTone::Warning),
                 "settings.hub.loss_confirm",
+            ),
+            Self::Damaged { .. } => (
+                copy.get("settings.hub.damaged_ask_title"),
+                Some(ShareTone::Danger),
+                "settings.hub.damaged_ask_confirm",
             ),
             Self::Loss(rows) => {
                 // 사라지는지 알 수 없는 것도 사라질 수 있다.
@@ -287,6 +309,10 @@ impl HubPopup<'_> {
             working: match step {
                 HubPopupStep::Working(wait) => Some(wait),
                 _ => None,
+            },
+            working_word: match self {
+                Self::Damaged { .. } => "settings.hub.clearing",
+                _ => "settings.hub.signing_out",
             },
         }
     }
@@ -321,6 +347,18 @@ impl HubPopup<'_> {
             Self::Clear(slot) => clear(ui, theme, copy, slot, &words),
             Self::Forget(now) => forget(ui, theme, copy, *now, &words),
             Self::Loss(rows) => loss(ui, theme, copy, rows, &words),
+            Self::Damaged {
+                slots,
+                working,
+                failed,
+            } => {
+                if let Some(reason) = failed.filter(|_| working.is_none()) {
+                    let body = copy.fill("settings.hub.clear_failed", &[&reason.words(copy)]);
+                    note(ui, theme, ShareTone::Danger, "", body, None);
+                }
+                words(ui, &copy.get("settings.hub.damaged_ask_body"));
+                damaged(ui, theme, copy, slots);
+            }
             Self::Replace(slot) => {
                 words(ui, &copy.get("settings.hub.replace_body"));
                 if let Some(line) = slot.saved_line(copy) {
@@ -411,6 +449,51 @@ fn forget(
     }
 }
 
+/// 비울 칸과 그 저장 시각.
+fn damaged(ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>, slots: &[HubSlot]) {
+    if slots.is_empty() {
+        return;
+    }
+    block(ui, LogicalPx(0.0), |ui| {
+        rule(ui, theme);
+        for slot in slots {
+            ui.add_space(theme.spacing_sm.value());
+            let name = copy.fill("settings.hub.slot", &[&slot.n.to_string()]);
+            let saved = slot.saved_line(copy).unwrap_or_default();
+            name_beside(ui, theme, &name, &saved);
+            ui.add_space(theme.spacing_sm.value());
+            rule(ui, theme);
+        }
+    });
+}
+
+/// 왼쪽 끝의 이름과 오른쪽 끝의 작은 글.
+fn name_beside(ui: &mut egui::Ui, theme: &Theme, name: &str, beside: &str) {
+    let size = vec2(ui.available_width(), Face::Body.line(theme));
+    ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+        let muted = theme.text_muted().to_egui();
+        one_line(ui, theme, beside, Face::Caption, muted);
+        let rest = ui.available_size();
+        ui.allocate_ui_with_layout(rest, Layout::left_to_right(Align::Center), |ui| {
+            let primary = theme.text_primary().to_egui();
+            one_line(ui, theme, name, Face::Body, primary);
+        });
+    });
+}
+
+/// 작업이 되지 않은 까닭. 까닭을 모르면 이번 시도가 바꾼 것이 없다는 말만 한다. `cleared`면 손상된 칸은 이미 비웠다.
+pub(super) fn op_failed(copy: ShareCopy<'_>, reason: Option<HubReason>, cleared: bool) -> String {
+    let reason = reason.map(|reason| reason.words(copy)).unwrap_or_default();
+    let key = if cleared {
+        "settings.hub.op_failed_cleared"
+    } else {
+        "settings.hub.op_failed_desc"
+    };
+    // 까닭이 없으면 그 자리의 띄어쓰기가 앞에 남는다.
+    copy.fill(key, &[&reason]).trim_start().to_owned()
+}
+
 /// 사라지는 값이 있다고 말할 수 있는지.
 fn loses(rows: &[HubLoss]) -> bool {
     rows.iter().any(|row| row.count.is_some_and(|n| n > 0))
@@ -455,18 +538,8 @@ fn loss_row(ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>, row: &HubLoss
         Some(n) => copy.count("settings.hub.loss_row", n, &[&kinds]),
     };
     block(ui, theme.label_detail_gap, |ui| {
-        let size = vec2(ui.available_width(), Face::Body.line(theme));
-        ui.allocate_ui_with_layout(size, Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
-            let muted = theme.text_muted().to_egui();
-            one_line(ui, theme, &source, Face::Caption, muted);
-            let rest = ui.available_size();
-            ui.allocate_ui_with_layout(rest, Layout::left_to_right(Align::Center), |ui| {
-                let primary = theme.text_primary().to_egui();
-                let name = copy.sections(std::slice::from_ref(&row.section));
-                one_line(ui, theme, &name, Face::Body, primary);
-            });
-        });
+        let name = copy.sections(std::slice::from_ref(&row.section));
+        name_beside(ui, theme, &name, &source);
         let secondary = theme.text_secondary().to_egui();
         text(ui, theme, &line, Face::Caption, secondary);
     });
@@ -515,17 +588,18 @@ fn title(ui: &mut egui::Ui, theme: &Theme, words: &str, tone: Option<ShareTone>)
     });
 }
 
-pub(super) struct Footer {
-    pressed: Option<HubPopupPress>,
+/// `P`는 버튼마다 돌려줄 값이다.
+pub(super) struct Footer<P = HubPopupPress> {
+    pressed: Option<P>,
     /// 포커스가 있는 버튼.
     focused: Option<egui::Id>,
 }
 
 /// 버튼 줄의 왼쪽에 놓이는 것.
-pub(super) enum FooterLeft<'a> {
+pub(super) enum FooterLeft<'a, P = HubPopupPress> {
     /// 처리 중 표시와 그 글.
     Working(&'a str),
-    Button(Button<'a>),
+    Button(P, Button<'a>),
 }
 
 fn question_footer(
@@ -536,7 +610,7 @@ fn question_footer(
     focus: bool,
 ) -> Footer {
     let cancel = copy.get("settings.share.cancel");
-    let working = copy.get("settings.hub.signing_out");
+    let working = copy.get(face.working_word);
     let enabled = face.working.is_none();
     let buttons = vec![
         (
@@ -560,17 +634,17 @@ fn question_footer(
 }
 
 /// `buttons`는 오른쪽 끝에 왼쪽 것부터 놓는다. 한 줄에 들어가지 않는 것부터 다음 줄로 내린다.
-pub(super) fn footer(
+pub(super) fn footer<P>(
     ui: &mut egui::Ui,
     theme: &Theme,
-    left: Option<FooterLeft<'_>>,
-    buttons: Vec<(HubPopupPress, Button<'_>)>,
-) -> Footer {
+    left: Option<FooterLeft<'_, P>>,
+    buttons: Vec<(P, Button<'_>)>,
+) -> Footer<P> {
     let gap = theme.spacing_sm.value();
     let has_left = left.is_some();
     let left = left.map(|left| match left {
         FooterLeft::Working(word) => FooterItem::Working(word),
-        FooterLeft::Button(button) => FooterItem::Button(HubPopupPress::Side, button),
+        FooterLeft::Button(press, button) => FooterItem::Button(press, button),
     });
     let buttons = buttons
         .into_iter()
@@ -627,12 +701,12 @@ fn rows(widths: &[f32], gap: f32, room: f32) -> Vec<(usize, f32)> {
     rows
 }
 
-enum FooterItem<'a> {
+enum FooterItem<'a, P> {
     Working(&'a str),
-    Button(HubPopupPress, Button<'a>),
+    Button(P, Button<'a>),
 }
 
-impl FooterItem<'_> {
+impl<P> FooterItem<'_, P> {
     fn width(&self, ui: &egui::Ui, theme: &Theme) -> f32 {
         match self {
             Self::Working(word) => working_width(ui, theme, word),
@@ -641,8 +715,8 @@ impl FooterItem<'_> {
     }
 }
 
-impl Footer {
-    fn show(&mut self, ui: &mut egui::Ui, theme: &Theme, press: HubPopupPress, button: Button<'_>) {
+impl<P> Footer<P> {
+    fn show(&mut self, ui: &mut egui::Ui, theme: &Theme, press: P, button: Button<'_>) {
         let drawn = button.show(ui, theme);
         note_press(ui, SharePage::Hub, &drawn);
         if drawn.clicked() {

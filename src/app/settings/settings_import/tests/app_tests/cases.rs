@@ -264,6 +264,23 @@ pub(super) fn an_import_follows_the_preview_that_was_shown(make: impl FnOnce() -
     assert_eq!(rig.settings().overlay.toast_duration_ms, 4_000);
 }
 
+/// 설치된 플러그인을 `on`의 기본값과 `open`의 기본 단축키를 이렇게 선언한 판으로 바꾼다.
+fn declare(rig: &mut Rig, on: bool, key: &str) {
+    let manager = rig.app.plugin_manager.as_mut().expect("manager");
+    let mut package = manager.packages()[0].clone();
+    let mut page = super::super::job_tests::rules_page();
+    let item = toml::from_str(&format!(
+        "kind = \"toggle\"\nid = \"on\"\nlabel_key = \"x.on\"\nstorage_key = \"on\"\ndefault = {on}"
+    ));
+    page.items[0] = item.expect("item");
+    package.manifest.contributes.settings_pages = vec![page];
+    let command = toml::from_str(&format!(
+        "id = \"open\"\ntitle_i18n_key = \"x.open\"\ndefault_keybinding = \"{key}\""
+    ));
+    package.manifest.contributes.commands = vec![command.expect("command")];
+    manager.install_packages_for_test(vec![package]);
+}
+
 /// 플러그인의 값은 설치된 매니페스트의 기본값과 견준다. 꺼 두었어도 같고, 선언만 바뀌어 화면의 수가 달라지면 다시
 /// 보여 준다.
 pub(super) fn plugin_values_are_counted_by_the_installed_manifest(make: impl FnOnce() -> App) {
@@ -280,21 +297,6 @@ pub(super) fn plugin_values_are_counted_by_the_installed_manifest(make: impl FnO
     rig.settle();
     let manager = rig.app.plugin_manager.as_mut().expect("manager");
     manager.config.replace_shortcut_overrides(shortcuts("f6"));
-    let declare = |rig: &mut Rig, on: bool, key: &str| {
-        let manager = rig.app.plugin_manager.as_mut().expect("manager");
-        let mut package = manager.packages()[0].clone();
-        let mut page = super::super::job_tests::rules_page();
-        let item = toml::from_str(&format!(
-            "kind = \"toggle\"\nid = \"on\"\nlabel_key = \"x.on\"\nstorage_key = \"on\"\ndefault = {on}"
-        ));
-        page.items[0] = item.expect("item");
-        package.manifest.contributes.settings_pages = vec![page];
-        let command = toml::from_str(&format!(
-            "id = \"open\"\ntitle_i18n_key = \"x.open\"\ndefault_keybinding = \"{key}\""
-        ));
-        package.manifest.contributes.commands = vec![command.expect("command")];
-        manager.install_packages_for_test(vec![package]);
-    };
     let kinds = [SectionKind::Keybindings, SectionKind::PluginSettings];
     let run = |rig: &mut Rig, dry_run: bool, preview: PreviewUse| {
         let reply = rig.start_with(ImportOptions {
@@ -343,6 +345,54 @@ pub(super) fn plugin_values_are_counted_by_the_installed_manifest(make: impl FnO
     assert!(!rig.settings().plugin_settings.contains_key(HERE));
     let manager = rig.app.plugin_manager.as_ref().expect("manager");
     assert_eq!(manager.config.shortcut_override(HERE, "open"), None);
+}
+
+/// 선언의 기본값만 바뀌어 바뀌는 값의 수만 달라져도 다시 보여 준다. 쓸 값을 비롯한 나머지는 모두 같다.
+pub(super) fn a_preview_that_differs_only_in_its_count_is_shown_again(make: impl FnOnce() -> App) {
+    const HERE: &str = "com.example.a";
+    const ON: PluginSettingValue = PluginSettingValue::Bool(true);
+    let _home = IsolatedHome::new();
+    let mut rig = Rig::new(make);
+    let path = home_dir().join_local("document.toml");
+    let mut settings = rig.settings();
+    settings.set_plugin_setting(HERE, "on", ON);
+    export(&path, settings, ShortcutOverrides::new()).expect("export");
+    let run = |rig: &mut Rig, dry_run: bool, preview: PreviewUse| {
+        let reply = rig.start_with(ImportOptions {
+            source: ImportSource::File(path.clone()),
+            sections: (!dry_run).then(|| vec![SectionKind::PluginSettings]),
+            dry_run,
+            preview,
+        });
+        rig.wait(&reply)
+    };
+    // 바뀌는 값의 수와, 그것을 뺀 나머지.
+    let split = |report: &Value| {
+        let sections = report["sections"].as_array().expect("sections");
+        let section = (sections.iter()).find(|section| section["name"] == "plugin_settings");
+        let mut rest = section.expect("the section").clone();
+        let changes = rest["changes"].take();
+        (changes, rest, report["plugins_adjusted"].clone())
+    };
+
+    declare(&mut rig, false, "f5");
+    let shown = run(&mut rig, true, PreviewUse::Comparable).expect("preview");
+    declare(&mut rig, true, "f5");
+    let error = run(&mut rig, false, PreviewUse::Matches(shown.clone()))
+        .expect_err("only the count changed");
+    assert_eq!(error.details["reason"], "preview_changed");
+    assert_eq!(
+        error.details["changed_sections"],
+        serde_json::json!(["plugin_settings"])
+    );
+    let (before, rest, adjusted) = split(&shown);
+    let (after, rest_now, adjusted_now) = split(&error.details);
+    assert_eq!((before, after), (Value::from(1), Value::from(0)));
+    assert_eq!((rest, adjusted), (rest_now, adjusted_now));
+    assert!(!rig.settings().plugin_settings.contains_key(HERE));
+
+    run(&mut rig, false, PreviewUse::Matches(error.details)).expect("the renewed preview");
+    assert_eq!(rig.settings().plugin_settings[HERE]["on"], ON);
 }
 
 /// 기다리는 작업이 든 문서도 큐의 크기에 든다. 파일은 작업이 시작한 뒤에 읽으므로 들지 않는다.

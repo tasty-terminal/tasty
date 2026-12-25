@@ -10,7 +10,7 @@ use tasty_settings_share::doc::OverwriteWarning;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     HubFocus, HubLoss, HubSaveForm, HubSaveMode, HubSaveNotice, HubSavePress, HubSaveStep,
-    HubSaveView, HubSlot, HubSlotState, hub_save, share_sections,
+    HubSaveView, HubSlot, HubSlotState, hub_save, share_section_rank, share_sections,
 };
 
 use super::super::SettingsUiState;
@@ -240,8 +240,7 @@ impl HubState {
             SaveNews::Told { id, notice, listed } => save.tell(id, notice, *listed),
             SaveNews::Loss(warnings) => {
                 save.step = Step::Choose;
-                let rows = warnings.iter().map(loss).collect();
-                save.question = Some(SaveQuestion::Loss(rows));
+                save.question = Some(SaveQuestion::Loss(losses(&warnings)));
             }
             SaveNews::Replace => {
                 save.step = Step::Choose;
@@ -261,6 +260,13 @@ impl SettingsUiState {
     pub(in crate::view::settings) fn hear_hub_save(&mut self, screen: u64, news: SaveNews) {
         self.hub.hear_save(screen, news);
     }
+}
+
+/// 질문의 행. 화면의 다른 목록과 같은 순서로 놓는다.
+pub(super) fn losses(warnings: &[OverwriteWarning]) -> Vec<HubLoss> {
+    let mut rows: Vec<HubLoss> = warnings.iter().map(loss).collect();
+    rows.sort_by_key(|row| share_section_rank(&row.section).unwrap_or(usize::MAX));
+    rows
 }
 
 /// 문서에서 온 경로는 아는 것만 이름으로 보인다. 수는 모두 세고, 이름을 모르는 값이 더 있으면 있다고 한다.

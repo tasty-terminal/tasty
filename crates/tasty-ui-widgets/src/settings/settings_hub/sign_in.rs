@@ -1,11 +1,12 @@
 //! 로그인하지 않은 페이지의 로그인 자리. 어디까지 왔는지를 버튼이 있던 자리에 보인다.
 
 use egui::vec2;
+use tasty_type_appearance::theme::Theme;
 
 use super::parts::{block, measured, status_line};
 use super::{HubAction, HubFocus, HubNotice, Page};
 use crate::settings::settings_share::parts::{Face, working_in};
-use crate::{Button, ButtonVariant, ControlSize, ShareTone};
+use crate::{Button, ButtonVariant, ControlSize, ShareCopy, ShareTone};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HubSignIn {
@@ -31,18 +32,47 @@ pub enum HubSignInEnd {
     Failed,
     /// 브라우저의 답을 받을 준비를 하지 못해 브라우저를 열지 않았다.
     Port,
+    /// 확인하지 못한 변경을 시작한 계정이 아니라 받지 않았다.
+    OtherAccount,
 }
 
 impl HubSignInEnd {
-    fn line(self) -> (ShareTone, &'static str) {
+    pub(super) fn line(self) -> (ShareTone, &'static str) {
         match self {
             Self::Canceled => (ShareTone::Info, "settings.hub.canceled"),
             Self::Denied => (ShareTone::Warning, "settings.hub.denied"),
             Self::TimedOut => (ShareTone::Warning, "settings.hub.timeout"),
             Self::Failed => (ShareTone::Danger, "settings.hub.sign_failed"),
             Self::Port => (ShareTone::Danger, "settings.hub.port_failed"),
+            Self::OtherAccount => (ShareTone::Warning, "settings.hub.unsure_other"),
         }
     }
+}
+
+/// 브라우저를 여는 중이라는 말.
+pub(super) fn opening(ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>) {
+    let word = copy.get("settings.hub.opening");
+    working_in(ui, theme, &word, ControlSize::Md.height(theme));
+}
+
+/// 브라우저의 답을 기다린다는 말.
+pub(super) fn waits(ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>) {
+    block(ui, theme.spacing_xs, |ui| {
+        let word = copy.get("settings.hub.waiting");
+        let height = Face::Caption
+            .line(theme)
+            .max(theme.icon_glyph_size_sm.value());
+        working_in(ui, theme, &word, height);
+        let words = copy.get("settings.hub.waiting_desc");
+        let muted = theme.text_muted().to_egui();
+        measured(ui, theme, &words, Face::Caption, muted, theme.measure_md);
+    });
+}
+
+pub(super) fn copy_icon(ui: &mut egui::Ui, rect: egui::Rect, ink: egui::Color32) {
+    tasty_icons::COPY
+        .image(rect.height(), ink)
+        .paint_at(ui, rect);
 }
 
 impl Page<'_, '_> {
@@ -55,10 +85,7 @@ impl Page<'_, '_> {
                 }
                 self.start(ui);
             }),
-            HubSignIn::Opening => {
-                let word = self.copy.get("settings.hub.opening");
-                working_in(ui, theme, &word, ControlSize::Md.height(theme));
-            }
+            HubSignIn::Opening => opening(ui, theme, self.copy),
             HubSignIn::Waiting => self.waiting(ui, false),
             HubSignIn::OpenFailed => self.waiting(ui, true),
             HubSignIn::Expired { unsure } => self.expired(ui, unsure),
@@ -105,16 +132,7 @@ impl Page<'_, '_> {
                 };
                 self.notice(ui, notice);
             }
-            block(ui, theme.spacing_xs, |ui| {
-                let word = copy.get("settings.hub.waiting");
-                let height = Face::Caption
-                    .line(theme)
-                    .max(theme.icon_glyph_size_sm.value());
-                working_in(ui, theme, &word, height);
-                let words = copy.get("settings.hub.waiting_desc");
-                let muted = theme.text_muted().to_egui();
-                measured(ui, theme, &words, Face::Caption, muted, theme.measure_md);
-            });
+            waits(ui, theme, copy);
             let copy_address = (
                 "settings.hub.copy_address",
                 HubAction::CopyAddress,
@@ -141,15 +159,10 @@ impl Page<'_, '_> {
                         HubAction::OpenBrowserAgain => ButtonVariant::Secondary,
                         _ => ButtonVariant::Ghost,
                     };
-                    let icon = |ui: &mut egui::Ui, rect: egui::Rect, ink: egui::Color32| {
-                        tasty_icons::COPY
-                            .image(rect.height(), ink)
-                            .paint_at(ui, rect);
-                    };
                     let mut button = Button::new(&label).variant(variant);
                     if primary {
                         button = button
-                            .leading_icon(&icon)
+                            .leading_icon(&copy_icon)
                             .leading_icon_size(theme.icon_glyph_size_xs);
                     }
                     if button.show(ui, theme).clicked() {

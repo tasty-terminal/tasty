@@ -3,7 +3,7 @@
 use tasty_type_appearance::theme::Theme;
 
 use super::parts::{block, status_line};
-use super::popups::{FooterLeft, HubPopupPress, Shell, note};
+use super::popups::{FooterLeft, HubPopupPress, Shell, note, op_failed};
 use super::results::HubReason;
 use crate::settings::settings_share::parts::{Face, remember_keyboard, text};
 use crate::{
@@ -22,6 +22,8 @@ pub enum HubPassphraseKind {
     Change,
     NewKey,
     TurnOff,
+    /// 맞는 복구 키를 넣은 뒤 새 암호를 정한다. 왼쪽 버튼은 복구 키로 돌아간다.
+    Recover,
 }
 
 /// 누른 일이 어디까지 왔는지.
@@ -138,11 +140,11 @@ impl HubPassphraseForm {
 
 impl HubPassphraseKind {
     fn asks_current(self) -> bool {
-        self != Self::TurnOn
+        !matches!(self, Self::TurnOn | Self::Recover)
     }
 
     fn asks_new(self) -> bool {
-        matches!(self, Self::TurnOn | Self::Change)
+        matches!(self, Self::TurnOn | Self::Change | Self::Recover)
     }
 
     fn words(self) -> Words {
@@ -182,6 +184,13 @@ impl HubPassphraseKind {
                 confirm: "settings.hub.off_confirm",
                 working: "settings.hub.off_working",
                 failed: Some("settings.hub.off_failed"),
+            },
+            Self::Recover => Words {
+                title: "settings.hub.recover_new_title",
+                desc: Some("settings.hub.recover_new_desc"),
+                confirm: "settings.hub.change_confirm",
+                working: "settings.hub.encrypting",
+                failed: Some("settings.hub.change_failed"),
             },
         }
     }
@@ -270,7 +279,7 @@ impl Popup<'_> {
             theme,
             title: &title,
             tone: (kind == HubPassphraseKind::TurnOff).then_some(ShareTone::Warning),
-            to_top: focus,
+            offset: focus.then_some(0.0),
             scrolls: !self.probe,
         };
         // 버튼은 칸을 그린 뒤의 글로 정한다. 내용을 먼저 그리므로 칸의 상태를 나누어 빌리지 않는다.
@@ -360,14 +369,7 @@ impl Popup<'_> {
                 reason.map(|reason| reason.words(copy)).unwrap_or_default()
             }
             (HubPassphraseStep::Failed { reason, cleared }, Some(_)) => {
-                let reason = reason.map(|reason| reason.words(copy)).unwrap_or_default();
-                let key = if cleared {
-                    "settings.hub.op_failed_cleared"
-                } else {
-                    "settings.hub.op_failed_desc"
-                };
-                // 까닭이 없으면 그 자리의 띄어쓰기가 앞에 남는다.
-                copy.fill(key, &[&reason]).trim_start().to_owned()
+                op_failed(copy, reason, cleared)
             }
             (HubPassphraseStep::Newer { slots, cleared }, _) => {
                 let names = slots.iter();
@@ -485,9 +487,15 @@ impl Popup<'_> {
         let (theme, copy, view) = (self.theme, self.copy, self.view);
         let working = copy.get(words.working);
         let forgot = copy.get("settings.hub.forgot");
+        let back = copy.get("settings.share.back");
         let left = match view.step {
             HubPassphraseStep::Working(wait) => wait.shown.then_some(FooterLeft::Working(&working)),
+            _ if view.kind == HubPassphraseKind::Recover => Some(FooterLeft::Button(
+                HubPopupPress::Side,
+                Button::new(&back).variant(ButtonVariant::Ghost),
+            )),
             _ if view.kind.asks_current() => Some(FooterLeft::Button(
+                HubPopupPress::Side,
                 Button::new(&forgot)
                     .variant(ButtonVariant::Ghost)
                     .enabled(view.kind != HubPassphraseKind::Enter || !view.older),
@@ -517,7 +525,7 @@ impl Popup<'_> {
 }
 
 /// 이 칸에서 Enter를 눌렀으면 그 칸.
-fn entered(ui: &egui::Ui, response: &egui::Response) -> Option<egui::Id> {
+pub(super) fn entered(ui: &egui::Ui, response: &egui::Response) -> Option<egui::Id> {
     let enter = response.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
     enter.then_some(response.id)
 }

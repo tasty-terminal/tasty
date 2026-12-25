@@ -53,7 +53,7 @@ impl Page {
         assert!(!self.asks());
     }
 
-    fn key(&mut self, key: egui::Key) {
+    pub(super) fn key(&mut self, key: egui::Key) {
         self.window.key(key);
         self.turn();
     }
@@ -111,10 +111,15 @@ fn turning_it_on_ends_with_the_key() {
         (page.sharing(), page.rig.hub.count(KEYS)),
         (Some(Sharing::Encrypted), 1)
     );
-    page.key(egui::Key::Escape);
     page.press("settings.hub.done");
     assert!(page.shows_a_key());
-    page.keep();
+    // Esc는 닫았다 다시 열지도 않는다. 켜 둔 확인란이 그대로다.
+    page.press("settings.hub.key_ack");
+    page.key(egui::Key::Escape);
+    page.window.draw();
+    assert!(page.shows_a_key());
+    page.press("settings.hub.done");
+    assert!(!page.asks());
     assert!(page.shows("settings.hub.pw_change") && !page.shows("settings.hub.pw_turn_on"));
     assert_eq!((page.rig.key(), page.toasts.len()), (None, 0));
 }

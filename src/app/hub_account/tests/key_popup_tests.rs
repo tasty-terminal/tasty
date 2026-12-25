@@ -5,7 +5,10 @@ use tasty_hub_account::{ChangeEnd, KeyTask, Password, ReadError, Sharing};
 use tasty_ui_widgets::HubConflict;
 
 use super::super::key_state::KeyPopupFate::{self, Ends, Moved, Stays};
-use super::key_tests::{FIRST, KEYS, NEXT, THEIRS, change, disable, enable, enter, moved, renew};
+use super::fake::OVERVIEW;
+use super::key_tests::{
+    FIRST, KEYS, NEXT, THEIRS, change, disable, enable, enter, loses_the_cleaning, moved, renew,
+};
 use super::result_tests::filled;
 use super::stored::{Stored, document};
 use super::*;
@@ -265,4 +268,82 @@ fn a_key_store_that_blocks_later_ends_the_popup() {
     rig.fail_the_read(ReadError::KeyStore(denied()));
     assert_eq!(rig.state().keys.step, KeyStep::Idle);
     assert_eq!((rig.state().conflict, rig.hub.count(KEYS)), (None, sent));
+}
+
+/// 손상된 칸을 비우는 중에 키 저장소가 막히면 작업을 닫고 페이지가 까닭을 말한다. 비운 것이 확실한 칸은 목록이 온 뒤에 말한다.
+#[test]
+fn a_key_store_that_blocks_the_clearing_ends_the_work() {
+    for cleared in [false, true] {
+        let (mut rig, listed) = filled();
+        let end = ChangeEnd::KeyStore {
+            error: denied(),
+            cleared,
+        };
+        rig.ends_with(&listed, end, false);
+        assert_eq!(rig.state().keys.step, KeyStep::Idle);
+        assert_eq!(rig.state().slots, SlotsState::KeyStore(denied()));
+        assert_eq!(rig.state().conflict, None);
+        if cleared {
+            saves(&rig);
+        }
+        rig.read_again();
+        let told = HubConflict {
+            cleared,
+            ..HubConflict::default()
+        };
+        assert_eq!(rig.state().conflict, cleared.then_some(told));
+    }
+}
+
+/// 비웠는지 모르던 칸은, 키 저장소가 막혀 작업이 닫힌 뒤 목록에서 비워진 것이 보일 때만 충돌로 말한다. 따로 비웠다고 하지 않는다.
+#[test]
+fn a_slot_cleared_late_after_the_key_store_blocked_is_told_as_a_conflict() {
+    for arrives in [false, true] {
+        let mut rig = loses_the_cleaning(false);
+        rig.hub.accept(OVERVIEW);
+        rig.refresh();
+        rig.fail_the_read(ReadError::KeyStore(denied()));
+        assert_eq!(rig.state().keys.step, KeyStep::Idle);
+        rig.events();
+        if arrives {
+            rig.hub.stored(|stored| stored.set(0, None));
+        }
+        rig.read_again();
+        let told = HubConflict {
+            cleared: true,
+            ..HubConflict::default()
+        };
+        assert_eq!(rig.state().conflict, arrives.then_some(told));
+        assert_eq!(rig.events(), []);
+    }
+}
+
+/// 목록 전체를 거절하면 앞의 충돌은 보았든 아니든 사라지고, 다시 읽을 수 있게 되어도 되살아나지 않는다.
+#[test]
+fn a_refused_list_ends_what_was_told_before() {
+    for seen in [false, true] {
+        for pressed in [false, true] {
+            let (mut rig, listed) = filled();
+            rig.hub.stored(|stored| stored.other_sets_password(THEIRS));
+            let now = rig.read_again();
+            if pressed {
+                rig.run_keys(&listed, enable(FIRST));
+            } else {
+                rig.ask(HubAsks {
+                    keys_moved: Some(now),
+                    ..HubAsks::default()
+                });
+            }
+            assert!(rig.state().conflict.is_some());
+            if seen {
+                rig.saw();
+            }
+            let before = rig.hub.stored(|stored| stored.key_state.clone());
+            refused(&mut rig);
+            assert_eq!(rig.state().conflict, None, "{seen} {pressed}");
+            rig.hub.stored(|stored| stored.key_state = before);
+            rig.read_again();
+            assert_eq!(rig.state().conflict, None, "{seen} {pressed}");
+        }
+    }
 }

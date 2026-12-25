@@ -22,6 +22,7 @@ pub mod settings_hook_override;
 pub mod settings_hook_seq;
 pub mod settings_hub;
 pub mod settings_hub_passphrase;
+pub mod settings_hub_recovery;
 pub mod settings_hub_save;
 pub mod settings_keybinding_rows;
 pub mod settings_macos_permissions;

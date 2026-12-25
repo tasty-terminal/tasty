@@ -90,6 +90,8 @@ pub(crate) struct HubAsks {
     pub(crate) keys_moved: Option<Listed>,
     /// 손상된 칸을 비우고 이어 가기로 했다.
     pub(crate) clean_slots: bool,
+    /// 되었는지 모르는 암호 변경을 다시 확인한다.
+    pub(crate) confirm_change: bool,
     /// 이 복구 키를 여기에 쓴다.
     pub(crate) save_key: Option<(NewKey, SaveTarget)>,
     /// 이 복구 키를 간직했다고 했다.

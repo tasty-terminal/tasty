@@ -8,6 +8,7 @@ mod get;
 mod page;
 mod passphrase;
 mod question;
+mod recovery;
 mod save;
 
 use tasty_hub_account::{NewKey, RecordsProblem, parse_device_name};
@@ -28,6 +29,7 @@ use crate::clipboard::copy::CopyToast;
 use get::Get;
 use passphrase::KeyFile;
 use question::{Asking, Question};
+use recovery::StartOver;
 use save::Save;
 
 pub(crate) use question::{QUESTION_POPUP_ID, question_popup_def};
@@ -144,8 +146,14 @@ impl HubState {
             let shown = self.covers_the_slots_to_save();
             self.save = None;
             self.save_after = None;
-            // 적던 암호를 버린다.
-            let typing = |asking: &mut Asking| matches!(asking.question, Question::Passphrase(_));
+            // 적던 암호와 복구 키, 앞 상태에 묶인 확인을 버린다. 되었는지 모르는 변경은 이어서 묻는다.
+            self.turn_to_unsure();
+            let typing = |asking: &mut Asking| {
+                matches!(
+                    asking.question,
+                    Question::Passphrase(_) | Question::Recover(_) | Question::StartOver(_)
+                )
+            };
             if let Some(asking) = self.asking.take_if(typing) {
                 self.focus_on(asking.question.asked_with());
             }
@@ -294,11 +302,7 @@ impl HubState {
             HubAction::SignIn => self.asks.sign_in = Some(browser_pages::pages()),
             HubAction::CancelSignIn => self.asks.cancel_sign_in = true,
             HubAction::OpenBrowserAgain => self.asks.open_browser_again = true,
-            HubAction::CopyAddress => {
-                if let SignInState::Waiting { address, .. } = &self.state.sign_in {
-                    self.copied = Some(Copied::Address(address.clone()));
-                }
-            }
+            HubAction::CopyAddress => self.copy_address(),
             HubAction::SignOut => {
                 // 앞의 실패는 새로 묻는 팝업에 보이지 않는다.
                 self.asks.close_sign_out_failure = true;
@@ -326,6 +330,12 @@ impl HubState {
             }
             HubAction::Save(n) => self.press_save(n),
             HubAction::Passphrase(kind, from) => self.ask_passphrase(kind, from),
+            HubAction::StartOver => {
+                if let Some(listed) = page::listed(&self.state).cloned() {
+                    let start_over = StartOver::new(Some(listed), HubFocus::StartOver);
+                    self.ask(Question::StartOver(start_over));
+                }
+            }
             HubAction::CloseKeyGone => {
                 self.asks.close_key_gone = page::listed(&self.state).cloned();
             }
@@ -344,6 +354,13 @@ impl HubState {
                 | HubAction::CloseKeyGone
         ) {
             self.focus_on(self.first_button());
+        }
+    }
+
+    /// 기다리는 로그인의 주소를 복사한다.
+    fn copy_address(&mut self) {
+        if let SignInState::Waiting { address, .. } = &self.state.sign_in {
+            self.copied = Some(Copied::Address(address.clone()));
         }
     }
 

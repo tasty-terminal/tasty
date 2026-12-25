@@ -1,23 +1,25 @@
 //! 공유 암호의 작업을 묻는 팝업과 새 복구 키를 보이는 팝업. 작업과 새 키는 `app::hub_account`가 들고, 적은 암호는 팝업이 닫힐
 //! 때 여기서 지운다.
 
-use tasty_hub_account::{KeyTask, NewKey, NewPassword, Password, Sharing, SlotShape};
+use tasty_hub_account::{KeyTask, NewKey, NewPassword, Password, RecoveryKey, Sharing, SlotShape};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     HubFocus, HubKeyForm, HubKeyPress, HubKeyView, HubPassphraseForm, HubPassphraseKind,
-    HubPassphraseStep, HubPassphraseView, HubPopupPress, ShareWait, hub_passphrase,
-    hub_passphrase_height, hub_recovery_key, hub_recovery_key_height,
+    HubPassphraseStep, HubPassphraseView, HubPopup, HubPopupPress, HubReason, HubRecoverForm,
+    HubSlot, HubSlotState, ShareWait, hub_passphrase, hub_passphrase_height, hub_popup,
+    hub_popup_height, hub_recovery_key, hub_recovery_key_height,
 };
 
 use super::super::SettingsUiState;
-use super::super::settings_share::copy;
+use super::super::settings_share::{copy, local_time};
 use super::question::{Question, Step};
+use super::recovery::{Recover, StartOver, asks_about_unsure};
 use super::{Copied, HubState, page};
 use crate::adapters::ui::popup::PopupCx;
 use crate::adapters::ui::popup::key_input::keys::BasicKey;
 use crate::app::hub_account::{
-    HubAccountState, HubAsks, KeyAsk, KeyInput, KeyPopupFate, KeyStep, KeyTold, KeyWork, Listed,
-    LoginState, SlotsState, keys_moved,
+    DamagedSlot, HubAccountState, HubAsks, KeyAsk, KeyInput, KeyPopupFate, KeyStep, KeyTold,
+    KeyWork, Listed, LoginState, SlotsState, keys_moved,
 };
 use crate::i18n::t;
 use crate::view::file_chooser::FileChooserMode;
@@ -39,6 +41,30 @@ pub(super) struct Passphrase {
     from: HubFocus,
     /// 칸이 열리면 이어서 이 칸의 저장 화면을 연다.
     then_save: Option<u8>,
+    /// 새 암호를 정하기 전에 적은 복구 키. 창을 다시 연 뒤에는 없다.
+    recovery: Option<HubRecoverForm>,
+    /// 손상된 칸을 비울지 묻고 있거나, 그 답대로 이어 가는 중이다.
+    damaged: Option<Damaged>,
+}
+
+struct Damaged {
+    slots: Vec<HubSlot>,
+    failed: Option<HubReason>,
+}
+
+impl Damaged {
+    fn new(slots: &[DamagedSlot], failed: Option<HubReason>) -> Self {
+        let zone = crate::clock::local_zone();
+        let row = |slot: &DamagedSlot| HubSlot {
+            n: slot.n,
+            at: local_time(&slot.saved_at, &zone),
+            state: HubSlotState::Damaged,
+        };
+        Self {
+            slots: slots.iter().map(row).collect(),
+            failed,
+        }
+    }
 }
 
 impl Passphrase {
@@ -51,15 +77,18 @@ impl Passphrase {
             remembers: true,
             from,
             then_save: None,
+            recovery: None,
+            damaged: None,
         }
     }
 
     /// 창이 닫힌 사이에도 남은 작업의 팝업. 적었던 암호는 남지 않는다.
     fn resumed(step: &KeyStep) -> Option<Self> {
         let work = match step {
-            KeyStep::Working { work, .. } => *work,
-            KeyStep::Told { work, .. } if told(step).is_some() => *work,
-            _ => return None,
+            KeyStep::Working { work, .. }
+            | KeyStep::Told { work, .. }
+            | KeyStep::Damaged { work, .. } => *work,
+            KeyStep::Idle | KeyStep::Unsure(_) => return None,
         };
         let kind = kind(work)?;
         Some(Self {
@@ -70,6 +99,8 @@ impl Passphrase {
             remembers: true,
             from: HubFocus::Passphrase(kind),
             then_save: None,
+            recovery: None,
+            damaged: None,
         })
     }
 
@@ -84,17 +115,74 @@ impl Passphrase {
             HubPassphraseKind::Change => KeyTask::Change,
             HubPassphraseKind::NewKey => KeyTask::Renew,
             HubPassphraseKind::TurnOff => KeyTask::Disable,
+            HubPassphraseKind::Recover => KeyTask::Recover,
         })
     }
 
-    pub(super) fn step(&self, state: &HubAccountState, asks: &HubAsks) -> Step {
-        if asks.key.is_some() || state.keys.is_working() {
-            return Step::Working;
+    /// 단계가 바뀐 뒤 손상된 칸을 묻는 화면을 맞춘다.
+    pub(super) fn enter(&mut self, step: &Step) {
+        match step {
+            Step::Damaged(slots, failed) => self.damaged = Some(Damaged::new(slots, *failed)),
+            Step::Working => {
+                if let Some(damaged) = &mut self.damaged {
+                    damaged.failed = None;
+                }
+            }
+            _ => self.damaged = None,
         }
-        if asks.close_key_work {
-            return Step::Ask;
+    }
+
+    /// 묻는 바탕이 이 복구 키로 열리는지.
+    pub(super) fn opens_with(&self, key: &RecoveryKey) -> bool {
+        let listed = self.listed.as_ref();
+        listed.is_some_and(|listed| listed.snapshot.opens_with(key))
+    }
+
+    pub(super) fn with_recovery_key(self, form: HubRecoverForm) -> Self {
+        Self {
+            recovery: Some(form),
+            ..self
         }
-        told(&state.keys.step).map_or(Step::Ask, |told| Step::Told(told.clone()))
+    }
+
+    /// 복구 키로 열고 새 암호를 정하는 화면이다.
+    pub(super) fn is_recovering(&self) -> bool {
+        self.kind == HubPassphraseKind::Recover
+    }
+
+    /// 새 암호를 정하는 화면인데 창을 다시 열어 복구 키가 없다.
+    pub(super) fn needs_recovery_key(&self) -> bool {
+        self.is_recovering() && self.recovery.is_none()
+    }
+
+    /// 복구 키를 묻는 화면으로 간다. 거기서 적었던 키와 새 암호는 남기고, 다른 작업의 암호는 버린다.
+    pub(super) fn into_recover(mut self, state: &HubAccountState) -> Recover {
+        self.take_basis(state);
+        let form = self.recovery.take().unwrap_or_default();
+        if !self.is_recovering() {
+            self.kind = HubPassphraseKind::Recover;
+            self.form = HubPassphraseForm::default();
+        }
+        self.damaged = None;
+        Recover::new(form, self)
+    }
+
+    /// 복구 키로 열리지 않았다. 그것을 적은 화면이 말한다.
+    pub(super) fn into_wrong_key(mut self, state: &HubAccountState) -> Recover {
+        self.take_basis(state);
+        let form = self.recovery.take().unwrap_or_default();
+        Recover::wrong(form, self)
+    }
+
+    pub(super) fn into_basis(self) -> (Option<Listed>, HubFocus) {
+        (self.listed, self.from)
+    }
+
+    /// 앞의 시도가 남긴 바탕이 있으면 그것으로 다시 한다.
+    fn take_basis(&mut self, state: &HubAccountState) {
+        if let Some(listed) = self.basis(state).cloned() {
+            self.listed = Some(listed);
+        }
     }
 
     /// 묻는 바탕과, 앞의 시도가 남긴 바탕 가운데 뒤에 읽은 것.
@@ -143,11 +231,25 @@ impl Passphrase {
         }
         match (&state.slots, step) {
             (_, Step::Working) | (SlotsState::Loading, _) => true,
+            // 비워도 하려던 변경을 할 수 없다.
+            (SlotsState::KeyStore(_), _) => false,
+            // 비울 칸은 물을 때 본 세대에 묶여 있어 목록이 새로 와도 그대로 묻는다.
+            (_, Step::Damaged(..)) => true,
             (SlotsState::Loaded(now), _) => self.fate_in(state, now) == KeyPopupFate::Stays,
             // 읽지 못한 까닭을 이 팝업이 말하고 있다. 키 저장소가 막힌 까닭은 페이지가 말한다.
             (SlotsState::Failed(_), Step::Told(_)) => true,
             _ => false,
         }
+    }
+
+    /// 손상된 칸을 묻는 화면이 덮고 있으면 그것.
+    fn damaged(&self, step: &Step, wait: ShareWait) -> Option<HubPopup<'_>> {
+        let damaged = self.damaged.as_ref()?;
+        Some(HubPopup::Damaged {
+            slots: &damaged.slots,
+            working: (*step == Step::Working).then_some(wait),
+            failed: damaged.failed,
+        })
     }
 
     fn view<'a>(&self, step: &'a Step, wait: ShareWait) -> HubPassphraseView<'a> {
@@ -165,9 +267,11 @@ impl Passphrase {
                     slots,
                     cleared: *cleared,
                 },
-                Step::Told(KeyTold::OtherKey | KeyTold::ClearFailed { .. })
+                Step::Told(KeyTold::OtherKey)
                 | Step::Ask
-                | Step::Failed(_) => HubPassphraseStep::Ask,
+                | Step::Failed(_)
+                | Step::Damaged(..)
+                | Step::Unsure { .. } => HubPassphraseStep::Ask,
             },
             changed: self.kind == HubPassphraseKind::Enter
                 && (self.key_changed || snapshot.is_some_and(|snapshot| snapshot.has_other_key())),
@@ -190,6 +294,9 @@ impl Passphrase {
         (step, wait): (&Step, ShareWait),
         width: f32,
     ) -> f32 {
+        if let Some(popup) = self.damaged(step, wait) {
+            return hub_popup_height(ui, th, copy(), popup, width);
+        }
         let view = self.view(step, wait);
         hub_passphrase_height(ui, th, copy(), view, &mut self.form, width)
     }
@@ -201,6 +308,9 @@ impl Passphrase {
         (step, wait): (&Step, ShareWait),
         focus: bool,
     ) -> Option<HubPopupPress> {
+        if let Some(popup) = self.damaged(step, wait) {
+            return hub_popup(ui, th, copy(), popup, focus);
+        }
         let view = self.view(step, wait);
         hub_passphrase(ui, th, copy(), view, &mut self.form, focus)
     }
@@ -223,12 +333,31 @@ impl Passphrase {
             },
             HubPassphraseKind::NewKey => KeyInput::Renew(current()),
             HubPassphraseKind::TurnOff => KeyInput::Disable(current()),
+            HubPassphraseKind::Recover => KeyInput::Recover {
+                recovery_key: RecoveryKey::parse(self.recovery.as_ref()?.key()).ok()?,
+                new: new()?,
+            },
         };
         Some(KeyAsk { listed, input })
     }
 }
 
-/// 이 작업의 팝업. 복구와 모두 비우기에는 다른 화면이 있다.
+/// 팝업에 남은 작업이 지금 어디까지 왔는지. 부탁한 것은 App이 가져갈 때까지 이미 하는 중으로 본다.
+pub(super) fn key_step(state: &HubAccountState, asks: &HubAsks) -> Step {
+    if asks.key.is_some() || asks.clean_slots || state.keys.is_working() {
+        return Step::Working;
+    }
+    if asks.close_key_work {
+        return Step::Ask;
+    }
+    match &state.keys.step {
+        KeyStep::Told { told, .. } => Step::Told(told.clone()),
+        KeyStep::Damaged { slots, failure, .. } => Step::Damaged(slots.clone(), *failure),
+        KeyStep::Idle | KeyStep::Working { .. } | KeyStep::Unsure(_) => Step::Ask,
+    }
+}
+
+/// 이 작업의 팝업. 모두 비우기에는 다른 화면이 있다.
 fn kind(work: KeyWork) -> Option<HubPassphraseKind> {
     Some(match work {
         KeyWork::Enter => HubPassphraseKind::Enter,
@@ -236,17 +365,19 @@ fn kind(work: KeyWork) -> Option<HubPassphraseKind> {
         KeyWork::Task(KeyTask::Change) => HubPassphraseKind::Change,
         KeyWork::Task(KeyTask::Renew) => HubPassphraseKind::NewKey,
         KeyWork::Task(KeyTask::Disable) => HubPassphraseKind::TurnOff,
-        KeyWork::Task(KeyTask::Recover | KeyTask::StartOver) => return None,
+        KeyWork::Task(KeyTask::Recover) => HubPassphraseKind::Recover,
+        KeyWork::Task(KeyTask::StartOver) => return None,
     })
 }
 
-/// 암호를 적는 팝업에 남는 까닭. 손상된 칸을 비우다 멈춘 것은 그 질문이 말한다.
-fn told(step: &KeyStep) -> Option<&KeyTold> {
+/// 창이 닫힌 사이에도 남은 작업의 팝업.
+fn resumed(step: &KeyStep) -> Option<Question> {
+    let start_over = KeyWork::Task(KeyTask::StartOver);
     match step {
-        KeyStep::Told { told, .. } => {
-            (!matches!(told, KeyTold::ClearFailed { .. })).then_some(told)
-        }
-        _ => None,
+        KeyStep::Working { work, .. } | KeyStep::Told { work, .. } if *work == start_over => Some(
+            Question::StartOver(StartOver::new(None, HubFocus::StartOver)),
+        ),
+        step => Passphrase::resumed(step).map(Question::Passphrase),
     }
 }
 
@@ -324,15 +455,22 @@ impl HubState {
 
     /// 맡긴 작업이 끝났다. 새 복구 키가 나왔으면 그 자리에서 보인다.
     pub(super) fn passphrase_ended(&mut self, passphrase: &Passphrase) {
-        let from = passphrase.asked_with();
-        if let Some(popup) = KeyPopup::new(&self.state, &self.asks, from) {
-            return self.ask(Question::NewKey(popup));
+        if !self.show_made_key(passphrase.asked_with()) {
+            self.save_after = passphrase.then_save;
         }
-        self.save_after = passphrase.then_save;
+    }
+
+    /// 새 복구 키가 있으면 보이고 참이다. 없으면 작업을 연 버튼으로 돌아간다.
+    pub(super) fn show_made_key(&mut self, from: HubFocus) -> bool {
+        if let Some(popup) = KeyPopup::new(&self.state, &self.asks, from) {
+            self.ask(Question::NewKey(popup));
+            return true;
+        }
         self.focus_first(match from {
             HubFocus::Unlock(n) => vec![from, HubFocus::Row(n)],
-            from => vec![from],
+            from => vec![from, self.first_button()],
         });
+        false
     }
 
     /// 암호로 열렸으면 앞서 누른 저장을 잇는다. 그사이 암호가 꺼졌거나 저장할 수 없는 칸이 되었으면 페이지에 머문다.
@@ -356,12 +494,15 @@ impl HubState {
         if self.asking.is_some() {
             return;
         }
+        if asks_about_unsure(&self.state, &self.asks) {
+            return self.ask(Question::Unsure(self.first_button()));
+        }
         if self.signed_in()
             && self.asks.key.is_none()
             && !self.asks.close_key_work
-            && let Some(passphrase) = Passphrase::resumed(&self.state.keys.step)
+            && let Some(question) = resumed(&self.state.keys.step)
         {
-            return self.ask(Question::Passphrase(passphrase));
+            return self.ask(question);
         }
         // 읽는 중이면 더 새 키로 바뀐 것을 알 수 있으므로 기다린다. 기기 이름을 적는 중에도 기다린다. 만료됐거나 읽지 못했으면
         // 그 페이지 위에 보인다.

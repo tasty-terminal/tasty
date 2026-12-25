@@ -12,7 +12,7 @@ use tasty_settings_share::doc::Target;
 use tasty_ui_widgets::{
     HubAccountView, HubBody, HubItems, HubRecordProblem, HubRecordUnsaved, HubResult,
     HubResultKind, HubSharing, HubSignIn, HubSignInEnd, HubSlot, HubSlotList, HubSlotSaved,
-    HubSlotState, HubSlots, ShareWait,
+    HubSlotState, HubSlots, HubUnsureSignIn, ShareWait,
 };
 
 use super::super::settings_share::local_time;
@@ -63,6 +63,10 @@ pub(super) fn body<'a>(
         }
         LoginState::SignedOut { .. } => return HubBody::SignedOut(sign_in(&state.sign_in)),
         LoginState::Expired { unsure } => {
+            // 확인하지 못한 변경의 팝업이 다시 로그인하게 한다. 뒤의 페이지는 그 단계를 되풀이하지 않는다.
+            if state.keys.unsure().is_some() {
+                return HubBody::SignedOut(HubSignIn::Expired { unsure: true });
+            }
             return HubBody::SignedOut(match &state.sign_in {
                 SignInState::Idle => HubSignIn::Expired {
                     // 위의 알림이 일부는 적용했다고 하는데 설정이 그대로라고 하지 않는다.
@@ -124,7 +128,7 @@ pub(super) fn results(state: &HubAccountState) -> Cow<'_, [HubResult]> {
 }
 
 /// 이름은 어느 언어에서나 같다.
-fn service(provider: LoginProvider) -> Option<&'static str> {
+pub(super) fn service(provider: LoginProvider) -> Option<&'static str> {
     match provider {
         LoginProvider::Github => Some("GitHub"),
         LoginProvider::Google => Some("Google"),
@@ -165,8 +169,20 @@ fn sign_in(state: &SignInState) -> HubSignIn {
             SignInFailure::Canceled(_) => None,
             SignInFailure::Denied => Some(HubSignInEnd::Denied),
             SignInFailure::Port => Some(HubSignInEnd::Port),
-            SignInFailure::OtherAccount | SignInFailure::Failed => Some(HubSignInEnd::Failed),
+            SignInFailure::OtherAccount => Some(HubSignInEnd::OtherAccount),
+            SignInFailure::Failed => Some(HubSignInEnd::Failed),
         }),
+    }
+}
+
+/// 확인하지 못한 변경의 팝업에서 하는 로그인의 단계.
+pub(super) fn unsure_sign_in(state: &SignInState) -> HubUnsureSignIn {
+    match sign_in(state) {
+        HubSignIn::Out(end) => HubUnsureSignIn::Out(end),
+        HubSignIn::Opening => HubUnsureSignIn::Opening,
+        HubSignIn::Waiting => HubUnsureSignIn::Waiting,
+        HubSignIn::OpenFailed => HubUnsureSignIn::OpenFailed,
+        HubSignIn::Expired { .. } => HubUnsureSignIn::Out(None),
     }
 }
 

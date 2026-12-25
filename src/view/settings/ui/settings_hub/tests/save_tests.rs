@@ -4,9 +4,9 @@ use tasty_hub_account::ReadError;
 use tasty_ui_widgets::share_sections;
 
 use super::*;
-use crate::app::hub_account::Made;
 use crate::app::hub_account::tests::save_tests::{hidden_documents, made, made_with_a_loss};
 use crate::app::hub_account::tests::stored::section;
+use crate::app::hub_account::{Made, SaveAsk, SaveNews, SlotsState};
 use crate::i18n::t_fmt;
 
 const SAVE: &str = "PUT /api/v1/me/settings/slots/1";
@@ -390,17 +390,13 @@ fn a_new_window_shows_the_save_that_goes_on() {
     page.window.click(at);
     page.turn();
     assert!(!page.saves(), "the first slot is busy");
-    page.window
-        .st
-        .hear_hub_save(old, crate::app::hub_account::SaveNews::Close);
+    page.window.st.hear_hub_save(old, SaveNews::Close);
     page.makes(Made::Ready(made()));
     page.save_ends();
     assert!(page.says("mine"));
     page.open_save();
     assert_ne!(page.save().number, old);
-    page.window
-        .st
-        .hear_hub_save(old, crate::app::hub_account::SaveNews::Close);
+    page.window.st.hear_hub_save(old, SaveNews::Close);
     assert!(page.saves());
 }
 
@@ -538,6 +534,33 @@ fn only_known_settings_are_named_as_lost() {
     assert_eq!((unknown.count, unknown.kinds), (None, vec![]));
 }
 
+/// 질문의 행은 저장 화면의 섹션 목록과 같은 순서다. 문서의 순서나 견준 순서를 따르지 않는다.
+#[test]
+fn sections_in_the_question_are_in_the_order_of_the_screen() {
+    use tasty_settings_share::desktop_target;
+    use tasty_settings_share::doc::{Document, Platform, SectionKind};
+    let kinds = [
+        SectionKind::ChildGraph,
+        SectionKind::Performance,
+        SectionKind::Overlay,
+        SectionKind::ModifierHint,
+        SectionKind::General,
+    ];
+    let body: String = kinds
+        .iter()
+        .map(|kind| section(kind.name(), "macos", &format!("[{}]", kind.name())))
+        .collect();
+    let old = Document::parse(&document("old", &body)).expect("a document");
+    let warnings = old.overwrite_warnings(&kinds, &desktop_target(Platform::Linux));
+    let rows = save::losses(&warnings);
+    let shown: Vec<&str> = rows.iter().map(|row| row.section.as_str()).collect();
+    let on_screen: Vec<&str> = share_sections()
+        .filter(|id| kinds.iter().any(|kind| kind.name() == *id))
+        .collect();
+    assert_eq!(shown.len(), kinds.len());
+    assert_eq!(shown, on_screen);
+}
+
 /// 이유가 있는 실패와 없는 실패가 네 언어에서 모두 온전한 문장이다. 빈 이유가 앞에 빈칸을 남기지 않는다.
 #[test]
 fn failures_read_well_with_and_without_a_reason() {
@@ -589,5 +612,74 @@ fn failures_read_well_with_and_without_a_reason() {
             assert!(texts.contains(&words), "{language} {words}: {texts:?}");
             assert!(!words.contains("  ") && !words.contains("{}"), "{words}");
         }
+    }
+}
+
+/// 포커스가 없는 창에 그려진 알림은 본 것이 아니다. 그대로 창을 닫으면 페이지에 남는다.
+#[test]
+fn a_notice_in_a_window_without_the_focus_is_not_seen() {
+    for focused in [false, true] {
+        let mut page = signed_in();
+        page.open_save();
+        page.press(SEND);
+        page.window.h.focused = focused;
+        page.makes(Made::Nothing);
+        assert!(page.shows("settings.hub.save_none"));
+        page.turn();
+        page.rig.service.window_closed();
+        let left = page.rig.state().results.len();
+        assert_eq!(left, usize::from(!focused), "{focused}");
+    }
+}
+
+/// 다른 것이 덮은 화면에 그려진 알림도 본 것이 아니다.
+#[test]
+fn a_notice_on_a_covered_screen_is_not_seen() {
+    let mut page = signed_in();
+    page.open_save();
+    page.press(SEND);
+    page.makes(Made::Nothing);
+    let hub = &mut page.window.st.hub;
+    let theme = crate::theme::theme();
+    for covered in [true, false] {
+        hub.take_asks();
+        let ctx = egui::Context::default();
+        let input = egui::RawInput {
+            focused: true,
+            ..egui::RawInput::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| hub.draw(ui, &theme, covered));
+        out.textures_delta.clear();
+        assert_eq!(hub.take_asks().saw_save.is_some(), !covered, "{covered}");
+    }
+}
+
+/// 받지 않은 저장은 하는 중으로 두지 않는다. 다른 화면의 저장은 시작하지 않는다.
+#[test]
+fn a_save_that_does_not_start_leaves_the_screen_usable() {
+    let mut page = signed_in();
+    page.open_save();
+    page.press(SEND);
+    page.window.wait();
+    assert!(page.shows("settings.hub.saving"));
+    let screen = page.save().number;
+    page.window.st.hear_hub_save(screen, SaveNews::Idle);
+    page.window.wait();
+    assert!(page.saves() && !page.shows("settings.hub.saving"));
+
+    let SlotsState::Loaded(listed) = page.rig.state().slots.clone() else {
+        panic!("no list");
+    };
+    let hub = &mut page.window.st.hub;
+    hub.take_asks();
+    for (screen, starts) in [(screen + 1, false), (screen, true)] {
+        let form = hub.save.as_ref().expect("a save screen").form.clone();
+        hub.proceed_save(SaveAsk {
+            screen,
+            listed: listed.clone(),
+            n: 1,
+            form,
+        });
+        assert_eq!(hub.take_asks().save.is_some(), starts);
     }
 }

@@ -1,5 +1,6 @@
 //! 가짜 Hub와 가짜 키 저장소로 앱의 로그인 서비스를 잰다.
 
+mod cleared_tests;
 pub(crate) mod fake;
 mod get_tests;
 mod key_popup_tests;
@@ -9,6 +10,7 @@ mod save_end_tests;
 pub(crate) mod save_tests;
 mod slots_tests;
 pub(crate) mod stored;
+pub(crate) mod unsure_tests;
 #[cfg(target_os = "linux")]
 mod window_tests;
 

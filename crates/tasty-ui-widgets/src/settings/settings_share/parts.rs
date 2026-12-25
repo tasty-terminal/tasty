@@ -743,6 +743,81 @@ impl Notice<'_> {
     }
 }
 
+/// 팝업의 제목과 버튼 사이.
+pub(in crate::settings) struct PopupScroll {
+    pub(in crate::settings) id_salt: &'static str,
+    /// 아래에 남길 높이. 버튼과 그 여백이 쓴다.
+    pub(in crate::settings) below: f32,
+    /// 있으면 내용을 맨 위에서 이만큼 내린다.
+    pub(in crate::settings) offset: Option<f32>,
+}
+
+/// 제목 아래에 간격을 두고 내용을 그린다. `scroll`이 있으면 남은 높이를 넘는 만큼 스크롤하고, 없으면 모두 펼친다.
+///
+/// 간격은 스크롤하지 않아서 잘린 행이 제목에 붙지 않는다. 막대는 넘치는 동안 내내 보이며, 오른쪽 여백 안에 놓여 내용의 폭을 줄이지
+/// 않는다.
+pub(in crate::settings) fn popup_scroll(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    scroll: Option<PopupScroll>,
+    content: impl FnOnce(&mut egui::Ui),
+) -> Option<egui::scroll_area::ScrollAreaOutput<()>> {
+    ui.add_space(theme.spacing_sm.value());
+    let sides = margin_sym(theme.spacing_md, LogicalPx(0.0));
+    let content = |ui: &mut egui::Ui| {
+        egui::Frame::new().inner_margin(sides).show(ui, content);
+    };
+    let Some(scroll) = scroll else {
+        content(ui);
+        return None;
+    };
+    let height = (ui.available_height() - scroll.below).max(0.0);
+    let inset = (crate::tokens::POPUP_SCROLLBAR_INSET * theme.ui_zoom).value();
+    let mut track = ui.available_rect_before_wrap();
+    track.set_height(height);
+    let mut area = egui::ScrollArea::vertical()
+        .id_salt(scroll.id_salt)
+        .auto_shrink([false, true])
+        .min_scrolled_height(0.0)
+        .max_height(height)
+        .scroll_bar_rect(track.shrink2(vec2(0.0, inset.min(height / 2.0))))
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
+    if let Some(offset) = scroll.offset {
+        area = area.vertical_scroll_offset(offset);
+    }
+    let own = ui.style().clone();
+    popup_scrollbar(ui.style_mut(), theme);
+    let scrolled = area.show(ui, |ui| {
+        ui.set_style(own.clone());
+        content(ui);
+    });
+    ui.set_style(own);
+    Some(scrolled)
+}
+
+/// 쉬는 때도 폭과 색이 그대로인 막대. 트랙은 칠하지 않는다.
+fn popup_scrollbar(style: &mut egui::Style, theme: &Theme) {
+    let width = (crate::tokens::POPUP_SCROLLBAR_WIDTH * theme.ui_zoom).value();
+    let bar = &mut style.spacing.scroll;
+    bar.bar_width = width;
+    bar.floating_width = width;
+    bar.floating_allocated_width = 0.0;
+    bar.bar_outer_margin = (crate::tokens::POPUP_SCROLLBAR_INSET * theme.ui_zoom).value();
+    bar.dormant_handle_opacity = 1.0;
+    bar.dormant_background_opacity = 0.0;
+    bar.active_background_opacity = 0.0;
+    bar.interact_background_opacity = 0.0;
+    let round = egui::CornerRadius::from(width / 2.0);
+    let widgets = &mut style.visuals.widgets;
+    for state in [
+        &mut widgets.inactive,
+        &mut widgets.hovered,
+        &mut widgets.active,
+    ] {
+        state.corner_radius = round;
+    }
+}
+
 /// 넘치는 내용을 포커스가 있는 버튼에서 키로 움직인다.
 pub(in crate::settings) fn scroll_by_key(
     ui: &egui::Ui,

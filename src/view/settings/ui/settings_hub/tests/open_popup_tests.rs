@@ -197,6 +197,43 @@ fn a_confirmed_key_outlives_the_login() {
     assert!(page.is_on("settings.hub.sign_in_again"));
 }
 
+/// 새 키는 목록을 다시 읽기 전에 그 자리에서 보이고, "완료" 뒤의 포커스는 팝업을 연 버튼으로 돌아간다.
+#[test]
+fn a_new_key_follows_its_popup_at_once() {
+    let mut page = encrypted();
+    page.enter_first("settings.hub.pw_new_key");
+    page.write("settings.hub.pw_current", FIRST);
+    let (sent, answer) = page.rig.hub.hold(KEYS);
+    page.press("settings.hub.new_key_confirm");
+    sent.recv_timeout(WAIT).expect("the request");
+    let (held, release) = page.rig.hub.hold(OVERVIEW);
+    drop(answer);
+    page.until("the key", |state| state.keys.new_key.is_some());
+    held.recv_timeout(WAIT).expect("the read");
+    assert_eq!(page.rig.state().slots, SlotsState::Loading);
+    assert!(page.shows_a_key());
+    drop(release);
+    page.settled();
+    page.press("settings.hub.key_ack");
+    page.enter("settings.hub.done");
+    page.window.draw();
+    assert!(!page.asks() && page.is_on_first("settings.hub.pw_new_key"));
+}
+
+/// 보이던 키는 다른 기기가 암호를 바꾸면 쓸 수 없으므로 팝업도 닫힌다.
+#[test]
+fn a_shown_key_goes_when_the_passphrase_changed_elsewhere() {
+    let mut page = signed_in();
+    page.turns_on();
+    page.rig.hub.stored(|stored| {
+        stored.unlock(LONG);
+        stored.other_sets_password(NEXT);
+    });
+    page.reads();
+    assert_eq!(page.rig.key(), None);
+    assert!(!page.asks());
+}
+
 /// 만료된 뒤에 연 창은 확정된 키부터 보인다. 확정되지 않은 시도의 키는 다시 로그인할 때까지 보이지 않는다.
 #[test]
 fn a_reopened_window_starts_with_the_confirmed_key() {

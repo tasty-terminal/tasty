@@ -18,6 +18,8 @@ pub(super) struct Attempt {
     tried: Tried,
     /// 응답을 잃었다. 거짓이면 되지 않은 것이 확실하다.
     lost: bool,
+    /// 보낸 적이 없다. 상태가 그대로여도 되었는지 모른다고 하지 않는다.
+    not_sent: bool,
     /// 손상된 칸을 먼저 비웠다.
     cleared: bool,
     /// 늦게 될 수 있는 변경.
@@ -68,11 +70,20 @@ impl Attempt {
         Self {
             tried,
             lost: false,
+            not_sent: false,
             cleared,
             pending: None,
             said: Said::NotYet,
             settled: false,
             handed: false,
+        }
+    }
+
+    /// 보내기 전에 그만둔 변경.
+    pub(super) fn not_sent(tried: Tried, cleared: bool) -> Self {
+        Self {
+            not_sent: true,
+            ..Self::refused(tried, cleared)
         }
     }
 
@@ -100,6 +111,7 @@ impl Attempt {
         Self {
             tried: change.tried(),
             lost: true,
+            not_sent: false,
             cleared: change.cleared(),
             pending: Some(change),
             said: Said::NotYet,
@@ -137,7 +149,7 @@ impl Attempt {
 #[derive(Default)]
 pub(super) struct LearnedKeys {
     /// 되었다고 밝혀진 변경. 새 복구 키를 만들지 않았으면 안의 것이 비어 있다.
-    pub(super) made: Option<Option<NewKey>>,
+    pub(super) made: Option<(KeyTask, Option<NewKey>)>,
     /// 그 키를 앞서 보였다. 사용자가 이미 간직했다고 했을 수 있다.
     pub(super) handed: bool,
     /// 남긴 말이 바뀌었다.
@@ -176,8 +188,24 @@ impl Attempts {
                 return None;
             };
             attempt.handed = true;
+            // 된 것을 알았으므로 앞서 모른다고 한 말도, 뒤에 남길 말도 없다.
+            attempt.said = Said::Gone;
             Some(key)
         })
+    }
+
+    /// 되었는지 아직 모르는 채 들고 있는지. 새 키를 보인 변경은 이미 된 것이다.
+    pub(super) fn holds(&self, change: &PendingChange) -> bool {
+        let mut open = self.0.iter().filter(|attempt| !attempt.handed);
+        open.any(|attempt| attempt.pending.as_ref() == Some(change))
+    }
+
+    /// 들고 있던 변경을 확인했다. 보낸 순서는 그대로 둔다.
+    pub(super) fn replace(&mut self, change: &PendingChange, now: Attempt) {
+        let mut attempts = self.0.iter_mut();
+        if let Some(own) = attempts.find(|own| own.pending.as_ref() == Some(change)) {
+            *own = now;
+        }
     }
 
     /// 목록을 읽을 때 함께 넘길 변경.
@@ -187,7 +215,7 @@ impl Attempts {
     }
 
     /// 들고 있는 새 복구 키를 말로 가리키는 법.
-    fn held_key(&self) -> Option<HubHeldKey> {
+    pub(super) fn held_key(&self) -> Option<HubHeldKey> {
         let mut pending = self
             .0
             .iter()
@@ -284,9 +312,9 @@ impl Attempts {
             let first = matches!(was, Said::NotYet | Said::Guess(_));
             attempt.said = match fate {
                 Fate::Made(key) => {
-                    learned.made = Some(key);
+                    let change = attempt.pending.take();
+                    learned.made = change.map(|change| (change.task(), key));
                     learned.handed = attempt.handed;
-                    attempt.pending = None;
                     Said::Gone
                 }
                 Fate::Replaced if attempt.handed => {
@@ -304,6 +332,10 @@ impl Attempts {
                             || attempt.tried.wanted_the_same_as(made)
                     });
                     if done { Said::Gone } else { Said::Words(words) }
+                }
+                Fate::Same if first && attempt.not_sent => {
+                    attempt.settled = true;
+                    Said::Words(words)
                 }
                 Fate::Same if first => Said::Words(HubConflict {
                     unsure: true,
@@ -330,7 +362,7 @@ impl Attempts {
         learned
     }
 
-    /// 막힌 화면이 까닭을 말한다. 손상된 칸을 비운 사실만 따로 남긴다.
+    /// 막힌 화면이 까닭과 할 일을 말한다. 손상된 칸을 비웠거나 되었는지 모른다는 말만 남기고, 나머지는 이미 정했어도 지운다.
     fn learn_blocked(&mut self, unsure: bool) -> LearnedKeys {
         let mut learned = LearnedKeys {
             unsure: self.has_pending(),
@@ -338,6 +370,13 @@ impl Attempts {
         };
         let unsure = unsure || learned.unsure;
         self.0.retain_mut(|attempt| {
+            if let Said::Words(words) = attempt.said
+                && !words.cleared
+                && !words.unsure
+            {
+                attempt.said = Said::Gone;
+                return attempt.pending.is_some();
+            }
             let undecided = matches!(attempt.said, Said::NotYet | Said::Guess(_));
             if attempt.pending.is_some() && !attempt.cleared || !undecided {
                 return true;
@@ -349,6 +388,8 @@ impl Attempts {
             let words = HubConflict {
                 unsure: unsure || attempt.lost,
                 cleared: true,
+                // 거절한 상태로는 그사이 달라졌는지 알 수 없다. 응답을 잃은 시도는 그렇다고 하지 않는다.
+                same: attempt.lost,
                 ..HubConflict::default()
             };
             attempt.said = Said::Guess(words);

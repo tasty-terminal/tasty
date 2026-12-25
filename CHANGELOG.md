@@ -23,6 +23,7 @@
 
 - `tasty list tree --all`에 열려 있는 [플러그인 창](docs/features/layout-persistence/index.md#전체-레이아웃-조회)도 나온다.
 - 플러그인이 터미널에서 실행한 자기 명령의 처리 도중 그 사용자에게 예/아니오·선택지·자유 입력을 [물을 수 있다](docs/dev-guide/plugin-development.md#cli-사용자에게-묻기). 기본 답 대기 시간은 30초다. 스크립트·에이전트 호출에는 묻지 않는다.
+- 설정 › 일반 › [Tasty Hub](docs/features/settings/index.md#tasty-hub)에서 로그인해 저장 칸 세 개에 설정을 저장하고 다른 기기에서 가져올 수 있다. Hub 암호를 켜면 저장 칸을 모두 암호화하고, 암호를 잊으면 복구 키로 새 암호를 정한다. 로그인 정보와 저장 칸의 키는 OS 키 저장소에 두며 macOS는 새 버전마다 [키체인 접근](docs/installation.md#macos-키체인-접근)을 묻는다.
 
 ### Changed
 

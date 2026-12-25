@@ -8,6 +8,7 @@
 //! 새 복구 키를 만드는 변경은 보내기 전에 그 키 상태의 지문을 기록 파일에 적는다. 키를 보이기 전에 꺼지면 다음 실행이 그것으로
 //! 잃은 키를 알린다. 지문은 되지 않은 것이 확실해지거나 사용자가 키를 간직했다고 할 때 지운다.
 
+mod cleaning;
 mod own_clears;
 mod tried;
 
@@ -26,11 +27,13 @@ use crate::local::{Kept, KeyStateHash, Reply};
 use crate::noted::{Fate, KeyNote, KeysNow};
 use crate::request::{Failed, Reason, RequestError};
 use crate::shown::{Outdated, Scope};
-use crate::slots::{ClearEnd, clear, committed_generations, may_have_applied, to_request};
-use crate::snapshot::{Access, Sealed, Sharing, Snapshot, SnapshotMark, load, unseal};
+use crate::slots::{committed_generations, may_have_applied, to_request};
+use crate::snapshot::{Access, Sealed, Sharing, Snapshot, SnapshotMark, unseal};
 use crate::standing::{Block, Seen, generation, judge, raise};
+use crate::vault::KeyError;
 use crate::work::{Dropped, Finished, Late, Work};
 
+use cleaning::clean;
 pub use own_clears::OwnClears;
 pub use tried::{Moved, Tried};
 
@@ -165,6 +168,15 @@ impl Snapshot {
         self.operation(Task::Recover { recovery_key, new })
     }
 
+    /// 이 상태의 데이터 키가 이 복구 키로 열리는지. 바꾸거나 요청하는 것은 없다. 막힌 상태와 암호를 켜지 않은 상태에서는 거짓이다.
+    pub fn opens_with(&self, recovery_key: &RecoveryKey) -> bool {
+        let state = self.key_state().filter(|_| self.allows(KeyTask::Recover));
+        state.is_some_and(|state| {
+            let opened = state.unlock_with_recovery_key(&account_id(self), recovery_key);
+            opened.is_ok()
+        })
+    }
+
     /// 세 칸의 내용을 되찾을 수 없게 지운다. 사용자의 확인을 받고 부른다.
     pub fn to_start_over(&self) -> Option<KeyOperation> {
         self.operation(Task::StartOver)
@@ -194,16 +206,26 @@ pub enum ChangeEnd {
     NewerSlot { slots: Vec<SlotId>, cleared: bool },
     /// 확실히 바뀌지 않았다.
     Failed { reason: Reason, cleared: bool },
-    /// 손상된 칸을 비운 뒤 상태를 다시 읽지 못했다. 변경은 보내지 않았다. 마지막 칸을 비웠는지 모르면 [`Cleaned::unknown`]이 있다.
-    /// `cleared`는 앞서 비운 것이 확인된 칸만 말한다.
+    /// 손상된 칸을 비운 뒤 상태를 다시 읽지 못했다. 변경은 보내지 않았다. 마지막 칸을 비웠는지 모르면 [`Cleaned::unknown`]이 있고
+    /// 그 칸은 `left`의 첫 칸이다. `cleared`는 앞서 비운 것이 확인된 칸만 말한다.
+    ///
+    /// `left`에는 비운 것이 확실한 칸을 뺀 나머지가 있다. 그것으로 [`Login::clean`]을 다시 부르면 처음에 확인받은 세대만 비우고
+    /// 이어 간다. 비울 칸이 남지 않았으면 이것이 아니라 [`ChangeEnd::Failed`]이고, 로그인이 만료됐으면
+    /// [`ChangeEnd::LoginEnded`]다.
     ClearFailed {
+        left: Cleanup,
         reason: Reason,
         login_ended: bool,
         cleared: bool,
     },
+    /// 손상된 칸을 비우다 키 저장소가 막혀 상태를 다시 읽지 못했다. 변경은 보내지 않았다. 풀리기 전에는 이어 갈 수 없으므로 남은
+    /// 칸을 주지 않는다.
+    KeyStore { error: KeyError, cleared: bool },
     /// Hub가 준 상태가 이 기기가 본 것보다 옛것이거나 읽을 수 없다. 저장 칸을 다시 읽으면 어느 것인지 나온다. `pending`이 있으면
     /// 이 변경이 늦게 적용될 수 있다.
     Blocked {
+        /// 거짓이면 변경을 보내기 전에 알았다.
+        sent: bool,
         cleared: bool,
         pending: Option<PendingChange>,
     },
@@ -299,7 +321,7 @@ impl Cleanup {
         self.cleared
     }
 
-    /// 앞서 확인받은 칸을 비우지 못해 다시 묻는 것이면 그 까닭.
+    /// 앞서 확인받은 칸을 비우지 못해 다시 묻거나 다시 하는 것이면 그 까닭.
     pub fn failure(&self) -> Option<Reason> {
         self.failure
     }
@@ -992,6 +1014,7 @@ fn settle(
             ChangeStep::Failed(reason) => ChangeEnd::Failed { reason, cleared },
             ChangeStep::LoginEnded => ChangeEnd::LoginEnded { cleared },
             ChangeStep::Blocked => ChangeEnd::Blocked {
+                sent: true,
                 cleared,
                 pending: may_arrive(&sent),
             },
@@ -1070,128 +1093,6 @@ fn commit(
         kept,
         blocked,
     })
-}
-
-/// 확인받은 칸을 하나씩 비운다. 결과가 무엇이든 상태를 처음부터 다시 읽고, 읽은 것으로 칸을 다시 살펴본다. 비웠는지 모르는 채
-/// 남은 칸은 `unknown`에, 비웠거나 비웠을 수 있는 칸은 `own`에 둔다.
-fn clean(
-    work: &mut Work<'_>,
-    cleanup: Cleanup,
-    unknown: &mut Option<UnknownClear>,
-    own: &mut OwnClears,
-) -> Result<ChangeEnd, Late> {
-    let Cleanup {
-        snapshot,
-        task,
-        earlier,
-        access,
-        slots,
-        mut cleared,
-        failure: _,
-    } = cleanup;
-    let mut stopped = None;
-    for slot in &slots {
-        match clear(work, &snapshot, *slot)? {
-            ClearEnd::Cleared { .. } => {
-                cleared = true;
-                own.sent(&snapshot, *slot);
-                own.note_done();
-            }
-            ClearEnd::LoginEnded => return Ok(ChangeEnd::LoginEnded { cleared }),
-            end => {
-                stopped = Some((*slot, end));
-                break;
-            }
-        }
-    }
-    let refused = matches!(stopped, Some((_, ClearEnd::Refused { .. })));
-    let failed = match &stopped {
-        Some((slot, ClearEnd::Failed { reason, .. })) => Some((*slot, *reason)),
-        _ => None,
-    };
-    *unknown = match stopped {
-        Some((
-            slot,
-            ClearEnd::Failed { unsure: true, .. } | ClearEnd::ConflictUnsure | ClearEnd::Blocked,
-        )) => Some(UnknownClear {
-            slot,
-            sent: snapshot.mark(),
-        }),
-        _ => None,
-    };
-    if let Some(unknown) = unknown {
-        own.sent(&snapshot, unknown.slot);
-    }
-    let reason = failed.map(|(_, reason)| reason);
-    let not_read = |reason: Reason, login_ended| {
-        if refused {
-            ChangeEnd::Refused {
-                reason,
-                login_ended,
-                cleared,
-                tried: Tried::default(),
-            }
-        } else {
-            ChangeEnd::ClearFailed {
-                reason,
-                login_ended,
-                cleared,
-            }
-        }
-    };
-    if !work.may_follow() {
-        let reason = reason.unwrap_or(work.unread(Reason::Server));
-        return Ok(not_read(reason, work.login_ended()));
-    }
-    let fresh = match load(work, &earlier)? {
-        Ok(fresh) => fresh,
-        Err(error) => {
-            // 까닭은 Hub가 기다리라고 했을 때만 바쁘다고 한다.
-            let failed = if refused {
-                work.unread(error.reason())
-            } else {
-                error.reason()
-            };
-            work.hold();
-            return Ok(not_read(reason.unwrap_or(failed), work.login_ended()));
-        }
-    };
-    // 작업을 시작할 때의 상태는 이제 앞의 것이다.
-    work.note_changed();
-    // 비웠는지 모르던 칸도 다시 읽은 것으로 안다.
-    cleared |= slots
-        .iter()
-        .any(|slot| was_cleared(&snapshot, &fresh, *slot));
-    if unknown
-        .take_if(|unknown| was_cleared(&snapshot, &fresh, unknown.slot))
-        .is_some()
-    {
-        own.note_done();
-    }
-    if fresh.standing().blocks_any() {
-        return Ok(ChangeEnd::Blocked {
-            cleared,
-            pending: None,
-        });
-    }
-    if fresh.key_value() != snapshot.key_value() {
-        return Ok(ChangeEnd::Conflict {
-            cleared,
-            unsure: false,
-            tried: Tried::on(&snapshot),
-        });
-    }
-    let clearing = Cleared {
-        any: cleared,
-        failed,
-    };
-    change(work, fresh, task, earlier, access, clearing)
-}
-
-fn was_cleared(before: &Snapshot, now: &Snapshot, slot: SlotId) -> bool {
-    let content = now.content(slot);
-    content.payload.is_none()
-        && content.generation.checked_sub(1) == Some(before.content(slot).generation)
 }
 
 #[cfg(test)]

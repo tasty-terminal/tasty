@@ -2,8 +2,10 @@
 
 mod focus_tests;
 mod get_tests;
+mod moved_tests;
 mod open_popup_tests;
 mod passphrase_tests;
+mod recovery_tests;
 mod save_tests;
 
 use tasty_hub_account::KeyError;

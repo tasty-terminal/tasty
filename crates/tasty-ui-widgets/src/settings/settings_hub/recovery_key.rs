@@ -97,7 +97,7 @@ fn draw(
         theme,
         title: &title,
         tone: None,
-        to_top: focus,
+        offset: focus.then_some(0.0),
         scrolls: form.is_some(),
     };
     let form = std::cell::RefCell::new(form);

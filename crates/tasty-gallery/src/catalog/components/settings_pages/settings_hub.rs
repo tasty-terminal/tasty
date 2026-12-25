@@ -4,10 +4,10 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    HubAccountView, HubBody, HubConflict, HubDeviceCheck, HubDeviceView, HubForget, HubItems,
-    HubMoved, HubPageView, HubPopup, HubPopupStep, HubReason, HubRecordProblem, HubRecordUnsaved,
-    HubResult, HubResultKind, HubResultSlot, HubSharing, HubSignIn, HubSignInEnd, HubSlot,
-    HubSlotList, HubSlotSaved, HubSlotState, HubSlots, ShareImportCause, ShareImportKind,
+    HubAccountView, HubBody, HubConflict, HubDeviceCheck, HubDeviceView, HubForget, HubHeldKey,
+    HubItems, HubMoved, HubPageView, HubPopup, HubPopupStep, HubReason, HubRecordProblem,
+    HubRecordUnsaved, HubResult, HubResultKind, HubResultSlot, HubSharing, HubSignIn, HubSignInEnd,
+    HubSlot, HubSlotList, HubSlotSaved, HubSlotState, HubSlots, ShareImportCause, ShareImportKind,
     ShareImportPhase, ShareImportRow, ShareReady, ShareSource, ShareUnsavedFor, ShareUnsavedPhase,
     ShareWait, hub_page, hub_popup, share_sections,
 };
@@ -28,7 +28,7 @@ const KEPT: &str = "Item could not be deleted: the key store is locked";
 const SHUT: &str = "Access to the key store was denied: the collection is locked";
 const NO_THREAD: &str = "Resource temporarily unavailable (os error 11)";
 const GONE: &str = "The name org.freedesktop.secrets was not provided by any .service files";
-const LONG_ACCOUNT: &str = "Observatory Terminal Configuration and Tooling Team of the Northern Field Stations, Second Building";
+pub(super) const LONG_ACCOUNT: &str = "Observatory Terminal Configuration and Tooling Team of the Northern Field Stations, Second Building";
 const LONG_DEVICE: &str = "Conference room build machine by the third floor window, shared.";
 pub(super) const LONG_NAME: &str = "Quiet evening setup, wide screen";
 const TABBED: &str = "\tDesk PC";
@@ -105,11 +105,15 @@ fn typed(ui: &mut egui::Ui, th: &Theme, words: &str) {
 }
 
 pub(super) fn popup(ui: &mut egui::Ui, th: &Theme, lang: &str, popup: HubPopup<'_>) {
+    popup_card(ui, th, |ui| {
+        with_copy(lang, |copy| hub_popup(ui, th, copy, popup, false));
+    });
+}
+
+pub(super) fn popup_card(ui: &mut egui::Ui, th: &Theme, content: impl FnOnce(&mut egui::Ui)) {
     kit::region_sym(ui, th.spacing_lg, th.spacing_lg, |ui| {
         ui.vertical_centered(|ui| {
-            kit::frame_card(ui, th, th.info_modal_width(), kit::panel_fill(th), |ui| {
-                with_copy(lang, |copy| hub_popup(ui, th, copy, popup, false));
-            });
+            kit::frame_card(ui, th, th.info_modal_width(), kit::panel_fill(th), content);
         });
     });
 }
@@ -301,28 +305,33 @@ pub fn draw_page(ui: &mut egui::Ui, theme: &Theme) {
         key_memory_only: true,
         ..account
     };
-    let conflict = |unsure, slots| {
+    let told = |conflict, slots| {
         view(HubBody::SignedIn {
             account: ALEX,
             key_gone: false,
-            conflict: Some(HubConflict {
-                unsure,
-                ..HubConflict::default()
-            }),
+            conflict: Some(conflict),
             slots,
         })
     };
-    let untouched = |slots| {
-        view(HubBody::SignedIn {
-            account: ALEX,
-            key_gone: false,
-            conflict: Some(HubConflict {
-                untouched: true,
-                ..HubConflict::default()
-            }),
-            slots,
-        })
+    let moved = HubConflict::default();
+    let not_known = HubConflict {
+        unsure: true,
+        ..moved
     };
+    let untouched = HubConflict {
+        untouched: true,
+        ..moved
+    };
+    let cleared = |conflict| HubConflict {
+        cleared: true,
+        ..conflict
+    };
+    let still_same = |held| HubConflict {
+        same: true,
+        held,
+        ..not_known
+    };
+    let unread = HubSlots::Failed(HubReason::Unreachable);
     let out = HubBody::SignedOut(HubSignIn::Out(None));
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         frames(
@@ -367,27 +376,71 @@ pub fn draw_page(ui: &mut egui::Ui, theme: &Theme) {
                 (
                     "changed meanwhile",
                     TALL,
-                    conflict(false, listed(&locked, HubSharing::Locked)),
+                    told(moved, listed(&locked, HubSharing::Locked)),
                 ),
                 (
-                    "changed meanwhile, not loaded",
+                    "changed meanwhile, cleared",
                     TALL,
-                    conflict(false, HubSlots::Failed(HubReason::Unreachable)),
+                    told(cleared(moved), listed(&locked, HubSharing::Locked)),
+                ),
+                ("changed meanwhile, not loaded", TALL, told(moved, unread)),
+                (
+                    "changed meanwhile, cleared, not loaded",
+                    TALL,
+                    told(cleared(moved), unread),
                 ),
                 (
                     "passphrase changed while its popup was open",
                     TALL,
-                    untouched(listed(&locked, HubSharing::Locked)),
+                    told(untouched, listed(&locked, HubSharing::Locked)),
                 ),
                 (
                     "not known whether it was made",
                     TALL,
-                    conflict(true, listed(&plain, HubSharing::Off)),
+                    told(not_known, listed(&plain, HubSharing::Off)),
                 ),
                 (
-                    "not known, not loaded",
+                    "not known, still the same",
                     TALL,
-                    conflict(true, HubSlots::Failed(HubReason::Unreachable)),
+                    told(still_same(None), listed(&plain, HubSharing::Off)),
+                ),
+                (
+                    "not known, still the same, a new key held",
+                    TALL,
+                    told(
+                        still_same(Some(HubHeldKey::Next)),
+                        listed(&plain, HubSharing::On),
+                    ),
+                ),
+                (
+                    "not known, still the same, the first key held",
+                    TALL,
+                    told(
+                        still_same(Some(HubHeldKey::First)),
+                        listed(&plain, HubSharing::Off),
+                    ),
+                ),
+                (
+                    "not known, cleared",
+                    TALL,
+                    told(cleared(not_known), listed(&locked, HubSharing::Locked)),
+                ),
+                ("not known, not loaded", TALL, told(not_known, unread)),
+                (
+                    "not known, not loaded, a new key held",
+                    TALL,
+                    told(
+                        HubConflict {
+                            held: Some(HubHeldKey::Next),
+                            ..not_known
+                        },
+                        unread,
+                    ),
+                ),
+                (
+                    "not known, cleared, not loaded",
+                    TALL,
+                    told(cleared(not_known), unread),
                 ),
                 ("reading", SHORT, view(HubBody::ReadingStore(WAITED))),
                 ("not read", SHORT, view(HubBody::StoreFailed(SHUT))),

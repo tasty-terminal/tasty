@@ -8,6 +8,7 @@ use tasty_ui_widgets::{
 };
 
 use super::super::event::SaveTitle;
+use super::super::held::Change;
 use super::super::save_end::Refusal;
 use super::fake::{OTHER_ACCOUNT, OVERVIEW};
 use super::result_tests::filled;
@@ -152,6 +153,15 @@ impl Rig {
         .collect()
     }
 
+    /// 칸에 저장하고, 저장이 됐는지 준다.
+    pub(super) fn saves_to(&mut self, listed: &Listed, n: u8) -> bool {
+        self.press_save(listed, n);
+        self.made(Made::Ready(made()));
+        self.save_ends();
+        self.read_ends();
+        self.events().contains(&HubEvent::Saved(n))
+    }
+
     fn save_ends(&mut self) {
         self.until("the save", |state| state.saving.is_empty());
     }
@@ -263,12 +273,20 @@ fn a_slot_that_changed_after_it_was_shown_is_not_overwritten() {
         section("overlay", "linux", &body)
     };
     let language = section("language", "linux", "[language]\nlanguage = \"ko\"");
+    // 이 플랫폼이 읽지 않는 섹션은 저장한 때와 곳이 달라야 바뀐 것이다.
+    let foreign = section("key_remote", "android", "[key_remote]");
+    let elsewhere = section("easy_controls", "android", "[easy_controls]");
+    let again = elsewhere.replace("2026-12-24T", "2026-12-25T");
     for known in [false, true] {
         let (mut rig, _) = filled();
+        let older = format!("{}{foreign}{elsewhere}", overlay(100));
         rig.hub
-            .stored(|stored| stored.other_saves(0, &document("one", &overlay(100))));
+            .stored(|stored| stored.other_saves(0, &document("one", &older)));
         let listed = rig.read_again();
-        let newer = document("newer", &format!("{}{language}", overlay(200)));
+        let newer = document(
+            "newer",
+            &format!("{}{language}{foreign}{again}", overlay(200)),
+        );
         rig.hub.stored(|stored| stored.other_saves(0, &newer));
         let theirs = rig.stored_text(0);
         if known {
@@ -287,7 +305,7 @@ fn a_slot_that_changed_after_it_was_shown_is_not_overwritten() {
         };
         let diff = HubSlotDiff {
             added: vec!["language".to_owned()],
-            changed: vec!["overlay".to_owned()],
+            changed: vec!["overlay".to_owned(), "easy_controls".to_owned()],
             removed: Vec::new(),
         };
         assert_eq!(notice, HubSaveNotice::Conflict(diff), "{known}");
@@ -442,7 +460,13 @@ fn a_certain_failure_does_not_deny_an_earlier_save() {
     let (mut rig, listed) = filled();
     rig.save_ending(&listed, not_saved.clone(), false, |_| {});
     let certain = HubSaveNotice::NotSaved(HubNotSaved::Reason(HubReason::Busy));
-    assert_eq!(rig.heard(), [Heard::Told(certain)]);
+    assert_eq!(rig.heard(), [Heard::Told(certain.clone())]);
+
+    let slot = SlotId::new(1).expect("a slot");
+    let sent = listed.snapshot.mark();
+    rig.service.held.not_known(Change::Clear, slot, sent);
+    rig.save_ending(&listed, not_saved.clone(), false, |_| {});
+    assert_eq!(rig.heard(), [Heard::Told(certain)], "a clear");
 
     let unsure = SaveEnd::Unsure {
         reason: Reason::Server,
@@ -453,6 +477,33 @@ fn a_certain_failure_does_not_deny_an_earlier_save() {
     let listed = rig.listed();
     rig.heard();
     rig.save_ending(&listed, not_saved, false, |_| {});
+    let unsure = HubSaveNotice::Unsure(Some(HubReason::Busy));
+    assert_eq!(rig.heard(), [Heard::Told(unsure)]);
+}
+
+/// 첫 저장은 모든 칸의 키를 정한다. 되었는지 모르면 다른 칸의 다음 저장이 확실히 실패해도 저장하지 않았다고 하지 않는다.
+#[test]
+fn an_unknown_first_save_leaves_every_slot_unknown() {
+    let mut rig = Rig::signed_in();
+    let listed = rig.listed();
+    rig.hub.refuse(FIRST_SAVE, 500, "{}");
+    rig.press_save(&listed, 1);
+    rig.made(Made::Ready(made()));
+    rig.save_ends();
+    rig.read_ends();
+    rig.heard();
+
+    let listed = rig.listed();
+    let (held, release) = rig.hub.hold(FIRST_SAVE);
+    rig.press_save(&listed, 2);
+    let number = rig.made(Made::Ready(made()));
+    held.recv_timeout(WAIT).expect("the request");
+    let end = Finished {
+        end: SaveEnd::NotSaved(Reason::Busy),
+        read_again: false,
+    };
+    rig.answer(Answer::Saved(rig.state().session, number, end));
+    drop(release);
     let unsure = HubSaveNotice::Unsure(Some(HubReason::Busy));
     assert_eq!(rig.heard(), [Heard::Told(unsure)]);
 }
@@ -941,6 +992,35 @@ fn a_refusal_that_was_read_is_not_told_again_when_the_page_is_left() {
     }
 }
 
+/// 페이지에 남긴 거절의 말을 사용자가 닫았으면, 새 목록이 와도 되살리지 않는다. 닫지 않았으면 새 목록으로 다시 정한다.
+#[test]
+fn a_refusal_that_was_closed_does_not_come_back_with_the_list() {
+    for closed in [false, true] {
+        let (mut rig, listed) = filled();
+        rig.hub.refuse(OVERVIEW, 503, "{}");
+        rig.save_ending(&listed, SaveEnd::Conflict, true, |_| {});
+        rig.read_ends();
+        let changed = HubResultKind::SaveMoved(HubSaveMoved::Changed);
+        assert_eq!(rig.kinds(), [changed]);
+        let id = rig.result_ids()[0];
+        rig.at(
+            PAGE,
+            HubAsks {
+                close_result: closed.then_some(id),
+                ..HubAsks::default()
+            },
+        );
+        rig.hub.accept(OVERVIEW);
+        rig.hub.stored(|stored| stored.set(0, None));
+        rig.refresh_at(PAGE);
+        rig.read_ends();
+        assert!(matches!(rig.state().slots, SlotsState::Loaded(_)));
+        let emptied = HubResultKind::SaveMoved(HubSaveMoved::Emptied);
+        let kept: Vec<_> = (!closed).then_some(emptied).into_iter().collect();
+        assert_eq!(rig.kinds(), kept, "{closed}");
+    }
+}
+
 /// 저장이 끝난 뒤의 화면, 남는 알림, 토스트. 끝, 다시 읽은 결과, 저장 화면이 있는 곳을 모두 곱한다.
 #[test]
 fn every_end_of_a_save_is_told_where_the_user_is() {
@@ -1105,6 +1185,34 @@ fn a_notice_that_was_not_seen_stays_on_the_page() {
         let kept = HubResultKind::NotSaved(HubNotSaved::Nothing);
         let kept: Vec<_> = (!saw).then_some(kept).into_iter().collect();
         assert_eq!(rig.kinds(), kept, "{saw}");
+    }
+}
+
+/// 빠진 섹션을 다시 확인받기 전에 로그인이 만료되면 창이 닫혔다고 하지 않는다. 화면을 보고 있지 않았으면 토스트로 알린다.
+#[test]
+fn an_expiry_before_the_left_out_sections_are_seen_does_not_blame_the_window() {
+    for (view, unknown, told) in [
+        (SEEN, false, None),
+        (AWAY, false, Some(SaveTitle::NotSaved)),
+        (AWAY, true, Some(SaveTitle::Unsure)),
+    ] {
+        let (mut rig, listed) = filled();
+        rig.press_save(&listed, 1);
+        rig.made(Made::LeftOut(vec!["themes".to_owned()]));
+        rig.at(view, HubAsks::default());
+        if unknown {
+            let slot = SlotId::new(1).expect("a slot");
+            let sent = listed.snapshot.mark();
+            rig.service.held.not_known(Change::Save, slot, sent);
+        }
+        rig.events();
+        rig.service.expire(&rig.wake);
+        assert_eq!(rig.kinds(), [], "{view:?} {unknown}");
+        let told: Vec<_> = told
+            .map(|title| HubEvent::SaveTold(title, 1))
+            .into_iter()
+            .collect();
+        assert_eq!(rig.events(), told, "{view:?} {unknown}");
     }
 }
 

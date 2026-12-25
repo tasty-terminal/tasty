@@ -133,6 +133,10 @@ tasty list info       # GUI 인스턴스가 떠 있을 때 시스템 정보 IPC
 
 `~/.tasty/` 에 `tasty.port`(IPC 포트)·`config.toml`·세션 등 사용자 데이터가 들어간다(전체 지도: [design/systems/storage](design/systems/storage.md), OS별 경로: [reference/environments](reference/environments.md)).
 
+## macOS 키체인 접근
+
+[Tasty Hub](features/settings/index.md#tasty-hub)에 로그인하면 로그인 정보와 저장 칸의 키를 macOS 로그인 키체인에 둔다. Tasty를 새 버전으로 바꾼 뒤 이 항목을 읽을 때 macOS가 접근을 허용할지 묻는다. **항상 허용**을 누르면 그 버전에서는 다시 묻지 않는다. **허용**을 누르면 읽을 때마다 묻고, 거부하면 저장 칸을 열 수 없으며 다음에 읽을 때 다시 묻는다.
+
 ## 패키지 빌드 (메인테이너)
 
 [dev-guide/build](dev-guide/build.md) · [dev-guide/build › dist 빌드 명령](dev-guide/build.md#dist-빌드-명령-카탈로그) · [dev-guide/release › 러너](dev-guide/release.md#러너).
@@ -153,4 +157,4 @@ Windows에서 셸이 install 뒤에 빈 경로를 나타내는 슬래시 하나�
 
 `tasty://install?v=1&kind=theme&slug=night&version=1.0.0`은 형식 예시다. 네 키는 각각 한 번만 허용한다. 종류는 `theme`, `language-pack`, `script`이고 버전은 빌드 메타데이터를 뺀 SemVer다. 링크에 주소나 파일 경로를 추가할 수 없다.
 
-배포 빌드의 Tasty는 공식 주소 https://hub.tasty.zilhak.org 로만 익명 요청을 보내며 이 주소를 바꿀 수 없다. 디버그 빌드는 환경 변수 `TASTY_HUB_ADDRESS`에 쓸 수 있는 주소가 있으면 그 주소로 보낸다. 링크를 열면 승인 전에 내용을 메모리로 받아 확인한다. 철회된 버전이나 SHA-256이 버전 정보와 응답의 `Repr-Digest` 중 하나라도 일치하지 않는 파일은 거부한다.
+배포 빌드의 Tasty는 공식 주소 https://hub.tasty.zilhak.org 로만 요청을 보내며 이 주소를 바꿀 수 없다. 설치 링크와 테마 목록의 요청에는 로그인 정보를 넣지 않는다. 설정의 [Tasty Hub](features/settings/index.md#tasty-hub)에서 로그인하면 저장 칸, 로그인 갱신, 로그아웃의 요청에만 로그인 정보를 넣는다. 디버그 빌드는 환경 변수 `TASTY_HUB_ADDRESS`에 쓸 수 있는 주소가 있으면 그 주소로 보낸다. 링크를 열면 승인 전에 내용을 메모리로 받아 확인한다. 철회된 버전이나 SHA-256이 버전 정보와 응답의 `Repr-Digest` 중 하나라도 일치하지 않는 파일은 거부한다.

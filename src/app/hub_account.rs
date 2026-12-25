@@ -36,7 +36,9 @@ use crate::view::SettingsView;
 use crate::view::file_chooser::SaveTarget;
 
 pub(crate) use event::HubEvent;
-pub(crate) use key_state::{KeyAsk, KeyInput, KeyPopupFate, KeyStep, KeyTold, KeyWork, keys_moved};
+pub(crate) use key_state::{
+    DamagedSlot, KeyAsk, KeyInput, KeyPopupFate, KeyStep, KeyTold, KeyWork, keys_moved,
+};
 use reading::Settled;
 pub(crate) use saving::{Made, MadeSlot, SaveAsk, SaveNews, SlotMake};
 use slot_work::Getting;
@@ -78,6 +80,8 @@ enum Answer {
         Option<UnknownClear>,
         OwnClears,
     ),
+    /// 어느 로그인의 몇 번째 확인인지 함께 온다.
+    ChangeConfirmed(u64, u64, Finished<ChangeEnd>),
 }
 
 /// 결과를 기다리는 로그인 시도.
@@ -242,7 +246,8 @@ impl HubAccount {
             Some(pages) => {
                 let options = SignInOptions {
                     pages,
-                    account: None,
+                    // 그 계정으로만 확인할 수 있다. 다른 계정이면 성립시키지 않는다.
+                    account: self.unsure_account(),
                     limit: SIGN_IN_LIMIT,
                 };
                 self.sign_in(options, wake)
@@ -357,7 +362,7 @@ impl HubAccount {
         let signed_in = matches!(self.state.login, LoginState::SignedIn { .. });
         // 결과를 버리면 새 복구 키를 잃는다. 되었는지 확인하지 못한 변경도 그렇다.
         let keys = &self.state.keys;
-        let in_doubt = keys.is_working() || matches!(keys.step, KeyStep::Unsure(_));
+        let in_doubt = keys.is_working() || keys.unsure().is_some();
         let busy = self.state.sign_out == SignOutStep::Working || in_doubt;
         if !signed_in || busy {
             return;
@@ -442,6 +447,9 @@ impl HubAccount {
                     self.keys_cleaned(session, number, own);
                     self.keys_changed(session, number, end, unknown, wake);
                 }
+                Answer::ChangeConfirmed(session, number, end) => {
+                    self.change_confirmed(session, number, end, wake);
+                }
                 Answer::AccountForgotten(session, number, end) => {
                     self.account_forgotten(session, number, end, wake);
                 }
@@ -498,10 +506,12 @@ impl HubAccount {
         if let Some(record) = written {
             self.note_record(record);
         }
-        if self.login.is_some() {
-            self.read_slots(wake);
-        } else {
+        if self.login.is_none() {
             self.leave_slots();
+        } else if self.state.keys.unsure().is_some() {
+            self.confirm_change(wake);
+        } else {
+            self.read_slots(wake);
         }
     }
 
@@ -516,7 +526,9 @@ impl HubAccount {
                 self.state.sign_in = SignInState::Idle;
                 self.leave_slots();
                 self.use_login(login);
-                if current.is_none_or(|attempt| !attempt.closed) {
+                // 확인하려고 다시 로그인했으면 그 결과가 말한다.
+                let asked = self.state.keys.unsure().is_none();
+                if asked && current.is_none_or(|attempt| !attempt.closed) {
                     self.events.push(HubEvent::SignedIn);
                 }
                 // 토큰을 어디에 두었는지는 다시 열어야 안다. 이미 성립했으므로 키 저장소를 부르지 않는다.

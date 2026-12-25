@@ -131,6 +131,9 @@ impl<'a> HubSlots<'a> {
                 let can = matches!(self, Self::List(list) if list.can_renew());
                 return can.then_some(focus);
             }
+            HubFocus::StartOver => {
+                return matches!(self, Self::KeyBad).then_some(focus);
+            }
             HubFocus::Again => {
                 let blocked = !matches!(self, Self::Loading | Self::List(_));
                 return blocked.then_some(focus);
@@ -299,6 +302,7 @@ pub(super) fn sentences(copy: ShareCopy<'_>, first: &str, second: &str) -> Strin
 
 const TRY_AGAIN: (&str, HubAction) = ("settings.share.try_again", HubAction::Refresh);
 const FORGET: (&str, HubAction) = ("settings.hub.forget", HubAction::Forget(None));
+const START_OVER: (&str, HubAction) = ("settings.hub.start_over", HubAction::StartOver);
 
 impl Page<'_, '_> {
     pub(super) fn slots(
@@ -382,7 +386,7 @@ impl Page<'_, '_> {
                 danger,
                 "settings.hub.key_bad_title",
                 "settings.hub.key_bad_body",
-                &[TRY_AGAIN],
+                &[TRY_AGAIN, START_OVER],
             ),
         };
         let notice = HubNotice {
@@ -392,6 +396,7 @@ impl Page<'_, '_> {
             focus: match self.focus {
                 Some(HubFocus::Again) => Some(HubAction::Refresh),
                 Some(HubFocus::Forget(None)) => Some(HubAction::Forget(None)),
+                Some(HubFocus::StartOver) => Some(HubAction::StartOver),
                 _ => None,
             },
             ..base

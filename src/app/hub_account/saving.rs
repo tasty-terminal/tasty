@@ -162,6 +162,7 @@ struct Later {
 struct OnScreen {
     screen: u64,
     id: u64,
+    slot: SlotId,
     n: u8,
     kind: HubResultKind,
 }
@@ -540,6 +541,7 @@ impl HubAccount {
         self.saves.on_screen = Some(OnScreen {
             screen: job.screen,
             id,
+            slot: job.slot,
             n: job.n,
             kind,
         });
@@ -847,7 +849,24 @@ impl HubAccount {
         for job in std::mem::take(&mut self.saves.jobs) {
             self.conclude(&job, Ending::Expired, None);
         }
+        self.drop_unasked();
         self.leave_notice();
+    }
+
+    /// 다시 확인받지 못한 채 만료됐다. 창은 닫히지 않았으므로 답을 기다리던 저장처럼 끝낸다.
+    fn drop_unasked(&mut self) {
+        let not_asked = HubResultKind::NotSaved(HubNotSaved::NotAsked);
+        let told = self.saves.on_screen.take_if(|told| told.kind == not_asked);
+        let Some(told) = told else {
+            return;
+        };
+        let place = self.saves.view.place(told.screen);
+        let unknown = self.held.unknown_in(told.slot);
+        if let Toast::Now(kind) = settle_save(Ending::Expired, place, unknown).toast {
+            let title = SaveTitle::of(&kind);
+            self.events
+                .extend(title.map(|title| HubEvent::SaveTold(title, told.n)));
+        }
     }
 
     /// 만료 페이지가 저장 칸이 그대로라고 하면 안 되는, 보지 않은 저장이 있다.
@@ -929,8 +948,13 @@ impl HubAccount {
 
     /// 지금 상태를 읽지 못한다. 옛 목록을 최신인 것처럼 두지 않는다.
     pub(super) fn cannot_read_now(&mut self, reason: Reason, wake: &Wake) {
+        self.no_list_now(SlotsState::Failed(reason), wake);
+    }
+
+    /// 목록 자리에 `why`를 둔다. 맡겨 둔 읽기의 답은 버린다.
+    pub(super) fn no_list_now(&mut self, why: SlotsState, wake: &Wake) {
         self.reads += 1;
-        self.state.slots = SlotsState::Failed(reason);
+        self.state.slots = why;
         self.tell_unsent();
         self.saves_unread(wake);
         self.keys_unread(wake);

@@ -153,6 +153,11 @@ pub const FH_ID_ELIDE_TAIL: usize = FH_ID_ELIDE_MAX - 1;
 pub const FH_TARGET_LINE_BOX: LogicalPx =
     LogicalPx(FH_FRAME_WIDTH.0 - SIZING.border_width.0 * 2.0 - FH_EDGE_PAD_X.0 * 2.0);
 
+/// 설정 공유 팝업의 스크롤 막대. 손잡이 폭 = DTCG `primitive.size-6`, 위·아래·오른쪽에서 떨어진 거리 =
+/// `primitive.size-2`. 역할 토큰이 없고, 그리는 쪽이 UI 배율을 곱한다.
+pub const POPUP_SCROLLBAR_WIDTH: LogicalPx = LogicalPx(6.0);
+pub const POPUP_SCROLLBAR_INSET: LogicalPx = LogicalPx(2.0);
+
 /// D2Coding 11px, 배율 1, 픽셀 반올림을 사용하는 배치에서 한 글자 추가 시 늘어나는 폭.
 /// 공칭 글리프 폭과 다르므로 실제 측정 시에도 문자열의 증가분을 사용해야 한다.
 pub const FH_TARGET_MONO_ADVANCE: LogicalPx = LogicalPx(6.0);

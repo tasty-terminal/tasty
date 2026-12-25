@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::super::attempts::Attempt;
 use super::super::held::Change;
-use super::super::key_state::KeysState;
+use super::super::key_state::{KeysState, UnsureChange};
 use super::fake::{OTHER_ACCOUNT, OVERVIEW, TOKEN};
 use super::result_tests::filled;
 use super::stored::document;
@@ -755,6 +755,14 @@ fn a_change_that_was_not_sent_is_decided_by_the_list() {
         rig.run_keys(&base, enable(FIRST));
         assert!(rig.key().is_some());
     }
+
+    // 비운 칸이 없으면 저장 칸은 다른 곳에서 바뀐 것이다.
+    let (mut rig, listed) = filled();
+    rig.hub
+        .stored(|stored| stored.other_saves(0, &document("newer", "")));
+    rig.ends_with(&listed, not_sent(false), true);
+    assert_eq!(rig.state().keys.step, KeyStep::Idle);
+    assert_eq!(rig.state().conflict, moved(false));
 }
 
 /// 목록이 없으면 먼저 읽고, 읽지 못하면 팝업에 까닭을 남긴다.
@@ -868,6 +876,24 @@ fn a_stored_data_key_opens_the_slots_after_signing_in_again() {
     assert_eq!(rig.sharing(), Some(Sharing::Encrypted));
 }
 
+/// 작업하는 동안 또 누른 것은 받지 않는다. 받으면 먼저 보낸 변경의 답과 새 키를 잃는다.
+#[test]
+fn a_second_press_does_not_replace_the_change_that_was_sent() {
+    let (mut rig, listed) = filled();
+    let (held, release) = rig.hub.hold(KEYS);
+    rig.begin_keys(&listed, enable(FIRST));
+    held.recv_timeout(WAIT).expect("the request");
+    let sent = rig.state().keys.step.clone();
+    rig.begin_keys(&listed, enable(NEXT));
+    assert_eq!(rig.state().keys.step, sent);
+    drop(release);
+    rig.until("the change", |state| {
+        !state.keys.is_working() && state.slots != SlotsState::Loading
+    });
+    assert!(rig.key().is_some());
+    assert_eq!((rig.hub.count(KEYS), rig.state().conflict), (1, None));
+}
+
 /// 작업하는 동안에는 로그아웃할 수 없다. 끝난 뒤 로그아웃하면 새 키를 버린다.
 #[test]
 fn signing_out_waits_for_the_change() {
@@ -935,7 +961,8 @@ fn damaged_slots_are_asked_about_first() {
         let KeyStep::Damaged { slots, .. } = &rig.state().keys.step else {
             panic!("{:?}", rig.state().keys.step);
         };
-        assert_eq!(slots, &[1]);
+        let numbers: Vec<u8> = slots.iter().map(|slot| slot.n).collect();
+        assert_eq!(numbers, [1]);
         assert_eq!((rig.hub.count(CLEAR_1), rig.hub.count(KEYS)), (0, 0));
         rig.ask(HubAsks {
             clean_slots: go_on,
@@ -1033,7 +1060,7 @@ fn pressing_again_before_the_list_goes_on_after_a_cleaning() {
 }
 
 /// 손상된 칸 1을 비우다 답을 잃는다. `read`가 거짓이면 이어서 읽지도 못한다.
-fn loses_the_cleaning(read: bool) -> Rig {
+pub(super) fn loses_the_cleaning(read: bool) -> Rig {
     let (mut rig, _) = filled();
     rig.hub
         .stored(|stored| stored.set(0, Some(b"broken".to_vec())));
@@ -1053,27 +1080,22 @@ fn loses_the_cleaning(read: bool) -> Rig {
     rig
 }
 
-/// 비웠는지 모른 채 다시 눌렀는데 그 칸이 늦게 비워져 있어도 남의 변경으로 보지 않는다. 다른 칸도 바뀌었으면 보내지 않는다.
+/// 비웠는지 모른 채 다시 눌렀는데 그 칸이 늦게 비워져 있어도 남의 변경으로 보지 않는다.
 #[test]
 fn pressing_again_goes_on_when_the_slot_was_cleared_late() {
-    for alone in [true, false] {
-        let mut rig = loses_the_cleaning(false);
-        let KeyStep::Told { listed, .. } = rig.state().keys.step.clone() else {
-            panic!("{:?}", rig.state().keys.step);
-        };
-        rig.hub.accept(OVERVIEW);
-        rig.hub.stored(|stored| {
-            stored.set(0, None);
-            if !alone {
-                stored.other_saves(1, &document("theirs", ""));
-            }
-        });
-        rig.run_keys(&listed, enable(FIRST));
-        assert_eq!(rig.state().conflict.is_none(), alone);
-        assert_eq!(rig.key().is_some(), alone);
-        assert_eq!(rig.hub.count(KEYS), usize::from(alone));
-        assert_eq!(rig.events(), [HubEvent::Cleared(1)]);
-    }
+    let mut rig = loses_the_cleaning(false);
+    rig.hub.accept(OVERVIEW);
+    rig.hub.stored(|stored| stored.set(0, None));
+    rig.ask(HubAsks {
+        clean_slots: true,
+        ..HubAsks::default()
+    });
+    rig.until("the end", |state| !state.keys.is_working());
+    assert_eq!(rig.state().conflict, None);
+    assert!(rig.key().is_some());
+    // 이어 간 변경이 끝을 말한다. 비운 것을 따로 알리지 않는다.
+    rig.read_again();
+    assert_eq!(rig.events(), []);
 }
 
 /// 손상된 칸을 비우다 답을 잃으면 그 칸을 기억한다. 뒤에 빈 칸을 보면 된 것으로 한 번 알리고, 로그인이 만료되어도 잊지 않는다.
@@ -1081,16 +1103,11 @@ fn pressing_again_goes_on_when_the_slot_was_cleared_late() {
 fn a_damaged_slot_that_was_cleared_late_is_told() {
     for (read, expires) in [(false, false), (true, false), (false, true)] {
         let mut rig = loses_the_cleaning(read);
-        if read {
-            assert!(matches!(rig.state().keys.step, KeyStep::Damaged { .. }));
-        } else {
-            let failed = KeyTold::ClearFailed {
-                reason: HubReason::Server,
-                unknown: Some(1),
-                cleared: false,
-            };
-            assert_eq!(rig.told(), &failed);
-        }
+        let KeyStep::Damaged { slots, failure, .. } = &rig.state().keys.step else {
+            panic!("{:?}", rig.state().keys.step);
+        };
+        assert_eq!(slots.iter().map(|slot| slot.n).collect::<Vec<_>>(), [1]);
+        assert_eq!(*failure, Some(HubReason::Server));
         assert_eq!(rig.events(), []);
         if expires {
             rig.hub.end_login();
@@ -1158,10 +1175,9 @@ fn an_unconfirmed_change_is_held_for_its_popup() {
     let (mut rig, listed) = filled();
     rig.hub.refuse(OVERVIEW, 503, "{}");
     rig.lose(&listed, enable(FIRST));
-    let KeyStep::Unsure(pending) = &rig.state().keys.step else {
-        panic!("{:?}", rig.state().keys.step);
-    };
-    assert_eq!(pending.task(), KeyTask::Enable);
+    let unsure = rig.state().keys.unsure().expect("not known");
+    assert_eq!(unsure.change.task(), KeyTask::Enable);
+    assert_eq!(unsure.held, Some(HubHeldKey::First));
     assert_eq!(rig.state().conflict, None);
     rig.ask_sign_out();
     assert_eq!(rig.state().sign_out, SignOutStep::Idle, "its key is held");
@@ -1220,7 +1236,11 @@ fn a_made_key_is_shown_before_the_slots_are_read_again() {
         }
         // 확인하지 못했다는 팝업이 떠 있는 채로 온 답이다.
         let pending = rig.service.held.attempts.pending();
-        rig.service.state.keys.step = KeyStep::Unsure(pending[made].clone());
+        rig.service.state.keys.step = KeyStep::Unsure(UnsureChange {
+            change: pending[made].clone(),
+            held: Some(HubHeldKey::First),
+            checking: false,
+        });
         rig.service.reads += 1;
         rig.answer(Answer::Read(rig.service.reads, read));
         let key = rig.key().expect("it is shown at once");

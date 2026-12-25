@@ -16,7 +16,7 @@ use super::settings_share::{pair, screen, themes, with_copy};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
 
-const KEY: &str = "0004-1061-050R-3GG2-8A1C-60T3-GF6";
+pub(super) const KEY: &str = "0004-1061-050R-3GG2-8A1C-60T3-GF6";
 const LONG: &str = "a1b2c3d4e5f6g7";
 const OTHER: &str = "a1b2c3d4e5f6g78";
 const POPUP: LogicalPx = LogicalPx(540.0);
@@ -24,13 +24,13 @@ const MIDDLE: LogicalPx = LogicalPx(420.0);
 const LOW: LogicalPx = LogicalPx(320.0);
 
 /// 지금 암호, 새 암호, 다시 적은 새 암호.
-type Typed = [&'static str; 3];
+pub(super) type Typed = [&'static str; 3];
 
 /// 표본 하나의 이름, 적은 글, 틀린 점을 보이는지, 단계.
 type Case<'a> = (&'a str, Typed, bool, HubPassphraseStep<'a>);
 
-const EMPTY: Typed = ["", "", ""];
-const NEW: Typed = ["", LONG, LONG];
+pub(super) const EMPTY: Typed = ["", "", ""];
+pub(super) const NEW: Typed = ["", LONG, LONG];
 const BOTH: Typed = [LONG, OTHER, OTHER];
 const NOW: Typed = [LONG, "", ""];
 const WRONG: Typed = ["secret", "", ""];
@@ -60,7 +60,7 @@ fn ask(kind: HubPassphraseKind, step: HubPassphraseStep<'_>) -> HubPassphraseVie
 }
 
 /// 팝업의 틀. 적은 글은 그릴 때마다 처음으로 돌아간다.
-fn card(ui: &mut egui::Ui, th: &Theme, draw: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn card(ui: &mut egui::Ui, th: &Theme, draw: impl FnOnce(&mut egui::Ui)) {
     kit::region_sym(ui, th.spacing_lg, th.spacing_lg, |ui| {
         ui.vertical_centered(|ui| {
             kit::frame_card(ui, th, th.info_modal_width(), kit::panel_fill(th), draw);
@@ -68,7 +68,7 @@ fn card(ui: &mut egui::Ui, th: &Theme, draw: impl FnOnce(&mut egui::Ui)) {
     });
 }
 
-fn passphrase(
+pub(super) fn passphrase(
     ui: &mut egui::Ui,
     th: &Theme,
     lang: &str,

@@ -552,6 +552,8 @@ src/catalog/components/settings_pages/settings_hub.rs	GitHub	about.repository
 src/catalog/components/settings_pages/settings_hub.rs	{}	remote.size_sync.names
 src/catalog/components/settings_pages/settings_hub_passphrase.rs	off	settings.file_handler.extension_mapping.off
 src/catalog/components/settings_pages/settings_hub_passphrase.rs	{}	remote.size_sync.names
+src/catalog/components/settings_pages/settings_hub_recovery.rs	GitHub	about.repository
+src/catalog/components/settings_pages/settings_hub_recovery.rs	{}	remote.size_sync.names
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	Close active:	settings.keybindings.close_active_label
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	Closes in order: tab → pane → workspace.	settings.keybindings.close_active_desc
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	New workspace:	settings.keybindings.new_workspace_label

@@ -3,7 +3,9 @@
 use egui::{Align, Layout, Rect, UiBuilder, vec2};
 use tasty_type_appearance::theme::Theme;
 
-use super::parts::{Face, Notice, ShareWait, scroll_by_key, text, working};
+use super::parts::{
+    Face, Notice, PopupScroll, ShareWait, popup_scroll, scroll_by_key, text, working,
+};
 use super::{ShareCopy, SharePage, ShareTone};
 use crate::{Button, ButtonVariant, ControlSize};
 
@@ -92,31 +94,14 @@ fn draw(
             let primary = theme.text_primary().to_egui();
             text(ui, theme, &title, Face::Title, primary);
         });
-    let content = |ui: &mut egui::Ui| {
-        egui::Frame::new()
-            .inner_margin(egui::Margin {
-                top: crate::margin_all(theme.spacing_sm).top,
-                bottom: 0,
-                ..pad
-            })
-            .show(ui, |ui| content(ui, theme, copy, before, phase));
-    };
-    let scrolled = if scrolls {
-        let below = ControlSize::Md.height(theme) + pad.sum().y;
-        let mut area = egui::ScrollArea::vertical()
-            .id_salt("settings_share_unsaved")
-            .auto_shrink([false, true])
-            .min_scrolled_height(0.0)
-            .max_height((ui.available_height() - below).max(0.0))
-            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
-        if focus {
-            area = area.vertical_scroll_offset(0.0);
-        }
-        Some(area.show(ui, content))
-    } else {
-        content(ui);
-        None
-    };
+    let scroll = scrolls.then(|| PopupScroll {
+        id_salt: "settings_share_unsaved",
+        below: ControlSize::Md.height(theme) + pad.sum().y,
+        offset: focus.then_some(0.0),
+    });
+    let scrolled = popup_scroll(ui, theme, scroll, |ui| {
+        content(ui, theme, copy, before, phase);
+    });
     let (pressed, focused) = egui::Frame::new()
         .inner_margin(pad)
         .show(ui, |ui| footer(ui, theme, copy, phase, focus))

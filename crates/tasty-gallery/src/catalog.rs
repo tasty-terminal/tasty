@@ -1471,10 +1471,16 @@ pub fn pages() -> Vec<Page> {
                             "One passphrase encrypts all three slots and is entered once on each device · off, on and locked each have their buttons · a change that fails keeps what was typed";
                         "settings-hub-recovery", "Recovery key", components::settings_pages::settings_hub_passphrase::draw_recovery_key =>
                             "Shown once, after the passphrase is turned on or changed and when a new key is made · Done, after the checkbox, is the only way out";
+                        "settings-hub-stopped", "A passphrase change that stopped", components::settings_pages::settings_hub_recovery::draw_stopped =>
+                            "Damaged slots are cleared only after they are named and confirmed · a change whose answer was lost stays in its popup until it is known, also when the sign-in expires";
+                        "settings-hub-forgotten", "Forgotten passphrase", components::settings_pages::settings_hub_recovery::draw_forgotten =>
+                            "The recovery key, then a new passphrase and a new key · without the key, the only way on is to clear all three slots";
                         "settings-hub-languages", "Tasty Hub in the four languages", components::settings_pages::settings_hub::draw_languages =>
                             "The same screens in each language.";
                         "settings-hub-languages-popups", "The passphrase in the four languages", components::settings_pages::settings_hub_passphrase::draw_languages =>
                             "The popups of the passphrase and the recovery key in each language.";
+                        "settings-hub-languages-recovery", "Stopped and forgotten in the four languages", components::settings_pages::settings_hub_recovery::draw_languages =>
+                            "The popups of a change that stopped and of a forgotten passphrase in each language.";
                         "settings-hub-languages-save", "Saving in the four languages", components::settings_pages::settings_hub_save::draw_languages =>
                             "The save screen, its results and its question in each language.";
                     },

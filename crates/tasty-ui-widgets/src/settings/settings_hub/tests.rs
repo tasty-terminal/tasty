@@ -1,6 +1,7 @@
 //! 페이지와 팝업이 받은 상태를 어떻게 보이고 무엇을 돌려주는지 본다. 문구 대신 키를 그려 어느 문구가 어디에 있는지 찾는다.
 
 mod passphrase_tests;
+mod recovery_tests;
 mod save_tests;
 
 use egui::Rect;

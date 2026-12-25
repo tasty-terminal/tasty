@@ -66,7 +66,9 @@ impl HubAccount {
         self.state.returning = false;
         let learned = self.held.learn(&snapshot);
         for slot in &learned.cleared {
-            self.cleared_late(slot.get());
+            if !self.is_cleared_by_left_work(*slot) {
+                self.cleared_late(slot.get());
+            }
         }
         let listed = Listed { number, snapshot };
         self.state.slots = SlotsState::Loaded(listed.clone());

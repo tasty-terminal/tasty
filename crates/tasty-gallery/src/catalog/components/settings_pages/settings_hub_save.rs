@@ -8,13 +8,13 @@ use tasty_ui_widgets::{
     HubLoss, HubNotSaved, HubPageView, HubPopup, HubReason, HubResult, HubResultKind, HubSaveForm,
     HubSaveMode, HubSaveMoved, HubSaveNotice, HubSaveStep, HubSaveView, HubSharing, HubSlot,
     HubSlotDiff, HubSlotList, HubSlotState, HubSlots, ShareImportCause, ShareThemeFolder,
-    ShareWait, hub_save, share_sections,
+    ShareWait, hub_popup_scrolled, hub_save, share_sections,
 };
 
 use super::settings_hub::{
     ALEX, DENIED, HALF, LONG_NAME, MOVED, PAGE, TALL, WAITED, bare, daily, damaged, empty, frames,
-    full, import_failed, listed, locked_slots, newer_at, other_first, page, popup, popups, result,
-    signed_in, slots, unnamed, view,
+    full, import_failed, listed, locked_slots, newer_at, other_first, page, popup, popup_card,
+    popups, result, signed_in, slots, unnamed, view,
 };
 use super::settings_share::{pair, screen, themes, with_copy};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -256,6 +256,20 @@ pub fn draw_save(ui: &mut egui::Ui, theme: &Theme) {
                 ("mixed", HALF, HubPopup::Loss(&mixed_losses())),
                 ("not all named", HALF, HubPopup::Loss(&unnamed_losses())),
                 ("many rows", LOW, HubPopup::Loss(&many_losses())),
+            ],
+        );
+        pair(ui, theme, "many rows, scrolled", LOW, |ui, th| {
+            let rows = many_losses();
+            popup_card(ui, th, |ui| {
+                with_copy("en", |copy| {
+                    hub_popup_scrolled(ui, th, copy, HubPopup::Loss(&rows), 0.55)
+                });
+            });
+        });
+        popups(
+            ui,
+            theme,
+            &[
                 ("newer format", HALF, HubPopup::Replace(&newer_at(3))),
                 ("damaged", HALF, HubPopup::Replace(&damaged())),
             ],
@@ -283,7 +297,7 @@ pub fn draw_save(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "more rows than fit",
-                "a popup leaves space-lg 16 above and under \u{b7} what is between the title and the buttons scrolls, also with the arrows, Page Up and Page Down",
+                "a popup leaves space-lg 16 above and under \u{b7} what is between the title and the buttons scrolls, also with the arrows, Page Up and Page Down \u{b7} the scrollbar shows for as long as a part is out of view \u{b7} the space-sm 8 under the title doesn't scroll",
             ),
             (
                 "to its top",

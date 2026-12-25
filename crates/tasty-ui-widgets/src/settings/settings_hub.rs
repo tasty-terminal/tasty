@@ -7,11 +7,14 @@ mod device;
 mod parts;
 mod passphrase;
 mod popups;
+mod recover;
 mod recovery_key;
 mod results;
 mod save;
 mod sign_in;
 mod slots;
+mod start_over;
+mod unsure;
 
 #[cfg(test)]
 mod tests;
@@ -36,8 +39,9 @@ pub use passphrase::{
 };
 pub use popups::{
     HubForget, HubLoss, HubPopup, HubPopupPress, HubPopupStep, hub_page_left, hub_popup,
-    hub_popup_closed_by_key, hub_popup_height,
+    hub_popup_closed_by_key, hub_popup_height, hub_popup_scrolled,
 };
+pub use recover::{HubRecoverForm, HubRecoverStep, hub_recover, hub_recover_height};
 pub use recovery_key::{
     HubKeyForm, HubKeyPress, HubKeyView, hub_recovery_key, hub_recovery_key_height,
 };
@@ -51,6 +55,12 @@ pub use save::{
 };
 pub use sign_in::{HubSignIn, HubSignInEnd};
 pub use slots::{HubSharing, HubSlot, HubSlotList, HubSlotSaved, HubSlotState, HubSlots};
+pub use start_over::{
+    HubStartOverForm, HubStartOverStep, HubStartOverView, hub_start_over, hub_start_over_height,
+};
+pub use unsure::{
+    HubUnsureAsk, HubUnsurePress, HubUnsureSignIn, HubUnsureView, hub_unsure, hub_unsure_height,
+};
 
 /// 페이지에서 누른 것.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +84,8 @@ pub enum HubAction {
     Refresh,
     /// 되돌아간 자료를 그대로 쓰려고 이 컴퓨터의 기록을 지운다. 칸의 행에서 눌렀으면 그 번호가 있다.
     Forget(Option<u8>),
+    /// 키 정보를 읽을 수 없는 계정의 칸을 모두 비운다.
+    StartOver,
     /// 이 번호의 칸을 비운다.
     Clear(u8),
     /// 이 번호의 칸에 저장하는 화면을 연다.
@@ -209,6 +221,8 @@ pub enum HubFocus {
     DeleteRecord,
     /// 저장 칸 자리의 알림이나 그 번호의 행에 있는 기록 지우기.
     Forget(Option<u8>),
+    /// 키 정보를 읽을 수 없다는 알림에 있는 모두 비우기.
+    StartOver,
     Clear(u8),
     Save(u8),
     Get(u8),

@@ -130,5 +130,10 @@ impl HubAccount {
             self.unsent.words = words;
             self.join_conflicts();
         }
+        // 막힌 화면이 할 일을 말한다. 되었는지 모르는 일만 따로 남긴다.
+        if now.block().is_some() && self.unsent.words.is_some_and(|words| !words.unsure) {
+            self.unsent.words = None;
+            self.join_conflicts();
+        }
     }
 }

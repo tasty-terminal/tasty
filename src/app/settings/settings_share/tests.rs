@@ -11,8 +11,10 @@ use winit::event_loop::ActiveEventLoop;
 use winit::window::WindowId;
 
 use super::*;
+use crate::app::hub_account::SlotMake;
 use crate::app::journal::settings_conform_pending_tests::{parked_app, parked_settings};
 use crate::app::plugins::plugin_settings_conform::test_support::{self as plugin, ID, gui};
+use crate::app::settings::settings_slot_save::SlotMaking;
 use crate::plugin::registry_state::ShortcutOverride;
 use crate::runtime::engine::registries::file_rules::FileRules;
 use crate::settings::Settings;
@@ -657,7 +659,7 @@ fn an_export_after_the_save_holds_the_saved_values() {
     });
 }
 
-/// 구조 변경과 함께 적용되기를 기다리는 설정이 있으면 내보내기도 가져오기도 그 뒤의 값으로 한다.
+/// 구조 변경과 함께 적용되기를 기다리는 설정이 있으면 내보내기도 가져오기도 저장 칸에 저장할 문서도 그 뒤의 값으로 한다.
 #[test]
 fn sharing_waits_for_settings_that_wait_for_the_structure() {
     if rerun_alone(
@@ -696,7 +698,23 @@ fn sharing_waits_for_settings_that_wait_for_the_structure() {
                 ..
             }]
         ));
+        let make = SlotMake {
+            number: 1,
+            document: None,
+            mode: tasty_ui_widgets::HubSaveMode::New,
+            sections: sections.clone(),
+            device_name: None,
+            slot_name: None,
+        };
+        rig.app.state.slot_makes.push(SlotMaking::Held(make));
+        let held = |app: &App| matches!(app.state.slot_makes[..], [SlotMaking::Held(_)]);
+        rig.app.poll_slot_makes();
+        assert!(held(rig.app));
         rig.settle();
+        rig.until("the document", |app| {
+            app.poll_slot_makes();
+            app.state.slot_makes.is_empty()
+        });
         let text = std::fs::read_to_string(&path).expect("the export");
         assert!(text.contains("toast_duration_ms = 4000"), "{text}");
 

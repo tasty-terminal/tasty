@@ -136,7 +136,8 @@ impl HubAccount {
         let (Some(login), Some(target)) = (self.working_login(), target) else {
             return;
         };
-        if self.state.clearing.contains(&n) || self.state.saving.contains(&n) {
+        let busy = self.state.clearing.contains(&n) || self.state.saving.contains(&n);
+        if busy || self.state.keys.unsure().is_some() {
             return;
         }
         self.start_out_work();
@@ -290,6 +291,9 @@ impl HubAccount {
         else {
             return;
         };
+        if self.state.keys.unsure().is_some() {
+            return;
+        }
         self.reads += 1;
         self.state.slots = SlotsState::Loading;
         let (session, number) = (self.state.session, self.reads);
