@@ -163,11 +163,11 @@ impl ChildView {
             ui.ctx().request_repaint();
         }
         self.visible_until = Some(Instant::now() + Duration::from_millis(500));
+        let th = crate::theme::theme();
         if !catalog.ready() {
-            ui.spinner();
+            tasty_ui_widgets::Spinner::new().show(ui, &th);
             return None;
         }
-        let th = crate::theme::theme();
         match &mut self.page {
             Page::Workflow {
                 host,

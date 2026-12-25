@@ -180,10 +180,10 @@ fn body(
         }
         // 확인한 뒤에는 되돌리지 않는다. 다른 방법으로 닫아도 설치와 등록은 끝까지 간다.
         Review::Installing(..) => {
-            ui.spinner();
+            tasty_ui_widgets::Spinner::new().show(ui, &crate::theme::theme());
         }
         _ => {
-            ui.spinner();
+            tasty_ui_widgets::Spinner::new().show(ui, &crate::theme::theme());
             close = ui.button(t("hub.install.cancel")).clicked();
         }
     }
