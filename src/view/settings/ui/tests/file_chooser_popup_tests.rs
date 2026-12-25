@@ -1441,12 +1441,7 @@ fn chooser_shown(
 /// 채이며 취소 결과가 없다.
 #[test]
 fn escape_closes_only_the_hidden_crumbs_menu() {
-    let root = tempfile::tempdir().expect("임시 폴더");
-    let mut deep = root.path().to_path_buf();
-    for i in 0..40 {
-        deep.push(format!("d{i:02}"));
-    }
-    std::fs::create_dir_all(&deep).expect("깊은 폴더");
+    let deep = deep_folder();
     let (mut p, mut st) = plain_panel();
     let ctx = tasty_egui_theme::new_context();
     let out = chooser_shown(&ctx, &mut p, &mut st, Some(deep));
@@ -1493,12 +1488,7 @@ fn escape_closes_only_the_hidden_crumbs_menu() {
 /// Esc 가 또 오면, Then 뒤 Esc 는 선택기가 받아 선택기가 닫히고 취소 결과를 남긴다.
 #[test]
 fn a_later_escape_after_the_crumbs_menu_closes_the_chooser() {
-    let root = tempfile::tempdir().expect("임시 폴더");
-    let mut deep = root.path().to_path_buf();
-    for i in 0..40 {
-        deep.push(format!("d{i:02}"));
-    }
-    std::fs::create_dir_all(&deep).expect("깊은 폴더");
+    let deep = deep_folder();
     let (mut p, mut st) = plain_panel();
     let mut h = crate::view::window_input::tests::Harness::new();
     st.open_file_chooser_at(
@@ -1537,12 +1527,7 @@ fn a_later_escape_after_the_crumbs_menu_closes_the_chooser() {
 /// 한 묶음으로 오면, Then 첫 Esc 몫은 메뉴만 닫고 둘째 Esc 몫은 선택기 본체를 닫아 취소 결과를 남긴다.
 #[test]
 fn two_escapes_in_one_batch_close_the_crumbs_menu_then_the_chooser() {
-    let root = tempfile::tempdir().expect("임시 폴더");
-    let mut deep = root.path().to_path_buf();
-    for i in 0..40 {
-        deep.push(format!("d{i:02}"));
-    }
-    std::fs::create_dir_all(&deep).expect("깊은 폴더");
+    let deep = deep_folder();
     let (mut p, mut st) = plain_panel();
     let mut h = crate::view::window_input::tests::Harness::new();
     st.open_file_chooser_at(
@@ -1809,13 +1794,24 @@ fn alt_up_in_the_separate_folder_chooser_goes_to_the_parent() {
 #[path = "covered_focus_tests.rs"]
 mod covered_focus;
 
+/// 숨은 경로 행이 생기는 깊은 폴더. 경로 행 수가 TMPDIR 깊이에 따라 달라지지 않게 고정 경로를 쓴다. 목록은 빈 결과로
+/// 채우므로 실제 폴더가 필요 없다.
+fn deep_folder() -> std::path::PathBuf {
+    let mut deep = std::path::PathBuf::from(if cfg!(windows) { "C:\\" } else { "/" });
+    deep.push("root");
+    for i in 0..40 {
+        deep.push(format!("d{i:02}"));
+    }
+    deep
+}
+
 /// X4 실제 선택기 준비: 설정 창 선택기(깊은 폴더)를 열고 숨은 경로 메뉴(선택기 인스턴스의 등록 자식)를 펼쳐, 메뉴에만
-/// 있는 행에 egui 포커스를 둔다. 임시 폴더와 그 행 위젯을 돌려준다.
+/// 있는 행에 egui 포커스를 둔다. 그 행 위젯을 돌려준다.
 fn chooser_with_a_focused_crumb(
     h: &mut crate::view::window_input::tests::Harness,
     st: &mut SettingsUiState,
     outside: &mut dyn FnMut(&mut egui::Ui),
-) -> (tempfile::TempDir, egui::Id) {
+) -> egui::Id {
     chooser_with_a_crumb_focused_by(h, st, outside, false)
 }
 
@@ -1826,16 +1822,11 @@ fn chooser_with_a_crumb_focused_by(
     st: &mut SettingsUiState,
     outside: &mut dyn FnMut(&mut egui::Ui),
     reverse: bool,
-) -> (tempfile::TempDir, egui::Id) {
+) -> egui::Id {
     use crate::adapters::ui::popup::key_input::window_input_test_support::{
         click_widget_at, painted_at, painted_texts,
     };
-    let root = tempfile::tempdir().expect("임시 폴더");
-    let mut deep = root.path().to_path_buf();
-    for i in 0..40 {
-        deep.push(format!("d{i:02}"));
-    }
-    std::fs::create_dir_all(&deep).expect("깊은 폴더");
+    let deep = deep_folder();
     st.open_file_chooser_at(
         CONSUMER,
         file_chooser::FileChooserMode::Folder,
@@ -1867,14 +1858,14 @@ fn chooser_with_a_crumb_focused_by(
         ctx.memory_mut(|m| m.request_focus(row));
         drop(chooser_pass(h, st, outside));
         assert_eq!(focused(&ctx), Some(row), "메뉴 행이 포커스를 가진다");
-        return (root, row);
+        return row;
     }
     for _ in 0..80 {
         h.key_with(st, egui::Key::Tab, egui::Modifiers::SHIFT, None);
         drop(chooser_pass(h, st, outside));
         if let Some(row) = focused(&ctx).filter(|id| hidden.contains(id)) {
             assert!(egui::Popup::is_any_open(&ctx), "경로 메뉴가 열려 있다");
-            return (root, row);
+            return row;
         }
     }
     panic!("Shift+Tab 이 숨은 경로 행에 닿지 않았다");
@@ -1905,7 +1896,7 @@ fn closing_the_chooser_before_drawing_releases_the_focus_in_its_hidden_crumbs_me
     let mut st = SettingsUiState::new();
     let mut h = crate::view::window_input::tests::Harness::new();
     let mut outside = outside_edit(egui::Id::unique("x4-outside"));
-    let (_root, row) = chooser_with_a_focused_crumb(&mut h, &mut st, &mut outside);
+    let row = chooser_with_a_focused_crumb(&mut h, &mut st, &mut outside);
 
     st.popups.close_instance(
         chooser_instance(&st),
@@ -1932,7 +1923,7 @@ fn the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_win
     let mut st = SettingsUiState::new();
     let mut h = crate::view::window_input::tests::Harness::new();
     let mut outside = outside_edit(outside_id);
-    let (_root, _) = chooser_with_a_focused_crumb(&mut h, &mut st, &mut outside);
+    let _ = chooser_with_a_focused_crumb(&mut h, &mut st, &mut outside);
     h.key(&mut st, egui::Key::Tab, None);
     drop(chooser_pass(&mut h, &mut st, &mut outside));
     assert_ne!(
@@ -1944,7 +1935,7 @@ fn the_first_tab_after_closing_the_chooser_with_a_focused_crumb_moves_in_the_win
     let mut st = SettingsUiState::new();
     let mut h = crate::view::window_input::tests::Harness::new();
     let mut outside = outside_edit(outside_id);
-    let (_root, _) = chooser_with_a_focused_crumb(&mut h, &mut st, &mut outside);
+    let _ = chooser_with_a_focused_crumb(&mut h, &mut st, &mut outside);
     st.popups.close_instance(
         chooser_instance(&st),
         crate::adapters::ui::popup::PopupCloseReason::Command,
@@ -1967,7 +1958,7 @@ fn the_first_tab_after_closing_the_chooser_with_a_crumb_reached_by_shift_tab_mov
     let mut st = SettingsUiState::new();
     let mut h = crate::view::window_input::tests::Harness::new();
     let mut outside = outside_edit(outside_id);
-    let (_root, _) = chooser_with_a_crumb_focused_by(&mut h, &mut st, &mut outside, true);
+    let _ = chooser_with_a_crumb_focused_by(&mut h, &mut st, &mut outside, true);
     st.popups.close_instance(
         chooser_instance(&st),
         crate::adapters::ui::popup::PopupCloseReason::Command,

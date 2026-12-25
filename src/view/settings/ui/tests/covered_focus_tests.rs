@@ -169,12 +169,7 @@ fn tab_inside_the_cover_moves_between_cover_widgets() {
 /// 포인터를 옮기고 그 항목에 포커스를 주면, Then 그 자리의 레이어는 하한이 아니라 메뉴이고 항목은 포커스를 지킨다.
 #[test]
 fn a_dropdown_inside_the_cover_keeps_focus_and_hover() {
-    let root = tempfile::tempdir().expect("임시 폴더");
-    let mut deep = root.path().to_path_buf();
-    for i in 0..40 {
-        deep.push(format!("d{i:02}"));
-    }
-    std::fs::create_dir_all(&deep).expect("깊은 폴더");
+    let deep = deep_folder();
     let (mut p, mut st) = plain_panel();
     let mut h = Harness::new();
     let out = loaded_chooser(&mut h, &mut p, &mut st, deep);
