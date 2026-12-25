@@ -565,3 +565,36 @@ fn saving_an_update_that_changes_nothing_on_screen_is_not_announced() {
     }
     assert_eq!(announced(using_ocean()), [(0, false), (0, false)]);
 }
+
+/// 새 창이 없어진 테마를 대체하면 앞서 연 창의 설정도 대체한 테마를 갖는다. 그 설정으로 다시 저장하거나 적용해도 화면의
+/// 색이 돌아가지 않는다.
+#[test]
+fn a_replaced_theme_reaches_the_settings_of_every_open_window() {
+    if rerun_alone(
+        module_path!(),
+        "a_replaced_theme_reaches_the_settings_of_every_open_window",
+    ) {
+        return;
+    }
+    with_app(
+        |app| start_with(app, using_ocean()),
+        |app, active| {
+            open_window(app, active);
+            let file = tasty_themes::themes_dir()
+                .expect("home")
+                .join_local("ocean.toml");
+            std::fs::remove_file(file).expect("remove the theme");
+            tasty_themes::rescan().expect("theme catalog");
+            open_window(app, active);
+            let replaced = app.services.latest_settings().expect("submitted").clone();
+            assert_ne!(replaced.appearance.theme, "ocean");
+            let base = theme().base;
+            for session in app.engines.all_sessions() {
+                let appearance = &session.runtime.settings.appearance;
+                assert_eq!(appearance.theme, replaced.appearance.theme);
+                assert_eq!(appearance.theme_base, replaced.appearance.theme_base);
+                assert_eq!(appearance.theme_base.base, base);
+            }
+        },
+    );
+}

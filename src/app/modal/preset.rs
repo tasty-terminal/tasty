@@ -34,7 +34,7 @@ impl App {
         let appearance = self.focused_appearance_or_disk();
         // 단축키는 창을 열 때 읽어 두므로 설정 변경은 다시 열 때 반영된다.
         let keybindings = self.focused_keybindings_or_disk();
-        let gpu = match self.create_gpu_state(window.clone(), &appearance) {
+        let gpu = match self.create_child_gpu(window.clone(), &appearance) {
             Ok(g) => g,
             Err(e) => {
                 tracing::warn!("failed to init GPU for preset window: {e}");

@@ -51,7 +51,7 @@ impl App {
             .map(|(_, engine)| engine.runtime.settings.appearance.clone())
             .unwrap_or_else(|| crate::settings::Settings::load().appearance);
 
-        let gpu = match self.create_gpu_state(window.clone(), &appearance) {
+        let gpu = match self.create_child_gpu(window.clone(), &appearance) {
             Ok(g) => g,
             Err(e) => {
                 self.notify_window_creation_failed(

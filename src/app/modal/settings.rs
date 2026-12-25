@@ -85,7 +85,7 @@ impl App {
 
         let init = self.resolve_settings_init_data();
 
-        let gpu = match self.create_gpu_state(window.clone(), &init.settings.appearance) {
+        let gpu = match self.create_child_gpu(window.clone(), &init.settings.appearance) {
             Ok(g) => g,
             Err(e) => {
                 self.notify_window_creation_failed(

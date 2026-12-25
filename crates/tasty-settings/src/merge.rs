@@ -58,7 +58,8 @@ pub fn merge_settings_edit(
         }
     };
     let mut conflicts = Vec::new();
-    keep_theme_whole(&o, &mut e, &mut c, &mut conflicts);
+    let file_from_window = theme_from_window(opened, edited, current);
+    keep_theme_whole(&o, &mut e, &mut c, file_from_window, &mut conflicts);
     let mut path = Vec::new();
     let merged = merge_value(Some(&o), Some(&e), Some(&c), &mut path, &mut conflicts)
         .unwrap_or_else(|| e.clone());
@@ -91,8 +92,7 @@ const UNSERIALIZED_FIELDS: [&str; 5] = [
 
 /// [`UNSERIALIZED_FIELDS`] 를 창의 결과에서 잇는다. `origin` 은 저장 정책이고, 레거시 폰트 둘은 로드 때
 /// 비워지지만 값이 남아 있으면 창의 사본 것을 쓴다. 테마 파일의 surface 색은 테마에 딸린 값이라 [`THEME_KEYS`]처럼
-/// id를 준 쪽의 것을 쓴다. 창이 테마를 새로 골랐으면 창의 것이고, 아니면서 양쪽의 id가 같으면 창이 바꿨을 때만 창의
-/// 것을 쓴다.
+/// id를 준 쪽의 것을 쓴다([`theme_from_window`]).
 fn carry_unserialized(
     opened: &Settings,
     edited: &Settings,
@@ -109,14 +109,26 @@ fn carry_unserialized(
         .appearance
         .explorer_font
         .clone_from(&edited.appearance.explorer_font);
-    let (o, e, c) = (&opened.appearance, &edited.appearance, &current.appearance);
-    let from_window = e.theme != o.theme
-        || (e.theme == c.theme && e.theme_file_surfaces != o.theme_file_surfaces);
-    let source = if from_window { e } else { c };
+    let source = if theme_from_window(opened, edited, current) {
+        edited
+    } else {
+        current
+    };
     merged
         .appearance
         .theme_file_surfaces
-        .clone_from(&source.theme_file_surfaces);
+        .clone_from(&source.appearance.theme_file_surfaces);
+}
+
+/// 테마 파일에서 온 값(기본색, 밝기, surface 색)을 창의 것으로 쓰는가. 창이 테마를 새로 골랐거나, 양쪽의 테마가 같고
+/// 창이 그 값 중 하나라도 바꿨을 때다. 세 값은 파일의 한 판에서 함께 읽은 것이라 하나씩 정하지 않는다.
+fn theme_from_window(opened: &Settings, edited: &Settings, current: &Settings) -> bool {
+    let (o, e, c) = (&opened.appearance, &edited.appearance, &current.appearance);
+    e.theme != o.theme
+        || (e.theme == c.theme
+            && (e.theme_base != o.theme_base
+                || e.theme_is_light != o.theme_is_light
+                || e.theme_file_surfaces != o.theme_file_surfaces))
 }
 
 /// 실행 중 검사([`Settings::validate_runtime`])를 받는 표마다, 필드를 섞은 결과가 검사에 걸리면 창의 표를, 창의 표도
@@ -166,13 +178,20 @@ const THEME_FILE_KEYS: [&str; 2] = ["theme_base", "theme_is_light"];
 
 /// 창(`e`)과 현재(`c`)의 테마가 다르면 id를 줄 쪽의 [`THEME_KEYS`]를 다른 쪽에도 넣어, 이어지는 병합이 그 값을 그대로
 /// 고르게 한다. 창이 테마를 바꾸지 않았으면 현재, 바꿨으면 창이 준다. 다른 쪽에서 고쳤지만 쓰지 않는 색은 보고한다.
-fn keep_theme_whole(o: &Value, e: &mut Value, c: &mut Value, conflicts: &mut Vec<String>) {
+/// 테마가 같으면 `file_from_window`일 때 창의 [`THEME_FILE_KEYS`]를 통째로 쓴다.
+fn keep_theme_whole(
+    o: &Value,
+    e: &mut Value,
+    c: &mut Value,
+    file_from_window: bool,
+    conflicts: &mut Vec<String>,
+) {
     let id = |v: &Value| v.get("appearance").and_then(|a| a.get("theme")).cloned();
     let (opened, edited, current) = (id(o), id(e), id(c));
     let from_window = edited != opened;
     if edited == current {
-        if from_window {
-            take_window_theme_file(e, c, conflicts);
+        if file_from_window {
+            take_window_theme_file((!from_window).then_some(o), e, c, conflicts);
         }
         return;
     }
@@ -207,8 +226,19 @@ fn keep_theme_whole(o: &Value, e: &mut Value, c: &mut Value, conflicts: &mut Vec
     }
 }
 
-/// 양쪽이 같은 테마를 새로 골랐다. 창의 [`THEME_FILE_KEYS`]를 현재에도 넣어 통째로 고르게 하고, 다른 값은 보고한다.
-fn take_window_theme_file(e: &Value, c: &mut Value, conflicts: &mut Vec<String>) {
+/// 창과 현재의 테마가 같다. 창의 [`THEME_FILE_KEYS`]를 현재에도 넣어 통째로 고르게 하고, 버리는 현재의 편집은 보고한다.
+/// `opened`는 양쪽 모두 연 때의 테마 그대로일 때의 연 때 값이다. 그 값과 같은 현재 값은 편집이 아니다.
+fn take_window_theme_file(
+    opened: Option<&Value>,
+    e: &Value,
+    c: &mut Value,
+    conflicts: &mut Vec<String>,
+) {
+    let before = |key: &str| {
+        opened
+            .and_then(|o| o.get("appearance"))
+            .and_then(|a| a.get(key))
+    };
     let (Some(window), Some(current)) = (
         e.get("appearance").and_then(Value::as_table),
         c.get_mut("appearance").and_then(Value::as_table_mut),
@@ -219,7 +249,9 @@ fn take_window_theme_file(e: &Value, c: &mut Value, conflicts: &mut Vec<String>)
         if same(window.get(key), current.get(key)) {
             continue;
         }
-        conflicts.push(format!("appearance.{key}"));
+        if opened.is_none() || !same(current.get(key), before(key)) {
+            conflicts.push(format!("appearance.{key}"));
+        }
         match window.get(key) {
             Some(value) => current.insert(key.into(), value.clone()),
             None => current.remove(key),
@@ -972,6 +1004,32 @@ mod tests {
             out.conflicts,
             ["appearance.theme_base", "appearance.theme_is_light"]
         );
+    }
+
+    /// 연 때의 테마를 창과 현재가 서로 다른 판으로 업데이트했다. 기본색, 밝기, surface 색 모두 창의 판을 쓴다.
+    #[test]
+    fn a_theme_updated_in_the_window_is_not_mixed_with_another_edition() {
+        let opened = Settings::default();
+        let colors = opened.appearance.theme_base.clone();
+        let mut current = opened.clone();
+        current.appearance.theme_base.crust = colors.red;
+        let mut edited = opened.clone();
+        edited.appearance.theme_base.mantle = colors.green;
+
+        let out = merge(&opened, &edited, &current);
+        assert_eq!(
+            out.settings.appearance.theme_base,
+            edited.appearance.theme_base
+        );
+        assert_eq!(out.conflicts, ["appearance.theme_base"]);
+
+        // 창만 업데이트했으면 버린 편집이 없다.
+        let out = merge(&opened, &edited, &opened);
+        assert_eq!(
+            out.settings.appearance.theme_base,
+            edited.appearance.theme_base
+        );
+        assert!(out.conflicts.is_empty(), "{:?}", out.conflicts);
     }
 
     /// 테마가 같으면 양쪽이 고친 서로 다른 색이 모두 남는다.

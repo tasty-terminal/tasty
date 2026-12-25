@@ -220,3 +220,47 @@ fn a_halted_quit_request_is_not_lost_as_a_minimize() {
     }
     assert_the_first_halted_request_quits("minimize");
 }
+
+/// 설정·Plugins·Preset 창도 고른 엔진의 이전 테마를 화면에 설치하지 않는다.
+fn assert_opening_keeps_the_screen(open: fn(&mut App, &ActiveEventLoop)) {
+    with_an_outdated_engine(|app, outdated, active| {
+        app.view.focused_view_id = Some(outdated);
+        let before = app.view.views.len();
+        open(app, active);
+        assert_eq!(app.view.views.len(), before + 1, "the window must be open");
+        assert_eq!(theme().crust, running());
+    });
+}
+
+#[test]
+fn the_plugins_window_keeps_the_screen_when_the_focused_engine_is_outdated() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "the_plugins_window_keeps_the_screen_when_the_focused_engine_is_outdated",
+    ) {
+        return;
+    }
+    assert_opening_keeps_the_screen(|app, active| app.open_plugins_modal(active));
+}
+
+#[test]
+fn the_preset_window_keeps_the_screen_when_the_focused_engine_is_outdated() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "the_preset_window_keeps_the_screen_when_the_focused_engine_is_outdated",
+    ) {
+        return;
+    }
+    assert_opening_keeps_the_screen(|app, active| app.open_preset_window(active));
+}
+
+#[test]
+fn the_settings_window_keeps_the_screen_when_the_submitted_theme_is_outdated() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "the_settings_window_keeps_the_screen_when_the_submitted_theme_is_outdated",
+    ) {
+        return;
+    }
+    assert_opening_keeps_the_screen(|app, active| app.open_settings_modal(active));
+}

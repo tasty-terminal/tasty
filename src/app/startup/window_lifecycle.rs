@@ -120,7 +120,8 @@ pub(in super::super) struct FirstBootEngine {
     pub(in super::super) runner_registry: Arc<tasty_task_runtime::RunnerRegistry>,
     pub(in super::super) layout_slot: crate::core::layout_persistence::LayoutSlotId,
     pub(in super::super) registries: crate::runtime::engine::registries::RuntimeRegistries,
-    /// `begin_boot`가 저장에 넣은 최종 snapshot. 저장 결과와 관계없이 engine은 이 값으로 시작한다.
+    /// `begin_boot`가 테마까지 정한 최종 설정. 첫 실행 마법사가 이미 저장한 값이면 다시 저장하지 않는다.
+    /// 저장 여부·결과와 관계없이 engine은 이 값으로 시작한다.
     pub(in super::super) settings: crate::settings::Settings,
     #[cfg(debug_assertions)]
     pub(in super::super) input_simulation_enabled: bool,
@@ -828,6 +829,16 @@ impl App {
         if changed {
             self.services
                 .submit_settings_save(settings.clone(), None, None);
+        }
+        // 새 창이 설치하는 테마는 모든 창에 적용된다. 앞서 연 창의 설정에 없어진 테마를 남기면 그 창의 설정을 저장하거나
+        // 적용할 때 화면과 다른 테마로 돌아간다.
+        if invalid_theme_name.is_some() {
+            for session in self.engines.all_sessions_mut() {
+                crate::app::startup::first_run::wizard::copy_theme(
+                    &settings.appearance,
+                    &mut session.runtime.settings.appearance,
+                );
+            }
         }
         (settings, invalid_theme_name)
     }

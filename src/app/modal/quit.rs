@@ -86,21 +86,33 @@ impl App {
         self.begin_shutdown(event_loop);
     }
 
-    /// 엔진이 있으면 전역 테마가 이미 설치돼 있으므로 바꾸지 않는다. 엔진의 설정과 마지막으로 제출한 설정은 새 창이
-    /// 없어진 테마를 대체한 뒤의 화면과 다를 수 있어 다시 설치할 값으로 쓰지 않는다. 엔진이 하나도 없을 때만 설정
-    /// 파일을 읽어 설치한다. 창이 모두 최소화되면 포커스 창은 없어도 엔진은 남는다.
+    /// 창이 모두 최소화되면 포커스 창은 없어도 엔진은 남으므로 그 엔진의 글꼴을 쓴다. 엔진이 하나도 없을 때만 설정
+    /// 파일을 읽는다.
     fn create_quit_gpu(
         &mut self,
         window: std::sync::Arc<winit::window::Window>,
     ) -> anyhow::Result<crate::gpu::GpuState> {
-        let running = self
+        let appearance = self
             .focused_pair()
             .map(|(_, engine)| engine)
             .or_else(|| self.engines().all().next())
-            .map(|engine| engine.runtime.settings.appearance.clone());
-        match running {
-            Some(appearance) => self.create_gpu_keeping_theme(window, &appearance),
-            None => self.create_gpu_state(window, &crate::settings::Settings::load().appearance),
+            .map(|engine| engine.runtime.settings.appearance.clone())
+            .unwrap_or_else(|| crate::settings::Settings::load().appearance);
+        self.create_child_gpu(window, &appearance)
+    }
+
+    /// 실행 중에 여는 보조 창(종료 확인, 설정, Plugins, Preset)의 GPU. 엔진이 있으면 전역 테마가 이미 설치돼 있으므로
+    /// 바꾸지 않는다. 엔진의 설정과 마지막으로 제출한 설정은 새 창이 없어진 테마를 대체한 뒤의 화면과 다를 수 있어
+    /// 다시 설치할 값으로 쓰지 않는다. 엔진이 하나도 없을 때만 `appearance`의 테마를 설치한다.
+    pub(super) fn create_child_gpu(
+        &mut self,
+        window: std::sync::Arc<winit::window::Window>,
+        appearance: &crate::settings::AppearanceSettings,
+    ) -> anyhow::Result<crate::gpu::GpuState> {
+        if self.engines().all().next().is_some() {
+            self.create_gpu_keeping_theme(window, appearance)
+        } else {
+            self.create_gpu_state(window, appearance)
         }
     }
 
