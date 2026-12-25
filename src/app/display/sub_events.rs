@@ -35,6 +35,7 @@ impl App {
             if !view.state.display_window {
                 continue;
             }
+            let pages = view.current_bindings(&engine.as_ref());
             let engine = engine.read();
             match slot.action {
                 SubEventAction::NextTab | SubEventAction::PrevTab => {
@@ -53,7 +54,7 @@ impl App {
                         continue;
                     };
                     let bindings =
-                        view.deliver_sub_key(&engine, &key, self.plugin_manager.as_ref());
+                        view.deliver_sub_key(&engine, &key, &pages, self.plugin_manager.as_ref());
                     bindings.finish(self.plugin_manager.as_mut());
                 }
             }

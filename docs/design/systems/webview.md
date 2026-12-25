@@ -279,6 +279,23 @@ address(주소창 포커스 `explorer_focus_address`)는 bridge가 받은 주소
 웹 화면에서 동작하는 host·plugin·새로고침 바인딩은 수식키 유무와 관계없이 가져간다(예: `rename_tab`의 `F2`). 바인딩에 없는 키와 웹 화면에서 동작하지 않는 동작의 키(아래 동작하지 않은 키)는 페이지 입력에 남긴다. 설정 캡처는 수식키 없는 글자 키를 받지 않지만 설정 파일로 넣은 글자 키 바인딩은 그 글자의 입력을 대신한다. host가 가져간 refresh 키는 모델 focus가 아니라 키를 받은 WebView surface를 대상으로 한다([공통 새로고침](../../features/keybindings/index.md#공통-새로고침--refresh)).
 find·copy·cut·paste·select_all·page_undo·page_redo는 host 액션 field에서 제외하고 이 예약 조합과 동등한 plugin 조합도 제외한다.
 
+### 만든 키 보내기
+
+[Sub events](../../features/keybindings/index.md#sub-events-서브탭)의 키 보내기는 사용자가 그 창에서 누르지 않은 키를 만든다. OS가 이 키를 WebView에 주지 않으므로
+`MainView::sub_key_fallback`이 `PlatformWebView::send_key`로 직접 넣는다. 창 단축키 판정은 넣기 전에 끝났으므로 backend는 이 키를
+bridge에 다시 묻지 않는다. 대상은 지금 binding이 맞는 WebView뿐이고, 숨은 WebView와 키로 옮길 수 없는 값은 넣지 않고 `false`다.
+OS 포커스와 창의 첫 응답자는 바꾸지 않는다.
+
+메인 윈도우에서 누른 조합으로 디스플레이 윈도우의 HTML·Markdown이 한 번에 한 페이지씩 움직이고, 조합과 보낼 키가 같아도 되풀이하지 않는 것을
+macOS 27, Windows 11, Linux(Xvfb의 X11)의 격리한 debug 인스턴스에서 확인했다. 원격 mirror의 Markdown은 Linux에서만, 디스플레이 윈도우 두 개는
+macOS와 Windows에서만 확인했다. Windows의 키는 OS 합성 입력이다. IME를 켠 채 페이지 입력칸에 글자를 보내는 경우와 창 관리자가 있는 Linux 세션은 확인하지 않았다.
+
+| 플랫폼 | 넣는 방법 | 페이지가 처리하지 않은 키 |
+|--------|-----------|---------------------------|
+| Linux | 시각 0, `send_event`인 GDK 키 사건을 위젯에 넣는다(`linux/key_send.rs`) | WebKit이 다시 보낸 누름을 `KeyReplay::send`의 표지로 알아보고 판정하지 않는다 |
+| macOS | `NSEvent`를 만들어 `WKWebView`의 `keyDown:`·`keyUp:`을 부른다(`macos/key_send.rs`) | WebKit이 같은 사건 객체를 앱에 다시 보내면 키 창인 메인 윈도우로 간다. local event monitor가 그 객체를 버린다. monitor를 만들 수 없으면 키를 넣지 않는다 |
+| Windows | DevTools `Input.dispatchKeyEvent`로 누름과 뗌을 보낸다(`windows/key_send.rs`) | `AcceleratorKeyPressed`로 돌아온 키를 다시 넣은 키와 같은 반송 표지로 알아본다 |
+
 ### 편집 액션
 
 `copy`·`cut`·`paste`·`select_all`·`page_undo`·`page_redo`의 현재 바인딩은 `ShortcutSources::edit`로 들어간다. backend는 `forward_key`보다

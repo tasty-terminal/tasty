@@ -15,6 +15,7 @@ mod host_input;
 mod http;
 mod key_give;
 mod key_replay;
+mod key_send;
 mod keyboard;
 mod navigation;
 mod overlay;

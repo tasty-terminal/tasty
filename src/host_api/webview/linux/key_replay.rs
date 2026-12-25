@@ -23,6 +23,8 @@ const ECHO_AGE_LIMIT_MS: u32 = 300_000;
 const ZERO_TIME_ECHO_LIMIT: Duration = Duration::from_secs(2);
 /// 시각 0인 편집 키 표지의 상한. 넘치면 가장 오래된 표지를 버린다.
 const ZERO_TIME_LIMIT: usize = 16;
+/// host가 만든 키의 표지에 쓰는 무장 번호. 편집 확장은 이 번호로 답하지 않는다.
+const SENT_KEY_ARM: u64 = u64::MAX;
 
 /// 가져간 키 사본. host 큐 이벤트의 일련번호로 짝을 짓는다. 큐가 넘쳐 버린 사본이나 다른 WebView의
 /// 번호는 짝이 없으므로 그 결과로 아무 키도 다시 넣지 않는다. 키를 두 번 실행하는 것보다 버리는 편이 안전하다.
@@ -245,6 +247,24 @@ impl KeyReplay {
         self.forwarded.borrow_mut().discard(id);
     }
 
+    /// host가 만든 시각 0 키의 누름과 뗌을 넣는다. 넣는 동안의 누름과, 페이지가 처리하지 않아 WebKit이 다시 보낸 누름은
+    /// 판정하지 않는다.
+    pub(super) fn send(
+        &self,
+        widget: &impl IsA<gtk::Widget>,
+        key: (u32, u16),
+        down: &gdk::Event,
+        up: &gdk::Event,
+    ) {
+        self.judged
+            .borrow_mut()
+            .note_zero_time(key, SENT_KEY_ARM, Instant::now());
+        self.replaying.set(true);
+        widget.as_ref().event(down);
+        widget.as_ref().event(up);
+        self.replaying.set(false);
+    }
+
     /// host가 일련번호 `id`의 키를 처리했다. `replay`이면 그 키를 WebView에 다시 넣는다.
     pub(super) fn finish(&self, widget: &impl IsA<gtk::Widget>, id: u64, replay: bool) {
         let Some(event) = self.forwarded.borrow_mut().take(id) else {
@@ -268,7 +288,8 @@ mod tests {
 
     use super::super::edit;
     use super::{
-        ECHO_AGE_LIMIT, ForwardedCopies, JudgedKeys, SAME_TIME_LIMIT, ZERO_TIME_ECHO_LIMIT,
+        ECHO_AGE_LIMIT, ForwardedCopies, JudgedKeys, SAME_TIME_LIMIT, SENT_KEY_ARM,
+        ZERO_TIME_ECHO_LIMIT,
     };
 
     /// 결과는 같은 번호의 사본에만 적용된다. 넘쳐 버린 사본의 결과는 다른 키에 적용되지 않는다.
@@ -494,6 +515,23 @@ mod tests {
             2,
             now
         ));
+    }
+
+    /// 만들어 보낸 키의 반송은 보낸 횟수만큼만 판정한 키로 본다. 편집 키의 답은 그 표지를 지우지 않는다.
+    #[test]
+    fn an_echo_of_a_sent_key_is_judged_once_per_send() {
+        const PAGE_DOWN: (u32, u16) = (0xFF56, 117);
+        let start = Instant::now();
+        let mut judged = JudgedKeys::default();
+        judged.note_zero_time(PAGE_DOWN, SENT_KEY_ARM, start);
+        judged.note_zero_time(PAGE_DOWN, SENT_KEY_ARM, start);
+        reply(&mut judged, WebViewEditAction::Paste, 1, true);
+        assert!(judged.contains(0, PAGE_DOWN, start));
+        assert!(judged.contains(0, PAGE_DOWN, start));
+        assert!(!judged.contains(0, PAGE_DOWN, start));
+        judged.note_zero_time(PAGE_DOWN, SENT_KEY_ARM, start);
+        let late = start + ZERO_TIME_ECHO_LIMIT + Duration::from_millis(1);
+        assert!(!judged.contains(0, PAGE_DOWN, late));
     }
 
     /// 범위가 없어 페이지로 간 Copy의 반송은 짧은 시간 안에 한 번만 판정한 키로 본다.

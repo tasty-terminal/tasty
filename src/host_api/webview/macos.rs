@@ -13,6 +13,7 @@ mod http;
 pub(super) mod input_order;
 mod key_give;
 mod key_replay;
+mod key_send;
 mod keyboard;
 mod mask;
 mod navigation_debug;

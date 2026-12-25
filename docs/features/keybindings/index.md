@@ -460,6 +460,7 @@ Plugins 서브탭의 편집은 `plugin_shortcuts_draft`에 쌓인다. 창을 Sav
 
 - 슬롯은 10개(`SUB_EVENT_SLOT_COUNT`)이고 네 프리셋 모두 조합이 비어 있다. 설정 필드는 `sub_events`의 `combo`·`action`·`key`다.
 - 동작(`SubEventAction`)은 키 보내기(`SendKey`) · 다음 탭(`NextTab`) · 이전 탭(`PrevTab`)이다. 키 보내기를 고른 행에만 보낼 키의 녹화 슬롯이 나온다.
+- 키 보내기는 디스플레이 윈도우의 포커스된 surface에 누름과 뗌 한 번을 넣는다. 그 윈도우의 단축키에 맞으면 단축키를 실행하고, 아니면 터미널·플러그인 화면·[웹 화면](../../design/systems/webview.md#만든-키-보내기)에 준다. OS 포커스는 메인 윈도우에 남고, 숨은 탭의 웹 화면에는 보내지 않는다.
 - 화면은 `src/view/settings/ui/keybindings_tab/sub_events.rs`, 실행은 `src/app/display/sub_events.rs`의 `run_sub_event`가 맡는다.
 
 ### 설정 탭 구성 (서브탭·항목 순서)

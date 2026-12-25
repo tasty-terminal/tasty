@@ -36,6 +36,7 @@ mod key_give;
 pub use key_give::sync_gdk_with_server;
 mod key_press;
 mod key_replay;
+mod key_send;
 mod modifier_notify;
 mod navigation_policy;
 mod overlay_backend;

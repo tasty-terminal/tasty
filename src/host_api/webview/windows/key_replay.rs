@@ -148,6 +148,8 @@ pub(super) struct CdpKey {
     pub code: String,
     pub mods: ModifiersState,
     pub repeat: bool,
+    /// 누름이 넣을 글자. 다시 넘기는 키에는 없다.
+    pub text: Option<String>,
 }
 
 impl CdpKey {
@@ -168,11 +170,16 @@ impl CdpKey {
             code: dom_code(physical),
             mods,
             repeat,
+            text: None,
         }
     }
 
+    pub(super) fn with_text(self, text: Option<String>) -> Self {
+        Self { text, ..self }
+    }
+
     /// `Input.dispatchKeyEvent` 인자. modifiers는 CDP 비트(Alt 1, Ctrl 2, Meta 4, Shift 8)다.
-    fn params(&self) -> String {
+    pub(super) fn params(&self) -> String {
         let mut bits = 0;
         if self.mods.alt_key() {
             bits |= 1;
@@ -186,16 +193,23 @@ impl CdpKey {
         if self.mods.shift_key() {
             bits |= 8;
         }
-        serde_json::json!({
-            "type": if self.up { "keyUp" } else { "rawKeyDown" },
+        let mut params = serde_json::json!({
+            "type": match (self.up, &self.text) {
+                (true, _) => "keyUp",
+                (false, Some(_)) => "keyDown",
+                (false, None) => "rawKeyDown",
+            },
             "windowsVirtualKeyCode": self.vk,
             "nativeVirtualKeyCode": self.vk,
             "key": self.key,
             "code": self.code,
             "modifiers": bits,
             "autoRepeat": self.repeat,
-        })
-        .to_string()
+        });
+        if let Some(text) = &self.text {
+            params["text"] = text.as_str().into();
+        }
+        params.to_string()
     }
 }
 
@@ -465,12 +479,7 @@ impl KeyReplay {
                     drop(windows);
                     post(copy, self.surface_id);
                 }
-                WinKey::Cdp(cdp) => {
-                    self.echoes
-                        .borrow_mut()
-                        .note(cdp.vk, cdp.up, Instant::now());
-                    self.dispatch(&cdp);
-                }
+                WinKey::Cdp(cdp) => self.send(cdp),
             }
         }
     }
@@ -497,6 +506,14 @@ impl KeyReplay {
             self.echoes.borrow_mut().note(up.vk, true, Instant::now());
             self.dispatch(&up);
         }
+    }
+
+    /// 합성 키 하나를 보낸다. 반송은 판정하지 않는다.
+    pub(super) fn send(&self, cdp: CdpKey) {
+        self.echoes
+            .borrow_mut()
+            .note(cdp.vk, cdp.up, Instant::now());
+        self.dispatch(&cdp);
     }
 
     fn dispatch(&self, cdp: &CdpKey) {
