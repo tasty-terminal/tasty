@@ -38,6 +38,7 @@ pub(crate) mod shared_device;
 #[path = "gpu/tests/shared_device_tests.rs"]
 mod shared_device_tests;
 mod shell_setup;
+mod surface_acquire;
 mod surface_error;
 mod surface_frame;
 mod surface_lifecycle;
@@ -210,7 +211,9 @@ struct PluginMeshes {
 }
 
 pub struct GpuState {
-    pub(super) surface: window_surface::WindowSurface,
+    /// 창 스레드 밖에서 하는 획득. 표면보다 먼저 버려 도는 획득이 끝나기를 기다린다.
+    off_thread: surface_acquire::OffThread,
+    pub(super) surface: Arc<window_surface::WindowSurface>,
     /// 표면의 복구 상태. 획득·구성·present 경계가 전이를 알리고, 창은 그려도 되는지와 깨울 시각을 묻는다.
     pub(crate) surface_recovery: tasty_view::surface_recovery::SurfaceRecovery,
     /// 표면을 다시 만들 때 쓰는 Instance와 창.
@@ -449,7 +452,8 @@ impl GpuState {
         let egui_renderer = egui_painter::EguiPainter::new(&lease.0, surface_format);
 
         Ok(Self {
-            surface: surface.into(),
+            off_thread: Default::default(),
+            surface: Arc::new(surface.into()),
             surface_recovery: tasty_view::surface_recovery::SurfaceRecovery::new(
                 tasty_view::window::occlusion_events_arrive(&window),
             ),

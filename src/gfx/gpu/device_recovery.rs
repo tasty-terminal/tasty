@@ -17,9 +17,11 @@ impl GpuState {
     }
 
     /// 쥔 device를 잃었으면 복구 상태에 한 번 알려 다음 시도를 예약한다. device는 창들이 나눠 쓰므로,
-    /// 분실을 다른 창이 발견했고 이 창은 그릴 일이 없어도 깨어난다.
+    /// 분실을 다른 창이 발견했고 이 창은 그릴 일이 없어도 깨어난다. 다른 스레드가 표면을 획득하는
+    /// 동안에는 미룬다. 알리면 획득 중 대기가 풀려 쓰고 있는 표면을 바꾸게 된다. 획득이 끝나면 창이
+    /// 깨어나 다시 확인한다.
     pub(crate) fn note_device_loss(&mut self, now: Instant) {
-        if !self.device_loss_noted && self.device_lost() {
+        if !self.device_loss_noted && !self.off_thread.is_running() && self.device_lost() {
             self.device_loss_noted = true;
             self.surface_recovery.failed(Failure::Lost, now);
         }
@@ -51,11 +53,14 @@ impl GpuState {
     /// 시도가 처음부터 다시 한다.
     fn move_to_device(&mut self, shared: Arc<SharedDevice>) -> anyhow::Result<()> {
         let size = self.surface_window.inner_size();
+        // 옛 표면에서 획득해 둔 이미지는 표면보다 먼저 버린다.
+        self.off_thread.before_configure();
         // 한 창의 옛 swapchain이 살아 있는 동안 새 surface를 구성할 수 없다. 옛 것은 여기서 버려진다.
-        self.surface = self
-            .surface_instance
-            .create_surface(self.surface_window.clone())?
-            .into();
+        self.surface = Arc::new(
+            self.surface_instance
+                .create_surface(self.surface_window.clone())?
+                .into(),
+        );
         let config = surface_config(&self.surface, &self.adapter, &shared.device, size)?;
         self.surface.configure(&shared.device, &config);
         anyhow::ensure!(shared.usable(), "the new GPU device was lost as well");

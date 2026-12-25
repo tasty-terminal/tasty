@@ -1,6 +1,7 @@
 //! Primary-surface acquisition and resize instrumentation.
 
-use std::time::Instant;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use super::{GpuState, clamp_surface_dims};
 use crate::gpu::SurfaceError;
@@ -53,6 +54,7 @@ impl GpuState {
         if self.device_lost() {
             return;
         }
+        self.off_thread.before_configure();
         // 잃은 표면은 새로 만든 뒤에만 구성한다. 간격 안이거나 만들지 못하면 무효 상태를 그대로 둔다.
         match self.surface_recovery.configure_step(Instant::now()) {
             Configure::Hold => return,
@@ -86,7 +88,7 @@ impl GpuState {
             .create_surface(self.surface_window.clone())
         {
             Ok(surface) => {
-                self.surface = surface.into();
+                self.surface = Arc::new(surface.into());
                 self.surface_recovery.created();
                 tracing::info!(target: "tasty::gpu::surface", phase = "recreate");
                 true
@@ -107,6 +109,7 @@ impl GpuState {
     /// 축이 0이면 표면의 상태와 관계없이 크기 0 대기를 두고 `Waiting`이다. 다시 구성하거나 새로 만들
     /// 표면은 그 일을 먼저 하고, 하지 못하면 역시 `Waiting`이다. 이미지는 획득하지 않는다.
     fn prepare_acquire(&mut self) -> Result<(), SurfaceError> {
+        self.collect_acquire();
         let step = self.surface_recovery.step(Instant::now());
         if step == Step::Wait {
             return Err(SurfaceError::Waiting);
@@ -161,29 +164,34 @@ impl GpuState {
         self.acquire_texture()
     }
 
-    /// 표면 이미지를 획득한다. 실패는 복구 상태에 알린다.
+    /// 표면 이미지를 획득한다. 실패는 복구 상태에 알린다. 막힐 수 있는 표면이면 다른 스레드에 맡기고
+    /// `Waiting`을 돌려준다. 끝나면 창이 깨어나 그 이미지로 다음 프레임을 그린다.
     fn acquire_texture(&mut self) -> Result<wgpu::SurfaceTexture, SurfaceError> {
-        let start = Instant::now();
-        crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::Acquire);
-        #[cfg(debug_assertions)]
-        let result = match self.debug_injected_fault() {
-            Some(error) => Err(error),
-            None => super::surface_error::acquire(&self.surface),
+        if let Some(texture) = self.off_thread.take_ready() {
+            return Ok(texture);
+        }
+        let attempt = super::surface_acquire::Attempt {
+            #[cfg(debug_assertions)]
+            fault: self.debug_injected_fault(),
+            surface: self.surface.clone(),
         };
-        #[cfg(not(debug_assertions))]
-        let result = super::surface_error::acquire(&self.surface);
+        let Some(attempt) = self.acquire_off_thread(attempt) else {
+            return Err(SurfaceError::Waiting);
+        };
+        crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::Acquire);
+        let (result, blocked) = attempt.run();
         crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::None);
         #[cfg(target_os = "macos")]
         self.observe_timeout(result.as_ref().err());
         if let Err(error) = &result {
-            self.note_acquire_error(error);
+            self.note_acquire_error(error, blocked);
         }
         #[cfg(debug_assertions)]
         if result.is_ok() {
             self.debug_after_acquire();
         }
         tracing::debug!(target: "tasty::gpu::surface", phase = "acquire",
-            elapsed_us = start.elapsed().as_micros() as u64, error = ?result.as_ref().err());
+            elapsed_us = blocked.as_micros() as u64, error = ?result.as_ref().err());
         result
     }
 
@@ -193,8 +201,8 @@ impl GpuState {
         std::mem::take(&mut self.recovery_resized)
     }
 
-    /// 획득 실패를 복구 상태에 알린다. 연속 실패 1, 2, 4, 8, …번째에만 기록한다.
-    fn note_acquire_error(&mut self, error: &SurfaceError) {
+    /// 획득 실패를 복구 상태에 알린다. 연속 실패 1, 2, 4, 8, …번째에만 그때의 창 상태와 함께 기록한다.
+    pub(super) fn note_acquire_error(&mut self, error: &SurfaceError, blocked: Duration) {
         let failure = match error {
             SurfaceError::Timeout => Failure::Timeout,
             SurfaceError::Occluded => Failure::Occluded,
@@ -207,7 +215,12 @@ impl GpuState {
         };
         if self.surface_recovery.failed(failure, Instant::now()) {
             let message = format!("surface error: {error}; trying again later");
-            tracing::warn!("{message}");
+            tracing::warn!(
+                "{message}; failures={} blocked_ms={} {}",
+                self.surface_recovery.failures(),
+                blocked.as_millis(),
+                self.surface_window_state()
+            );
             crate::crash_report::record_error(&message);
         }
     }
@@ -249,8 +262,10 @@ impl GpuState {
     /// 표면의 다음 시도 시각이 왔으면 창을 다시 그리게 하고, 다음으로 깨울 시각을 돌려준다.
     /// View가 아닌 창(홈 사용 중, 셸 설정, 부팅 오류)이 대기 직전에 부른다.
     pub fn drive_surface_wake(&mut self, now: Instant) -> Option<Instant> {
+        // 끝난 획득을 먼저 거둔다. 획득하는 동안에는 device 분실을 알리지 않는다.
+        let acquired = self.collect_acquire();
         self.note_device_loss(now);
-        if self.surface_recovery.take_wake(now) {
+        if self.surface_recovery.take_wake(now) || acquired {
             self.surface_window.request_redraw();
         }
         self.surface_recovery.next_wake()
@@ -275,6 +290,14 @@ impl GpuState {
         self.queue.present(output);
         // 제출하다 device를 잃은 프레임은 보였다고 볼 수 없다. 시도 간격을 되돌리지 않는다.
         if !self.device_lost() {
+            // 한 번으로 끝난 실패는 남기지 않는다. 이어진 실패는 언제 풀렸는지 남긴다.
+            let failures = self.surface_recovery.failures();
+            if failures > 1 {
+                tracing::warn!(
+                    "surface recovered after {failures} failures; {}",
+                    self.surface_window_state()
+                );
+            }
             self.surface_recovery.presented();
         }
         tracing::debug!(target: "tasty::gpu::surface", phase = "present",

@@ -47,7 +47,7 @@ fn a_secondary_frame_without_a_surface_keeps_its_texture_changes() {
     let atlas = egui::TextureId::default();
     assert!(gpu.egui_renderer.texture(&atlas).is_none());
 
-    gpu.debug_fail_next_acquire(crate::gpu::SurfaceError::Timeout);
+    gpu.debug_fail_next_acquire(crate::gpu::SurfaceError::Other);
     // Dropping a TexturesDelta with changes left in it fails a debug assertion.
     assert_eq!(gpu.finish_egui_frame(&window, output), UiPresent::Missed);
     assert!(gpu.egui_renderer.texture(&atlas).is_some());

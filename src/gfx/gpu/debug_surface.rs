@@ -11,6 +11,8 @@ pub(super) struct Probe {
     error: Option<crate::gpu::SurfaceError>,
     /// 오류 대신 창의 device를 실제로 잃게 한다.
     lose_device: Option<LoseDevice>,
+    /// 주입한 오류를 돌려주기 전에 획득을 붙잡는 시간.
+    block: std::time::Duration,
 }
 
 /// device를 잃는 시점.
@@ -21,19 +23,38 @@ enum LoseDevice {
     Drawing,
 }
 
+/// 획득 하나를 대신할 주입. 획득하는 스레드가 `block`만큼 막힌 뒤 `error`로 끝난다.
+pub(super) struct InjectedFault {
+    pub(super) error: crate::gpu::SurfaceError,
+    pub(super) block: std::time::Duration,
+}
+
+/// 환경 변수로 주입을 켠 표면의 순번. 첫 획득 순서대로 1부터 센다.
+static PROBED_SURFACES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+fn env_number(name: &str) -> Option<u64> {
+    std::env::var(name).ok()?.parse().ok()
+}
+
 impl GpuState {
     /// 이 표면의 다음 획득을 끝낼 주입 오류. 환경 변수는 이 표면의 첫 획득에서 한 번 읽는다.
-    pub(super) fn debug_injected_fault(&mut self) -> Option<crate::gpu::SurfaceError> {
+    pub(super) fn debug_injected_fault(&mut self) -> Option<InjectedFault> {
         if !self.surface_probe.initialized {
             self.surface_probe.initialized = true;
             self.surface_probe.started = Some(std::time::Instant::now());
             self.surface_probe.after = std::time::Duration::from_millis(
-                std::env::var("TASTY_DEBUG_GPU_FAULT_AFTER_MS")
-                    .ok()
-                    .and_then(|s| s.parse::<u64>().ok())
+                env_number("TASTY_DEBUG_GPU_FAULT_AFTER_MS")
                     .unwrap_or(0)
                     .min(60000),
             );
+            self.surface_probe.block = std::time::Duration::from_millis(
+                env_number("TASTY_DEBUG_GPU_FAULT_BLOCK_MS")
+                    .unwrap_or(0)
+                    .min(5000),
+            );
+            let ordinal = 1 + PROBED_SURFACES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let targeted = env_number("TASTY_DEBUG_GPU_FAULT_WINDOW")
+                .is_none_or(|window| window == u64::from(ordinal));
             // Bounded work, enabled only in an explicitly configured debug process.
             let repeats = std::env::var("TASTY_DEBUG_GPU_RESIZE_REPEATS")
                 .ok()
@@ -44,7 +65,7 @@ impl GpuState {
                 self.resize(self.size);
             }
             let fault = std::env::var("TASTY_DEBUG_GPU_FAULT").unwrap_or_default();
-            if let Some((kind, count)) = fault.split_once(':') {
+            if let Some((kind, count)) = fault.split_once(':').filter(|_| targeted) {
                 self.surface_probe.remaining = count.parse::<u32>().unwrap_or(0).min(1000);
                 self.surface_probe.lose_device = match kind {
                     "device-lost" => Some(LoseDevice::BeforeAcquire),
@@ -78,7 +99,10 @@ impl GpuState {
             self.surface_probe.remaining -= 1;
             tracing::info!(target: "tasty::gpu::surface", phase = "injected_acquire",
                     window_id = u64::from(self.surface_window.id()), remaining = self.surface_probe.remaining, ?error);
-            return Some(error);
+            return Some(InjectedFault {
+                error,
+                block: self.surface_probe.block,
+            });
         }
         None
     }
@@ -115,8 +139,19 @@ impl GpuState {
     /// 다음 획득 하나를 `error`로 끝낸다. 시험만 건다.
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn debug_fail_next_acquire(&mut self, error: crate::gpu::SurfaceError) {
+        self.debug_block_next_acquire(error, std::time::Duration::ZERO);
+    }
+
+    /// 다음 획득 하나를 `block`만큼 붙잡은 뒤 `error`로 끝낸다. 시험만 건다.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn debug_block_next_acquire(
+        &mut self,
+        error: crate::gpu::SurfaceError,
+        block: std::time::Duration,
+    ) {
         self.surface_probe.initialized = true;
         self.surface_probe.started = None;
+        self.surface_probe.block = block;
         self.surface_probe.remaining = 1;
         self.surface_probe.error = Some(error);
     }

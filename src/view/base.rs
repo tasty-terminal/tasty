@@ -18,4 +18,7 @@ impl tasty_view::window::WindowRenderer for crate::gpu::GpuState {
     fn note_device_loss(&mut self, now: std::time::Instant) {
         self.note_device_loss(now);
     }
+    fn collect_acquire(&mut self) -> bool {
+        self.collect_acquire()
+    }
 }

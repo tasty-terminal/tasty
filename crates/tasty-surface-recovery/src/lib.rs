@@ -12,6 +12,10 @@ pub fn delay_after(n: u32) -> Duration {
     Duration::from_millis((16u64 << n.saturating_sub(1).min(6)).min(1000))
 }
 
+/// 시간 초과 뒤 창 스레드의 획득으로 돌아가기까지 이어져야 하는 present 수. 다시 구성한 swapchain은
+/// 새 이미지 몇 장을 바로 내주고 다시 막힐 수 있으므로 swapchain의 이미지 수보다 크게 둔다.
+pub const SETTLED_PRESENTS: u8 = 8;
+
 /// 표면 텍스처를 얻지 못한 까닭.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Failure {
@@ -69,6 +73,8 @@ enum Wait {
     Occlusion(Option<Instant>),
     /// 창의 한 축이 0이라 표면을 구성하지 못했다. 크기가 0이 아니게 되는 사건만 기다린다.
     Size,
+    /// 다른 스레드가 표면을 획득하고 있다. 끝날 때까지 획득도 구성도 하지 않는다.
+    Acquiring,
 }
 
 /// 창 표면 하나의 복구 상태.
@@ -84,6 +90,8 @@ pub struct SurfaceRecovery {
     woken: Option<Instant>,
     /// 이 창은 가림 해제 사건을 받는다. 가림 대기에 시각을 두지 않는다.
     hold_occlusion: bool,
+    /// 시간 초과 뒤 아직 채우지 못한 present 수. 0이 아니면 획득이 막힐 수 있는 표면이다.
+    unsettled: u8,
 }
 
 impl SurfaceRecovery {
@@ -96,6 +104,35 @@ impl SurfaceRecovery {
             occlusions: 0,
             woken: None,
             hold_occlusion,
+            unsettled: 0,
+        }
+    }
+
+    /// 다음 획득이 상한까지 막힐 수 있는가. 시간 초과가 나면 참이고, 그 뒤 present가
+    /// [`SETTLED_PRESENTS`]번 이어져야 거짓이 된다. 참이면 호출자는 창 스레드 밖에서 획득한다.
+    pub fn may_block(&self) -> bool {
+        self.unsettled > 0
+    }
+
+    /// 마지막 present 뒤로 이어진 획득 실패 수. 가려져 건너뛴 시도는 세지 않는다.
+    pub fn failures(&self) -> u32 {
+        self.failures
+    }
+
+    /// 다른 스레드가 획득을 시작했다. [`Self::acquire_finished`]까지 [`Step::Wait`]이고 구성도 미룬다.
+    pub fn acquire_started(&mut self) {
+        self.woken = None;
+        self.wait = Wait::Acquiring;
+    }
+
+    /// 다른 스레드의 획득이 끝났다. 결과가 실패면 호출자가 이어서 [`Self::failed`]로 알린다.
+    /// `stale`은 획득하는 동안 구성 요청을 미뤘다는 뜻이다. 다음 시도 전에 다시 구성한다.
+    pub fn acquire_finished(&mut self, stale: bool) {
+        if self.wait == Wait::Acquiring {
+            self.wait = Wait::None;
+        }
+        if stale && self.surface == Surface::Valid {
+            self.surface = Surface::Reconfigure;
         }
     }
 
@@ -106,7 +143,7 @@ impl SurfaceRecovery {
         let waiting = match self.wait {
             Wait::None => false,
             Wait::Failure(at) | Wait::Occlusion(Some(at)) => now < at,
-            Wait::Occlusion(None) | Wait::Size => true,
+            Wait::Occlusion(None) | Wait::Size | Wait::Acquiring => true,
         };
         if waiting {
             return Step::Wait;
@@ -127,8 +164,11 @@ impl SurfaceRecovery {
     }
 
     /// 구성 요청(크기 변경 등)에서 할 일. 대기와 관계없이 구성하지만, 새로 만들 표면은 간격이
-    /// 지나야 만들고 그 전에는 옛 표면을 구성하지 않는다.
+    /// 지나야 만들고 그 전에는 옛 표면을 구성하지 않는다. 다른 스레드가 획득하는 동안에도 구성하지 않는다.
     pub fn configure_step(&self, now: Instant) -> Configure {
+        if self.wait == Wait::Acquiring {
+            return Configure::Hold;
+        }
         match self.surface {
             Surface::Recreate { not_before, .. } if not_before.is_none_or(|at| now >= at) => {
                 Configure::Recreate
@@ -190,6 +230,9 @@ impl SurfaceRecovery {
         }
         self.failures = self.failures.saturating_add(1);
         self.wait = Wait::Failure(now + delay_after(self.failures));
+        if failure == Failure::Timeout {
+            self.unsettled = SETTLED_PRESENTS;
+        }
         match failure {
             Failure::Lost if !matches!(self.surface, Surface::Recreate { .. }) => {
                 self.surface = Surface::Recreate {
@@ -215,7 +258,9 @@ impl SurfaceRecovery {
 
     /// present에 성공했다. 실패 횟수와 모든 대기를 지운다.
     pub fn presented(&mut self) {
+        let unsettled = self.unsettled.saturating_sub(1);
         *self = Self::new(self.hold_occlusion);
+        self.unsettled = unsettled;
     }
 
     /// 창이 보인다는 사건(가림 해제, 포커스, 크기 변경, 사용자 입력)이 왔다. 지금의 대기가 가림
@@ -251,7 +296,7 @@ impl SurfaceRecovery {
         let wait = match self.wait {
             Wait::None => None,
             Wait::Failure(at) | Wait::Occlusion(Some(at)) => Some(at),
-            Wait::Occlusion(None) | Wait::Size => return None,
+            Wait::Occlusion(None) | Wait::Size | Wait::Acquiring => return None,
         };
         let create = match self.surface {
             Surface::Recreate { not_before, .. } => not_before,
@@ -290,6 +335,65 @@ mod tests {
         assert_eq!(recovery.configure_step(now), Configure::Allowed);
         assert!(!recovery.needs_configure());
         assert_eq!(recovery.next_wake(), None);
+    }
+
+    /// 시간 초과가 난 표면은 present가 충분히 이어져야 창 스레드의 획득으로 돌아간다. 다시 막히면
+    /// 처음부터 다시 센다.
+    #[test]
+    fn a_timed_out_surface_stays_off_the_window_thread_until_presents_settle() {
+        let now = Instant::now();
+        let mut recovery = SurfaceRecovery::new(false);
+        for other in [Failure::Outdated, Failure::Lost, Failure::Occluded] {
+            recovery.failed(other, now);
+            assert!(!recovery.may_block());
+        }
+        recovery.presented();
+        recovery.failed(Failure::Timeout, now);
+        for _ in 1..SETTLED_PRESENTS {
+            recovery.presented();
+            assert!(recovery.may_block());
+        }
+        recovery.failed(Failure::Timeout, now);
+        for _ in 1..SETTLED_PRESENTS {
+            recovery.presented();
+            assert!(recovery.may_block());
+        }
+        recovery.presented();
+        assert!(!recovery.may_block());
+    }
+
+    /// 다른 스레드가 획득하는 동안에는 획득도 구성도 하지 않고 시각으로 깨우지도 않는다. 창이
+    /// 보인다는 사건이나 크기 변경도 이 대기를 열지 않는다.
+    #[test]
+    fn a_running_acquire_holds_everything_until_it_finishes() {
+        let now = Instant::now();
+        let mut recovery = SurfaceRecovery::new(false);
+        recovery.failed(Failure::Timeout, now);
+        let at = recovery.next_wake().unwrap();
+        assert!(recovery.take_wake(at));
+        recovery.acquire_started();
+        let later = at + Duration::from_secs(60);
+        assert_eq!(recovery.step(later), Step::Wait);
+        assert_eq!(recovery.configure_step(later), Configure::Hold);
+        assert_eq!(recovery.next_wake(), None);
+        assert!(!recovery.visible());
+        assert!(!recovery.sized(10, 10));
+        assert_eq!(recovery.step(later), Step::Wait);
+
+        recovery.acquire_finished(false);
+        assert_eq!(recovery.step(later), Step::Acquire);
+        assert!(!recovery.needs_configure());
+
+        // 실패한 결과는 이어지는 실패로 세고 다음 간격을 기다린다.
+        recovery.acquire_started();
+        recovery.acquire_finished(false);
+        assert!(recovery.failed(Failure::Timeout, later));
+        assert_eq!(recovery.next_wake(), Some(later + MS16 * 2));
+
+        // 그동안 미룬 구성은 다음 시도 전에 한다.
+        recovery.acquire_started();
+        recovery.acquire_finished(true);
+        assert_eq!(recovery.step(later), Step::Reconfigure);
     }
 
     #[test]

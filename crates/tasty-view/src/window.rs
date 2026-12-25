@@ -13,6 +13,8 @@ pub trait WindowRenderer {
     /// 이 창의 GPU device를 잃었으면 복구 상태에 한 번 알린다. 그러면 그릴 일이 없던 창도 깨어나
     /// 새 device로 다시 그린다.
     fn note_device_loss(&mut self, now: std::time::Instant);
+    /// 창 스레드 밖의 획득이 끝났으면 그 결과를 복구 상태에 알린다. 지금 그릴 수 있게 됐으면 `true`다.
+    fn collect_acquire(&mut self) -> bool;
 }
 
 /// 보조 창 프레임을 present한 결과.
@@ -111,9 +113,10 @@ impl<G: WindowRenderer> ViewBase<G> {
     /// 미룬 redraw, 동기화 보류 마감, 표면의 다음 시도 시각을 처리하고 다음으로 깨울 시각을
     /// 돌려준다. 표면 시각이 오면 남겨 둔 프레임을 그린다.
     pub fn drive_deferred(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        // 끝난 획득을 먼저 거둔다. 획득하는 동안에는 device 분실을 알리지 않는다.
+        let acquired = self.gpu.collect_acquire();
         self.gpu.note_device_loss(now);
-        let recovery = self.gpu.surface_recovery_mut();
-        if recovery.take_wake(now) {
+        if self.gpu.surface_recovery_mut().take_wake(now) || acquired {
             self.state.dirty = true;
             self.winit.request_redraw();
         }
