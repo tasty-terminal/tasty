@@ -7,10 +7,12 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tasty_host_plugin::file_persistence::ShortcutOverrides;
+use tasty_host_plugin::registry_state::ShortcutOverride;
 use tasty_plugin_manifest::{
-    SettingsPageContribute, conform_pages, judge_relations, reset_broken_relations,
+    SettingsPageContribute, conform_pages, declared_default, judge_relations,
+    reset_broken_relations,
 };
-use tasty_settings::Settings;
+use tasty_settings::{PluginSettingValue, Settings};
 use tasty_settings_share::doc::{
     Document, DocumentError, ImportError, MAX_DOCUMENT_BYTES, Problem, SectionError, SectionKind,
     SectionState,
@@ -35,6 +37,8 @@ pub(crate) struct InstalledPlugin {
     /// 매니페스트의 이름.
     pub(crate) name: String,
     pub(crate) pages: Vec<SettingsPageContribute>,
+    /// 선언한 명령과 그 기본 단축키.
+    pub(crate) commands: BTreeMap<String, ShortcutOverride>,
 }
 
 impl Installed {
@@ -71,6 +75,14 @@ impl InstalledPlugins for Installed {
             .flat_map(|page| reset_broken_relations(page, plugin_values(Some(values))))
             .map(|(key, value)| (key, stored_setting_value(value)))
             .collect()
+    }
+
+    fn setting_default(&self, plugin_id: &str, key: &str) -> Option<PluginSettingValue> {
+        declared_default(self.pages(plugin_id), key).map(stored_setting_value)
+    }
+
+    fn command_default(&self, plugin_id: &str, command: &str) -> Option<ShortcutOverride> {
+        self.0.get(plugin_id)?.commands.get(command).cloned()
     }
 }
 
@@ -345,6 +357,9 @@ impl ImportJob {
             "sections": plan.sections.iter().map(|section| json!({
                 "name": section.kind.name(),
                 "changed": section.changed,
+                "changes": section.changes,
+                "reset": section.reset,
+                "default_taken": section.default_taken,
                 "defaulted": section.defaulted,
                 "plugins_not_installed": not_installed(&section.not_installed),
                 "unusable": section.unusable,
@@ -405,7 +420,9 @@ fn decided(report: &Value, kind: SectionKind) -> Value {
         .any(|path| changed.contains(path));
     let of = |owner: SectionKind, key: &str| (kind == owner).then(|| &report[key]);
     json!({
-        "changes": changed.len(),
+        "changes": section["changes"],
+        "reset": section["reset"],
+        "default_taken": section["default_taken"],
         "written": section["written"],
         "plugins_not_installed": section["plugins_not_installed"],
         "unusable": section["unusable"],

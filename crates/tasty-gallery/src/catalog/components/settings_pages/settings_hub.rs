@@ -797,17 +797,19 @@ fn daily_rows() -> Vec<ShareImportRow> {
                 ..ShareReady::default()
             })
         };
-        ShareImportRow {
-            from: match id.as_str() {
-                "general" | "theme" | "keybindings" => from("macos", "2026-12-21 09:12"),
-                _ => from("linux", "2026-12-22 21:40"),
-            },
-            kind: file
-                .iter()
-                .find(same)
-                .map_or_else(one, |row| row.kind.clone()),
-            id,
+        let from = match id.as_str() {
+            "general" | "theme" | "keybindings" => from("macos", "2026-12-21 09:12"),
+            _ => from("linux", "2026-12-22 21:40"),
+        };
+        let found = file.iter().find(same);
+        let mut kind = found.map_or_else(one, |row| row.kind.clone());
+        // 이 플랫폼이 이 판으로 저장한 섹션에는 모든 값이 있다.
+        if let ShareImportKind::Ready(ready) = &mut kind
+            && from.platform == "linux"
+        {
+            ready.reset = 0;
         }
+        ShareImportRow { id, from, kind }
     };
     saved.sections.into_iter().map(row).collect()
 }

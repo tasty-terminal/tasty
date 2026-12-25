@@ -19,7 +19,7 @@ use serde::{Deserialize, Deserializer};
 
 use crate::types::SettingsItemDecl;
 
-pub use conform::{ConformedSetting, conform_pages};
+pub use conform::{ConformedSetting, conform_pages, declared_default};
 pub(crate) use relation::check_relation_rules;
 pub use relation::{RelationMismatch, judge_relations, reset_broken_relations};
 pub use value::SettingValue;

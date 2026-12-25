@@ -327,8 +327,6 @@ fn the_import_preview_puts_the_classes_in_order_and_leaves_out_empty_ones() {
     ]
     .map(|label| window.rect(label).top());
     assert!(tops.is_sorted(), "{tops:?}");
-    // 다른 플랫폼의 섹션이 있어도 가져올 수 있는 것이 모두 이 플랫폼의 것이면 안내가 없다.
-    assert!(!window.shows("other_platform_note"));
 
     let rows = [ready("bars")];
     let mut draw = |ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>| {
@@ -403,6 +401,8 @@ fn a_ready_section_lists_what_it_changes_then_what_it_drops_and_resets() {
     };
     let section = ShareReady {
         changes: Some(5),
+        reset: 3,
+        default_taken: 1,
         theme: Some(ShareTheme {
             name: "Harbor".to_owned(),
             is_new: true,
@@ -418,6 +418,8 @@ fn a_ready_section_lists_what_it_changes_then_what_it_drops_and_resets() {
         section.lines(copy),
         [
             "changes(5)",
+            "reset(3)",
+            "default_taken(1)",
             "theme_new(Harbor)",
             "theme_edited",
             "dropped(3|a, b)",

@@ -219,12 +219,20 @@ pub(super) fn mixed_rows() -> Vec<ShareImportRow> {
             "general",
             mac("0.14.0"),
             Ready(ShareReady {
+                reset: 2,
                 unusable: 2,
                 ..changes(6)
             }),
         ),
         row("notification", linux(), Ready(changes(0))),
-        row("terminal_input", linux(), Ready(changes(2))),
+        row(
+            "terminal_input",
+            from("linux", "0.12.0", "2026-12-20 18:04"),
+            Ready(ShareReady {
+                reset: 1,
+                ..changes(2)
+            }),
+        ),
         row(
             "theme",
             mac("0.14.0"),
@@ -235,6 +243,8 @@ pub(super) fn mixed_rows() -> Vec<ShareImportRow> {
             "keybindings",
             mac("0.14.0"),
             Ready(ShareReady {
+                reset: 3,
+                default_taken: 2,
                 dropped: values(2, &["k8s-lens", "s3-browser"]),
                 ..changes(14)
             }),
@@ -269,6 +279,7 @@ fn single_rows() -> Vec<ShareImportRow> {
             "general",
             mac("0.14.0"),
             Ready(ShareReady {
+                reset: 1,
                 unusable: 1,
                 ..changes(1)
             }),
@@ -282,6 +293,7 @@ fn single_rows() -> Vec<ShareImportRow> {
             "keybindings",
             linux(),
             Ready(ShareReady {
+                default_taken: 1,
                 dropped: values(1, &["docker"]),
                 ..changes(1)
             }),
@@ -708,7 +720,7 @@ pub fn draw_export(ui: &mut egui::Ui, theme: &Theme) {
 
 /// Spec 3: 가져오기 미리보기.
 pub fn draw_import(ui: &mut egui::Ui, theme: &Theme) {
-    let whole = LogicalPx(980.0);
+    let whole = LogicalPx(1080.0);
     let mixed = mixed_rows();
     let all: Vec<ShareImportRow> = share_sections()
         .enumerate()
@@ -823,11 +835,23 @@ pub fn draw_import(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "second lines",
-                "values changed or No changes \u{b7} theme added or selected, then that the colors changed by hand are cleared \u{b7} values dropped, with the plugins not installed here \u{b7} values dropped for another reason \u{b7} plugin values set to their defaults, with the plugin names",
+                "values changed or No changes \u{b7} how many of them go back to their defaults because the section does not have them \u{b7} how many actions it does not have end without some or all of their default shortcuts, as other actions of the section use them \u{b7} theme added or selected, then that the colors changed by hand are cleared, only when there are any \u{b7} values dropped, with the names of the plugins not installed here \u{b7} values dropped for another reason: actions and modifier keys this platform does not have, values this Tasty does not know \u{b7} plugin values set to their defaults, with the plugin names",
             ),
             (
                 "tags",
                 "Some values reset, then After restart \u{b7} neutral, after the name",
+            ),
+            (
+                "values changed",
+                "a setting or command of a plugin that is not stored counts as the default its plugin declares, so storing or removing that default is no change \u{b7} a plugin command counts as one value \u{b7} one that its plugin no longer declares counts when it is stored, changed or removed \u{b7} with none the row says No changes, though what is stored may differ",
+            ),
+            (
+                "back to their defaults",
+                "whoever saved the section: an older Tasty, another platform, or a computer without the plugin \u{b7} counts the changed values that the section does not have, so a value already at its default is not counted, and with none there is no line \u{b7} only a value that ends at its real default: an action whose default shortcut is used by another action of the section is in the line about that instead, also when it has its default shortcut now and loses it, but not when nothing changes \u{b7} a missing group counts the values under it that change, never one more for itself \u{b7} a font that follows the default font, a toolbar that the new layout does not have and a theme are not counted \u{b7} a plugin's setting or command is compared with the default the plugin declares, so one that is there already is not counted, and a command counts as one value \u{b7} a setting or command its plugin no longer declares has no default to go back to, so its removal is in the values changed, not here \u{b7} a value in the line about dropped values or a plugin's rules is not counted again \u{b7} no Tag and no warning color",
+            ),
+            (
+                "language",
+                "a section without a language code was saved where Tasty follows the device's language \u{b7} Tasty on a computer can't follow it, so the language here stays: No changes, no line about defaults and no After restart",
             ),
             ("unknown section", "the file's own key as its name"),
             (
@@ -885,7 +909,7 @@ pub fn draw_languages(ui: &mut egui::Ui, theme: &Theme) {
         ("export", LogicalPx(1220.0), &|ui, th, lang| {
             export(ui, th, lang, denied, SOME);
         }),
-        ("import", LogicalPx(1040.0), &|ui, th, lang| {
+        ("import", LogicalPx(1080.0), &|ui, th, lang| {
             import(ui, th, lang, &mixed, ShareImportPhase::Choose, None);
         }),
         ("page", LogicalPx(260.0), &|ui, th, lang| {

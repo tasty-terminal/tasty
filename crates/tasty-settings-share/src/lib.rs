@@ -8,6 +8,7 @@
 
 mod export;
 mod import;
+mod missing;
 mod sections;
 mod target;
 mod theme;
@@ -64,6 +65,13 @@ pub trait InstalledPlugins {
     /// 모든 관계 규칙이 맞도록 선언의 기본값으로 돌린 값. 규칙이 요구하는 항목을 먼저 돌리고, 그래도 어긋나면
     /// 규칙의 조건 항목도 돌린다. `values`는 이미 맞춘 값이다.
     fn reset_broken_relations(&self, plugin_id: &str, values: &PluginValues) -> PluginValues;
+
+    /// 플러그인이 설정 `key`에 선언한 기본값. 선언하지 않은 설정이면 없다. 플러그인을 꺼 두었어도 같다.
+    fn setting_default(&self, plugin_id: &str, key: &str) -> Option<PluginSettingValue>;
+
+    /// 플러그인이 명령 `command`에 선언한 기본 단축키. 기본 단축키가 없는 명령은 [`ShortcutOverride::None`]이고,
+    /// 선언하지 않은 명령이면 없다. 플러그인을 꺼 두었어도 같다.
+    fn command_default(&self, plugin_id: &str, command: &str) -> Option<ShortcutOverride>;
 }
 
 /// 받는 기기의 플러그인과 맞지 않는 값을 다루는 방식.

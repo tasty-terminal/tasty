@@ -17,6 +17,7 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use tasty_host_plugin::PluginsConfig;
+use tasty_host_plugin::command_registry::declared_shortcut;
 use tasty_host_plugin::file_persistence::ShortcutOverrides;
 use tasty_host_plugin::registry_state::shortcut_override_display;
 use tasty_settings::Settings;
@@ -232,6 +233,9 @@ impl App {
                         let plugin = InstalledPlugin {
                             name: manifest.name.clone(),
                             pages: manifest.contributes.settings_pages.clone(),
+                            commands: (manifest.contributes.commands.iter())
+                                .map(|decl| (decl.id.clone(), declared_shortcut(decl)))
+                                .collect(),
                         };
                         (manifest.id.clone(), plugin)
                     })

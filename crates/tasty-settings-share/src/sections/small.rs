@@ -14,7 +14,7 @@ use tasty_settings::{
 
 use super::{error, to_i64, to_u32, to_u64};
 
-/// 문서에 언어가 없으면 기기 언어를 따른다는 뜻이다. 데스크톱에는 그 기능이 없어 영어를 쓴다.
+/// 설정에 언어가 비어 있을 때 문서에 적는 언어.
 const FALLBACK_LANGUAGE: &str = "en";
 
 pub(crate) fn language(settings: &Settings) -> Language {
@@ -28,8 +28,11 @@ pub(crate) fn language(settings: &Settings) -> Language {
     }
 }
 
+/// 문서에 언어가 없으면 기기의 언어를 따른다는 뜻이다. 데스크톱에는 그 기능이 없어 지금 언어를 남긴다.
 pub(crate) fn apply_language(section: Language, settings: &mut Settings) {
-    settings.general.language = section.code.unwrap_or_else(|| FALLBACK_LANGUAGE.to_owned());
+    if let Some(code) = section.code {
+        settings.general.language = code;
+    }
 }
 
 /// 같은 앱을 가리키는 규칙이 둘이거나 다시 정리하면 달라지는 이름이 있으면 섹션을 내보내지 않는다. 하나를 골라

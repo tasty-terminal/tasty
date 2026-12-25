@@ -16,6 +16,8 @@ use tasty_type_appearance::color::HexColor;
 
 use crate::*;
 
+mod missing_tests;
+
 const PLUGIN: &str = "com.example.viewer";
 
 fn desktop_sections() -> Vec<SectionKind> {
@@ -58,6 +60,10 @@ struct Plugins {
     broken: Vec<String>,
     /// 그 항목을 돌릴 값.
     reset: PluginValues,
+    /// 선언한 설정과 그 기본값.
+    defaults: PluginValues,
+    /// 선언한 명령과 그 기본 단축키.
+    commands: BTreeMap<String, ShortcutOverride>,
 }
 
 impl InstalledPlugins for Plugins {
@@ -74,6 +80,12 @@ impl InstalledPlugins for Plugins {
     }
     fn reset_broken_relations(&self, _: &str, _: &PluginValues) -> PluginValues {
         self.reset.clone()
+    }
+    fn setting_default(&self, _: &str, key: &str) -> Option<PluginSettingValue> {
+        self.defaults.get(key).cloned()
+    }
+    fn command_default(&self, _: &str, command: &str) -> Option<ShortcutOverride> {
+        self.commands.get(command).cloned()
     }
 }
 
@@ -504,10 +516,18 @@ fn one_unreadable_section_fails_the_whole_import() {
 }
 
 #[test]
-fn a_language_that_follows_the_device_becomes_english() {
-    let document = document_of("language", "[language]\n");
-    let plan = customized().plan(&document, &[SectionKind::Language]);
-    assert_eq!(plan.settings.general.language, "en");
+fn a_language_that_follows_the_device_leaves_the_one_here() {
+    for (body, language, changed) in [
+        ("[language]\n", "ko", 0),
+        ("[language]\ncode = \"en\"\n", "en", 1),
+    ] {
+        let document = document_of("language", body);
+        let plan = customized().plan(&document, &[SectionKind::Language]);
+        assert_eq!(plan.settings.general.language, language);
+        let section = &plan.sections[0];
+        assert_eq!((section.changed.len(), section.changes), (changed, changed));
+        assert_eq!(section.reset, 0);
+    }
 }
 
 // 단축키

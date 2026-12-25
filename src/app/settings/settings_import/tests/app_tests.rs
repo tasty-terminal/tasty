@@ -423,6 +423,7 @@ fn every_case(make: impl Fn() -> App) {
     cases::a_shortcut_edit_behind_the_import_keeps_both(&make);
     cases::a_change_during_the_import_cannot_make_it_invalid(&make);
     cases::plugin_values_that_do_not_fit_this_device_are_reported(&make);
+    cases::plugin_values_are_counted_by_the_installed_manifest(&make);
     cases::a_waiting_document_counts_towards_the_queue(&make);
     cases::a_recovery_event_is_kept_for_queries(&make);
     cases::a_request_before_the_app_is_ready_says_so(&make);

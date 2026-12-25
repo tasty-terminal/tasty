@@ -126,7 +126,11 @@ fn ready(report: &Value, section: &Value) -> ShareReady {
         Default::default()
     };
     ShareReady {
-        changes: theme.is_none().then_some(changed.len() as u64),
+        changes: theme
+            .is_none()
+            .then(|| section["changes"].as_u64().unwrap_or(0)),
+        reset: section["reset"].as_u64().unwrap_or(0),
+        default_taken: section["default_taken"].as_u64().unwrap_or(0),
         theme: theme.map(|theme| ShareTheme {
             name: string(&theme["label"]),
             is_new: theme["new"] == true,

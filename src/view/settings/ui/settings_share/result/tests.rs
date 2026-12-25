@@ -12,7 +12,10 @@ fn section(name: &str, state: &str, problem: Value) -> Value {
 }
 
 fn planned(name: &str, changed: &[&str]) -> Value {
-    json!({ "name": name, "changed": changed, "plugins_not_installed": [], "unusable": 0 })
+    json!({
+        "name": name, "changed": changed, "changes": changed.len(), "reset": 0,
+        "default_taken": 0, "plugins_not_installed": [], "unusable": 0,
+    })
 }
 
 fn ready_of(preview: &Preview, id: &str) -> ShareReady {
@@ -78,6 +81,10 @@ fn sections_come_in_the_screen_order_with_their_class() {
 #[test]
 fn a_row_tells_what_its_own_section_drops_resets_and_restarts() {
     let mut keybindings = planned("keybindings", &["keybindings.copy", "keybindings.paste"]);
+    // 화면에 말하는 수는 경로의 수가 아니다.
+    keybindings["changes"] = json!(9);
+    keybindings["reset"] = json!(6);
+    keybindings["default_taken"] = json!(2);
     keybindings["plugins_not_installed"] =
         json!([{ "id": "com.a", "values": 2 }, { "id": "com.b", "values": 1 }]);
     keybindings["unusable"] = json!(4);
@@ -115,7 +122,9 @@ fn a_row_tells_what_its_own_section_drops_resets_and_restarts() {
     assert_eq!(
         ready_of(&preview, "keybindings"),
         ShareReady {
-            changes: Some(2),
+            changes: Some(9),
+            reset: 6,
+            default_taken: 2,
             dropped: values(3, &["com.a", "com.b"]),
             unusable: 4,
             ..ShareReady::default()

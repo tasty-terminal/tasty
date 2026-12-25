@@ -253,8 +253,8 @@ pub(in crate::view::settings::ui) fn report() -> Value {
     json!({
         "document_sections": [section("language"), section("overlay")],
         "sections": [
-            { "name": "language", "changed": ["general.language"] },
-            { "name": "overlay", "changed": [] },
+            { "name": "language", "changed": ["general.language"], "changes": 1 },
+            { "name": "overlay", "changed": [], "changes": 0 },
         ],
         "restart_required": ["general.language"],
     })
@@ -748,6 +748,7 @@ fn a_result_that_differs_from_the_preview_shows_the_new_preview() {
     renewed["document_sections"][0]["state"] = json!("not_on_this_platform");
     renewed["changed_sections"] = json!(["overlay"]);
     renewed["sections"][1]["changed"] = json!(["overlay.a", "overlay.b"]);
+    renewed["sections"][1]["changes"] = json!(2);
     window.finish(*ticket, import_failure(renewed.clone()));
     let two = t_count("settings.share.changes", 2, &["2"]);
     assert!(window.texts().contains(&two), "{:?}", window.texts());

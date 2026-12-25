@@ -489,3 +489,43 @@ fn the_same_non_finite_value_is_not_a_change() {
         Vec::new()
     );
 }
+
+/// 저장 키를 함께 쓰면 처음 선언의 기본값이다.
+#[test]
+fn the_first_declaration_gives_the_default_of_a_storage_key() {
+    let pages = [page(
+        r#"
+id = "p"
+title_key = "x.p"
+category = "plugin"
+
+[[items]]
+kind = "number"
+id = "size"
+label_key = "x.size"
+storage_key = "size"
+default = 14.0
+
+[[items]]
+kind = "toggle"
+id = "first"
+label_key = "x.first"
+storage_key = "shared"
+default = true
+
+[[items]]
+kind = "toggle"
+id = "second"
+label_key = "x.second"
+storage_key = "shared"
+default = false
+"#,
+    )];
+    for (key, expected) in [
+        ("size", Some(Float(14.0))),
+        ("shared", Some(Bool(true))),
+        ("undeclared", None),
+    ] {
+        assert_eq!(declared_default(&pages, key), expected, "{key}");
+    }
+}

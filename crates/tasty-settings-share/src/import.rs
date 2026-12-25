@@ -7,6 +7,7 @@ use tasty_account_doc::{
 };
 use tasty_settings::Settings;
 
+use crate::missing::{self, Missing, PluginCount, Written};
 use crate::sections::{appearance, bars, general, keybindings, plugin_settings, small};
 use crate::{
     InstalledPlugins, MissingPlugin, NewTheme, PluginRules, PluginShortcuts, Policy, SelectedTheme,
@@ -51,6 +52,14 @@ pub struct SectionChange {
     pub kind: SectionKind,
     /// 바뀌는 값의 경로.
     pub changed: Vec<String>,
+    /// 화면에 말하는 바뀌는 값의 수. 플러그인의 값은 `changed`의 경로 대신, 저장된 것이 없으면 선언의 기본값으로 보고
+    /// 명령과 설정 하나씩 센다. 그래서 0이어도 `changed`에 경로가 있을 수 있다.
+    pub changes: usize,
+    /// `changes` 가운데 섹션에 없어 기본값으로 돌아가는 값의 수. 테마 섹션은 언제나 0이다.
+    pub reset: usize,
+    /// `changes` 가운데 섹션에 없는 동작이면서, 기본 키의 일부나 전부를 섹션의 다른 동작이 쓰고 있어 기본 키를 모두
+    /// 얻지 못하는 것의 수. `reset`과 겹치지 않는다.
+    pub default_taken: usize,
     /// 저장하는 꼴에서 달라지는 자리와 쓸 값. 값을 지우는 자리는 `None`이다.
     pub written: BTreeMap<String, Option<toml::Value>>,
     /// 문서에 없어 기본값을 쓰는 값의 경로.
@@ -148,15 +157,28 @@ pub fn import(request: &ImportRequest<'_>) -> Result<ImportPlan, PlanError> {
         let kind = section.section.kind();
         let before = (draft.plan.settings.clone(), draft.plan.shortcuts.clone());
         let dropped = draft.plan.dropped.len();
+        let lacking = missing::lacking(&section, request.document);
         for value in section.dropped {
             draft.drop_value(value.path, DropCause::Document(value.reason));
         }
         check_plugin_rules(&section.section, request.plugins, request.policy)
             .map_err(ImportError::Unreadable)?;
         draft.apply(section.section)?;
-        let written = written(&before.0, &before.1, &draft.plan);
+        let stored = stored(&before.0, &before.1);
+        let written = written(&stored, &draft.plan);
+        let compared = Written {
+            before: &stored,
+            changed: &written,
+        };
+        let plugin = draft.plugin_count(kind, &before, dropped);
+        // 테마는 값의 수 대신 테마의 이름으로 알린다.
+        let missing = if kind == SectionKind::Theme {
+            Missing::default()
+        } else {
+            missing::count(&lacking, &compared)
+        };
         // 고친 색을 새 테마로 옮기면 저장 자리만 달라지므로 테마의 변경은 보이는 색으로 견준다.
-        let changed = if kind == SectionKind::Theme {
+        let changed: Vec<String> = if kind == SectionKind::Theme {
             let after = &draft.plan.settings.appearance;
             theme::changes(&before.0.appearance, after, source.themes)
         } else {
@@ -164,7 +186,14 @@ pub fn import(request: &ImportRequest<'_>) -> Result<ImportPlan, PlanError> {
         };
         draft.plan.sections.push(SectionChange {
             kind,
+            changes: changed
+                .iter()
+                .filter(|path| !missing::is_plugin_value(path))
+                .count()
+                + plugin.changes,
             changed,
+            reset: missing.reset + plugin.reset,
+            default_taken: missing.default_taken,
             written,
             defaulted: section.defaulted,
             not_installed: counted(std::mem::take(&mut draft.not_installed)),
@@ -277,6 +306,26 @@ impl Draft<'_> {
         Ok(())
     }
 
+    /// 방금 적용한 섹션이 바꾸는 플러그인의 값. `dropped`부터가 이 섹션에서 버린 값이다.
+    fn plugin_count(
+        &self,
+        kind: SectionKind,
+        (settings, shortcuts): &(Settings, PluginShortcuts),
+        dropped: usize,
+    ) -> PluginCount {
+        let (after, plugins) = (&self.plan, self.request.plugins);
+        match kind {
+            SectionKind::Keybindings => {
+                let dropped = &after.dropped[dropped..];
+                missing::plugin_shortcuts(shortcuts, &after.shortcuts, dropped, plugins)
+            }
+            SectionKind::PluginSettings => {
+                missing::plugin_settings(settings, &after.settings, plugins)
+            }
+            _ => PluginCount::default(),
+        }
+    }
+
     /// 플러그인의 값 `count`개를 저장할지. 설치되지 않은 플러그인이면 정책을 따르고 알릴 것에 적는다.
     fn keeps_plugin(&mut self, id: &str, path: &str, count: usize) -> bool {
         if self.request.plugins.is_installed(id) {
@@ -338,16 +387,19 @@ impl Draft<'_> {
     }
 }
 
+/// 저장하는 꼴의 값마다의 경로와 값.
+fn stored(settings: &Settings, shortcuts: &PluginShortcuts) -> BTreeMap<String, toml::Value> {
+    let mut out = leaves(settings, "");
+    out.extend(leaves(shortcuts, "plugin_shortcuts"));
+    out
+}
+
 /// 섹션 하나를 적용해 저장하는 꼴에서 달라진 자리와 새 값.
 fn written(
-    settings: &Settings,
-    shortcuts: &PluginShortcuts,
+    before: &BTreeMap<String, toml::Value>,
     plan: &ImportPlan,
 ) -> BTreeMap<String, Option<toml::Value>> {
-    let mut before = leaves(settings, "");
-    before.extend(leaves(shortcuts, "plugin_shortcuts"));
-    let mut after = leaves(&plan.settings, "");
-    after.extend(leaves(&plan.shortcuts, "plugin_shortcuts"));
+    let after = stored(&plan.settings, &plan.shortcuts);
     let paths: BTreeSet<String> = before.keys().chain(after.keys()).cloned().collect();
     paths
         .into_iter()
@@ -370,7 +422,7 @@ pub(crate) fn leaves<T: serde::Serialize>(value: &T, root: &str) -> BTreeMap<Str
 
 /// `path` 아래 `key`의 경로. TOML 키처럼 점이나 다른 글자가 든 키는 따옴표로 묶어, 서로 다른 자리의 경로가 같아지지
 /// 않게 한다.
-fn child(path: &str, key: &str) -> String {
+pub(crate) fn child(path: &str, key: &str) -> String {
     let bare = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-');
     let key = if !key.is_empty() && key.bytes().all(bare) {
         key.to_owned()

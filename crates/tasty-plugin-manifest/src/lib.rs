@@ -54,8 +54,8 @@ pub use popup::{DEFAULT_POPUP_SIZE, PopupLayout, is_valid_popup_id, validate_pop
 pub use remote_attach::RemoteAttachDecl;
 pub use settings_rule::{
     ConformedSetting, DeclaredNumber, IntegerRule, NumberRule, NumberVerdict, RelationMismatch,
-    SettingValue, TypedInteger, conform_pages, judge_relations, keep_integer_chars,
-    reset_broken_relations,
+    SettingValue, TypedInteger, conform_pages, declared_default, judge_relations,
+    keep_integer_chars, reset_broken_relations,
 };
 pub use types::{
     AutoWaitDecl, BindingMode, CliArg, CliArgGroup, CliArgType, CliCommandDecl, CliOutputDecl,

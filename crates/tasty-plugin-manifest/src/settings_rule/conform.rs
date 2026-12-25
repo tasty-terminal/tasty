@@ -164,3 +164,16 @@ pub fn conform_pages(
     }
     changed
 }
+
+/// 플러그인의 설정 페이지에서 저장 키 `storage_key`에 선언한 기본값. 여러 선언이 같은 저장 키를 쓰면 [`conform_pages`]처럼
+/// 처음 나온 선언을 본다.
+pub fn declared_default(
+    pages: &[SettingsPageContribute],
+    storage_key: &str,
+) -> Option<SettingValue> {
+    pages
+        .iter()
+        .flat_map(|page| &page.items)
+        .filter(|item| item.common().2 == storage_key)
+        .find_map(SettingsItemDecl::declared_default)
+}

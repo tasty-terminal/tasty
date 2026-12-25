@@ -54,6 +54,18 @@ impl PluginCommandEntry {
     }
 }
 
+/// 사용자가 바꾸지 않은 명령의 단축키를, 사용자가 정하는 것과 같은 꼴로 적은 것.
+pub fn declared_shortcut(decl: &CommandDecl) -> ShortcutOverride {
+    let entry = PluginCommandEntry::from_decl("", decl);
+    match (entry.binding_mode, entry.manifest_default) {
+        (BindingMode::InheritHost(source), _) => ShortcutOverride::Inherit { source },
+        (BindingMode::Independent, Some(key)) if !key.is_empty() => {
+            ShortcutOverride::Key { value: vec![key] }
+        }
+        (BindingMode::Independent, _) => ShortcutOverride::None,
+    }
+}
+
 /// 목록이 바뀔 때 발급하는 프로세스 전역 epoch.
 /// 레지스트리를 다시 만들어도 이전 스냅샷 캐시와 구분할 수 있게 한다.
 pub(crate) fn next_shortcut_epoch() -> u64 {
@@ -522,5 +534,32 @@ mod tests {
             effective_binding(&e, None, &kb),
             EffectiveBinding::None
         ));
+    }
+
+    #[test]
+    fn the_declared_shortcut_is_what_an_unchanged_command_does() {
+        let key = |key: &str| ShortcutOverride::Key {
+            value: vec![key.to_owned()],
+        };
+        let copy = || BindingMode::InheritHost("clipboard.copy".into());
+        let inherit = || ShortcutOverride::Inherit {
+            source: "clipboard.copy".into(),
+        };
+        for (mode, default, expected) in [
+            (copy(), None, inherit()),
+            (copy(), Some("F5"), inherit()),
+            (
+                BindingMode::InheritHost("tab.new".into()),
+                Some("F5"),
+                key("F5"),
+            ),
+            (BindingMode::Independent, Some("F5"), key("F5")),
+            (BindingMode::Independent, Some(""), ShortcutOverride::None),
+            (BindingMode::Independent, None, ShortcutOverride::None),
+        ] {
+            let mut decl = cmd("p.run", mode);
+            decl.default_keybinding = default.map(str::to_owned);
+            assert_eq!(declared_shortcut(&decl), expected, "{decl:?}");
+        }
     }
 }

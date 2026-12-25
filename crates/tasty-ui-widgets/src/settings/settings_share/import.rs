@@ -68,6 +68,10 @@ pub enum ShareUnreadable {
 pub struct ShareReady {
     /// 바뀌는 값의 수. 테마 섹션은 `None`이고 `theme`이 대신 말한다.
     pub changes: Option<u64>,
+    /// `changes` 가운데 섹션에 없어 기본값으로 돌아가는 값의 수.
+    pub reset: u64,
+    /// `changes` 가운데 섹션에 없는 동작이면서, 기본 단축키의 일부나 전부를 다른 동작이 쓰고 있어 할당되지 않는 것의 수.
+    pub default_taken: u64,
     pub theme: Option<ShareTheme>,
     /// 설치되지 않은 플러그인의 값.
     pub dropped: Option<SharePluginValues>,
@@ -120,6 +124,12 @@ impl ShareReady {
             Some(0) => out.push(copy.get("settings.share.no_changes")),
             Some(n) => out.push(copy.count("settings.share.changes", n, &[])),
             None => {}
+        }
+        if self.reset > 0 {
+            out.push(copy.count("settings.share.reset", self.reset, &[]));
+        }
+        if self.default_taken > 0 {
+            out.push(copy.count("settings.share.default_taken", self.default_taken, &[]));
         }
         if let Some(theme) = &self.theme {
             let key = if theme.is_new {
@@ -290,10 +300,6 @@ fn source_lines(
         );
         if !ready.is_empty() {
             let note = copy.get("settings.share.overwrite_note");
-            text(ui, theme, &note, Face::Caption, secondary);
-        }
-        if ready.iter().any(|(row, _)| row.from.platform != view.here) {
-            let note = copy.get("settings.share.other_platform_note");
             text(ui, theme, &note, Face::Caption, secondary);
         }
     });

@@ -92,6 +92,7 @@ fn import_job(home: &Path, path: &Path, sections: Option<Vec<SectionKind>>) -> I
             InstalledPlugin {
                 name: "Rules".to_owned(),
                 pages: vec![rules_page()],
+                commands: BTreeMap::new(),
             },
         )])),
         policy: Policy::APP,
@@ -543,4 +544,112 @@ fn a_failure_keeps_the_values_out_of_debug() {
         text.contains("preview_changed") && !text.contains("VALUE-JOB-29"),
         "{text}"
     );
+}
+
+/// `platform`이 저장한, 섹션 하나만 든 문서.
+fn written_by(path: &Path, platform: &str, section: &str, body: &str) {
+    let saved = "app_version = \"0.1.0\"\n";
+    let text = format!(
+        "[tasty_export]\nformat = \"tasty-settings\"\nversion = 1\n\
+         created_at = \"2026-12-23T00:00:00Z\"\n{saved}platform = \"{platform}\"\n\n\
+         [tasty_export.sections.{section}]\nplatform = \"{platform}\"\n{saved}\
+         saved_at = \"2026-12-23T00:00:00Z\"\nschema = 1\n\n{body}"
+    );
+    std::fs::write(path, text).expect("document");
+}
+
+/// 쓸 값이 같아도 섹션에 없어서 바뀌는 값의 수가 다르면 화면의 줄이 다르다.
+#[test]
+fn a_count_that_differs_from_the_preview_is_shown_first() {
+    let platform = tasty_settings_share::current_platform().as_str();
+    let cases = [
+        (
+            SectionKind::Notification,
+            "reset",
+            "[notification]\n",
+            "[notification]\ncoalesce_ms = 500\n",
+        ),
+        (
+            SectionKind::Keybindings,
+            "default_taken",
+            "[keybindings.actions]\nnew_tab = [\"alt+n\"]\n",
+            "[keybindings.actions]\nnew_tab = [\"alt+n\"]\nnew_workspace = []\n",
+        ),
+    ];
+    for (kind, count, lacks, holds) in cases {
+        let home = TastyHomeGuard::new();
+        let mut settings = Settings::default();
+        assert_eq!(settings.notification.coalesce_ms, 500);
+        settings.notification.coalesce_ms = 5;
+        settings.save().expect("save");
+        let path = home.path().join_local("document.toml");
+        written_by(&path, platform, kind.name(), lacks);
+        let shown = preview(home.path(), &path);
+        assert_eq!(shown["sections"][0][count], 1, "{shown}");
+
+        written_by(&path, platform, kind.name(), holds);
+        let error = import_shown(home.path(), &path, vec![kind], shown.clone())
+            .expect_err("the count changed");
+        assert_eq!(error.reason, "preview_changed");
+        let now = error.preview.expect("a new preview");
+        assert_eq!(now["changed_sections"], json!([kind.name()]));
+        let (before, after) = (&shown["sections"][0], &now["sections"][0]);
+        assert_eq!(after[count], 0, "{now}");
+        assert_eq!(before["written"], after["written"]);
+        assert_eq!(before["changes"], after["changes"]);
+        import_shown(home.path(), &path, vec![kind], now).expect("import");
+    }
+}
+
+/// 섹션에 없어 지워지는 값을 실제 선언의 기본값과 견준다.
+#[test]
+fn a_lost_plugin_value_is_a_reset_unless_it_is_the_declared_default() {
+    let home = TastyHomeGuard::new();
+    let path = home.path().join_local("document.toml");
+    written_by(&path, "macos", "plugin_settings", "[plugin_settings]\n");
+    // `on`의 기본값은 거짓, `safe`의 기본값은 참이다.
+    for (on, count) in [(true, 1), (false, 0)] {
+        let mut settings = Settings::default();
+        for (key, value) in [("on", on), ("safe", true)] {
+            settings.set_plugin_setting(RULES, key, PluginSettingValue::Bool(value));
+        }
+        let job = ImportJob {
+            dry_run: true,
+            settings,
+            ..import_job(home.path(), &path, None)
+        };
+        let report = job.run().expect("dry run").report;
+        let section = &report["sections"][0];
+        assert_eq!(section["reset"], count, "{section}");
+        assert_eq!(section["changes"], count, "{section}");
+        assert_eq!(section["changed"].as_array().map(Vec::len), Some(2));
+    }
+}
+
+/// 언어 코드가 없는 섹션은 지금 언어를 남기므로 다시 시작할 것도 없다.
+#[test]
+fn a_language_section_without_a_code_changes_nothing() {
+    let home = TastyHomeGuard::new();
+    let path = home.path().join_local("document.toml");
+    for (body, language, count, restart) in [
+        ("[language]\n", "ko", 0, json!([])),
+        (
+            "[language]\ncode = \"en\"\n",
+            "en",
+            1,
+            json!(["general.language"]),
+        ),
+    ] {
+        let mut settings = Settings::default();
+        settings.general.language = "ko".to_owned();
+        settings.save().expect("save");
+        written_by(&path, "android", "language", body);
+        let shown = preview(home.path(), &path);
+        let section = &shown["sections"][0];
+        assert_eq!(section["changes"], count, "{section}");
+        assert_eq!(section["reset"], 0, "{section}");
+        assert_eq!(shown["restart_required"], restart);
+        import_shown(home.path(), &path, vec![SectionKind::Language], shown).expect("import");
+        assert_eq!(Settings::load().general.language, language);
+    }
 }

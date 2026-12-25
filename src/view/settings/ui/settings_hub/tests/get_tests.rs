@@ -91,6 +91,28 @@ fn a_slot_is_opened_and_imported() {
     assert!(page.rig.state().results.is_empty());
 }
 
+/// 칸에 없어 기본값으로 돌아가는 값과 기본 단축키를 얻지 못하는 동작을 파일에서 가져올 때처럼 말한다.
+#[test]
+fn a_slot_tells_what_it_does_not_have() {
+    let mut page = signed_in();
+    let ticket = page.read();
+    let mut preview = report();
+    preview["sections"][1]["changes"] = json!(5);
+    preview["sections"][1]["reset"] = json!(3);
+    preview["sections"][1]["default_taken"] = json!(2);
+    page.window
+        .finish(ticket, ShareResult::Imported(Ok(preview)));
+    assert!(page.opened());
+    for (key, n) in [
+        ("settings.share.changes", 5),
+        ("settings.share.reset", 3),
+        ("settings.share.default_taken", 2),
+    ] {
+        let line = t_count(key, n, &[&n.to_string()]);
+        assert!(page.says(&line), "{line}");
+    }
+}
+
 /// 저장하지 않은 편집은 받기 전에도, 가져오기 전에도 먼저 묻는다. 문구는 저장 칸의 것이다.
 #[test]
 fn unsaved_edits_are_settled_before_a_slot_is_read_or_imported() {

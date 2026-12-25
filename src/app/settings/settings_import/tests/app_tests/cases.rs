@@ -264,6 +264,87 @@ pub(super) fn an_import_follows_the_preview_that_was_shown(make: impl FnOnce() -
     assert_eq!(rig.settings().overlay.toast_duration_ms, 4_000);
 }
 
+/// 플러그인의 값은 설치된 매니페스트의 기본값과 견준다. 꺼 두었어도 같고, 선언만 바뀌어 화면의 수가 달라지면 다시
+/// 보여 준다.
+pub(super) fn plugin_values_are_counted_by_the_installed_manifest(make: impl FnOnce() -> App) {
+    const HERE: &str = "com.example.a";
+    let _home = IsolatedHome::new();
+    let mut rig = Rig::new(make);
+    let path = home_dir().join_local("document.toml");
+    let mut empty = rig.settings();
+    empty.plugin_settings.clear();
+    export(&path, empty, ShortcutOverrides::new()).expect("export");
+    rig.change(|settings| {
+        settings.set_plugin_setting(HERE, "on", PluginSettingValue::Bool(true));
+    });
+    rig.settle();
+    let manager = rig.app.plugin_manager.as_mut().expect("manager");
+    manager.config.replace_shortcut_overrides(shortcuts("f6"));
+    let declare = |rig: &mut Rig, on: bool, key: &str| {
+        let manager = rig.app.plugin_manager.as_mut().expect("manager");
+        let mut package = manager.packages()[0].clone();
+        let mut page = super::super::job_tests::rules_page();
+        let item = toml::from_str(&format!(
+            "kind = \"toggle\"\nid = \"on\"\nlabel_key = \"x.on\"\nstorage_key = \"on\"\ndefault = {on}"
+        ));
+        page.items[0] = item.expect("item");
+        package.manifest.contributes.settings_pages = vec![page];
+        let command = toml::from_str(&format!(
+            "id = \"open\"\ntitle_i18n_key = \"x.open\"\ndefault_keybinding = \"{key}\""
+        ));
+        package.manifest.contributes.commands = vec![command.expect("command")];
+        manager.install_packages_for_test(vec![package]);
+    };
+    let kinds = [SectionKind::Keybindings, SectionKind::PluginSettings];
+    let run = |rig: &mut Rig, dry_run: bool, preview: PreviewUse| {
+        let reply = rig.start_with(ImportOptions {
+            source: ImportSource::File(path.clone()),
+            sections: (!dry_run).then(|| kinds.to_vec()),
+            dry_run,
+            preview,
+        });
+        rig.wait(&reply)
+    };
+    let counts = |report: &Value| {
+        ["keybindings", "plugin_settings"].map(|name| {
+            let sections = report["sections"].as_array().expect("sections");
+            let section = sections.iter().find(|section| section["name"] == name);
+            let section = section.expect("the section");
+            (section["changes"].clone(), section["reset"].clone())
+        })
+    };
+    let one = || (Value::from(1), Value::from(1));
+    let zero = || (Value::from(0), Value::from(0));
+
+    declare(&mut rig, false, "f5");
+    for disabled in [false, true] {
+        let manager = rig.app.plugin_manager.as_mut().expect("manager");
+        if disabled {
+            manager.config.disable(HERE);
+        }
+        assert_eq!(manager.config.is_disabled(HERE), disabled);
+        let shown = run(&mut rig, true, PreviewUse::Comparable).expect("preview");
+        assert_eq!(counts(&shown), [one(), one()], "disabled: {disabled}");
+    }
+    let shown = run(&mut rig, true, PreviewUse::Comparable).expect("preview");
+    declare(&mut rig, true, "f6");
+    let error = run(&mut rig, false, PreviewUse::Matches(shown)).expect_err("counts changed");
+    assert_eq!(error.details["reason"], "preview_changed");
+    let mut names: Vec<_> = (error.details["changed_sections"].as_array())
+        .expect("the sections")
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["keybindings", "plugin_settings"]);
+    assert_eq!(counts(&error.details), [zero(), zero()]);
+    // 새 미리보기로 다시 하면 끝난다. 바뀐 것이 없다고 보여도 저장한 것은 지운다.
+    run(&mut rig, false, PreviewUse::Matches(error.details)).expect("the renewed preview");
+    assert!(!rig.settings().plugin_settings.contains_key(HERE));
+    let manager = rig.app.plugin_manager.as_ref().expect("manager");
+    assert_eq!(manager.config.shortcut_override(HERE, "open"), None);
+}
+
 /// 기다리는 작업이 든 문서도 큐의 크기에 든다. 파일은 작업이 시작한 뒤에 읽으므로 들지 않는다.
 pub(super) fn a_waiting_document_counts_towards_the_queue(make: impl FnOnce() -> App) {
     use tasty_settings_share::doc::Document;

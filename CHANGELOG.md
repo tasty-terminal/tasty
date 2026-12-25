@@ -28,6 +28,7 @@
 
 - 단축키나 메뉴로 연 새 탐색기 탭과 탐색기로 바꾼 surface도 [마지막에 고른 보기 방식](docs/surfaces/explorer/index.md)으로 열린다.
 - Tab이 팝업이나 스크롤 영역의 빈 배경에 서지 않는다. 화면에 표시가 없던 정지가 없어지고 다음 컨트롤로 바로 간다.
+- 설정을 [가져올 때](docs/features/settings/index.md#가져오기--내보내기) 파일의 섹션에 없어서 기본값으로 돌아가는 값의 수와, 다른 동작이 같은 키를 써서 기본 단축키를 받지 못하는 동작의 수를 미리보기와 결과에 보인다. `settings.import_document`의 [응답](docs/reference/api.md)에는 `changes`·`reset`·`default_taken`이 생겼다. 언어 코드가 없는 언어 섹션을 가져오면 지금 언어를 바꾸지 않는다.
 
 ### Fixed
 
