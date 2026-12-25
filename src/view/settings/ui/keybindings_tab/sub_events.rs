@@ -2,8 +2,8 @@
 use super::*;
 use tasty_settings::keybindings::{SUB_EVENT_FIELDS, SubEventAction, SubEventSlot};
 use tasty_ui_widgets::{
-    KeyRecorderAction, KeyRecorderLabels, KeyRecorderState, KeyRecorderView, StackRow,
-    key_recorder, select, settings_stack_row,
+    KbRecordSlot, KeyRecorderAction, KeyRecorderLabels, KeyRecorderState, SubEventKey,
+    SubEventRowAction, SubEventRowView, sub_event_row,
 };
 
 pub(super) fn draw(
@@ -44,121 +44,63 @@ pub(super) fn draw(
             "settings.keybindings.sub_event.slot_label",
             &(i + 1).to_string(),
         );
-        let frame = StackRow {
-            id: ui.scope_id().with(field),
-            label_col: th.kb_plugin_title_width(),
-            row_h: th.kb_plugin_row_min_height(),
-            label: &label,
-            hint: None,
-            align_top: true,
-        };
         let slot = &mut settings.keybindings.sub_events[i];
-        settings_stack_row(ui, &th, frame, |ui| {
-            ui.push_id(field, |ui| {
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing.x = th.spacing_sm.value();
-                    let enabled = pending.is_none() && recording.is_none();
-                    combo_slots(ui, slot, &settings.general, field, recording, enabled);
-                    let choices = [
-                        SubEventAction::SendKey,
-                        SubEventAction::NextTab,
-                        SubEventAction::PrevTab,
-                    ];
-                    let mut index = choices
-                        .iter()
-                        .position(|v| *v == slot.action)
-                        .unwrap_or_default();
-                    if select(
-                        ui,
-                        &th,
-                        field,
-                        &mut index,
-                        &[
-                            t("settings.keybindings.sub_event.action_send_key"),
-                            t("settings.keybindings.sub_event.action_next_tab"),
-                            t("settings.keybindings.sub_event.action_prev_tab"),
-                        ],
-                        th.kb_plugin_mode_width().value(),
-                        enabled,
-                    ) {
-                        slot.action = choices[index];
-                    }
-                    if slot.action == SubEventAction::SendKey {
-                        outgoing(ui, slot, &settings.general, i, recording, pending.is_none());
-                    }
-                });
-            });
-            if !slot.key.is_empty() && !slot.is_live() {
-                ui.label(crate::i18n::t_fmt(
-                    "settings.keybindings.plugins.unrecognized_key",
-                    &slot.key,
-                ));
-            }
-        });
+        slot_row(
+            ui,
+            &th,
+            slot,
+            &settings.general,
+            i,
+            field,
+            &label,
+            recording,
+            pending.is_none(),
+        );
         entries::kb_row_gap(ui, &th);
     }
 }
 
-fn combo_slots(
+/// 슬롯 한 줄. 그리기는 갤러리와 같은 `sub_event_row`가 하고, 여기서는 상태를 넘기고 동작을 반영한다.
+#[allow(clippy::too_many_arguments)] // reason: 한 줄이 읽고 바꾸는 화면 상태가 그만큼이다
+fn slot_row(
     ui: &mut egui::Ui,
-    slot: &SubEventSlot,
-    general: &GeneralSettings,
-    field: &str,
-    recording: &mut Option<RecordingSlot>,
-    enabled: bool,
-) {
-    use tasty_ui_widgets::{KbRecordSlot, kb_record_slot_sized};
-    let th = crate::theme::theme();
-    for idx in 0..=slot.combo.len() {
-        let current = recording
-            .as_ref()
-            .is_some_and(|r| r.field_id == field && r.idx == idx);
-        let value = slot
-            .combo
-            .get(idx)
-            .map(|b| tasty_settings::KeybindingSettings::format_display(b, general));
-        let state = if current {
-            KbRecordSlot::Recording(t("settings.keybindings.hint_press_key"))
-        } else if let Some(value) = &value {
-            KbRecordSlot::Binding(value)
-        } else if idx == 0 {
-            KbRecordSlot::Empty(t("settings.keybindings.hint_none"))
-        } else {
-            KbRecordSlot::Add
-        };
-        let width = if idx > 0 && value.is_none() {
-            th.kb_record_add_width()
-        } else {
-            th.kb_record_width()
-        };
-        if kb_record_slot_sized(
-            ui,
-            &th,
-            state,
-            width,
-            th.kb_plugin_record_height(),
-            enabled || current,
-        )
-        .clicked()
-        {
-            *recording = Some(RecordingSlot {
-                field_id: field.into(),
-                idx,
-                field_kind: FieldKind::Combo,
-            });
-        }
-    }
-}
-
-fn outgoing(
-    ui: &mut egui::Ui,
+    th: &tasty_type_appearance::theme::Theme,
     slot: &mut SubEventSlot,
     general: &GeneralSettings,
     i: usize,
+    field: &str,
+    title: &str,
     recording: &mut Option<RecordingSlot>,
-    interactive: bool,
+    no_pending: bool,
 ) {
-    let th = crate::theme::theme();
+    let idle = no_pending && recording.is_none();
+    let shown: Vec<String> = slot
+        .combo
+        .iter()
+        .map(|b| tasty_settings::KeybindingSettings::format_display(b, general))
+        .collect();
+    let combo: Vec<(KbRecordSlot<'_>, bool)> = (0..=shown.len())
+        .map(|idx| {
+            let current = recording
+                .as_ref()
+                .is_some_and(|r| r.field_id == field && r.idx == idx);
+            let state = if current {
+                KbRecordSlot::Recording(t("settings.keybindings.hint_press_key"))
+            } else if let Some(value) = shown.get(idx) {
+                KbRecordSlot::Binding(value)
+            } else if idx == 0 {
+                KbRecordSlot::Empty(t("settings.keybindings.hint_none"))
+            } else {
+                KbRecordSlot::Add
+            };
+            (state, idle || current)
+        })
+        .collect();
+    let choices = [
+        SubEventAction::SendKey,
+        SubEventAction::NextTab,
+        SubEventAction::PrevTab,
+    ];
     let value = tasty_settings::KeybindingSettings::format_display(&slot.key, general);
     let state = if recording
         .as_ref()
@@ -174,32 +116,62 @@ fn outgoing(
     } else {
         KeyRecorderState::Set(&value)
     };
-    let labels = KeyRecorderLabels {
-        empty: t("settings.keybindings.hint_none"),
-        recording: t("settings.keybindings.hint_press_any_key"),
-        clear: t("settings.keybindings.key_recorder_clear"),
-        cancel: t("settings.keybindings.key_recorder_cancel"),
-        tooltip: t("settings.keybindings.key_recorder_tooltip"),
-    };
-    match key_recorder(
-        ui,
-        &th,
-        &KeyRecorderView {
-            state,
-            height: Some(th.kb_plugin_record_height()),
-            labels,
-            interactive,
+    let key = (slot.action == SubEventAction::SendKey).then_some(SubEventKey {
+        state,
+        labels: KeyRecorderLabels {
+            empty: t("settings.keybindings.hint_none"),
+            recording: t("settings.keybindings.hint_press_any_key"),
+            clear: t("settings.keybindings.key_recorder_clear"),
+            cancel: t("settings.keybindings.key_recorder_cancel"),
+            tooltip: t("settings.keybindings.key_recorder_tooltip"),
         },
-    ) {
-        Some(KeyRecorderAction::StartRecording) => {
+        interactive: no_pending,
+    });
+    let error = (!slot.key.is_empty() && !slot.is_live()).then(|| {
+        (
+            t("settings.keybindings.plugins.unrecognized_key"),
+            slot.key.as_str(),
+        )
+    });
+    let action = sub_event_row(
+        ui,
+        th,
+        &SubEventRowView {
+            id_salt: field,
+            title,
+            combo: &combo,
+            actions: &[
+                t("settings.keybindings.sub_event.action_send_key"),
+                t("settings.keybindings.sub_event.action_next_tab"),
+                t("settings.keybindings.sub_event.action_prev_tab"),
+            ],
+            action: choices
+                .iter()
+                .position(|v| *v == slot.action)
+                .unwrap_or_default(),
+            action_enabled: idle,
+            key,
+            error,
+        },
+    );
+    match action {
+        Some(SubEventRowAction::RecordCombo(idx)) => {
+            *recording = Some(RecordingSlot {
+                field_id: field.into(),
+                idx,
+                field_kind: FieldKind::Combo,
+            })
+        }
+        Some(SubEventRowAction::SelectAction(index)) => slot.action = choices[index],
+        Some(SubEventRowAction::Key(KeyRecorderAction::StartRecording)) => {
             *recording = Some(RecordingSlot {
                 field_id: format!("outgoing_{i}"),
                 idx: i,
                 field_kind: FieldKind::Outgoing(i),
             })
         }
-        Some(KeyRecorderAction::Cancel) => *recording = None,
-        Some(KeyRecorderAction::Clear) => slot.key.clear(),
+        Some(SubEventRowAction::Key(KeyRecorderAction::Cancel)) => *recording = None,
+        Some(SubEventRowAction::Key(KeyRecorderAction::Clear)) => slot.key.clear(),
         None => {}
     }
 }

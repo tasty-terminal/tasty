@@ -10,6 +10,7 @@ pub(super) mod field_error;
 pub(super) mod focus_ring;
 pub(super) mod help_hint;
 pub(super) mod icon_button;
+pub(super) mod inline_row;
 pub(super) mod input;
 pub(super) mod kb_record;
 pub(super) mod key_recorder;

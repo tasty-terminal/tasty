@@ -207,7 +207,7 @@ pub fn key_recorder(
         drop_held_key_presses(ui);
     }
 
-    ui.horizontal(|ui| {
+    crate::controls::inline_row::inline_row(ui, height, |ui| {
         ui.spacing_mut().item_spacing.x = theme.spacing_xs.value();
         let mut slot_resp = kb_record_slot_drawn(
             ui,

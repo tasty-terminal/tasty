@@ -428,5 +428,6 @@ pub use chrome::notifications::{
 };
 
 pub use settings::settings_anomaly::{AnomalySection, settings_anomaly};
+pub use settings::sub_event_row::{SubEventKey, SubEventRowAction, SubEventRowView, sub_event_row};
 
 pub use popups::graph_base_picker::{GraphPickerLabels, GraphPickerRow, graph_base_picker};

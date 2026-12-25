@@ -8,6 +8,7 @@ mod explorer_counting;
 mod file_drop_overlay;
 mod host_mark_no_host_font;
 mod html_address;
+mod inline_row_alignment;
 mod input_disabled;
 mod input_ground;
 mod input_padding_press;

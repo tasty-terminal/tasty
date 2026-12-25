@@ -1458,6 +1458,13 @@ pub fn pages() -> Vec<Page> {
                     "settings Row grid 150 + 16 · one line per command: mode 160 · slot · ghost Reset · Select and Reset 28 · Custom = keybinding record slots kb-plugin-record-height 28 (one per key + add, None slot when empty) · Reset disabled without an override · draft dot · parse error caption · recording · empty",
                     components::settings_pages::kb_plugins::draw,
                 ),
+                single(
+                    "kbsubevents",
+                    "Keybindings · Sub events",
+                    "One line per slot: shortcut, action, key to send",
+                    "title column 150 · record slots, action Select 160 and KeyRecorder on one line, every control kb-plugin-record-height 28 · the key field is left out for tab actions · set, unset, recording, invalid, wide",
+                    components::settings_pages::kb_sub_events::draw,
+                ),
                 section(
                     "kbimportexport",
                     "Keybindings · Import / Export",

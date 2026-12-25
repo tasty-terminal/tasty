@@ -3,6 +3,7 @@
 pub mod hub_themes;
 pub mod kb_plugins;
 pub mod kb_share_entry;
+pub mod kb_sub_events;
 pub mod plugin_settings;
 pub mod plugin_settings_rules;
 pub mod settings;

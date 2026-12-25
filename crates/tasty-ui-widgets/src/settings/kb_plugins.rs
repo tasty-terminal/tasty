@@ -563,30 +563,34 @@ fn caption(ui: &mut egui::Ui, theme: &Theme, slot: &KbPluginSlot<'_>, labels: &K
             problem: Some(KbPluginKeyProblem::Unrecognized { raw: key, .. }),
             ..
         } => {
-            let color = theme.kb_plugin_error_fg().to_egui();
-            job.append(
-                labels.unrecognized,
-                0.0,
-                egui::TextFormat {
-                    font_id: egui::FontId::proportional(size),
-                    color,
-                    line_height,
-                    ..Default::default()
-                },
-            );
-            job.append(
-                key,
-                theme.spacing_xs.value(),
-                egui::TextFormat {
-                    font_id: egui::FontId::monospace(size),
-                    color,
-                    line_height,
-                    ..Default::default()
-                },
-            );
+            unrecognized_key_caption(ui, theme, labels.unrecognized, key);
+            return;
         }
         _ => return,
     }
+    let galley = ui.fonts_mut(|f| f.layout_job(job));
+    let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
+    ui.painter()
+        .galley(rect.min, galley, egui::Color32::PLACEHOLDER);
+}
+
+/// 해석하지 못한 키의 안내 — `kb-plugin-error-fg` caption 에 키를 mono 로 붙인다. 서브 이벤트 줄도 쓴다.
+pub(crate) fn unrecognized_key_caption(ui: &mut egui::Ui, theme: &Theme, label: &str, key: &str) {
+    let size = theme.font_size_caption.value();
+    let format = |font_id| egui::TextFormat {
+        font_id,
+        color: theme.kb_plugin_error_fg().to_egui(),
+        line_height: Some(size * theme.line_height_ui),
+        ..Default::default()
+    };
+    let mut job = egui::text::LayoutJob::default();
+    job.wrap.max_width = ui.available_width();
+    job.append(label, 0.0, format(egui::FontId::proportional(size)));
+    job.append(
+        key,
+        theme.spacing_xs.value(),
+        format(egui::FontId::monospace(size)),
+    );
     let galley = ui.fonts_mut(|f| f.layout_job(job));
     let (rect, _) = ui.allocate_exact_size(galley.size(), egui::Sense::hover());
     ui.painter()
