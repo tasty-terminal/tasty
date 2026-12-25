@@ -104,7 +104,7 @@ goal 에 TTL 이 없는 이유: surface 스코프 데이터는 surface 가 닫�
 | Plugin secret quota | plugin 별 secret 합 | 10 MiB | `QuotaExceeded { scope: "secret" }` |
 | Regular global quota | regular 전체 합 | 1 GiB | `QuotaExceeded { scope: "regular" }` |
 
-`~/.tasty/config.toml` `[memory]` 의 `entry_max_mb`/`secret_quota_mb_per_plugin`/`regular_quota_mb_total` 로 재정의. 초과하면 기존 데이터를 자동 삭제하지 않고 오류를 반환한다. `_host` 도 quota 를 받는다(root 는 owner check 에만 적용, 비대 방지는 동일).
+`~/.tasty/config.toml` `[memory]` 의 `entry_max_mb`/`secret_quota_mb_per_plugin`/`regular_quota_mb_total` 로 재정의. `entry_max_mb` 는 1, `regular_quota_mb_total` 은 2 보다 작으면 그 값으로 올리고 로그에 경고한다. 초과하면 기존 데이터를 자동 삭제하지 않고 오류를 반환한다. `_host` 도 quota 를 받는다(root 는 owner check 에만 적용, 비대 방지는 동일).
 
 ## 만료(TTL)
 

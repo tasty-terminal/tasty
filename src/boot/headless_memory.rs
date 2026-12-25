@@ -7,20 +7,7 @@ use super::maintain_memory_at_boot;
 pub(super) fn boot_memory(
     boot_settings: &crate::settings::Settings,
 ) -> Option<std::sync::Arc<std::sync::Mutex<tasty_memory::MemoryStore>>> {
-    let memory_config = tasty_memory::MemoryConfig {
-        entry_max_bytes: boot_settings
-            .memory
-            .entry_max_mb
-            .saturating_mul(1024 * 1024),
-        secret_quota_per_owner_bytes: boot_settings
-            .memory
-            .secret_quota_mb_per_plugin
-            .saturating_mul(1024 * 1024),
-        regular_quota_total_bytes: boot_settings
-            .memory
-            .regular_quota_mb_total
-            .saturating_mul(1024 * 1024),
-    };
+    let memory_config = super::memory_config::memory_config(&boot_settings.memory);
     match tasty_memory::init_with_config(memory_config) {
         Ok(arc) => {
             maintain_memory_at_boot(&arc);

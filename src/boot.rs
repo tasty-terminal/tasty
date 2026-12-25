@@ -37,6 +37,7 @@ pub(crate) mod hub_link;
 pub(crate) mod locale;
 pub(crate) mod locale_font;
 mod maintenance;
+mod memory_config;
 #[cfg(not(feature = "gui"))]
 mod observer_drain;
 pub(crate) mod os;
@@ -214,20 +215,7 @@ fn run_gui(
     // 탭의 CWD 표시는 OSC 7을 사용한다. bash는 PROMPT_COMMAND 설정이 필요하다.
 
     // App을 만들기 전에 메모리 저장소를 열어 Core에 같은 Arc를 전달한다.
-    let memory_config = tasty_memory::MemoryConfig {
-        entry_max_bytes: boot_settings
-            .memory
-            .entry_max_mb
-            .saturating_mul(1024 * 1024),
-        secret_quota_per_owner_bytes: boot_settings
-            .memory
-            .secret_quota_mb_per_plugin
-            .saturating_mul(1024 * 1024),
-        regular_quota_total_bytes: boot_settings
-            .memory
-            .regular_quota_mb_total
-            .saturating_mul(1024 * 1024),
-    };
+    let memory_config = memory_config::memory_config(&boot_settings.memory);
     let memory_arc = match tasty_memory::init_with_config(memory_config) {
         Ok(arc) => {
             maintain_memory_at_boot(&arc);
