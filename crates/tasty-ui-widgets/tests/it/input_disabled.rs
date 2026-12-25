@@ -119,3 +119,33 @@ fn a_disabled_input_takes_no_focus_keys_or_paste() {
     h.frame(vec![]);
     assert_eq!(h.buf, LONG, "꺼진 칸의 값이 바뀌었다");
 }
+
+/// 꺼진 칸은 접근성 트리에 꺼진 것으로, 켜진 칸은 켜진 것으로 나온다.
+#[test]
+fn a_disabled_input_is_reported_as_disabled_to_accesskit() {
+    for enabled in [false, true] {
+        let theme = tasty_themes::mocha_fallback();
+        let ctx = tasty_egui_theme::new_context();
+        ctx.enable_accesskit();
+        let mut buf = LONG.to_owned();
+        let mut id = egui::Id::NULL;
+        let mut out = ctx.run_pass(RawInput::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    id = Input::new().enabled(enabled).show(ui, &theme, &mut buf).id;
+                })
+            });
+        });
+        out.textures_delta.clear();
+        let update = out
+            .platform_output
+            .accesskit_update
+            .expect("accesskit is on");
+        let (_, node) = update
+            .nodes
+            .iter()
+            .find(|(node, _)| *node == id.accesskit_id())
+            .expect("the input has a node");
+        assert_eq!(node.is_disabled(), !enabled, "enabled: {enabled}");
+    }
+}

@@ -397,6 +397,11 @@ impl<'a> Input<'a> {
                 }
             }
             let r = out.response.response;
+            if !self.enabled {
+                // 비활성 Ui를 쓰지 않으므로 egui는 이 칸을 켜진 것으로 적는다. 접근성 트리에는 꺼짐을 직접 적는다.
+                ui.ctx()
+                    .accesskit_node_builder(r.id, |node| node.set_disabled());
+            }
             if let Some(g) = addon_galley {
                 let (arect, _) = ui.allocate_exact_size(g.rect.size(), egui::Sense::hover());
                 ui.painter().galley(arect.min, g, muted);
