@@ -121,9 +121,9 @@ release GUI는 같은 홈에 프로세스 하나만 두고 두 번째 실행의 
 
 #### 전체 레이아웃 조회
 
-`tasty list tree`는 열려 있거나 일시적으로 숨겨 둔 세션의 워크스페이스를 나열한다. `tasty list tree --all`은 윈도우별로 묶고 저장된 레이아웃을 포함한다. 이때 보관한 디스플레이 윈도우를 열거나 터미널을 시작하지 않는다.
+`tasty list tree`는 열려 있거나 일시적으로 숨겨 둔 세션의 워크스페이스를 나열한다. `tasty list tree --all`은 윈도우별로 묶고 저장된 레이아웃과 플러그인 창을 포함한다. 이때 보관한 디스플레이 윈도우를 열거나 터미널을 시작하지 않는다.
 
-로컬 IPC의 `window.tree`는 각 그룹에 `kind`, `state`, `window_id`, `attached_to`, `workspaces`와 메인의 `layout_slot` 또는 디스플레이의 `display_id`를 담는다. 상태 값은 `open`(열림), `parked`(숨김), `preserving`(보관 중), `kept`(보관된 디스플레이), `saved`(저장된 메인), `deleting`(삭제 중)이다. 저장된 항목의 워크스페이스는 비활성이며 실행 중인 작업 수는 0이다. 저장된 탭 선택은 그대로 표시한다. 조회 도중 저장본이 바뀌면 한 번 다시 읽고, 또 바뀌면 오류로 알린다.
+로컬 IPC의 `window.tree`는 각 그룹에 `kind`, `state`, `window_id`, `attached_to`, `workspaces`와 메인의 `layout_slot` 또는 디스플레이의 `display_id`를 담는다. 플러그인 창은 `kind: "plugin"`이고 저장하는 레이아웃이 없어 대신 `plugin_id`와 창 이름 `window`를 담으며, 열려 있는 것만 목록 끝에 나온다. 상태 값은 `open`(열림), `parked`(숨김), `preserving`(보관 중), `kept`(보관된 디스플레이), `saved`(저장된 메인), `deleting`(삭제 중)이다. 저장된 항목의 워크스페이스는 비활성이며 실행 중인 작업 수는 0이다. 저장된 탭 선택은 그대로 표시한다. 조회 도중 저장본이 바뀌면 한 번 다시 읽고, 또 바뀌면 오류로 알린다.
 
 #### 점유 조회
 

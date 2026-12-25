@@ -85,6 +85,11 @@ impl Book {
         self.open.contains_key(&id)
     }
 
+    /// 열린 플러그인 창 `id`를 연 플러그인과 선언한 창 이름.
+    pub(in super::super) fn key_of(&self, id: WindowId) -> Option<&(String, String)> {
+        self.open.get(&id).map(|(key, _)| key)
+    }
+
     /// `owner`가 주인인 열린 플러그인 창.
     pub(in super::super) fn owned_by(
         &self,

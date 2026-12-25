@@ -134,10 +134,10 @@ fn format_list_output(command: &ListCommands, result: &serde_json::Value) -> Res
         ListCommands::Tree { all: true } => {
             if let Some(rows) = result.as_array() {
                 for row in rows {
-                    let (key, id) = if row["kind"] == "main" {
-                        ("slot", &row["layout_slot"])
-                    } else {
-                        ("display", &row["display_id"])
+                    let (key, id) = match row["kind"].as_str() {
+                        Some("main") => ("slot", &row["layout_slot"]),
+                        Some("plugin") => ("plugin", &row["plugin_id"]),
+                        _ => ("display", &row["display_id"]),
                     };
                     outln!(
                         "{} {} · {} · window {} · attached_to {}",

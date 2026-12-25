@@ -10,11 +10,59 @@ fn read(journal: &mut JournalApplication, id: u64) -> (u64, mpsc::Receiver<JsonR
     let (sender, rx) = mpsc::sync_channel(2);
     journal.read_layout_trees(
         BTreeMap::new(),
+        Vec::new(),
         IpcCompletion::new(sender, json!(id)),
         false,
     );
     assert!(rx.try_recv().is_err(), "the layout is read by the worker");
     (journal.next_ticket - 1, rx)
+}
+
+/// 저장하는 레이아웃이 없는 플러그인 창의 행은 바로 답할 때도, 저장본을 읽은 뒤 답할 때도 목록 끝에 붙는다.
+#[test]
+fn plugin_windows_follow_the_saved_layouts() {
+    let _home = crate::test_support::IsolatedHome::new();
+    let (mut journal, _session, _) = bootstrapped();
+    let plugin = json!({"kind":"plugin","plugin_id":"p","window":"w"});
+    let (sender, rx) = mpsc::sync_channel(1);
+    let layouts: Vec<_> = journal
+        .known_layout_slots()
+        .map(LayoutStream::Slot)
+        .collect();
+    let open = layouts
+        .iter()
+        .map(|l| (*l, json!({"kind":"main"})))
+        .collect();
+    journal.read_layout_trees(
+        open,
+        vec![plugin.clone()],
+        IpcCompletion::new(sender, json!(1)),
+        false,
+    );
+    let answer = rx
+        .try_recv()
+        .expect("nothing to read")
+        .result
+        .expect("rows");
+    let rows = answer.as_array().expect("a list");
+    assert_eq!(rows.len(), layouts.len() + 1);
+    assert_eq!(rows.last(), Some(&plugin));
+
+    let (sender, rx) = mpsc::sync_channel(1);
+    journal.read_layout_trees(
+        BTreeMap::new(),
+        vec![plugin.clone()],
+        IpcCompletion::new(sender, json!(2)),
+        false,
+    );
+    let ticket = journal.next_ticket - 1;
+    let read = Ok(ResultValue::LayoutTrees(Some(Default::default())));
+    assert!(journal.tree_reads.finish(ticket, &read));
+    let answer = rx.try_recv().expect("the read ended").result.expect("rows");
+    assert_eq!(
+        answer.as_array().and_then(|rows| rows.last()),
+        Some(&plugin)
+    );
 }
 
 /// 중단을 일으키는 완료가 읽기보다 먼저 오면 읽기는 끝나지 않은 채 남는다.

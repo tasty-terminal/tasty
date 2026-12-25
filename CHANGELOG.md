@@ -24,6 +24,10 @@
 - 원격 워크스페이스 조회를 시작하지 못했을 때 영어 내부 오류 대신 표시 언어의 안내를 보인다.
 - `window.open`으로 연 플러그인 창을 만들지 못하면 플러그인이 `window.closed`(사유 `crash`)를 받는다.
 
+### Added
+
+- `tasty list tree --all`에 열려 있는 [플러그인 창](docs/features/layout-persistence/index.md#전체-레이아웃-조회)도 나온다.
+
 ## [0.18.0] - 2026-12-25
 
 ### Added

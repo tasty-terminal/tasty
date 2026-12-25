@@ -10,6 +10,8 @@ struct Pending {
     reply: IpcCompletion,
     retry: bool,
     rows: BTreeMap<LayoutStream, Value>,
+    /// 저장하는 레이아웃이 없는 플러그인 창. 목록 끝에 붙인다.
+    plugins: Vec<Value>,
 }
 #[derive(Default)]
 pub(super) struct Reads {
@@ -33,6 +35,7 @@ impl Reads {
             reply,
             retry,
             mut rows,
+            plugins,
         }) = self.pending.remove(&ticket)
         else {
             return false;
@@ -44,7 +47,7 @@ impl Reads {
                         row["workspaces"] = json!(workspaces);
                     }
                 }
-                reply.reply_ok(Value::Array(rows.into_values().collect()));
+                reply.reply_ok(Value::Array(rows.into_values().chain(plugins).collect()));
             }
             Ok(ResultValue::LayoutTrees(None)) if !retry => self.retry.push(reply),
             Ok(ResultValue::LayoutTrees(None)) => {
@@ -73,6 +76,7 @@ impl JournalApplication {
     pub(crate) fn read_layout_trees(
         &mut self,
         mut rows: BTreeMap<LayoutStream, Value>,
+        plugins: Vec<Value>,
         reply: IpcCompletion,
         retry: bool,
     ) {
@@ -108,7 +112,7 @@ impl JournalApplication {
             cuts.push(*cut);
         }
         if cuts.is_empty() {
-            reply.reply_ok(Value::Array(rows.into_values().collect()));
+            reply.reply_ok(Value::Array(rows.into_values().chain(plugins).collect()));
             return;
         }
         if self.is_halted() || self.tree_reads.pending.len() >= 8 {
@@ -128,9 +132,15 @@ impl JournalApplication {
             return;
         }
         self.next_ticket += 1;
-        self.tree_reads
-            .pending
-            .insert(ticket, Pending { reply, retry, rows });
+        self.tree_reads.pending.insert(
+            ticket,
+            Pending {
+                reply,
+                retry,
+                rows,
+                plugins,
+            },
+        );
     }
 }
 
