@@ -179,7 +179,7 @@ fn rows(ui: &mut egui::Ui, th: &Theme, active: bool) {
         let kind = if active {
             th.text_on_active()
         } else {
-            th.text_muted()
+            th.text_secondary()
         }
         .to_egui();
         glyph(ui, th, icons::FOLDER, kind);
