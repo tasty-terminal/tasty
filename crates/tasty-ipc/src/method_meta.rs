@@ -736,6 +736,13 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
             "settings.get_plugin_setting",
             plugin(Read, &[UiSettingsPage]),
         ),
+        // ── cli_prompt (plugin 이 자기 명령을 실행한 CLI 사용자에게 묻는다) ──────
+        // ask 는 plugin 만 받고(핸들러가 다른 호출자를 거절), 질문한 plugin 은 CallerContext 에서 얻는다.
+        // pending·answer 는 질문을 받은 CLI 가 부른다. 채널을 아는 호출자만 그 질문에 닿는다.
+        // 다시 전달된 ask 는 channel_busy 로, 다시 전달된 answer 는 no_question 으로 거절돼 한 번만 적용된다.
+        ("cli_prompt.ask", plugin(Idempotent, &[])),
+        ("cli_prompt.pending", local_only(Read)),
+        ("cli_prompt.answer", local_only(Idempotent)),
         // ── settings.remote_transfer (원격 전송 저장 정책 get/set) ──────
         // 전역 저장 정책은 Local 전용이다. set은 호스트의 UpdateSettings 경로로 저장한다.
         ("settings.get_remote_transfer", local_only(Read)),

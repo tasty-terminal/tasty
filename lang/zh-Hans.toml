@@ -2526,6 +2526,12 @@ invalid_path = "无法将 {} '{}' 读取为路径。未运行命令。"
 invalid_execution = "在 PATH 中找到的 '{}' 程序的路径不是有效的 UTF-8。未运行命令。"
 reserved_param = "'{}' 为 tasty CLI 保留，不能作为参数传入。"
 
+# 플러그인이 물은 질문 앞뒤에 CLI가 붙이는 문구. 질문 본문은 플러그인이 정한다.
+[cli.plugin_prompt]
+invalid = "回答与问题不符。请重新输入。"
+expired = "回答到达前问题已超时，未使用该回答。"
+select = "选择 1-{}"
+
 # 매니페스트 필드명과 action kind, detector는 실제 키·값이므로 번역하지 않는다.
 [cli.plugin]
 enable_waiting = "插件 '{}' 仍在启动（启动代次 {}）；最多等待 {} 秒。使用 tasty plugin show {} 查看进度"

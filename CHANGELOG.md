@@ -22,6 +22,7 @@
 ### Added
 
 - `tasty list tree --all`에 열려 있는 [플러그인 창](docs/features/layout-persistence/index.md#전체-레이아웃-조회)도 나온다.
+- 플러그인이 터미널에서 실행한 자기 명령의 처리 도중 그 사용자에게 예/아니오·선택지·자유 입력을 [물을 수 있다](docs/dev-guide/plugin-development.md#cli-사용자에게-묻기). 기본 답 대기 시간은 30초다. 스크립트·에이전트 호출에는 묻지 않는다.
 
 ### Changed
 

@@ -25,6 +25,7 @@ mod intent_order_tests;
 #[path = "handler/tests/message_queue_notice_tests.rs"]
 mod message_queue_notice_tests;
 // 창 라우터 호출자 검사는 해당 라우터와 같은 GUI 조건에서 실행한다.
+mod cli_prompt;
 pub(crate) mod keybinding;
 mod memory;
 mod message;
@@ -905,6 +906,9 @@ fn route_engine_handler(
         "settings.get_plugin_setting" => {
             settings::handle_get_plugin_setting(&engine.read(), caller, id, &request.params)
         }
+        "cli_prompt.ask" => cli_prompt::handle_ask(core, caller, id, &request.params),
+        "cli_prompt.pending" => cli_prompt::handle_pending(core, id, &request.params),
+        "cli_prompt.answer" => cli_prompt::handle_answer(core, id, &request.params),
         "settings.get_remote_transfer" => settings::handle_get_remote_transfer(&engine.read(), id),
         "settings.get_input_rules" => terminal_input::get(&engine.read(), id),
         "settings.set_input_rule"

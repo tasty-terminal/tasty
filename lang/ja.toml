@@ -2513,6 +2513,12 @@ invalid_path = "{} '{}' をパスとして読み取れません。コマンド�
 invalid_execution = "PATH で見つかった '{}' プログラムのパスが有効な UTF-8 ではありません。コマンドは実行していません。"
 reserved_param = "'{}' は tasty CLI の予約名のため、引数として渡せません。"
 
+# 플러그인이 물은 질문 앞뒤에 CLI가 붙이는 문구. 질문 본문은 플러그인이 정한다.
+[cli.plugin_prompt]
+invalid = "質問に合わない回答です。もう一度入力してください。"
+expired = "回答が届く前に質問の期限が切れたため、回答は使われませんでした。"
+select = "1-{} から選択"
+
 # 매니페스트 필드명과 action kind, detector는 실제 키·값이므로 번역하지 않는다.
 [cli.plugin]
 enable_waiting = "プラグイン '{}' はまだ起動中です (起動の世代 {})。最大 {} 秒待ちます。進行状況は tasty plugin show {} で確認できます"

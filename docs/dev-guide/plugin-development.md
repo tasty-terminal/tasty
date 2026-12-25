@@ -511,6 +511,32 @@ SDK(`tasty_plugin_sdk::egui_surface::edit`)가 회신을 만든다.
 
 `HostHandle::call("surface.list", json!({}))` — plugin 에 연 메서드(`plugin_callable`)는 권한 선언 없이 부른다. `?` 한 번으로 `PluginError → IpcMethodError` 변환. 주요 에러 variant: `HostCall{message}`(Local 전용 메서드 거절 등) · `HostCallTimeout` · `HandshakeRejected/Timeout` · `HostClosed`. 호출자별 판정은 [plugin-permissions](plugin-permissions.md#호출자별-판정).
 
+### CLI 사용자에게 묻기
+
+터미널에서 실행한 `tasty <plugin> <command>`의 처리 도중 그 사용자에게 물을 수 있다. 예/아니오, 선택지, 자유 입력 세 종류다. 플러그인은 한 번만 불리고, 답을 받은 뒤 같은 처리기 안에서 이어서 일한다.
+
+```rust
+use tasty_plugin_sdk::cli_prompt::{Answer, CliPrompt};
+
+let Some(prompt) = CliPrompt::from_request(&ctx.host, &ctx.params) else {
+    return default_action(); // 물어볼 사용자가 없다
+};
+match prompt.confirm("Write the setting?", Some(false))? {
+    Answer::Value(true) => write_setting(),
+    Answer::Value(false) | Answer::Cancelled | Answer::TimedOut => keep_setting(),
+}
+```
+
+- **채널**: CLI는 표준 입력과 표준 오류가 모두 터미널일 때만 요청 params에 `_tasty_cli_prompt`(32자리 소문자 16진수)를 싣는다. 스크립트·파이프·에이전트·다른 플러그인의 호출과 원격 attach로 넘어온 호출에는 없다. 없으면 묻지 않고 기본 동작을 한다. 다른 플러그인에 일을 넘길 때 이 값을 함께 넘기면 그 플러그인도 같은 사용자에게 물을 수 있다.
+- **종류**: `confirm`은 불리언, `choose`는 준 선택지(2~20개, 각 200자 이하, 중복 없음) 중 하나, `text`는 입력한 한 줄(4000자 이하)을 돌려준다. `default`는 빈 줄로 답했을 때의 값이다. 자유 입력은 화면에 보이며 가려진 입력은 없다. 비밀값을 받는 데 쓰지 않는다.
+- **기한**: 기본 30초이고 `with_timeout`으로 바꾼다. 호스트가 1초~120초로 맞춘다. 기한이 지나면 `Answer::TimedOut`, 사용자가 입력을 닫으면 `Answer::Cancelled`이며 둘 다 오류가 아니다. 호스트는 기한을 메인 루프가 도는 회차에 확인하므로 응답이 그만큼 늦을 수 있고, SDK는 기한보다 15초 더 기다린다.
+- **처리기를 막는 시간**: 처리기 안에서 바로 부르면 그동안 그 플러그인의 worker가 다음 요청을 받지 못한다. ping 무응답 기준(60초)을 넘길 수 있으면 `IpcMethodCtx::defer`로 답을 미루고 다른 스레드에서 묻는다. namespace 호출 하나의 상한은 150초다(아래 "생명주기").
+- **표시**: CLI는 `[<plugin id>] <문구>`로 보인다. 플러그인 ID는 호스트가 호출자에서 얻으므로 문구로 바꿀 수 없다. 문구는 2000자 이하이며 플러그인이 번역한다.
+- **상한**: 채널 하나에 열린 질문은 하나, 호스트 전체에 64개다. 넘으면 `-32026`이다.
+- **구 호스트·구 CLI**: 이 기능이 없는 CLI는 채널을 싣지 않고, 없는 호스트는 `cli_prompt.ask`를 거절한다(`PluginError::HostCall`). 둘 다 묻지 않은 것으로 처리한다. SDK를 올리지 않은 플러그인은 `HostHandle::call("cli_prompt.ask", …)`로 같은 일을 한다. 인자와 응답은 [API 레퍼런스](../reference/api.md)에 있다.
+
+구현은 호스트 `src/adapters/ipc/handler/cli_prompt.rs`, CLI `crates/tasty-cli/src/cli_prompt.rs`, SDK `crates/tasty-plugin-sdk/src/cli_prompt.rs`다.
+
 ## 6. 데이터 저장 위치
 
 | 데이터 | 위치 | 비고 |

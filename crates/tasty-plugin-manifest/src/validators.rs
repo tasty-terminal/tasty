@@ -100,6 +100,7 @@ pub const RESERVED_IPC_PREFIXES: &[&str] = &[
     "approval",
     "attach",
     "banner",
+    "cli_prompt",
     "clipboard",
     "completion_strategy",
     "debug",

@@ -2515,6 +2515,12 @@ invalid_path = "{} '{}' 값을 경로로 읽을 수 없습니다. 명령을 실�
 invalid_execution = "PATH에서 찾은 '{}' 프로그램의 경로가 올바른 UTF-8이 아닙니다. 명령을 실행하지 않았습니다."
 reserved_param = "'{}' 이름은 tasty CLI가 쓰는 예약 이름이라 인자로 넘길 수 없습니다."
 
+# 플러그인이 물은 질문 앞뒤에 CLI가 붙이는 문구. 질문 본문은 플러그인이 정한다.
+[cli.plugin_prompt]
+invalid = "질문에 맞지 않는 답입니다. 다시 입력하세요."
+expired = "답이 도착하기 전에 질문 기한이 지나 답을 쓰지 않았습니다."
+select = "1-{} 중에서 선택"
+
 # 매니페스트 필드명과 action kind, detector는 실제 키·값이므로 번역하지 않는다.
 [cli.plugin]
 enable_waiting = "'{}' 플러그인이 아직 시작 중입니다(기동 세대 {}). 최대 {}초까지 기다립니다. 진행 상태는 tasty plugin show {} 명령으로 확인할 수 있습니다"

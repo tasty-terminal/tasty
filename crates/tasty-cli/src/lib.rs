@@ -5,6 +5,7 @@
 
 mod argv;
 pub mod caller_context;
+mod cli_prompt;
 pub mod commands;
 mod contract;
 pub mod cwd_resolve;

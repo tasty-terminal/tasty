@@ -160,7 +160,7 @@ CLI 진입점이 없다고 판단하지 않는다. 인자를 맞추지 못해 �
 
 그래서 "release 표에 있는데 CLI 가 없다" 는 그 자체로 결함이 아니다. 아래가 현재 그런 메서드 전부이고, 각 행이 왜 그 기준 밖인지 또는 어떻게 이미 충족되는지를 적는다. **새로 그런 메서드를 만들면 여기에 행을 추가한다** — `tests/it/cli_method_table_parity.rs` 가 이 표와 실제 집합을 양방향으로 대조하므로, 빠뜨리면 테스트가 떨어진다. 아래 개수와, 사유 열이 "대신 이걸 쓰라" 고 든 명령이 실재하는지도 같은 가드가 본다. 개수는 표에서 파생되지 않는 값이라(마크다운 표는 스스로 세지 않는다) 행을 고칠 때 함께 고쳐야 하고, 안 고치면 그 가드가 실제 값을 알려준다.
 
-총 52개.
+총 55개.
 
 | 이유 | 메서드 | 왜 CLI 가 없나 |
 |---|---|---|
@@ -184,6 +184,8 @@ CLI 진입점이 없다고 판단하지 않는다. 인자를 맞추지 못해 �
 | CLI 가 다른 명령 안에서 부른다 | `agent.task_input_state` | `tasty agent task-await-input --wait` 가 대기를 연 뒤 이 메서드를 0.5초마다 읽어 답을 기다린다. 사람이나 에이전트가 대기를 볼 때는 `tasty agent task-get` 의 `input_wait`(열린 대기)와 `wait_closed`(실패·취소로 끝난 실행의 마지막 대기가 닫힌 이유)를 읽는다([agent runner — 입력 대기](agent-runner.md#입력-대기)) |
 | CLI 가 다른 명령 안에서 부른다 | `agent.task_references` | `tasty agent task-def-delete` 가 task 를 지우기 전에, 켜져 있는 호스트에서 그 task 를 쓰는 workflow 실행을 이 메서드로 묻는다 |
 | CLI 가 다른 명령 안에서 부른다 | `network.configure_status` | `tasty tool network configure` 와 `tasty tool network labels refresh` 가 일을 시작한 뒤 이 메서드를 0.2초마다 읽어 끝난 상태를 출력한다. 구성의 결과로 저장된 그래프는 `tasty tool network show` 로 본다 |
+| plugin → host 서비스 | `cli_prompt.ask` | 명령을 처리하는 plugin 이 그 명령을 실행한 CLI 사용자에게 묻는 호출이다. 질문한 plugin 을 `CallerContext` 에서 얻으므로 plugin 신원이 없는 CLI 호출자는 `-32026` 으로 거절된다 |
+| CLI 내부 통로 | `cli_prompt.pending` · `cli_prompt.answer` | dynamic plugin 명령을 실행한 CLI 가 자기 요청에 실은 채널의 질문을 받아 답하는 통로다([플러그인의 질문](cli-structure.md#플러그인의-질문-cli_promptrs)). 채널은 그 CLI 프로세스만 알고, 사람이 답할 질문을 다른 명령으로 대신 답하게 하지 않는다 |
 | CLI 는 있고 IPC 를 안 탄다 | `remote.workspaces` | `tasty remote workspaces` 가 SSH 터널을 직접 열고 클라이언트 주도로 실행한다. 이 IPC 는 같은 작업을 원격 호출자나 에이전트가 요청할 때 사용한다 |
 | CLI 는 있고 IPC 를 안 탄다 | `remote.profile.add` · `remote.profile.get` · `remote.profile.list` · `remote.profile.list_local` · `remote.profile.detect` · `remote.profile.import` · `remote.profile.remove` | `tasty tool remote-profile …` 이 로컬 프로필 파일을 직접 다룬다(저장한 뒤의 알림 `network.profile_changed` 말고는 IPC 없음). 인스턴스가 떠 있지 않아도 되어야 하는 명령이라 그쪽이 옳다 |
 | CLI 는 있고 IPC 를 안 탄다 | `remote.passkey.add` · `remote.passkey.get` · `remote.passkey.list` · `remote.passkey.remove` | `tasty tool passkey …` 가 같은 이유로 로컬 처리한다 |
@@ -275,6 +277,7 @@ arm(gui 창 라우터)이 있어 `plugin_only` 표식을 달지 않는다. 그�
 | `-32041` | remote.profile.* | 이름이 이미 쓰인다 |
 | `-32022` | surface.script_gate_allow · surface.html_remote_allow | html 문서 스크립트·원격 콘텐츠 허용을 거절했다. `data` 에 `reason`(`document_changed`·`loading`·`no_document`·`no_fingerprint`, 원격 허용은 `unsupported_view`·`globally_allowed` 도)·`surface_id`·`document` |
 | `-32024` | settings.initialize_input_rule(plugin 호출) | plugin 의 `on_start` 밖 호출이다. 시작 단계가 끝났거나 plugin 이 끝 이벤트를 알리지 않았다 |
+| `-32026` | cli_prompt.* | 질문이나 답을 받지 않았다. `data.reason` 은 `not_plugin`(ask 를 plugin 이 아닌 호출자가 불렀다)·`channel_busy`(그 채널에 열린 질문이 있다)·`too_many_questions`·`no_question`(그 채널·`ask_id` 의 열린 질문이 없다. 기한이 지났거나 이미 답했다)·`invalid_answer`(답이 질문 종류에 맞지 않는다) |
 | `-32050` | remote 조회 | 원격 호출이 실패했다 |
 
 - 새 도메인 오류를 만들 때는 이 표에서 뜻이 같은 코드를 쓰고, 같은 뜻이 없으면 표에 없는 코드를 새로 잡는다. 이미 다른 뜻으로 쓰이는 코드를 다시 쓰지 않는다.

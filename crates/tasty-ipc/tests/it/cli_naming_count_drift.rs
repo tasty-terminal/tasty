@@ -10,6 +10,7 @@ const EXPECTED: &[(&str, usize)] = &[
     ("approval", 9),
     ("attach", 15),
     ("banner", 3),
+    ("cli_prompt", 3), // 플러그인 명령 실행 중의 질문. ask는 plugin, pending·answer는 dynamic plugin CLI가 부른다
     ("clipboard", 1),
     ("completion_strategy", 1),
     ("events", 1),

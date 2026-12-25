@@ -147,6 +147,7 @@ pub fn try_run_plugin_cli(args: &[String]) -> Option<Result<()>> {
         envelope.refuse_if_set();
     }
     envelope.apply(&mut request);
+    crate::cli_prompt::attach(&mut request, port_file.as_deref());
     // stdout 파이프 조기 종료(EPIPE)는 조용한 종료 코드 0 — docs/dev-guide/cli-structure.md#stdout-출력-outrs.
     Some(crate::out::quiet_if_stdout_closed(
         match (polling, auto_wait) {
