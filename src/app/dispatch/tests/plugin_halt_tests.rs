@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use std::sync::{Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tasty_memory::writer::{MemoryRequest, MemoryTicket, settle};
+use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::holds_by_every;
 
 const LIMIT: Duration = Duration::from_secs(30);
@@ -683,4 +684,124 @@ fn a_halt_while_recording_a_throttled_external_request_skips_its_audit_record() 
         return;
     }
     external_halts_while_recording(true);
+}
+
+/// 저장소를 거쳐 늦게 답하는 외부 요청 하나를 끝까지 처리하고 결과를 돌려준다.
+fn local_result(app: &mut App, method: &str, params: Value) -> Value {
+    let rx = park_external_request(
+        app,
+        json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}),
+    );
+    finish_gates(app, method);
+    let mut reply = None;
+    assert!(
+        holds_by_every(Instant::now() + LIMIT, Duration::from_millis(1), |_| {
+            app.services
+                .poll_memory_replies(app.plugin_manager.as_mut());
+            reply = rx.try_recv().ok();
+            reply.is_some()
+        }),
+        "{method}: no answer"
+    );
+    let reply = reply.expect("answered");
+    assert!(reply.error.is_none(), "{method}: {:?}", reply.error);
+    reply.result.expect("result")
+}
+
+/// `app_level::app`과 같되 부팅처럼 홈의 memory.db를 연다. 앞 App을 버린 뒤 다시 부르면 저장된 값을 이어받는다.
+fn app_on_disk(
+    event_loop: &winit::event_loop::EventLoop<crate::AppEvent>,
+    memory: &std::path::Path,
+) -> App {
+    let store = tasty_memory::MemoryStore::open(memory).expect("memory.db");
+    let mut app = App::new(
+        event_loop.create_proxy(),
+        None,
+        Some(std::sync::Arc::new(std::sync::Mutex::new(store))),
+        None,
+        #[cfg(debug_assertions)]
+        false,
+    )
+    .expect("app");
+    let (state, session) = crate::state::tests::two_pane_fixture();
+    app.engines.park_for_test(state, session);
+    app.plugin_manager = Some(super::app_level::manager());
+    app
+}
+
+/// Given 기록 뒤 중단으로 승인 요청 없이 발동만 남은 cap, When 같은 홈으로 다시 시작한다, Then 플러그인 호출은
+/// cap ID가 든 -32007로 막히고 승인 요청은 없다. Local은 `cap.status`로 발동을 보고 `cap.reset`으로 푼다. 합계가 아직
+/// 상한 이상이면 푼 뒤 첫 호출은 통과하면서 다시 발동하고, 이번에는 승인 요청이 생긴다.
+#[test]
+fn a_cap_triggered_during_a_halt_is_seen_and_reset_after_a_restart() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_cap_triggered_during_a_halt_is_seen_and_reset_after_a_restart",
+    ) {
+        return;
+    }
+    let _home = crate::test_support::IsolatedHome::new();
+    let memory = tasty_utils::path::tasty_home()
+        .expect("home")
+        .join_local("memory.db");
+    let events = crate::x11_test_loop::x11_event_loop();
+    let agent = crate::ipc::caller::CallerContext::Plugin {
+        plugin_id: PLUGIN.into(),
+    }
+    .agent_id()
+    .as_str()
+    .to_string();
+    let call = |app: &mut App, stub: &tasty_host_plugin::manager::CallerStub, id| {
+        park_plugin_call(app, id, "surface.list", json!({}));
+        finish_gates(app, "surface.list");
+        let replies = drain_results(stub);
+        assert_eq!(replies.len(), 1, "{replies:?}");
+        replies[0].clone()
+    };
+
+    let mut halted = app_on_disk(&events, &memory);
+    let stub = halted
+        .plugin_manager
+        .as_mut()
+        .unwrap()
+        .attach_caller_stub_for_test(PLUGIN);
+    store_cap(&halted, &agent, 1.0);
+    finish_after_recording(
+        &mut halted,
+        |app| park_plugin_call(app, 1, "surface.list", json!({})),
+        |app| app.journal.halt_for_test("halted while recording"),
+    );
+    assert_eq!(drain_results(&stub)[0]["error_code"], -32000);
+    let left = kept(&halted, &agent);
+    assert!(left.cap_triggered);
+    assert_eq!(left.approvals, 0);
+    drop(stub);
+    drop(halted);
+
+    let mut app = app_on_disk(&events, &memory);
+    let stub = app
+        .plugin_manager
+        .as_mut()
+        .unwrap()
+        .attach_caller_stub_for_test(PLUGIN);
+    let blocked = call(&mut app, &stub, 2);
+    assert_eq!(blocked["error_code"], -32007, "{blocked}");
+    assert!(blocked["error"].as_str().unwrap().contains(CAP));
+    let after = kept(&app, &agent);
+    assert!(after.cap_triggered);
+    assert_eq!((after.approvals, after.denials), (0, 1));
+
+    let status = local_result(&mut app, "telemetry.cap.status", json!({"agent": agent}));
+    assert_eq!(status["count"], 1);
+    assert_eq!(status["entries"][0]["id"], CAP);
+    assert!(!status["entries"][0]["triggered"].is_null());
+    let reset = local_result(&mut app, "telemetry.cap.reset", json!({"id": CAP}));
+    assert_eq!(reset["reset_ids"], json!([CAP]));
+
+    let passed = call(&mut app, &stub, 3);
+    assert!(passed["error"].is_null(), "{passed}");
+    let again = local_result(&mut app, "telemetry.cap.status", json!({"agent": agent}));
+    assert!(!again["entries"][0]["triggered"].is_null());
+    assert_eq!(app.services.approval_store.list().len(), 1);
+    assert_eq!(call(&mut app, &stub, 4)["error_code"], -32007);
 }

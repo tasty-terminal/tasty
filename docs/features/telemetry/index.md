@@ -93,6 +93,8 @@ GUI·headless의 외부 소켓과 plugin host-call은 라우팅 전에 권한·c
 | `pause` | 그 plugin agent 의 모든 IPC `-32007 cap_blocked`(과거 `stop` 값으로 저장된 cap 은 `pause` 로 자동 마이그레이션됨) |
 | `require_approval` | `approval.request`(severity=warn) 자동 + IPC 차단 → 사용자 응답 후 `cap.reset` 으로 재개 |
 
+구조 저널이 중단되어 요청이 `-32000` 으로 거절되면, 그 요청의 기록 단계가 이미 저장한 cap 발동은 남지만 알림과 `approval.request` 는 만들지 않는다. 발동은 다시 시작한 뒤에도 남아 그 plugin 의 IPC 를 막으며, 거절 메시지에 cap ID 가 나온다. 셸에서 `tasty telemetry cap status` 로 확인하고 `tasty telemetry cap reset --id <cap ID>` 로 푼다. 합계가 아직 상한 이상이면 푼 뒤 첫 요청이 cap 을 다시 발동시키고, 이때는 알림과 `approval.request` 가 생긴다. 사용 한도를 넘긴 요청의 거절 감사 기록도 남지 않는다([요청 게이트](../../design/systems/storage-contract.md#요청-게이트)).
+
 차단된 plugin 본인은 `cap.reset` 도 막힌다 — 다른 plugin·`telemetry` 권한을 가진 Agent·Local(CLI)은 reset 할 수 있다. 누적 임계인 cap 과 *시간당 비율*인 [agent rate-limit](../agent-collaboration/index.md) 은 다른 시스템.
 
 ### 이상 탐지
