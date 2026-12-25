@@ -729,7 +729,8 @@ impl BannerManager {
 
         let visible_max_priority = slots.iter().map(|s| s.scope.priority()).max().unwrap_or(0);
 
-        slots.sort_by_key(|s| s.scope.priority());
+        // 우선순위가 같으면 먼저 뜬 배너부터 그린다. HashMap 순서로 두면 실행마다 겹침과 Tab 순서가 달라진다.
+        slots.sort_by_key(|s| (s.scope.priority(), s.instance_id.0));
 
         let pointer = ctx.pointer_hover_pos();
         let mut hovered_any = false;
@@ -905,16 +906,19 @@ impl BannerManager {
                                 }
                                 // hover 중이거나 메뉴가 열렸을 때 더보기를 표시한다.
                                 if show_more && (banner_hovered || more_active) {
-                                    let resp = IconButton::new()
+                                    let mut resp = IconButton::new()
                                         .variant(IconButtonVariant::Ghost)
                                         .size(ControlSize::Sm)
                                         .active(more_active)
                                         .show(ui, theme, &|ui, rect, c| {
                                             icons::MORE.image(rect.height(), c).paint_at(ui, rect)
-                                        })
-                                        .on_hover_text(crate::i18n::t(
+                                        });
+                                    // 메뉴는 버튼 바로 아래에 열린다. 열린 동안 툴팁을 띄우면 메뉴를 가린다.
+                                    if !more_active {
+                                        resp = resp.on_hover_text(crate::i18n::t(
                                             "banner.mouse_capture.more_button",
                                         ));
+                                    }
                                     more_buttons.push((slot.scope.clone(), resp.id, resp.rect));
                                     // egui는 한 패스에 들어온 Enter와 Space를 clicked 한 번으로 합친다.
                                     if resp.clicked() {
@@ -1407,6 +1411,55 @@ mod tests {
         let view_max = BannerScope::View.priority();
         assert!(!mgr.is_recessed(&BannerScope::View, view_max));
         assert!(mgr.is_recessed(&BannerScope::Surface(1), view_max));
+    }
+
+    /// 우선순위가 같은 배너는 뜬 순서대로 그린다.
+    #[test]
+    fn banners_of_equal_priority_are_drawn_in_the_order_they_were_shown() {
+        let theme = crate::theme::theme();
+        let mut mgr = BannerManager::new();
+        // 번호의 오름차순과 다른 순서로 띄운다.
+        let shown: Vec<BannerScope> = (0..12u32)
+            .map(|n| BannerScope::Surface(n * 7 % 12))
+            .collect();
+        for scope in &shown {
+            mgr.push(persistent(defs::BANNER_MOUSE_CAPTURE, scope.clone()));
+        }
+        let surface_rects = (0..12u32)
+            .map(|id| {
+                let top = egui::pos2(0.0, id as f32 * 200.0);
+                (id, egui::Rect::from_min_size(top, egui::vec2(800.0, 200.0)))
+            })
+            .collect();
+        let layout = crate::adapters::ui::LayoutContext {
+            active_workspace: 0,
+            active_workspace_id: 0,
+            pane_rects: Vec::new(),
+            surface_rects,
+            active_tab_ids: Vec::new(),
+            workspace_rect: None,
+            surface_owners: Vec::new(),
+            tab_content_rects: Vec::new(),
+        };
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 2400.0));
+        let ctx = tasty_egui_theme::new_context();
+        let mut drawn = Vec::new();
+        for _ in 0..2 {
+            ctx.run_pass(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ctx| {
+                    // 메뉴가 열린 범위로 넘기면 포인터 없이도 ⋯를 그린다.
+                    let result = mgr.draw(ctx, &layout, &theme, None, false, &shown);
+                    drawn = result.more_buttons.into_iter().map(|b| b.0).collect();
+                },
+            )
+            .textures_delta
+            .clear();
+        }
+        assert_eq!(drawn, shown);
     }
 
     #[test]

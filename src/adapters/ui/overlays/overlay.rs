@@ -109,13 +109,22 @@ pub(crate) fn draw_overlays(
         .entries_of_mut(super::super::menus::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID)
     {
         if let super::super::popup::PopupPayload::MouseCaptureMenu(menu) = &mut popup.payload {
-            menu.trigger_rect = banner_result
+            let trigger = banner_result
                 .more_buttons
                 .iter()
                 .find(|(scope, _, _)| {
                     *scope == super::super::notices::banner::BannerScope::Surface(menu.surface_id)
                 })
                 .map_or(egui::Rect::NOTHING, |(_, _, rect)| *rect);
+            if let Some(pos) = super::super::menus::mouse_capture_menu::follow_trigger(
+                menu,
+                trigger,
+                ctx.viewport_rect(),
+            ) {
+                // 팝업은 배너보다 먼저 그리므로 옮긴 자리는 다음 프레임에 보인다.
+                popup.pos = pos;
+                ctx.request_repaint();
+            }
         }
     }
     for (scope, trigger_rect) in banner_result.more_clicked {

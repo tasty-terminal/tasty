@@ -118,6 +118,7 @@ mod tests {
         let menu = crate::adapters::ui::menus::mouse_capture_menu::MenuPayload {
             surface_id: sid,
             trigger_rect: egui::Rect::NOTHING,
+            placed_at: egui::Rect::NOTHING,
             unknown: false,
             size: (
                 tasty_type_geometry::length::LogicalPx(100.0),

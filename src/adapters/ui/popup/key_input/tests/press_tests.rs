@@ -616,6 +616,7 @@ fn pressing_the_menu_trigger_leaves_the_toggle_to_the_release() {
         crate::adapters::ui::menus::mouse_capture_menu::MenuPayload {
             surface_id: R,
             trigger_rect: trigger,
+            placed_at: trigger,
             unknown: false,
             size: Default::default(),
         },

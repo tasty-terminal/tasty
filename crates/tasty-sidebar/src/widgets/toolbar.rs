@@ -291,7 +291,8 @@ fn draw_icon_item(
     item.icon.image(glyph, color).paint_at(ui, icon);
     // 미리보기는 그림이라 툴팁을 띄우지 않는다. 모르는 항목만은 미리보기에서도 hover에 id를 보인다(누름·포커스·앵커는
     // 미리보기 영역이 받지 않는다).
-    if frame.scope != crate::SidebarScope::PREVIEW || item.unknown {
+    // 이 항목의 메뉴가 열려 있으면 툴팁이 메뉴와 겹치므로 띄우지 않는다.
+    if !open && (frame.scope != crate::SidebarScope::PREVIEW || item.unknown) {
         sink.tooltips.extend(tasty_ui_widgets::hover_tooltip_toward(
             ui,
             th,

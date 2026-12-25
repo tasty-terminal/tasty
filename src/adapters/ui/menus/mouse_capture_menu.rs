@@ -60,6 +60,8 @@ pub struct MenuPayload {
     pub surface_id: u32,
     /// 이 버튼에서 시작한 누름은 바깥 클릭으로 닫지 않고 버튼을 놓을 때 토글한다.
     pub trigger_rect: egui::Rect,
+    /// 지금 메뉴 자리를 정한 버튼 자리.
+    pub placed_at: egui::Rect,
     /// 열 때 프로그램 이름을 몰라 이름 미상 형태(사유 줄 + 비활성 두 행)로 열었는지.
     pub unknown: bool,
     /// 열 때 잰 셸 크기(폭, 높이).
@@ -160,6 +162,40 @@ fn measured_size(
     (width, LogicalPx(menu_size_for(th, width, rows).y))
 }
 
+/// 버튼 `trigger` 아래, 공간이 부족하면 위의 메뉴 자리.
+fn place(
+    th: &Theme,
+    trigger: egui::Rect,
+    (width, height): (LogicalPx, LogicalPx),
+    screen: egui::Rect,
+) -> egui::Pos2 {
+    // 셸 테두리는 바깥으로 그리므로 border-box 의 오른쪽 끝이 트리거 오른쪽에 맞도록 테두리만큼 당긴다.
+    let bw = th.border_width.value();
+    let offset = th.banner_more_menu_offset().value();
+    let below = trigger.bottom() + offset + bw;
+    let y = if below + height.value() + bw > screen.bottom() {
+        trigger.top() - offset - bw - height.value()
+    } else {
+        below
+    };
+    egui::pos2(trigger.right() - bw - width.value(), y)
+}
+
+/// 이번 프레임에 그린 버튼 자리 `trigger`를 메뉴에 적는다. 창 크기가 바뀌어 버튼이 옮겨졌으면 새 메뉴 자리를
+/// 돌려준다. 버튼을 그리지 않은 프레임(`Rect::NOTHING`)에는 메뉴를 옮기지 않는다.
+pub(crate) fn follow_trigger(
+    menu: &mut MenuPayload,
+    trigger: egui::Rect,
+    screen: egui::Rect,
+) -> Option<egui::Pos2> {
+    menu.trigger_rect = trigger;
+    if trigger == egui::Rect::NOTHING || trigger == menu.placed_at {
+        return None;
+    }
+    menu.placed_at = trigger;
+    Some(place(&theme::theme(), trigger, menu.size, screen))
+}
+
 /// 배너의 더보기 버튼에 맞춰 팝업을 연다. 아래 공간이 부족하면 위에 배치한다.
 pub fn open(
     state: &mut MainViewState,
@@ -180,21 +216,11 @@ pub fn open(
     let menu = MenuPayload {
         surface_id: *surface_id,
         trigger_rect,
+        placed_at: trigger_rect,
         unknown: app_name.is_none(),
         size: (width, height),
     };
-    let size = egui::vec2(width.value(), height.value());
-    // 셸 테두리는 바깥으로 그리므로 border-box 의 오른쪽 끝이 트리거 오른쪽에 맞도록 테두리만큼 당긴다.
-    let bw = th.border_width.value();
-    let offset = th.banner_more_menu_offset().value();
-    let mut pos = egui::pos2(
-        trigger_rect.right() - bw - size.x,
-        trigger_rect.bottom() + offset + bw,
-    );
-    let screen = ctx.viewport_rect();
-    if pos.y + size.y + bw > screen.bottom() {
-        pos.y = trigger_rect.top() - offset - bw - size.y;
-    }
+    let pos = place(&th, trigger_rect, menu.size, ctx.viewport_rect());
 
     state.dispatch_intent(
         // 메뉴는 배너가 있는 surface 하나에 작용한다. 배너와 같은 surface 범위로 연다.
@@ -426,6 +452,34 @@ mod tests {
         assert_eq!(b.bottom() - a.top(), th.menu_item_height().value() * 2.0);
     }
 
+    /// 버튼이 옮겨지면 메뉴가 같은 간격으로 따라가고, 버튼이 그대로거나 그려지지 않으면 자리를 바꾸지 않는다.
+    #[test]
+    fn the_menu_follows_its_button_when_the_window_is_resized() {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let engine = session.borrow_mut();
+        open_menu(&mut state, &engine.read(), 3);
+        let mut m = menu(&state, 3);
+        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(2000.0, 1000.0));
+        let opened_at = m.trigger_rect;
+
+        assert_eq!(follow_trigger(&mut m, opened_at, screen), None);
+        assert_eq!(follow_trigger(&mut m, egui::Rect::NOTHING, screen), None);
+        assert_eq!(m.trigger_rect, egui::Rect::NOTHING);
+        assert_eq!(
+            follow_trigger(&mut m, opened_at, screen),
+            None,
+            "the same place again"
+        );
+
+        let by = egui::vec2(-150.0, 30.0);
+        let before = place(&theme::theme(), opened_at, m.size, screen);
+        assert_eq!(
+            follow_trigger(&mut m, opened_at.translate(by), screen),
+            Some(before + by)
+        );
+        assert_eq!(m.trigger_rect, opened_at.translate(by));
+    }
+
     #[test]
     fn a_short_row_takes_the_min_width() {
         let th = theme::theme();
@@ -480,6 +534,7 @@ mod tests {
         let m = MenuPayload {
             surface_id,
             trigger_rect: egui::Rect::NOTHING,
+            placed_at: egui::Rect::NOTHING,
             unknown: false,
             size: (
                 LogicalPx(width),
