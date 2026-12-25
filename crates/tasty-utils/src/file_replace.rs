@@ -10,7 +10,8 @@
 //!   Unix는 owner/group과 mode를 보존하고 Linux는 xattr/ACL, macOS는 ACL/xattr를 옮긴다.
 //!   Windows는 원본 owner/group/DACL과 mandatory integrity label을 임시 파일 생성에 사용한다.
 //!   내용 쓰기 전에 실제 label도 비교하며, 보존 실패면 원본을 교체하지 않는다.
-//!   새 파일은 `new_mode`(Unix) 또는 기본 권한으로 만든다.
+//!   새 파일은 `new_mode`(Unix) 또는 기본 권한으로 만든다. 있던 파일의 넓은 권한을 물려받으면 안 되는
+//!   비밀은 [`replace_private`]를 쓴다.
 //! - [`lock`]: `<파일>.lock` 옆 파일에 배타 잠금을 잡는다. 교체되는 대상 inode가 아니라 고정된 잠금
 //!   파일을 쓰므로 교체 뒤에도 같은 잠금이다. 참여하지 않는 외부 편집기는 막지 못한다.
 //! - [`Fingerprint`]: 길이와 내용 해시. 읽은 뒤 교체 직전까지 외부 변경을 확인할 때 쓴다. 마지막
@@ -83,9 +84,14 @@ pub fn replace_with(path: &Path, bytes: &[u8], options: Options) -> io::Result<(
 /// The caller owns source/destination locks and conflict checks; files form no transaction.
 pub fn replace_preserving(path: &Path, bytes: &[u8], metadata_source: &Path) -> io::Result<()> {
     metrics::measure(metrics::Kind::Replace, bytes.len(), || {
-        replace_using_source(path, Options::default(), Some(metadata_source), |file| {
-            write_temp(file, bytes, false)
-        })
+        let write = |file: &mut File| write_temp(file, bytes, false);
+        replace_using_source(
+            path,
+            Options::default(),
+            Some(metadata_source),
+            false,
+            write,
+        )
     })
 }
 
@@ -96,18 +102,41 @@ pub fn remove(path: &Path) -> io::Result<()> {
     metrics::measure(metrics::Kind::Delete, 0, || fs::remove_file(path))
 }
 
-fn replace_using(
-    path: &Path,
-    _options: Options,
-    write: impl FnOnce(&mut File) -> io::Result<()>,
-) -> io::Result<()> {
-    replace_using_source(path, _options, None, write)
+/// `path`를 `bytes`로 원자적으로 교체하되 새 파일의 권한으로 바꾼다. Unix에서는 소유자만 읽고 쓰고(0600), Windows에서는 폴더의
+/// ACL을 물려받는다. 있던 파일의 mode, 소유자, ACL, 확장 속성은 옮기지 않는다. 내용은 처음부터 그 권한인 임시 파일에만 쓰므로
+/// 넓은 권한이던 파일에는 놓이지 않는다. 권한은 파일을 만들 때만 정하고 따로 바꾸지 않아, Unix 권한이 없는 파일 시스템에서도
+/// 그것 때문에 실패하지 않는다. 내용을 디스크에 내린 뒤 바꾼다.
+pub fn replace_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    metrics::measure(metrics::Kind::Replace, bytes.len(), || {
+        replace_private_using(path, |file| write_temp(file, bytes, true))
+    })
 }
 
+fn replace_private_using(
+    path: &Path,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let options = Options {
+        new_mode: Some(0o600),
+        sync: true,
+    };
+    replace_using_source(path, options, None, true, write)
+}
+
+fn replace_using(
+    path: &Path,
+    options: Options,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    replace_using_source(path, options, None, false, write)
+}
+
+/// `fresh`면 있던 파일은 쓸 수 있는지만 확인하고, 권한은 새 파일처럼 정한다.
 fn replace_using_source(
     path: &Path,
     _options: Options,
     metadata_source: Option<&Path>,
+    fresh: bool,
     write: impl FnOnce(&mut File) -> io::Result<()>,
 ) -> io::Result<()> {
     let target = resolve_link(path)?;
@@ -134,17 +163,18 @@ fn replace_using_source(
         use std::os::unix::fs::PermissionsExt;
         existing
             .as_ref()
+            .filter(|_| !fresh)
             .map(|(_, meta)| meta.permissions().mode() & 0o600)
             .or(_options.new_mode)
     };
     #[cfg(not(any(unix, windows)))]
     let mode = _options.new_mode;
     #[cfg(windows)]
-    let mut file = metadata::create(&temp, &permissions, existing.is_some())?;
+    let mut file = metadata::create(&temp, &permissions, existing.is_some() && !fresh)?;
     #[cfg(not(windows))]
     let mut file = create_temp(&temp, mode)?;
     let result = (|| {
-        if let Some((source, meta)) = existing.as_ref() {
+        if let Some((source, meta)) = existing.as_ref().filter(|_| !fresh) {
             metadata::preserve(source, &file, meta)?;
         }
         write(&mut file)?;

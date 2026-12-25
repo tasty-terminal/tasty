@@ -5,7 +5,6 @@ use tasty_account_hub::SlotId;
 use tasty_hub_account::{SlotChange, Snapshot, SnapshotMark};
 use tasty_ui_widgets::{HubConflict, HubReason, HubResultKind, HubResultSlot};
 
-use super::held::Learned;
 use super::{HubAccount, HubEvent};
 
 /// 맡긴 비우기.
@@ -30,7 +29,9 @@ struct Waiting {
 #[derive(Default)]
 pub(super) struct Unsent {
     clears: Vec<Waiting>,
-    /// 지금의 충돌 알림은 목록을 읽지 못해 짐작으로 둔 것이다. 목록이 오면 다시 정한다.
+    /// 저장 칸을 바꾸다 만난 충돌의 말.
+    pub(super) words: Option<HubConflict>,
+    /// 그 말은 목록을 읽지 못해 짐작으로 둔 것이다. 목록이 오면 다시 정한다.
     guessed: bool,
 }
 
@@ -69,7 +70,7 @@ impl HubAccount {
         if untold == 0 {
             return;
         }
-        if self.unsent.guessed || self.state.conflict.is_none() || self.seen.conflict {
+        if self.unsent.guessed || self.unsent.words.is_none() || self.seen.conflict {
             self.unsent.guessed = true;
         }
         self.show_conflict(self.held.has_unknown());
@@ -77,10 +78,11 @@ impl HubAccount {
             .extend(std::iter::repeat_n(HubEvent::Conflict, untold));
     }
 
-    /// 새로 읽은 상태를 누를 때의 것과 견주어 알린다. 같아 보여도 스스로 다시 보내지 않는다. `learned`는 같은 상태로 알게
-    /// 된 앞의 변경이다. 앞의 비우기가 그 칸을 비웠으면 이 비우기는 따로 말하지 않는다.
-    pub(super) fn choose_unsent(&mut self, now: &Snapshot, learned: &Learned) {
-        let Unsent { clears, guessed } = std::mem::take(&mut self.unsent);
+    /// 새로 읽은 상태를 누를 때의 것과 견주어 알린다. 같아 보여도 스스로 다시 보내지 않는다. 앞의 비우기가 뒤늦게 비운 칸
+    /// (`cleared`)이면 이 비우기는 따로 말하지 않는다. `unsure`면 되었는지 모르는 앞의 변경이 있었다.
+    pub(super) fn choose_unsent(&mut self, now: &Snapshot, cleared: &[SlotId], unsure: bool) {
+        let clears = std::mem::take(&mut self.unsent.clears);
+        let guessed = std::mem::take(&mut self.unsent.guessed);
         let mut moved = false;
         for Waiting {
             clearing: Clearing { slot, n, shown },
@@ -88,7 +90,7 @@ impl HubAccount {
             told,
         } in clears
         {
-            if learned.cleared.contains(&slot) {
+            if cleared.contains(&slot) {
                 continue;
             }
             let event = match shown.change_to(now, slot) {
@@ -109,7 +111,7 @@ impl HubAccount {
                 Some(SlotChange::Keys | SlotChange::Emptied | SlotChange::Changed) => {
                     moved = true;
                     if !told {
-                        self.show_conflict(learned.unsure);
+                        self.show_conflict(unsure);
                     }
                     HubEvent::Conflict
                 }
@@ -118,17 +120,15 @@ impl HubAccount {
                 self.events.push(event);
             }
         }
-        if guessed && !moved {
-            self.state.conflict = None;
+        if guessed {
+            let words = moved.then(|| HubConflict {
+                unsure,
+                ..HubConflict::default()
+            });
+            // 달라진 말은 새 글이다.
+            self.seen.conflict &= words.is_none() || words == self.unsent.words;
+            self.unsent.words = words;
+            self.join_conflicts();
         }
-    }
-
-    /// 충돌 알림은 하나다. 보지 않은 앞의 것이 되었는지 모르는 일이었으면 그 말을 남긴다.
-    pub(super) fn show_conflict(&mut self, unsure: bool) {
-        let untold = self.state.conflict.filter(|_| !self.seen.conflict);
-        self.state.conflict = Some(HubConflict {
-            unsure: unsure || untold.is_some_and(|conflict| conflict.unsure),
-        });
-        self.seen.conflict = false;
     }
 }

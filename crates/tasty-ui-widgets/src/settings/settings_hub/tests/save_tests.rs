@@ -107,14 +107,11 @@ impl Save {
     }
 }
 
+/// 암호로 잠긴 계정에서도 버튼은 있다. 호출자가 암호 입력부터 연다.
 #[test]
-fn an_account_without_a_key_offers_no_save() {
+fn a_slot_that_shows_no_contents_can_still_be_saved_to() {
     let slots = [slot(1, HubSlotState::Empty), slot(2, HubSlotState::Newer)];
-    for (sharing, offered) in [
-        (HubSharing::Off, 2),
-        (HubSharing::On, 2),
-        (HubSharing::Locked, 0),
-    ] {
+    for sharing in [HubSharing::Off, HubSharing::On, HubSharing::Locked] {
         let mut window = Window::new();
         window.page(&view(signed_in(HubSlots::List(HubSlotList {
             slots: &slots,
@@ -124,7 +121,7 @@ fn an_account_without_a_key_offers_no_save() {
             getting: None,
         }))));
         let shown = window.words().iter().filter(|w| **w == "save_here").count();
-        assert_eq!(shown, offered, "{sharing:?}");
+        assert_eq!(shown, 2, "{sharing:?}");
         assert!(window.shows("empty"));
     }
 }

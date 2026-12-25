@@ -1467,8 +1467,14 @@ pub fn pages() -> Vec<Page> {
                             "A save goes on after its screen is gone, and what it ended with stands over the slots · the title is what happened, the text is what can be done with the row there is now";
                         "settings-hub-get-clear", "Get settings from a slot", components::settings_pages::settings_hub::draw_get =>
                             "The screen of a file's import with what the slot holds · the list is made again when the settings here changed after it";
+                        "settings-hub-password", "Hub passphrase", components::settings_pages::settings_hub_passphrase::draw_passphrase =>
+                            "One passphrase encrypts all three slots and is entered once on each device · off, on and locked each have their buttons · a change that fails keeps what was typed";
+                        "settings-hub-recovery", "Recovery key", components::settings_pages::settings_hub_passphrase::draw_recovery_key =>
+                            "Shown once, after the passphrase is turned on or changed and when a new key is made · Done, after the checkbox, is the only way out";
                         "settings-hub-languages", "Tasty Hub in the four languages", components::settings_pages::settings_hub::draw_languages =>
                             "The same screens in each language.";
+                        "settings-hub-languages-popups", "The passphrase in the four languages", components::settings_pages::settings_hub_passphrase::draw_languages =>
+                            "The popups of the passphrase and the recovery key in each language.";
                         "settings-hub-languages-save", "Saving in the four languages", components::settings_pages::settings_hub_save::draw_languages =>
                             "The save screen, its results and its question in each language.";
                     },

@@ -2,7 +2,7 @@
 
 use std::sync::mpsc;
 
-use crate::tests::api::{Item, Login, LoginMark, RecordWrite, Storage};
+use crate::tests::api::{Item, Login, LoginMark, RecordWrite, Storage, StoredAt};
 use crate::tests::data_key::{read_key, store_key};
 use crate::tests::rig::{Rig, wait};
 use crate::tests::sign_in::sign_in;
@@ -154,8 +154,24 @@ fn what_is_settled_follows_the_work_given_before() {
         rig.device.account.settled(login, done).expect("a thread");
         wait(&answer)
     };
-    let (written, system) = (RecordWrite::Written, Some(Storage::System));
-    assert_eq!(settled(&rig, Some(&rig.login)), (written.clone(), system));
+    let written = RecordWrite::Written;
+    let system = |key| {
+        Some(StoredAt {
+            login: Storage::System,
+            key,
+        })
+    };
+    let now = settled(&rig, Some(&rig.login));
+    assert_eq!(now, (written.clone(), system(None)));
+    // 데이터 키만 두지 못한 것은 로그인을 둔 곳을 바꾸지 않는다.
+    rig.device.fail(Op::Set, Item::DataKey, denied());
+    store_key(&rig.device, rig.login.mark(), 1, 7);
+    let memory = Some(Storage::MemoryNoKeyStore(denied()));
+    assert_eq!(settled(&rig, Some(&rig.login)).1, system(memory));
+    rig.device.heal();
+    store_key(&rig.device, rig.login.mark(), 1, 8);
+    let both = system(Some(Storage::System));
+    assert_eq!(settled(&rig, Some(&rig.login)).1, both);
     assert_eq!(settled(&rig, None), (written.clone(), None));
     let unblock = rig.device.block_record();
     assert!(matches!(

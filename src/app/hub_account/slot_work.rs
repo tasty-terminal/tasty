@@ -295,6 +295,7 @@ impl HubAccount {
         let (session, number) = (self.state.session, self.reads);
         login.forget_account(
             target,
+            self.held.attempts.pending(),
             self.answer(wake, move |end| {
                 Answer::AccountForgotten(session, number, end)
             }),
@@ -383,7 +384,10 @@ impl HubAccount {
                     self.add_result(Some(getting.origin.slot), kind);
                 }
                 // 이미 새로 읽는 중이면 그 목록이 더 새것이다.
-                if self.state.slots != SlotsState::Loading {
+                if self.held.attempts.has_pending() {
+                    // 되었는지 모르는 암호 변경의 키는 새로 읽을 때만 쓴다.
+                    self.read_slots(wake);
+                } else if self.state.slots != SlotsState::Loading {
                     self.reads += 1;
                     self.show_list(self.reads, snapshot, wake);
                 }
@@ -458,13 +462,6 @@ impl HubAccount {
     /// 칸을 바꾸는 새 일을 시작한다. 앞의 일에서 본 결과를 지운다.
     pub(super) fn start_out_work(&mut self) {
         self.drop_seen_results(Some(Direction::Out));
-    }
-
-    pub(super) fn drop_seen_conflict(&mut self) {
-        if self.seen.conflict {
-            self.state.conflict = None;
-            self.unsent.conflict_settled();
-        }
     }
 
     pub(super) fn drop_results_seen_in_the_window(&mut self) {

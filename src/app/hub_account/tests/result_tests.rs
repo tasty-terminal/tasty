@@ -133,6 +133,13 @@ fn a_slot_is_cleared_once_and_the_list_is_read_again() {
     assert_eq!(rig.state().conflict, None);
 }
 
+fn moved(unsure: bool) -> HubConflict {
+    HubConflict {
+        unsure,
+        ..HubConflict::default()
+    }
+}
+
 /// 확인한 뒤에 다른 기기가 저장했으면 그 저장본은 남는다. 알림은 본 뒤에 새로 읽을 때 사라진다.
 #[test]
 fn a_slot_that_changed_after_it_was_shown_is_not_cleared() {
@@ -140,7 +147,7 @@ fn a_slot_that_changed_after_it_was_shown_is_not_cleared() {
     rig.hub
         .stored(|stored| stored.other_saves(0, &document("newer", "")));
     rig.clear(&listed, 1);
-    let told = Some(HubConflict { unsure: false });
+    let told = Some(moved(false));
     assert_eq!(rig.state().conflict, told);
     assert_eq!(rig.events(), [HubEvent::Conflict]);
     let after = rig.listed();
@@ -347,8 +354,8 @@ fn a_clear_never_ends_without_a_word() {
     };
     let server = HubEvent::ClearFailed(HubReason::Server);
     for (end, event, results, unsure) in [
-        (ClearEnd::Blocked, server, 1, true),
-        (ClearEnd::Dropped, server, 1, true),
+        (ClearEnd::Blocked, server.clone(), 1, true),
+        (ClearEnd::Dropped, server.clone(), 1, true),
         (failed(Reason::Server), server, 1, false),
         (ClearEnd::LoginEnded, HubEvent::ClearExpired, 0, false),
         (expired, HubEvent::ClearExpired, 1, true),
@@ -385,7 +392,10 @@ fn clears_that_wait_when_the_login_ends_are_told() {
     assert_eq!(rig.state().clearing, [1, 2]);
     rig.service.expire(&rig.wake.clone());
     drop(release);
-    assert_eq!(rig.events(), [HubEvent::ClearExpired; 2]);
+    assert_eq!(
+        rig.events(),
+        [HubEvent::ClearExpired, HubEvent::ClearExpired]
+    );
     assert_eq!(rig.state().login, LoginState::Expired { unsure: false });
 }
 
@@ -656,7 +666,7 @@ fn a_change_is_settled_by_seeing_its_row_in_a_later_list() {
 /// 만료돼도 같은 계정으로 다시 로그인하면 이어진다. 로그아웃하거나 다른 계정으로 로그인하면 버린다.
 #[test]
 fn what_is_held_belongs_to_the_account() {
-    let told = Some(HubConflict { unsure: true });
+    let told = Some(moved(true));
     for way in ["same", "other", "sign out"] {
         let (mut rig, _) = filled();
         rig.cleared_with(ClearEnd::ConflictUnsure);
@@ -697,7 +707,7 @@ fn what_is_held_belongs_to_the_account() {
 #[test]
 fn a_clear_that_was_not_sent_is_told_by_the_list_read_after_it() {
     let not_sent = |unsure| HubEvent::ClearNotSent { unsure };
-    let told = Some(HubConflict { unsure: false });
+    let told = Some(moved(false));
     let sent = |unsure| Some(HubResultKind::ClearNotSent { unsure });
     let cases = [
         ("same", not_sent(false), sent(false), None),
@@ -714,7 +724,7 @@ fn a_clear_that_was_not_sent_is_told_by_the_list_read_after_it() {
         if conflict.is_some() {
             (way, event, kind, conflict)
         } else {
-            (way, server, failed.clone(), conflict)
+            (way, server.clone(), failed.clone(), conflict)
         }
     });
     let unreachable = ClearEnd::Refused {
@@ -751,7 +761,7 @@ fn a_clear_that_was_not_sent_is_told_by_the_list_read_after_it() {
                 };
                 assert_eq!(rig.state().slots, SlotsState::Failed(why));
                 let unsure = way == "unsure";
-                assert_eq!(rig.state().conflict, Some(HubConflict { unsure }), "{way}");
+                assert_eq!(rig.state().conflict, Some(moved(unsure)), "{way}");
                 assert_eq!(rig.events(), [HubEvent::Conflict]);
                 // 알림이 시키는 대로 새로 읽는다.
                 rig.saw();
@@ -802,7 +812,7 @@ fn a_refused_clear_that_cannot_be_read_again_is_a_conflict() {
         }
         assert_eq!(rig.events(), [HubEvent::Conflict]);
         assert_eq!(rig.state().results, []);
-        assert_eq!(rig.state().conflict, Some(HubConflict { unsure: false }));
+        assert_eq!(rig.state().conflict, Some(moved(false)));
         if expires {
             assert_eq!(rig.state().login, LoginState::Expired { unsure: true });
         } else {
@@ -832,7 +842,7 @@ fn a_clear_that_worked_late_is_told_as_done() {
             };
             rig.cleared_with(end);
             // 읽지 못한 동안에는 앞의 것이 되었는지도 모른다.
-            let unsure = HubConflict { unsure: true };
+            let unsure = moved(true);
             assert_eq!(rig.state().conflict, Some(unsure));
             assert_eq!(rig.events(), [HubEvent::Conflict], "{unread}");
         }
@@ -891,13 +901,13 @@ fn a_conflict_after_a_change_that_is_not_known_does_not_deny_it() {
         stored.other_saves(1, &document("newer", ""));
     });
     rig.clear(&listed, 2);
-    assert_eq!(rig.state().conflict, Some(HubConflict { unsure: true }));
+    assert_eq!(rig.state().conflict, Some(moved(true)));
     let after = rig.listed();
     rig.saw();
     rig.hub
         .stored(|stored| stored.other_saves(1, &document("newest", "")));
     rig.clear(&after, 2);
-    assert_eq!(rig.state().conflict, Some(HubConflict { unsure: false }));
+    assert_eq!(rig.state().conflict, Some(moved(false)));
 }
 
 /// 짐작으로 둔 충돌은 창을 닫아 지웠거나 만료된 뒤에도 규칙대로다. 지운 것은 되살리지 않고, 만료 뒤에는 이어진다.

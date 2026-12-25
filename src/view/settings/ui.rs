@@ -1047,6 +1047,7 @@ fn apply_file_chooser_outcomes(ui_state: &mut SettingsUiState) {
     apply_remote_folder_outcome(ui_state);
     apply_file_chooser_file_outcomes(ui_state);
     ui_state.apply_share_files();
+    ui_state.apply_key_file();
 }
 
 fn apply_remote_folder_outcome(ui_state: &mut SettingsUiState) {

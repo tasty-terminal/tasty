@@ -4,8 +4,12 @@
 //! 메인 루프는 일을 맡기고, 취소를 표시하고, 끝난 결과를 거두기만 한다. 키 저장소, 기록 파일, Hub는 크레이트의 스레드가
 //! 기다린다. 페이지를 처음 열 때까지 그 스레드도 만들지 않는다.
 
+mod attempts;
 mod event;
 mod held;
+pub(crate) mod key_file;
+mod key_state;
+mod keys;
 mod reading;
 mod save_end;
 mod saving;
@@ -19,17 +23,20 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use tasty_account_hub::HubUrl;
 use tasty_hub::HubAddress;
 use tasty_hub_account::{
-    Account, AccountOpened, CancelReason, ClearEnd, FetchEnd, Finished, ForgetAccountEnd,
-    ForgetEnd, HubLink, KeyError, Login, OsKeyStore, ReadError, RecordWrite, RecordsProblem, Reply,
-    SIGN_IN_LIMIT, SaveEnd, SignIn, SignInFailure, SignInOptions, SignOutEnd, Snapshot, Storage,
+    Account, AccountOpened, CancelReason, ChangeEnd, ClearEnd, FetchEnd, Finished,
+    ForgetAccountEnd, ForgetEnd, HubLink, KeyError, Login, NewKey, OsKeyStore, OwnClears,
+    ReadError, RecordWrite, RecordsProblem, Reply, SIGN_IN_LIMIT, SaveEnd, SignIn, SignInFailure,
+    SignInOptions, SignOutEnd, Snapshot, Storage, UnknownClear, UnlockEnd,
 };
 use winit::window::WindowId;
 
 use crate::app::App;
 use crate::app::files::os_open::PrivateUri;
 use crate::view::SettingsView;
+use crate::view::file_chooser::SaveTarget;
 
 pub(crate) use event::HubEvent;
+pub(crate) use key_state::{KeyAsk, KeyInput, KeyPopupFate, KeyStep, KeyTold, KeyWork, keys_moved};
 use reading::Settled;
 pub(crate) use saving::{Made, MadeSlot, SaveAsk, SaveNews, SlotMake};
 use slot_work::Getting;
@@ -61,6 +68,16 @@ enum Answer {
     /// 어느 로그인의 몇 번째 저장인지 함께 온다.
     Saved(u64, u64, Finished<SaveEnd>),
     Got(Getting, FetchEnd),
+    /// 어느 로그인의 몇 번째 암호 작업인지 함께 온다.
+    Unlocked(u64, u64, UnlockEnd),
+    /// 비웠는지 모르는 손상된 칸이 있으면 함께 온다.
+    KeysChanged(
+        u64,
+        u64,
+        Finished<ChangeEnd>,
+        Option<UnknownClear>,
+        OwnClears,
+    ),
 }
 
 /// 결과를 기다리는 로그인 시도.
@@ -85,6 +102,7 @@ pub(crate) struct HubAccount {
     held: held::Held,
     unsent: Unsent,
     saves: saving::Saves,
+    keys: keys::Keys,
     /// 로그아웃하는 동안 버려진 비우기.
     dropped_clears: Vec<Clearing>,
     /// 저장 칸을 읽은 횟수.
@@ -97,6 +115,8 @@ pub(crate) struct HubAccount {
     results: u64,
     /// 바꾸는 중인 기기 이름과 그 답.
     naming: Option<reading::Naming>,
+    /// App이 쓸 복구 키의 파일.
+    key_files: Vec<(NewKey, SaveTarget)>,
     /// 창이나 메인 창에 알릴 일.
     events: Vec<HubEvent>,
     /// 기록을 쓰지 못했다는 알림을 닫았다. 다시 쓸 때까지 보이지 않는다.
@@ -122,12 +142,14 @@ impl Default for HubAccount {
             held: held::Held::default(),
             unsent: Unsent::default(),
             saves: saving::Saves::default(),
+            keys: keys::Keys::default(),
             dropped_clears: Vec::new(),
             reads: 0,
             gets: 0,
             document: None,
             results: 0,
             naming: None,
+            key_files: Vec::new(),
             events: Vec::new(),
             record_closed: false,
             stopping: false,
@@ -205,9 +227,10 @@ impl HubAccount {
         }
         self.serve_slots(&asks, wake);
         self.serve_saves(&mut asks, wake);
+        self.serve_keys(&mut asks, wake);
         if asks.refresh {
             // 짐작으로 둔 것은 읽은 목록으로 다시 정한다.
-            if !self.unsent.is_guessed() {
+            if !self.has_guessed_conflict() {
                 self.drop_seen_conflict();
             }
             self.read_slots(wake);
@@ -332,7 +355,11 @@ impl HubAccount {
     fn sign_out(&mut self, wake: &Wake) {
         // 성립한 직후 어디에 두었는지 읽는 동안에는 받지 않는다. 늦게 온 그 답이 로그인을 되살린다.
         let signed_in = matches!(self.state.login, LoginState::SignedIn { .. });
-        if !signed_in || self.state.sign_out == SignOutStep::Working {
+        // 결과를 버리면 새 복구 키를 잃는다. 되었는지 확인하지 못한 변경도 그렇다.
+        let keys = &self.state.keys;
+        let in_doubt = keys.is_working() || matches!(keys.step, KeyStep::Unsure(_));
+        let busy = self.state.sign_out == SignOutStep::Working || in_doubt;
+        if !signed_in || busy {
             return;
         }
         let done = self.answer(wake, Answer::SignOut);
@@ -408,6 +435,13 @@ impl HubAccount {
                 }
                 Answer::Saved(session, number, end) => self.saved(session, number, end, wake),
                 Answer::Got(getting, end) => self.got(getting, end, wake),
+                Answer::Unlocked(session, number, end) => {
+                    self.unlocked(session, number, end, wake);
+                }
+                Answer::KeysChanged(session, number, end, unknown, own) => {
+                    self.keys_cleaned(session, number, own);
+                    self.keys_changed(session, number, end, unknown, wake);
+                }
                 Answer::AccountForgotten(session, number, end) => {
                     self.account_forgotten(session, number, end, wake);
                 }
@@ -643,6 +677,7 @@ impl HubAccount {
         self.leave_get();
         self.close_save_screen();
         let seen = std::mem::take(&mut self.seen);
+        self.close_key_told(seen.key_told);
         if seen.link_left {
             self.state.notices.link_left = false;
         }
@@ -688,6 +723,7 @@ impl App {
             self.open_hub_sign_in(attempt, address);
         }
         self.poll_slot_makes();
+        self.poll_key_files();
         self.show_hub_account();
     }
 
@@ -696,6 +732,7 @@ impl App {
         let wake = self.services.reply_wake();
         self.state.hub_account.poll(&wake);
         self.poll_slot_makes();
+        self.poll_key_files();
         self.show_hub_account();
     }
 

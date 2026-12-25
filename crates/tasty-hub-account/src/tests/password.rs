@@ -6,8 +6,9 @@ use std::time::Duration;
 use serde_json::json;
 
 use crate::tests::api::{
-    ChangeEnd, Cleanup, Finished, Item, Kept, KeyOperation, KeyTask, Login, NewPassword, Password,
-    PendingChange, Reason, RecordWrite, RecoveryKey, SaveEnd, SignOutEnd, Snapshot, Storage,
+    ChangeEnd, Cleaned, Cleanup, Finished, Item, Kept, KeyOperation, KeyTask, Login, NewKey,
+    NewPassword, OwnClears, Password, PendingChange, Reason, RecordWrite, RecoveryKey, SaveEnd,
+    SignOutEnd, Snapshot, Storage, UnknownClear,
 };
 use crate::tests::hub::{Next, OVERVIEW, TOKEN};
 use crate::tests::rig::*;
@@ -33,7 +34,7 @@ fn new_password() -> NewPassword {
 }
 
 /// `task`를 할 수 있는 계정. 칸 1에 문서가 있고, 암호화된 계정은 이 기기에 키가 없다.
-fn rig_for(task: KeyTask) -> Rig {
+pub fn rig_for(task: KeyTask) -> Rig {
     let rig = Rig::plain();
     if task != KeyTask::Enable {
         rig.stored(|stored| stored.other_sets_password(PASSWORD));
@@ -41,7 +42,7 @@ fn rig_for(task: KeyTask) -> Rig {
     rig
 }
 
-fn operation(rig: &Rig, snapshot: &Snapshot, task: KeyTask) -> KeyOperation {
+pub fn operation(rig: &Rig, snapshot: &Snapshot, task: KeyTask) -> KeyOperation {
     let current = Password::new(PASSWORD);
     let made = match task {
         KeyTask::Enable => snapshot.to_enable(new_password()),
@@ -64,10 +65,11 @@ fn run(rig: &Rig, task: KeyTask) -> Finished<ChangeEnd> {
 fn committed(end: ChangeEnd) -> (Option<RecoveryKey>, Kept, bool) {
     match end {
         ChangeEnd::Committed {
-            recovery_key,
+            new_key,
             kept,
             blocked,
         } => {
+            let recovery_key = new_key.and_then(|key| key.recovery_key().cloned());
             let kept = kept.wait().expect("the worker").expect("signed in");
             (recovery_key, kept, blocked)
         }
@@ -82,7 +84,7 @@ fn damaged(end: ChangeEnd) -> Cleanup {
     }
 }
 
-fn pending(end: ChangeEnd) -> PendingChange {
+pub fn pending(end: ChangeEnd) -> PendingChange {
     match end {
         ChangeEnd::Unconfirmed(pending) => pending,
         other => panic!("known: {other:?}"),
@@ -90,6 +92,10 @@ fn pending(end: ChangeEnd) -> PendingChange {
 }
 
 fn clean(rig: &Rig, cleanup: Cleanup) -> Finished<ChangeEnd> {
+    cleaned(rig, cleanup).finished
+}
+
+fn cleaned(rig: &Rig, cleanup: Cleanup) -> Cleaned {
     wait(&answer(|done| rig.login.clean(cleanup, done)))
 }
 
@@ -107,7 +113,7 @@ fn damage(rig: &Rig, slot: usize) {
     rig.stored(|stored| stored.set(slot, Some(b"XXXX\x01broken".to_vec())));
 }
 
-fn expire_at(rig: &Rig, line: &'static str) {
+pub fn expire_at(rig: &Rig, line: &'static str) {
     rig.hub.next(line, Next::Refuse(401, None, String::new()));
     let invalid = r#"{"error":"invalid_grant"}"#.to_owned();
     rig.hub.next(TOKEN, Next::Refuse(400, None, invalid));
@@ -439,7 +445,8 @@ fn slots_are_looked_at_again_after_clearing() {
         end,
         ChangeEnd::Conflict {
             cleared: true,
-            unsure: false
+            unsure: false,
+            ..
         }
     );
     assert!(expected, "{end:?}");
@@ -451,7 +458,7 @@ fn slots_are_looked_at_again_after_clearing() {
     rig.hub.next(CLEAR[2], Next::After(Box::new(old)));
     let end = clean(&rig, cleanup).end;
     assert!(
-        matches!(end, ChangeEnd::Blocked { cleared: true }),
+        matches!(end, ChangeEnd::Blocked { cleared: true, .. }),
         "{end:?}"
     );
     assert_eq!(rig.hub.count(KEYS), 0);
@@ -699,13 +706,16 @@ fn a_change_is_not_sent_when_the_state_after_clearing_is_unknown() {
         let cleanup = damaged(run(&rig, KeyTask::Change).end);
         (rig, cleanup)
     };
-    let sorted = |end: ChangeEnd| match end {
+    let sorted = |cleaned: Cleaned| match cleaned.finished.end {
         ChangeEnd::ClearFailed {
             reason,
-            unsure,
             login_ended,
             cleared,
-        } => (reason, unsure, login_ended, cleared),
+        } => {
+            let slot = cleaned.unknown.map(|unknown| unknown.slot);
+            assert!(slot.is_none_or(|slot| slot == TWO), "{slot:?}");
+            (reason, slot.is_some(), login_ended, cleared)
+        }
         other => panic!("another end: {other:?}"),
     };
 
@@ -713,9 +723,9 @@ fn a_change_is_not_sent_when_the_state_after_clearing_is_unknown() {
     let (rig, cleanup) = start();
     rig.hub
         .next(OVERVIEW, Next::Refuse(429, None, String::new()));
-    let end = clean(&rig, cleanup);
-    assert!(!end.read_again);
-    assert_eq!(sorted(end.end), (Reason::Busy, false, false, true));
+    let end = cleaned(&rig, cleanup);
+    assert!(!end.finished.read_again);
+    assert_eq!(sorted(end), (Reason::Busy, false, false, true));
     assert_eq!(writes(&rig), (0, 1));
 
     // 비웠는지 모르고 읽지도 못했다. 읽기는 한 번에서 멈춘다.
@@ -725,7 +735,7 @@ fn a_change_is_not_sent_when_the_state_after_clearing_is_unknown() {
     rig.hub
         .next(OVERVIEW, Next::Refuse(429, None, String::new()));
     let before = rig.hub.count(OVERVIEW);
-    let end = clean(&rig, cleanup).end;
+    let end = cleaned(&rig, cleanup);
     assert_eq!(sorted(end), (Reason::Server, true, false, false));
     assert_eq!(rig.hub.count(OVERVIEW) - before, 1);
     assert_eq!(rig.hub.count(KEYS), 0);
@@ -735,7 +745,7 @@ fn a_change_is_not_sent_when_the_state_after_clearing_is_unknown() {
     let before = rig.hub.count(OVERVIEW);
     rig.hub
         .next(CLEAR[1], Next::Refuse(429, Some(30), String::new()));
-    let end = clean(&rig, cleanup).end;
+    let end = cleaned(&rig, cleanup);
     assert_eq!(sorted(end), (Reason::Busy, false, false, false));
     assert_eq!(rig.hub.count(OVERVIEW), before);
 
@@ -744,7 +754,7 @@ fn a_change_is_not_sent_when_the_state_after_clearing_is_unknown() {
     rig.hub.next(CLEAR[1], Next::Cut);
     rig.hub.next(CLEAR[1], Next::Cut);
     expire_at(&rig, OVERVIEW);
-    let end = clean(&rig, cleanup).end;
+    let end = cleaned(&rig, cleanup);
     assert_eq!(sorted(end), (Reason::Server, true, true, false));
 
     // 처음부터 만료됐다.
@@ -756,6 +766,134 @@ fn a_change_is_not_sent_when_the_state_after_clearing_is_unknown() {
         "{end:?}"
     );
     assert_eq!(rig.hub.count(KEYS), 0);
+}
+
+/// 답을 잃은 비우기는 다시 읽은 칸이 그대로여도 늦게 적용될 수 있으므로 어느 칸을 어떤 상태에서 비우려 했는지 함께 준다. 비운 것이
+/// 보이거나 되지 않은 것이 확실하면 주지 않는다.
+#[test]
+fn a_clear_whose_answer_was_lost_names_its_slot() {
+    for (next, applied) in [
+        (Some(Next::Cut), false),
+        (Some(Next::LoseAnswer), true),
+        (Some(Next::Refuse(400, None, String::new())), false),
+        (None, true),
+    ] {
+        let rig = rig_for(KeyTask::Change);
+        damage(&rig, 1);
+        let lost = matches!(next, Some(Next::Cut));
+        let cleanup = damaged(run(&rig, KeyTask::Change).end);
+        let sent = cleanup.snapshot().mark();
+        if let Some(next) = next {
+            rig.hub.next(CLEAR[1], next);
+        }
+        if lost {
+            rig.hub.next(CLEAR[1], Next::Cut);
+        }
+        let Cleaned {
+            finished, unknown, ..
+        } = cleaned(&rig, cleanup);
+        if applied {
+            assert!(
+                matches!(finished.end, ChangeEnd::Committed { .. }),
+                "{finished:?}"
+            );
+            assert_eq!(unknown, None);
+            continue;
+        }
+        assert!(!damaged(finished.end).cleared());
+        assert_eq!(unknown, lost.then_some(UnknownClear { slot: TWO, sent }));
+        if let Some(unknown) = unknown {
+            assert!(!unknown.sent.is_cleared_in(&rig.snapshot(), TWO));
+            rig.stored(|stored| stored.set(1, None));
+            assert!(unknown.sent.is_cleared_in(&rig.snapshot(), TWO));
+        }
+    }
+}
+
+/// 비운 뒤의 상태가 이 컴퓨터가 비운 것만으로 달라졌는지 견준다. 비웠는지 모르는 칸도 같다. 다른 칸이나 계정 리비전, 키가 더
+/// 바뀌었거나 비운 칸이 그 뒤에 또 바뀌었으면 아니다.
+#[test]
+fn only_what_was_cleared_here_explains_the_difference() {
+    type Change = fn(&mut Stored);
+    let others: [(Change, bool); 6] = [
+        (|_| {}, true),
+        (|stored| stored.set(2, None), false),
+        (|stored| stored.set(1, None), false),
+        (|stored| stored.revision += 1, false),
+        (|stored| stored.other_sets_password(PASSWORD), false),
+        // 리비전이 맞아도 키 세대가 다르면 아니다.
+        (
+            |stored| {
+                stored.other_sets_password(PASSWORD);
+                stored.revision -= 1;
+            },
+            false,
+        ),
+    ];
+    for lost in [false, true] {
+        for (at, (change, expected)) in others.into_iter().enumerate() {
+            let rig = rig_for(KeyTask::Change);
+            damage(&rig, 1);
+            let before = rig.snapshot();
+            let cleanup = damaged(run(&rig, KeyTask::Change).end);
+            if lost {
+                rig.hub.next(CLEAR[1], Next::Cut);
+                rig.hub.next(CLEAR[1], Next::Cut);
+            }
+            rig.hub.next(KEYS, Next::Refuse(400, None, String::new()));
+            let own = cleaned(&rig, cleanup).own;
+            assert_eq!(own.any_done(), !lost);
+            if lost {
+                assert!(!own.explain(&before, &rig.snapshot()), "nothing changed");
+                rig.stored(|stored| stored.set(1, None));
+            }
+            rig.stored(change);
+            let now = rig.snapshot();
+            assert_eq!(own.explain(&before, &now), expected, "{lost} {at}");
+            assert!(!OwnClears::default().explain(&before, &now));
+        }
+    }
+}
+
+/// 답을 잃은 칸을 비워지기 전에 다른 기기가 저장했으면 이 컴퓨터가 비운 것이 아니다.
+#[test]
+fn a_slot_saved_elsewhere_is_not_a_clearing_made_here() {
+    let rig = rig_for(KeyTask::Change);
+    damage(&rig, 1);
+    let before = rig.snapshot();
+    let cleanup = damaged(run(&rig, KeyTask::Change).end);
+    rig.hub.next(CLEAR[1], Next::Cut);
+    rig.hub.next(CLEAR[1], Next::Cut);
+    let own = cleaned(&rig, cleanup).own;
+    rig.stored(|stored| stored.other_saves(1, b"theirs"));
+    let now = rig.snapshot();
+    assert_eq!(now.revision(), before.revision() + 1);
+    assert!(!own.explain(&before, &now));
+}
+
+/// 두 번에 나누어 비운 칸은 더해야 설명된다. 비운 것이 확실한 칸이 있었다는 것도 남는다.
+#[test]
+fn clearings_made_one_after_another_are_added() {
+    let rig = rig_for(KeyTask::Change);
+    damage(&rig, 0);
+    damage(&rig, 1);
+    let before = rig.snapshot();
+    let cleanup = damaged(run(&rig, KeyTask::Change).end);
+    rig.hub.next(CLEAR[0], Next::Cut);
+    rig.hub.next(CLEAR[0], Next::Cut);
+    let first = cleaned(&rig, cleanup).own;
+    rig.stored(|stored| stored.set(0, None));
+    let cleanup = damaged(run(&rig, KeyTask::Change).end);
+    rig.hub.next(KEYS, Next::Refuse(400, None, String::new()));
+    let second = cleaned(&rig, cleanup).own;
+    let now = rig.snapshot();
+    assert_eq!((first.any_done(), second.any_done()), (false, true));
+    for (mut own, later) in [(first.clone(), second.clone()), (second, first)] {
+        assert!(!own.explain(&before, &now));
+        own.add(later);
+        assert!(own.any_done());
+        assert!(own.explain(&before, &now));
+    }
 }
 
 /// 여섯 작업의 끝이 같은 표를 쓴다. 확정이 아니면 새 복구 키가 결과에 없고 이 기기의 키도 그대로다.
@@ -794,26 +932,27 @@ fn each_task_tells_what_happened_to_the_request() {
 
             let (rig, end) = ended(vec![other()]);
             assert!(
-                matches!(end, ChangeEnd::Conflict { cleared, unsure: false } if cleared == with_damage),
+                matches!(end, ChangeEnd::Conflict { cleared, unsure: false, .. } if cleared == with_damage),
                 "{task:?} {end:?}"
             );
             assert_eq!(puts(&rig), 1);
 
+            // 키 세대가 그대로라, 응답을 잃었어도 되지 않은 것이 확실하다.
             let (rig, end) = ended(vec![Next::Cut, other()]);
             assert!(
-                matches!(end, ChangeEnd::Conflict { cleared, unsure: true } if cleared == with_damage),
+                matches!(end, ChangeEnd::Conflict { cleared, unsure: false, .. } if cleared == with_damage),
                 "{task:?} {end:?}"
             );
             assert_eq!(puts(&rig), 2);
 
             let (_, end) = ended(vec![Next::Cut, Next::Cut]);
             assert!(
-                matches!(end, ChangeEnd::Unchanged { cleared } if cleared == with_damage),
+                matches!(end, ChangeEnd::Unchanged { cleared, pending: Some(_) } if cleared == with_damage),
                 "{task:?} {end:?}"
             );
             let (_, end) = ended(vec![refuse(409)]);
             assert!(
-                matches!(end, ChangeEnd::Unchanged { .. }),
+                matches!(end, ChangeEnd::Unchanged { pending: None, .. }),
                 "{task:?} {end:?}"
             );
 
@@ -911,7 +1050,8 @@ fn a_change_overtaken_before_it_was_confirmed_is_unsure() {
         end,
         ChangeEnd::Conflict {
             cleared: false,
-            unsure: true
+            unsure: true,
+            ..
         }
     );
     assert!(expected, "{end:?}");
@@ -926,12 +1066,17 @@ fn a_change_overtaken_before_it_was_confirmed_is_unsure() {
         rig.hub
             .next(OVERVIEW, Next::Refuse(503, None, String::new()));
     }
-    let change = pending(rig.run(operation).end);
-    let end = confirm(&rig.login, &change).end;
-    assert!(
-        matches!(end, ChangeEnd::Conflict { unsure: false, .. }),
-        "{end:?}"
+    let end = rig.run(operation).end;
+    let expected = matches!(
+        end,
+        ChangeEnd::Refused {
+            reason: Reason::Server,
+            login_ended: false,
+            cleared: false,
+            ..
+        }
     );
+    assert!(expected, "{end:?}");
 }
 
 /// Hub가 기다리라고 했으면 스스로 확인하지 않는다.
@@ -947,7 +1092,7 @@ fn a_hub_that_asks_to_wait_is_not_asked_again() {
     // 사용자가 누른 확인은 한다.
     let end = confirm(&rig.login, &change).end;
     assert!(
-        matches!(end, ChangeEnd::Unchanged { cleared: false }),
+        matches!(end, ChangeEnd::Unchanged { cleared: false, .. }),
         "{end:?}"
     );
     assert_eq!(rig.hub.count(OVERVIEW), before + 1);
@@ -1023,7 +1168,13 @@ fn new_keys_with_older_slots_still_give_the_recovery_key() {
     rig.hub.next(KEYS, old());
     let end = rig.run(operation).end;
     assert!(
-        matches!(end, ChangeEnd::Blocked { cleared: false }),
+        matches!(
+            end,
+            ChangeEnd::Blocked {
+                cleared: false,
+                pending: Some(_)
+            }
+        ),
         "{end:?}"
     );
     assert_eq!(rig.generations(), [Some(2); 3]);
@@ -1038,13 +1189,11 @@ fn the_recovery_key_does_not_wait_for_this_computer() {
         (rig, operation)
     };
     let kept_after = |end: ChangeEnd, rig: &Rig| {
-        let ChangeEnd::Committed {
-            recovery_key, kept, ..
-        } = end
-        else {
+        let ChangeEnd::Committed { new_key, kept, .. } = end else {
             panic!("not committed: {end:?}");
         };
-        assert_done(rig, KeyTask::Enable, recovery_key.as_ref());
+        let recovery_key = new_key.as_ref().and_then(NewKey::recovery_key);
+        assert_done(rig, KeyTask::Enable, recovery_key);
         kept
     };
 

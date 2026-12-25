@@ -198,6 +198,8 @@ tasty-themes = { path = "crates/tasty-themes" }
 tasty-hub = { path = "crates/tasty-hub" }
 # 로그인은 화면에서만 한다. headless에는 키 저장소와 암호 의존이 들어가지 않는다.
 tasty-hub-account = { path = "crates/tasty-hub-account", optional = true }
+# 복구 키의 글을 쓴 뒤 메모리에서 지운다.
+zeroize = { version = "1.9.2", optional = true }
 tasty-account-hub = { workspace = true, optional = true }
 # headless에서는 egui 테마 변환을 사용하지 않는다.
 tasty-egui-theme = { path = "crates/tasty-egui-theme", optional = true }
@@ -391,6 +393,7 @@ gui = [
     "dep:tasty-egui-theme",
     "dep:tasty-hub-account",
     "dep:tasty-account-hub",
+    "dep:zeroize",
     "dep:tasty-tutorial",
     "dep:tasty-ui-widgets",
     "dep:tasty-sidebar",

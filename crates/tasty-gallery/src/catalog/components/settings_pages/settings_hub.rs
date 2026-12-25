@@ -45,11 +45,13 @@ pub(super) const ALEX: HubAccountView<'static> = HubAccountView {
     name: Some("Alex Morgan"),
     service: Some("GitHub"),
     memory_only: false,
+    key_memory_only: false,
 };
 const NOBODY: HubAccountView<'static> = HubAccountView {
     name: None,
     service: None,
     memory_only: false,
+    key_memory_only: false,
 };
 
 /// 기기 이름의 판정은 본체가 준다. 표본은 고정한 답을 보인다.
@@ -115,6 +117,7 @@ pub(super) fn popup(ui: &mut egui::Ui, th: &Theme, lang: &str, popup: HubPopup<'
 pub(super) fn signed_in<'a>(account: HubAccountView<'a>, slots: HubSlots<'a>) -> HubBody<'a> {
     HubBody::SignedIn {
         account,
+        key_gone: false,
         conflict: None,
         slots,
     }
@@ -288,15 +291,35 @@ pub fn draw_page(ui: &mut egui::Ui, theme: &Theme) {
         name,
         service,
         memory_only: false,
+        key_memory_only: false,
     };
     let unstored = HubAccountView {
         memory_only: true,
         ..ALEX
     };
+    let no_key = |account| HubAccountView {
+        key_memory_only: true,
+        ..account
+    };
     let conflict = |unsure, slots| {
         view(HubBody::SignedIn {
             account: ALEX,
-            conflict: Some(HubConflict { unsure }),
+            key_gone: false,
+            conflict: Some(HubConflict {
+                unsure,
+                ..HubConflict::default()
+            }),
+            slots,
+        })
+    };
+    let untouched = |slots| {
+        view(HubBody::SignedIn {
+            account: ALEX,
+            key_gone: false,
+            conflict: Some(HubConflict {
+                untouched: true,
+                ..HubConflict::default()
+            }),
             slots,
         })
     };
@@ -352,6 +375,11 @@ pub fn draw_page(ui: &mut egui::Ui, theme: &Theme) {
                     conflict(false, HubSlots::Failed(HubReason::Unreachable)),
                 ),
                 (
+                    "passphrase changed while its popup was open",
+                    TALL,
+                    untouched(listed(&locked, HubSharing::Locked)),
+                ),
+                (
                     "not known whether it was made",
                     TALL,
                     conflict(true, listed(&plain, HubSharing::Off)),
@@ -399,9 +427,19 @@ pub fn draw_page(ui: &mut egui::Ui, theme: &Theme) {
                     with_device(unsaved(out, false)),
                 ),
                 (
-                    "no key store",
-                    PAGE,
+                    "the sign-in was not saved",
+                    TALL,
                     view(signed_in(unstored, listed(&plain, HubSharing::Off))),
+                ),
+                (
+                    "the slot key was not saved",
+                    TALL,
+                    view(signed_in(no_key(ALEX), listed(&plain, HubSharing::On))),
+                ),
+                (
+                    "neither was saved",
+                    TALL,
+                    view(signed_in(no_key(unstored), listed(&plain, HubSharing::On))),
                 ),
                 (
                     "service not known",
@@ -888,6 +926,15 @@ pub fn draw_languages(ui: &mut egui::Ui, theme: &Theme) {
                     bare(3, "", HubSlotState::Older),
                 ];
                 let body = signed_in(ALEX, listed(&rows, HubSharing::Off));
+                page(ui, &mocha, lang, &view(body));
+            });
+            item(ui, "neither was saved", TALL, &|ui| {
+                let account = HubAccountView {
+                    memory_only: true,
+                    key_memory_only: true,
+                    ..ALEX
+                };
+                let body = signed_in(account, listed(&plain, HubSharing::On));
                 page(ui, &mocha, lang, &view(body));
             });
             item(ui, "login not read", SHORT, &|ui| {

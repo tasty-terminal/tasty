@@ -19,7 +19,7 @@ impl Rig {
         listed
     }
 
-    fn refresh(&mut self) {
+    pub(super) fn refresh(&mut self) {
         self.ask(HubAsks {
             refresh: true,
             ..HubAsks::default()
@@ -111,6 +111,8 @@ fn only_the_last_read_counts() {
     let mut rig = Rig::signed_in();
     let listed = rig.listed();
     rig.refresh();
+    // 실제 읽기도 먼저 맡긴 읽기로 만들어, 언제 답하든 버려지게 한다.
+    rig.service.reads += 1;
     let current = rig.service.reads;
     rig.answer(Answer::Read(current - 1, Ok(listed.snapshot.clone())));
     assert_eq!(rig.state().slots, SlotsState::Loading);

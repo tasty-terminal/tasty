@@ -56,7 +56,7 @@ impl Rig {
     }
 
     pub fn begin_read(&self) -> Receiver<Result<Snapshot, ReadError>> {
-        answer(|done| self.login.read(done))
+        answer(|done| self.login.read(Vec::new(), done))
     }
 
     pub fn read(&self) -> Result<Snapshot, ReadError> {

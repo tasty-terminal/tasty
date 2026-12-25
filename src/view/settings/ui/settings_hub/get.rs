@@ -151,6 +151,7 @@ impl SettingsUiState {
         }
         self.hub.drop_received();
         self.hub.focus = None;
+        self.hub.save_after = None;
         self.hub.left = true;
         self.hub.to_top = false;
         self.hub.asks.leave_get |= self.hub.state.getting.is_some();

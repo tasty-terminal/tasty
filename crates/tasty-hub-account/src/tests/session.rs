@@ -25,7 +25,9 @@ type Overview = Result<Snapshot, ReadError>;
 
 fn ask(login: &Login) -> Receiver<Overview> {
     let (sender, answer) = mpsc::channel();
-    login.read(move |result| sender.send(result).expect("the test waits"));
+    login.read(Vec::new(), move |result| {
+        sender.send(result).expect("the test waits")
+    });
     answer
 }
 
@@ -120,6 +122,7 @@ fn an_expired_login_is_signed_out_on_this_device() {
             ..
         }
     ));
+    assert_eq!(sign_out(&device, &login), signed_out(HubLink::Ended));
     assert_eq!(sign_out(&device, &login), SignOutEnd::AlreadyOut);
     let again = sign_in(&device, &hub, account(1));
     overview(&again).expect("an overview");
@@ -507,7 +510,7 @@ fn a_key_store_that_waits_for_the_user_holds_only_its_worker() {
 #[test]
 fn a_request_after_one_that_panicked_is_still_answered() {
     let (_hub, _device, login) = setup();
-    login.read(|_| panic!("injected"));
+    login.read(Vec::new(), |_| panic!("injected"));
     overview(&login).expect("an overview");
 }
 

@@ -2,11 +2,12 @@
 
 use tasty_ui_widgets::{HubReason, HubResultKind, HubSaveMoved, ShareTone, hub_clear_not_sent};
 
+use super::state::PrivateText;
 use crate::adapters::ui::ToastKind;
 use crate::i18n::{t, t_fmt};
 use crate::settings_ui::settings_share::outcome::{Toast, copy, tone_kind};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum HubEvent {
     SignedIn,
     DeviceSaved,
@@ -39,6 +40,8 @@ pub(crate) enum HubEvent {
     ImportFailed,
     /// 가져왔지만 적용하지 않은 값이 있다.
     NotApplied,
+    /// 새 복구 키를 이 파일에 썼다.
+    KeySaved(PrivateText),
 }
 
 /// 끝난 저장의 제목.
@@ -84,7 +87,7 @@ impl SaveTitle {
 
 impl HubEvent {
     /// `here`는 Tasty Hub 페이지가 보이는지다. 페이지에 알림으로 남는 일은 그때 토스트로 되풀이하지 않는다.
-    pub(crate) fn toast(self, here: bool) -> Option<Toast> {
+    pub(crate) fn toast(&self, here: bool) -> Option<Toast> {
         let done = |key| Some((t(key).to_owned(), ToastKind::Success));
         let (title, tone) = match self {
             Self::SignedIn => return done("settings.hub.signed_in"),
@@ -98,8 +101,12 @@ impl HubEvent {
                 let words = t_fmt("settings.hub.saved", &n.to_string());
                 return Some((words, ToastKind::Success));
             }
+            Self::KeySaved(path) => {
+                let words = t_fmt("settings.hub.key_saved", path);
+                return Some((words, ToastKind::Success));
+            }
             // 저장 화면이 보이면 만들지 않는다.
-            Self::SaveTold(title, n) => return Some(title.toast(n)),
+            Self::SaveTold(title, n) => return Some(title.toast(*n)),
             // 이 문장이 스스로 무엇이 안 됐는지 말한다.
             Self::ClearFailed(_) | Self::ClearExpired => {
                 let reason = match self {
@@ -110,7 +117,7 @@ impl HubEvent {
                 return (!here).then_some((words, tone_kind(ShareTone::Danger)));
             }
             Self::ClearNotSent { unsure } => {
-                let words = hub_clear_not_sent(copy(), unsure);
+                let words = hub_clear_not_sent(copy(), *unsure);
                 return (!here).then_some((words, tone_kind(ShareTone::Danger)));
             }
             Self::Conflict => ("settings.hub.op_conflict", ShareTone::Warning),

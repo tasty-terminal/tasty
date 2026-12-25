@@ -28,6 +28,7 @@ mod account;
 mod describe;
 mod local;
 mod login;
+mod noted;
 mod password;
 mod records;
 mod request;
@@ -40,7 +41,7 @@ mod tests;
 mod vault;
 mod work;
 
-pub use account::{Account, AccountOpened, ForgetEnd, HubLink, Login, SignOutEnd};
+pub use account::{Account, AccountOpened, ForgetEnd, HubLink, Login, SignOutEnd, StoredAt};
 pub use local::{
     Kept, LeftItems, Local, LoginMark, NotSignedIn, RecordWrite, Reply, Stopped, Storage,
 };
@@ -49,7 +50,8 @@ pub use login::{
     SignInOptions, parse_device_name,
 };
 pub use password::{
-    ChangeEnd, Cleanup, KeyOperation, KeyTask, NewPassword, NewPasswordProblem, PendingChange,
+    ChangeEnd, ChangeFate, Cleaned, Cleanup, KeyOperation, KeyTask, Moved, NewKey, NewPassword,
+    NewPasswordProblem, OwnClears, PendingChange, Tried, UnknownClear,
 };
 pub use records::RecordsProblem;
 pub use request::{Reason, RefreshFailure, RequestError, RequestFailure};

@@ -245,7 +245,9 @@ fn the_list_read_after_forgetting_tells_what_changed() {
     let target = snapshot.to_forget().expect("one older slot");
     rig.hub.next(OVERVIEW, Theirs::Keys.before());
     rig.hub.next(READ[0], Next::Cut);
-    let end = wait(&answer(|done| rig.login.forget_account(target, done)));
+    let end = wait(&answer(|done| {
+        rig.login.forget_account(target, Vec::new(), done)
+    }));
     assert!(
         matches!(end, ForgetAccountEnd::Forgotten { read: Err(_), .. }),
         "{end:?}"

@@ -98,6 +98,18 @@ impl FakeHub {
         state.requests.iter().filter(|(p, _)| p == path).count()
     }
 
+    /// 길에서 늦어진 요청이 이제 닿는다. `nth`는 이 경로로 받은 순서다. 답의 상태를 준다.
+    pub(crate) fn arrives(&self, path: &'static str, nth: usize) -> u16 {
+        let mut state = self.state();
+        let mut sent = state.requests.iter().filter(|(own, _)| own == path);
+        let body = sent.nth(nth).expect("a request").1.clone();
+        let (method, line) = path.split_once(' ').expect("a method");
+        let settings = line
+            .strip_prefix("/api/v1/me/settings")
+            .expect("a slot path");
+        state.stored.answer(method, settings, None, &body).0
+    }
+
     pub(crate) fn refuse(&self, path: &'static str, status: u16, body: &str) {
         self.state().refuse.insert(path, (status, body.to_owned()));
     }
@@ -261,6 +273,9 @@ pub(crate) struct StoreState {
     pub(crate) calls: usize,
     pub(crate) open_error: Option<KeyError>,
     pub(crate) delete_error: Option<KeyError>,
+    pub(crate) set_error: Option<KeyError>,
+    /// 데이터 키를 쓰는 것만 거부한다.
+    pub(crate) data_key_error: Option<KeyError>,
     /// 다음 쓰기를 손잡이가 사라질 때까지 붙잡는다.
     hold_set: Option<(Sender<()>, Receiver<()>)>,
 }
@@ -304,7 +319,15 @@ impl KeyStore for FakeStore {
             holding.send(()).ok();
             released.recv().ok();
         }
-        self.state().items.insert(item, secret.to_vec());
+        let mut state = self.state();
+        let own = state
+            .data_key_error
+            .as_ref()
+            .filter(|_| item == Item::DataKey);
+        if let Some(error) = state.set_error.as_ref().or(own) {
+            return Err(error.clone());
+        }
+        state.items.insert(item, secret.to_vec());
         Ok(())
     }
 

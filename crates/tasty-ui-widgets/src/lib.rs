@@ -378,12 +378,15 @@ pub use settings::settings_display::{
 pub use settings::settings_frame_rate::{FpsField, FrameRateCopy, frame_rate_section};
 pub use settings::settings_hub::{
     HubAccountView, HubAction, HubBody, HubConflict, HubDeviceCheck, HubDeviceView, HubFocus,
-    HubForget, HubItems, HubLoss, HubMoved, HubNotSaved, HubNoticeId, HubPageDrawn, HubPageView,
-    HubPopup, HubPopupPress, HubPopupStep, HubReason, HubRecordProblem, HubRecordUnsaved,
-    HubResult, HubResultKind, HubResultSlot, HubSaveForm, HubSaveMode, HubSaveMoved, HubSaveNotice,
-    HubSavePress, HubSaveStep, HubSaveView, HubSharing, HubSignIn, HubSignInEnd, HubSlot,
-    HubSlotDiff, HubSlotList, HubSlotSaved, HubSlotState, HubSlots, hub_clear_not_sent, hub_page,
-    hub_page_left, hub_popup, hub_popup_closed_by_key, hub_popup_height, hub_save,
+    HubForget, HubHeldKey, HubItems, HubKeyForm, HubKeyPress, HubKeyView, HubLoss, HubMoved,
+    HubNotSaved, HubNoticeId, HubPageDrawn, HubPageView, HubPassphraseForm, HubPassphraseKind,
+    HubPassphraseStep, HubPassphraseView, HubPopup, HubPopupPress, HubPopupStep, HubReason,
+    HubRecordProblem, HubRecordUnsaved, HubResult, HubResultKind, HubResultSlot, HubSaveForm,
+    HubSaveMode, HubSaveMoved, HubSaveNotice, HubSavePress, HubSaveStep, HubSaveView, HubSharing,
+    HubSignIn, HubSignInEnd, HubSlot, HubSlotDiff, HubSlotList, HubSlotSaved, HubSlotState,
+    HubSlots, hub_clear_not_sent, hub_page, hub_page_left, hub_passphrase, hub_passphrase_height,
+    hub_popup, hub_popup_closed_by_key, hub_popup_height, hub_recovery_key,
+    hub_recovery_key_height, hub_save,
 };
 pub use settings::settings_relation::{
     SaveBlockedNotice, elided_line, paint_relation_mark, relation_l2_title_width,

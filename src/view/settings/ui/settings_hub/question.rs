@@ -3,12 +3,13 @@
 use tasty_hub_account::{Mode, RecordsProblem};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    HubFocus, HubForget, HubPopup, HubPopupPress, HubPopupStep, HubSlot, hub_popup,
+    HubFocus, HubForget, HubPopup, HubPopupPress, HubPopupStep, HubSlot, ShareWait, hub_popup,
     hub_popup_closed_by_key, hub_popup_height,
 };
 
 use super::super::SettingsUiState;
 use super::super::settings_share::{Waiting, copy};
+use super::passphrase::{KeyPopup, Passphrase};
 use super::save::SaveQuestion;
 use super::{HubState, page};
 use crate::adapters::ui::popup::key_input::keys::BasicKey;
@@ -17,7 +18,7 @@ use crate::adapters::ui::popup::{
     PopupOutsideClick, PopupShell, popup_size,
 };
 use crate::app::hub_account::{
-    ForgetStep, HubAccountState, HubAsks, Listed, LoginState, SignOutStep,
+    ForgetStep, HubAccountState, HubAsks, KeyTold, Listed, LoginState, SignOutStep,
 };
 
 pub(crate) const QUESTION_POPUP_ID: PopupId = "settings_hub_question";
@@ -58,19 +59,25 @@ pub(super) enum Question {
     Forget(Listed, Option<u8>),
     /// 이 번호의 저장 화면이 이 칸에 보내기 전에 묻는다.
     Save(u64, u8, SaveQuestion),
+    /// 공유 암호의 작업.
+    Passphrase(Passphrase),
+    /// 새 복구 키를 보인다. 묻는 것이 아니라 간직했다고 할 때까지 있는 화면이다.
+    NewKey(KeyPopup),
 }
 
 /// 맡긴 일이 어디까지 왔는지.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Step {
+pub(super) enum Step {
     Ask,
     Working,
     /// 하지 못한 까닭. 시스템이 준 문구다.
     Failed(String),
+    /// 암호의 작업이 바뀌지 않은 까닭.
+    Told(KeyTold),
 }
 
 pub(super) struct Asking {
-    question: Question,
+    pub(super) question: Question,
     since: Waiting,
     /// 지금 단계의 첫 버튼에 포커스를 주었다.
     focused: bool,
@@ -103,13 +110,57 @@ impl Asking {
         }
     }
 
-    fn popup(&mut self, ui: &egui::Ui, th: &Theme) -> HubPopup<'_> {
+    /// 하는 중이라는 말을 보일지.
+    fn progress(&mut self, ui: &egui::Ui, th: &Theme) -> ShareWait {
+        match self.step {
+            Step::Working => self.since.shown_late(ui, th),
+            _ => ShareWait { shown: false },
+        }
+    }
+
+    /// 스크롤하지 않고 모두 보이는 높이.
+    fn height(
+        &mut self,
+        ui: &mut egui::Ui,
+        th: &Theme,
+        width: f32,
+        (state, saving_key): (&HubAccountState, bool),
+    ) -> f32 {
+        let wait = self.progress(ui, th);
+        let height = match &mut self.question {
+            Question::Passphrase(passphrase) => {
+                passphrase.height(ui, th, (&self.step, wait), width)
+            }
+            Question::NewKey(popup) => {
+                KeyPopup::height(ui, th, popup.view(state, saving_key), width)
+            }
+            _ => match (self.natural, self.popup(wait)) {
+                (Some(height), _) => height,
+                (None, Some(popup)) => hub_popup_height(ui, th, copy(), popup, width),
+                (None, None) => 0.0,
+            },
+        };
+        let height = height.ceil();
+        self.natural = Some(height);
+        height
+    }
+
+    fn draw(&mut self, ui: &mut egui::Ui, th: &Theme, focus: bool) -> Option<HubPopupPress> {
+        let wait = self.progress(ui, th);
+        if let Question::Passphrase(passphrase) = &mut self.question {
+            return passphrase.draw(ui, th, (&self.step, wait), focus);
+        }
+        hub_popup(ui, th, copy(), self.popup(wait)?, focus)
+    }
+
+    /// 제목과 말, 버튼 둘로 된 팝업. 칸이 있는 팝업은 스스로 그린다.
+    fn popup(&self, wait: ShareWait) -> Option<HubPopup<'_>> {
         let step = match &self.step {
-            Step::Ask => HubPopupStep::Ask,
-            Step::Working => HubPopupStep::Working(self.since.shown_late(ui, th)),
+            Step::Ask | Step::Told(_) => HubPopupStep::Ask,
+            Step::Working => HubPopupStep::Working(wait),
             Step::Failed(words) => HubPopupStep::Failed(words),
         };
-        match &self.question {
+        Some(match &self.question {
             Question::Clear(_, slot) => HubPopup::Clear(slot),
             Question::Forget(listed, _) => {
                 HubPopup::Forget(match listed.snapshot.reported_mode() {
@@ -122,7 +173,8 @@ impl Asking {
             Question::DeleteRecord => HubPopup::DeleteRecord(step),
             Question::Save(_, _, SaveQuestion::Loss(rows)) => HubPopup::Loss(rows),
             Question::Save(_, _, SaveQuestion::Replace(slot)) => HubPopup::Replace(slot),
-        }
+            Question::Passphrase(_) | Question::NewKey(_) => return None,
+        })
     }
 }
 
@@ -142,18 +194,21 @@ impl Question {
                 ForgetStep::ItemsKept(error) => Step::Failed(error.to_string()),
                 _ => Step::Ask,
             },
-            Self::Clear(..) | Self::Forget(..) | Self::Save(..) => Step::Ask,
+            Self::Passphrase(passphrase) => passphrase.step(state, asks),
+            Self::Clear(..) | Self::Forget(..) | Self::Save(..) | Self::NewKey(_) => Step::Ask,
         }
     }
 
     /// 이 질문을 연 버튼.
-    fn asked_with(&self) -> HubFocus {
+    pub(super) fn asked_with(&self) -> HubFocus {
         match self {
             Self::SignOut => HubFocus::SignOut,
             Self::DeleteRecord => HubFocus::DeleteRecord,
             Self::Clear(_, slot) => HubFocus::Clear(slot.n),
             Self::Forget(_, from) => HubFocus::Forget(*from),
             Self::Save(_, n, _) => HubFocus::Save(*n),
+            Self::Passphrase(passphrase) => passphrase.asked_with(),
+            Self::NewKey(popup) => popup.asked_with(),
         }
     }
 
@@ -162,7 +217,11 @@ impl Question {
         let row = match self {
             Self::Clear(_, slot) => Some(slot.n),
             Self::Forget(_, from) => *from,
-            Self::SignOut | Self::DeleteRecord | Self::Save(..) => None,
+            Self::SignOut
+            | Self::DeleteRecord
+            | Self::Save(..)
+            | Self::Passphrase(_)
+            | Self::NewKey(_) => None,
         };
         let mut buttons = vec![self.asked_with()];
         buttons.extend(row.map(HubFocus::Row));
@@ -171,7 +230,13 @@ impl Question {
     }
 
     /// 물을 까닭이 아직 있는지. `save`는 열려 있는 저장 화면이다.
-    fn stands(&self, state: &HubAccountState, save: Option<u64>) -> bool {
+    fn stands(
+        &self,
+        state: &HubAccountState,
+        asks: &HubAsks,
+        step: &Step,
+        save: Option<u64>,
+    ) -> bool {
         match self {
             Self::SignOut => matches!(state.login, LoginState::SignedIn { .. }),
             Self::DeleteRecord => {
@@ -181,6 +246,8 @@ impl Question {
             Self::Clear(listed, _) | Self::Forget(listed, _) => page::listed(state) == Some(listed),
             // 답한 뒤에 App이 지금 목록과 견주므로 목록이 새로 와도 그대로 묻는다.
             Self::Save(screen, ..) => save == Some(*screen),
+            Self::Passphrase(passphrase) => passphrase.stands(state, step),
+            Self::NewKey(popup) => popup.stands(state, asks),
         }
     }
 }
@@ -195,13 +262,32 @@ impl HubState {
         let step = asking.question.step(&self.state, &self.asks);
         // 하던 일이 다시 묻는 단계로 돌아가는 일은 없다. 성공했거나, 파일만 남아 페이지의 알림이 까닭을 말한다.
         let ended = asking.step == Step::Working && step == Step::Ask;
-        if ended || !asking.question.stands(&self.state, save) {
-            let button = asking.question.asked_with();
-            self.focus_on(button);
-            self.asking = None;
-            return;
+        let stands = asking.question.stands(&self.state, &self.asks, &step, save);
+        if stands && !ended {
+            if let Question::Passphrase(passphrase) = &mut asking.question {
+                passphrase.follow(&self.state, &step);
+            }
+            return asking.enter(step);
         }
-        asking.enter(step);
+        let Some(Asking { question, .. }) = self.asking.take() else {
+            return;
+        };
+        let button = question.asked_with();
+        match question {
+            // 목록을 읽지 못한 페이지에서는 "다시 시도"가 먼저다.
+            Question::NewKey(_) => self.focus_first(vec![HubFocus::Again, button]),
+            Question::Passphrase(passphrase) if ended => self.passphrase_ended(&passphrase),
+            Question::Passphrase(passphrase) => {
+                self.focus_on(button);
+                self.asks.keys_moved = passphrase.moved_in(&self.state);
+                self.asks.close_key_work = true;
+            }
+            _ => self.focus_on(button),
+        }
+    }
+
+    pub(super) fn question_mut(&mut self) -> Option<&mut Question> {
+        self.asking.as_mut().map(|asking| &mut asking.question)
     }
 
     pub(in crate::view::settings::ui) fn is_asking(&self) -> bool {
@@ -219,8 +305,13 @@ impl HubState {
         let Some(asking) = &mut self.asking else {
             return true;
         };
-        let focus = !std::mem::replace(&mut asking.focused, true);
-        let press = hub_popup(ui, th, copy(), asking.popup(ui, th), focus);
+        // 여는 패스에는 팝업이 아직 키를 받지 않아 글 칸이 받은 포커스를 잃는다. 키를 받는 첫 패스까지 기다린다.
+        let focus = cx.focused && !asking.focused;
+        asking.focused |= focus;
+        if matches!(asking.question, Question::NewKey(_)) {
+            return self.draw_new_key(ui, th, cx, focus);
+        }
+        let press = asking.draw(ui, th, focus);
         match &asking.step {
             // 끝나야 닫는다.
             Step::Working => {
@@ -230,19 +321,25 @@ impl HubState {
             Step::Failed(_) if ui.input(|input| input.focused) => match asking.question {
                 Question::SignOut => self.asks.saw.sign_out = true,
                 Question::DeleteRecord => self.asks.saw.forget = true,
-                Question::Clear(..) | Question::Forget(..) | Question::Save(..) => {}
+                _ => {}
             },
-            Step::Failed(_) | Step::Ask => {}
+            Step::Told(_) if ui.input(|input| input.focused) => self.asks.saw.key_told = true,
+            Step::Failed(_) | Step::Told(_) | Step::Ask => {}
         }
         match press {
-            None => false,
+            // 다른 길로 가는 화면은 아직 없다.
+            None | Some(HubPopupPress::Side) => false,
             Some(HubPopupPress::Cancel) => {
                 self.question_closed();
                 true
             }
             Some(HubPopupPress::Confirm) => {
                 let focus = asking.question.focus_after();
-                match &asking.question {
+                match &mut asking.question {
+                    Question::Passphrase(passphrase) => {
+                        self.asks.key = passphrase.ask(&self.state);
+                    }
+                    Question::NewKey(_) => {}
                     Question::SignOut => self.asks.sign_out = true,
                     Question::DeleteRecord => self.asks.forget_records = true,
                     // 페이지가 그 칸이나 목록 자리에 하는 중임을 보인다.
@@ -282,12 +379,11 @@ impl HubState {
         let Some(asking) = self.asking.take_if(|asking| asking.step != Step::Working) else {
             return;
         };
-        if matches!(asking.step, Step::Failed(_)) {
-            match asking.question {
-                Question::SignOut => self.asks.close_sign_out_failure = true,
-                Question::DeleteRecord => self.asks.close_forget_failure = true,
-                Question::Clear(..) | Question::Forget(..) | Question::Save(..) => {}
-            }
+        match (&asking.step, &asking.question) {
+            (Step::Failed(_), Question::SignOut) => self.asks.close_sign_out_failure = true,
+            (Step::Failed(_), Question::DeleteRecord) => self.asks.close_forget_failure = true,
+            (Step::Told(_), _) => self.asks.close_key_work = true,
+            _ => {}
         }
         // 저장 화면은 스스로 포커스를 정한다.
         if let Question::Save(screen, ..) = asking.question {
@@ -305,19 +401,15 @@ impl SettingsUiState {
         th: &Theme,
     ) {
         self.hub.settle_question();
+        self.choose_key_file();
+        let saving_key = self.hub.is_saving_key();
         let Some(asking) = &mut self.hub.asking else {
             // intent-exempt: 설정 창 내부 sub-popup close.
             self.popups.close(QUESTION_POPUP_ID);
             return;
         };
         let width = th.info_modal_width().value();
-        let natural = match asking.natural {
-            Some(height) => height,
-            None => {
-                let height = hub_popup_height(ui, th, copy(), asking.popup(ui, th), width).ceil();
-                *asking.natural.insert(height)
-            }
-        };
+        let natural = asking.height(ui, th, width, (&self.hub.state, saving_key));
         // 팝업은 제목 표시줄 아래에 놓인다. 거기서 위아래 여백을 남기고, 넘치는 내용은 팝업 안에서 스크롤한다.
         let window = ui.ctx().viewport_rect().height() - th.titlebar_height.value();
         let height = natural.min((window - 2.0 * th.spacing_lg.value()).max(0.0));

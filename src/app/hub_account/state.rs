@@ -9,13 +9,15 @@ use std::sync::Arc;
 
 use tasty_account_hub::AccountProfile;
 use tasty_hub_account::{
-    Document, KeyError, LeftItems, Pages, Reason, RecordWrite, RecordsProblem, SignInFailure,
-    Snapshot, Storage,
+    Document, KeyError, LeftItems, NewKey, Pages, Reason, RecordWrite, RecordsProblem,
+    SignInFailure, Snapshot, Storage,
 };
 use tasty_ui_widgets::{HubConflict, HubResult, HubResultKind, HubResultSlot};
 
+use super::key_state::{KeyAsk, KeysState};
 use super::saving::SaveAsk;
 use crate::app::files::os_open::PrivateUri;
+use crate::view::file_chooser::SaveTarget;
 
 /// `Debug`에 나오지 않는 글.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -80,6 +82,20 @@ pub(crate) struct HubAsks {
     pub(crate) imported: Vec<(SlotOrigin, HubResultKind)>,
     /// 이 목록을 보고 확인한 계정의 기록을 이 컴퓨터에서 지운다.
     pub(crate) forget_account: Option<Listed>,
+    /// 공유 암호의 작업을 눌렀다.
+    pub(crate) key: Option<KeyAsk>,
+    /// 처리 중이 아닌 암호 작업의 팝업을 닫았다.
+    pub(crate) close_key_work: bool,
+    /// 팝업에서 아무것도 누르지 않은 사이에 다른 곳에서 암호가 바뀌어, 이 목록이 보인 때 팝업을 닫았다.
+    pub(crate) keys_moved: Option<Listed>,
+    /// 손상된 칸을 비우고 이어 가기로 했다.
+    pub(crate) clean_slots: bool,
+    /// 이 복구 키를 여기에 쓴다.
+    pub(crate) save_key: Option<(NewKey, SaveTarget)>,
+    /// 이 복구 키를 간직했다고 했다.
+    pub(crate) key_done: Option<NewKey>,
+    /// 이 목록에서 잃은 복구 키의 알림을 닫았다.
+    pub(crate) close_key_gone: Option<Listed>,
     /// 이 기기 이름을 쓴다. 비었으면 이름을 지운다.
     pub(crate) device_name: Option<PrivateText>,
     /// 페이지나 팝업이 그린 알림과 실패.
@@ -105,7 +121,11 @@ pub(crate) struct SaveScreen {
 impl HubAsks {
     /// 저장 칸의 목록이나 행을 곧 바꿀 일을 App이 아직 가져가지 않았다.
     pub(crate) fn changes_the_slots(&self) -> bool {
-        self.open || self.refresh || self.clear.is_some() || self.forget_account.is_some()
+        self.open
+            || self.refresh
+            || self.clear.is_some()
+            || self.forget_account.is_some()
+            || self.key.is_some()
     }
 
     /// 아직 상태에 남아 있는 알림을 닫으려 하는지.
@@ -116,6 +136,7 @@ impl HubAsks {
             || self.close_sign_out_failure
             || self.close_forget_failure
             || self.close_result.is_some()
+            || self.close_key_gone.is_some()
     }
 }
 
@@ -153,6 +174,8 @@ pub(crate) struct Seen {
     pub(crate) sign_out: bool,
     pub(crate) forget: bool,
     pub(crate) conflict: bool,
+    /// 암호 작업의 팝업에 남은 실패.
+    pub(crate) key_told: bool,
     /// 본 결과의 번호.
     pub(crate) results: BTreeSet<u64>,
 }
@@ -165,6 +188,7 @@ impl Seen {
         sign_out: true,
         forget: true,
         conflict: true,
+        key_told: true,
         results: BTreeSet::new(),
     };
 
@@ -174,6 +198,7 @@ impl Seen {
         self.sign_out |= saw.sign_out;
         self.forget |= saw.forget;
         self.conflict |= saw.conflict;
+        self.key_told |= saw.key_told;
         self.results.extend(&saw.results);
     }
 }
@@ -195,7 +220,8 @@ pub(crate) struct HubAccountState {
     pub(crate) clearing: Vec<u8>,
     /// 저장하는 칸들.
     pub(crate) saving: Vec<u8>,
-    /// 저장 칸을 바꾸다 다른 변경을 만났다. 본 뒤에 새로 읽거나 다시 바꾸거나 창을 닫으면 사라진다. 로그인이 만료되면 보지
+    pub(crate) keys: KeysState,
+    /// 저장 칸이나 공유 암호를 바꾸다 다른 변경을 만났다. 본 뒤에 새로 읽거나 다시 바꾸거나 창을 닫으면 사라진다. 로그인이 만료되면 보지
     /// 않은 것만 남아 같은 계정으로 다시 로그인했을 때 보인다.
     pub(crate) conflict: Option<HubConflict>,
     /// 로그인이 만료된 뒤 다시 로그인해 목록을 읽기 전이다. 그동안 `conflict`와 저장 칸에서 한 일의 결과는 그리지 않는다.

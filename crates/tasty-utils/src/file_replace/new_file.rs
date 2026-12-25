@@ -98,27 +98,32 @@ impl Drop for NewFile {
 /// [`create_new`]와 같지만, 그 게시 연산이 없는 파일 시스템(macOS의 FAT32·exFAT 등)에서는 `path`를 직접
 /// 만들어 쓴다. 이때도 있던 파일은 덮지 않고 쓰지 못하면 만든 파일을 지운다. 다만 쓰는 도중 프로세스가
 /// 끝나면 덜 쓴 파일이 남을 수 있으므로, 덜 쓴 파일을 읽으면 안 되는 곳에는 [`create_new`]를 쓴다.
-/// 권한은 [`Access::Folder`]다.
-pub fn create_new_or_in_place(path: &Path, bytes: &[u8]) -> io::Result<()> {
+/// 직접 만드는 파일도 처음부터 `access`의 권한이다.
+pub fn create_new_or_in_place(path: &Path, bytes: &[u8], access: Access) -> io::Result<()> {
     super::metrics::measure(super::metrics::Kind::Replace, bytes.len(), || {
         let write = |file: &mut File| super::write_temp(file, bytes, true);
-        create_or_in_place_with(path, write, publish)
+        create_or_in_place_with(path, access, write, publish)
     })
 }
 
 pub(super) fn create_or_in_place_with(
     path: &Path,
+    access: Access,
     write: impl Fn(&mut File) -> io::Result<()>,
     publish: impl FnOnce(&Path, &Path) -> io::Result<Published>,
 ) -> io::Result<()> {
-    match create_with(path, Access::Folder, &write, publish)? {
+    match create_with(path, access, &write, publish)? {
         Published::Done => Ok(()),
-        Published::Unsupported(_) => create_in_place(path, write),
+        Published::Unsupported(_) => create_in_place(path, access, write),
     }
 }
 
-fn create_in_place(path: &Path, write: impl Fn(&mut File) -> io::Result<()>) -> io::Result<()> {
-    let mut file = create_temp(path, Access::Folder)?;
+fn create_in_place(
+    path: &Path,
+    access: Access,
+    write: impl Fn(&mut File) -> io::Result<()>,
+) -> io::Result<()> {
+    let mut file = create_temp(path, access)?;
     let result = write(&mut file);
     drop(file);
     if result.is_err() {

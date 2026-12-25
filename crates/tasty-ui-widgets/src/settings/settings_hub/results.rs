@@ -30,11 +30,27 @@ impl HubReason {
     }
 }
 
-/// 저장 칸을 바꾸다 다른 변경을 만났다.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// 저장 칸이나 공유 암호를 바꾸다 다른 변경을 만났거나, 바뀌었는지 확인하지 못했다.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HubConflict {
     /// 답을 받지 못한 시도가 있어, 이 컴퓨터에서 한 일이 되었는지도 모른다.
     pub unsure: bool,
+    /// 손상된 칸을 이미 비웠다.
+    pub cleared: bool,
+    /// 보내기 전 그대로다. 달라졌다고 하지 않는다.
+    pub same: bool,
+    /// 이 컴퓨터에서 아무것도 하지 않은 사이에 달라졌다. 제목만 보이고, 한 일이 어떻게 됐는지는 말하지 않는다.
+    pub untouched: bool,
+    /// 결과를 모르는 변경이 만든 새 복구 키를 들고 있다.
+    pub held: Option<HubHeldKey>,
+}
+
+/// 결과를 모르는 채 들고 있는 새 복구 키.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HubHeldKey {
+    /// 암호를 켜는 변경의 것이라 앞의 키가 없다.
+    First,
+    Next,
 }
 
 /// 결과가 온 칸.
@@ -369,18 +385,48 @@ impl Page<'_, '_> {
 
     /// `listed`는 저장 칸의 목록이 보이는지다. 보이지 않으면 문구가 최신 상태를 보인다고 하지 않는다.
     pub(super) fn conflict(&mut self, ui: &mut egui::Ui, conflict: HubConflict, listed: bool) {
-        let body = match (conflict.unsure, listed) {
-            (false, true) => "settings.hub.op_conflict_desc",
-            (false, false) => "settings.hub.op_conflict_unread",
-            (true, true) => "settings.hub.op_conflict_unsure",
-            (true, false) => "settings.hub.op_conflict_unsure_unread",
+        let mut body = match conflict.untouched {
+            true => String::new(),
+            false => self.copy.get(conflict_key(conflict, listed)),
         };
+        // 최신 상태가 보이고 달라졌으면 그 변경은 이미 정해졌거나, 다른 알림과 합친 말이라 어느 것인지 가리킬 수 없다.
+        if let Some(held) = conflict.held
+            && (conflict.same || conflict.unsure && !listed)
+        {
+            body = sentences(self.copy, &body, &self.copy.get(held.key()));
+        }
         let notice = HubNotice {
             id: Some(HubNoticeId::Conflict),
-            title: "settings.hub.op_conflict",
-            body: &self.copy.get(body),
+            title: if conflict.same {
+                "settings.hub.unsure_title"
+            } else {
+                "settings.hub.op_conflict"
+            },
+            body: &body,
             ..HubNotice::WARNING
         };
         self.notice(ui, notice);
+    }
+}
+
+impl HubHeldKey {
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::First => "settings.hub.unsure_key_first",
+            Self::Next => "settings.hub.unsure_key",
+        }
+    }
+}
+
+fn conflict_key(conflict: HubConflict, listed: bool) -> &'static str {
+    match (conflict.unsure, conflict.cleared, listed) {
+        (false, false, true) => "settings.hub.op_conflict_desc",
+        (false, false, false) => "settings.hub.op_conflict_unread",
+        (false, true, true) => "settings.hub.op_conflict_cleared",
+        (false, true, false) => "settings.hub.op_conflict_cleared_unread",
+        (true, false, true) => "settings.hub.op_conflict_unsure",
+        (true, false, false) => "settings.hub.op_conflict_unsure_unread",
+        (true, true, true) => "settings.hub.op_conflict_unsure_cleared",
+        (true, true, false) => "settings.hub.op_conflict_unsure_cleared_unread",
     }
 }

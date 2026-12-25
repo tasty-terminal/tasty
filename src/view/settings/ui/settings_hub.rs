@@ -6,15 +6,17 @@
 mod browser_pages;
 mod get;
 mod page;
+mod passphrase;
 mod question;
 mod save;
 
-use tasty_hub_account::{RecordsProblem, parse_device_name};
+use tasty_hub_account::{NewKey, RecordsProblem, parse_device_name};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     HubAction, HubDeviceCheck, HubDeviceView, HubFocus, HubNoticeId, HubPageView, HubResultKind,
     HubSlot, ShareWait, hub_page, hub_page_left,
 };
+use zeroize::Zeroizing;
 
 use super::settings_share::{ShareNext, Toast, Waiting, copy};
 use super::{GeneralSubTab, SettingsTab, SettingsUiState};
@@ -22,11 +24,39 @@ use crate::app::files::os_open::PrivateUri;
 use crate::app::hub_account::{
     ForgetStep, HubAccountState, HubAsks, HubEvent, Listed, LoginState, SignInState, SlotsState,
 };
+use crate::clipboard::copy::CopyToast;
 use get::Get;
+use passphrase::KeyFile;
 use question::{Asking, Question};
 use save::Save;
 
 pub(crate) use question::{QUESTION_POPUP_ID, question_popup_def};
+
+/// 사용자가 복사하려는 것.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::view::settings) enum Copied {
+    /// 로그인 주소.
+    Address(PrivateUri),
+    RecoveryKey(NewKey),
+}
+
+impl Copied {
+    /// 클립보드에 쓸 글과 그 토스트.
+    pub(in crate::view::settings) fn text(&self) -> (Zeroizing<String>, CopyToast) {
+        match self {
+            Self::Address(address) => (
+                Zeroizing::new(address.expose().to_owned()),
+                CopyToast::HubSignInAddress,
+            ),
+            Self::RecoveryKey(key) => (
+                key.recovery_key()
+                    .map(|key| Zeroizing::new(key.to_text().to_string()))
+                    .unwrap_or_default(),
+                CopyToast::HubRecoveryKey,
+            ),
+        }
+    }
+}
 
 /// 이 페이지의 상태. 설정 창이 열려 있는 동안 남는다.
 #[derive(Default)]
@@ -56,7 +86,11 @@ pub(crate) struct HubState {
     focus: Option<FocusAsked>,
     /// 이 페이지가 아닌 화면을 그렸다.
     left: bool,
-    copied: Option<PrivateUri>,
+    copied: Option<Copied>,
+    /// 새 복구 키를 둘 파일.
+    key_file: Option<KeyFile>,
+    /// 암호로 열리면 이어서 저장 화면을 열 칸.
+    save_after: Option<u8>,
     /// 페이지를 맨 위로 올린다.
     to_top: bool,
 }
@@ -91,8 +125,7 @@ impl HubState {
         std::mem::take(&mut self.asks)
     }
 
-    /// 사용자가 복사하려는 로그인 주소.
-    pub(in crate::view::settings) fn take_copied(&mut self) -> Option<PrivateUri> {
+    pub(in crate::view::settings) fn take_copied(&mut self) -> Option<Copied> {
         self.copied.take()
     }
 
@@ -110,6 +143,12 @@ impl HubState {
         if self.state.session != was.session {
             let shown = self.covers_the_slots_to_save();
             self.save = None;
+            self.save_after = None;
+            // 적던 암호를 버린다.
+            let typing = |asking: &mut Asking| matches!(asking.question, Question::Passphrase(_));
+            if let Some(asking) = self.asking.take_if(typing) {
+                self.focus_on(asking.question.asked_with());
+            }
             // App은 화면을 닫으라는 말보다 상태를 먼저 준다. 누른 버튼은 화면과 함께 사라졌다.
             if shown {
                 self.focus_on(self.first_button());
@@ -138,11 +177,19 @@ impl HubState {
             hub_page_left(ui.ctx());
         }
         let to_top = std::mem::take(&mut self.to_top) && !covered;
+        self.make_rows();
+        if !covered {
+            self.save_after_unlocking();
+        }
         if self.draw_get(ui, th) || self.draw_save(ui, th, covered) {
             return;
         }
         self.ask_about_kept_items();
-        self.make_rows();
+        if !covered {
+            self.show_waiting_keys(ui);
+        }
+        // 방금 연 팝업도 이 화면을 덮는다.
+        let covered = covered || self.asking.is_some();
         let getting = self.getting(ui, th);
         let wait = match self.state.login {
             LoginState::Unread | LoginState::Reading => self.reading.shown_late(ui, th),
@@ -249,7 +296,7 @@ impl HubState {
             HubAction::OpenBrowserAgain => self.asks.open_browser_again = true,
             HubAction::CopyAddress => {
                 if let SignInState::Waiting { address, .. } = &self.state.sign_in {
-                    self.copied = Some(address.clone());
+                    self.copied = Some(Copied::Address(address.clone()));
                 }
             }
             HubAction::SignOut => {
@@ -277,7 +324,11 @@ impl HubState {
                     self.ask(Question::Clear(listed, slot));
                 }
             }
-            HubAction::Save(n) => self.open_save(n),
+            HubAction::Save(n) => self.press_save(n),
+            HubAction::Passphrase(kind, from) => self.ask_passphrase(kind, from),
+            HubAction::CloseKeyGone => {
+                self.asks.close_key_gone = page::listed(&self.state).cloned();
+            }
             HubAction::Get(n) => {
                 if let Some((listed, slot)) = self.slot(n) {
                     self.press = Some(ShareNext::Get(listed, slot.n));
@@ -290,6 +341,7 @@ impl HubState {
                 | HubAction::CloseItemsLeft
                 | HubAction::CloseRecordUnsaved
                 | HubAction::CloseSignOutFailed
+                | HubAction::CloseKeyGone
         ) {
             self.focus_on(self.first_button());
         }

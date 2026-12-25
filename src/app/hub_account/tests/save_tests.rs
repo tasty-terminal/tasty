@@ -129,12 +129,11 @@ impl Rig {
         self.service.take_save_news()
     }
 
-    /// 맡긴 읽기가 `error`로 끝난 것처럼 한다. 실제 답은 버려진다.
+    /// 맡긴 읽기가 `error`로 끝난 것처럼 한다. 번호를 먼저 올려, 실제 답은 벌써 와 있어도 버려진다.
     pub(crate) fn fail_the_read(&mut self, error: ReadError) {
         assert_eq!(self.state().slots, SlotsState::Loading);
-        let number = self.service.reads;
-        self.answer(Answer::Read(number, Err(error)));
         self.service.reads += 1;
+        self.answer(Answer::Read(self.service.reads, Err(error)));
     }
 
     fn heard(&mut self) -> Vec<Heard> {
@@ -849,9 +848,9 @@ fn a_save_that_waits_reads_again_when_its_list_got_old() {
     rig.press_save(&listed, 2);
     rig.service.state.sign_out = SignOutStep::Working;
     // 목록이 온 뒤에 첫 저장이 버려진다. 실제 읽기의 답은 버려진다.
+    rig.service.reads += 1;
     let read = Answer::Read(rig.service.reads, Ok(listed.snapshot.clone()));
     rig.answer(read);
-    rig.service.reads += 1;
     let session = rig.state().session;
     let end = Finished {
         end: SaveEnd::Dropped,

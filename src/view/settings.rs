@@ -538,13 +538,14 @@ impl View for SettingsView {
             self.mark_dirty();
         }
 
-        if let Some(address) = self.settings_ui_state.hub.take_copied() {
+        if let Some(copied) = self.settings_ui_state.hub.take_copied() {
+            let (text, toast) = copied.text();
             crate::clipboard::copy::copy_text(
                 &mut self.clipboard,
                 &mut self.toasts,
-                address.expose(),
+                &text,
                 false,
-                crate::clipboard::copy::CopyToast::HubSignInAddress,
+                toast,
                 Vec::new(),
                 ToastScope::Window,
             );

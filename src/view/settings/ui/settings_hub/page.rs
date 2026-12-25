@@ -80,11 +80,29 @@ pub(super) fn body<'a>(
         account: HubAccountView {
             name: profile.and_then(|profile| profile.display_name.as_deref()),
             service: profile.and_then(|profile| service(profile.login_provider)),
-            memory_only: matches!(storage, Storage::MemoryNoKeyStore(_)),
+            memory_only: login_unsaved(storage),
+            key_memory_only: key_unsaved(state),
         },
+        key_gone: state.keys.gone && !state.returning,
         conflict: state.conflict.filter(|_| !state.returning),
         slots: slots(&state.slots, list),
     }
+}
+
+fn login_unsaved(storage: &Storage) -> bool {
+    matches!(storage, Storage::MemoryNoKeyStore(_))
+}
+
+/// 이 컴퓨터가 가진 키가 메모리에만 있다. 키 저장소와 기록 파일 가운데 무엇 때문이든 같다.
+fn key_unsaved(state: &HubAccountState) -> bool {
+    let storage = state.keys.storage.as_ref();
+    storage.is_some_and(|storage| *storage != Storage::System)
+}
+
+/// 암호로 연 키를 이 컴퓨터가 기억한다고 말할 수 있는지. 바뀌기 전의 키를 저장하지 못했어도 그렇게 말하지 않는다.
+pub(super) fn remembers_keys(state: &HubAccountState) -> bool {
+    let login = matches!(&state.login, LoginState::SignedIn { storage } if login_unsaved(storage));
+    !login && !key_unsaved(state)
 }
 
 fn not_applied(state: &HubAccountState) -> bool {

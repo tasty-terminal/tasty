@@ -17,6 +17,7 @@ mod slots;
 mod snapshot;
 mod stored;
 mod support;
+mod tried;
 
 /// 시험이 쓰는 형.
 mod api {

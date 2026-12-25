@@ -1,10 +1,12 @@
-//! 가짜 Hub가 가진 저장 칸. 암호가 꺼진 계정만 다룬다. 암호의 규칙은 `tasty-hub-account`가 시험한다.
+//! 가짜 Hub가 가진 저장 칸. 암호의 규칙은 `tasty-hub-account`가 시험한다.
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use tasty_account_envelope::{
-    AccountId, Generation, KeyEpoch, OsRandom, SlotContext, SlotKey, SlotNumber, seal_slot,
+    AccountId, AccountSnapshot, DataKey, Generation, KeyEpoch, KeyState, OsRandom, Password,
+    SlotContext, SlotKey, SlotNumber, SlotSnapshot, change_password, disable_password,
+    enable_password, seal_slot,
 };
 use tasty_account_hub::Uuid;
 
@@ -44,9 +46,11 @@ pub(crate) struct StoredSlot {
 
 #[derive(Default)]
 pub(crate) struct Stored {
-    revision: u64,
+    pub(crate) revision: u64,
     pub(crate) key_state: Option<Value>,
     pub(crate) slots: [StoredSlot; 3],
+    /// 다른 기기가 아는 데이터 키. 진짜 Hub는 모른다.
+    data_key: Option<DataKey>,
     /// 다른 기기가 바꾼 표시 이름. 없으면 [`NAME`]이다.
     pub(crate) name: Option<&'static str>,
     /// 다른 기기에서 마지막으로 로그인한 서비스. 없으면 GitHub다.
@@ -87,7 +91,7 @@ impl Stored {
                 return (200, answer.clone());
             }
             let saved = match path {
-                "/key-state" => self.first_save(&body),
+                "/key-state" => self.replace(&body),
                 _ => self.save(path, if_match, &body),
             };
             return match saved {
@@ -136,7 +140,7 @@ impl Stored {
         Ok(json!({ "generation": self.slots[at].generation }))
     }
 
-    fn first_save(&mut self, body: &Value) -> Result<Value, (u16, &'static str)> {
+    fn replace(&mut self, body: &Value) -> Result<Value, (u16, &'static str)> {
         if body["expected_account_revision"] != self.revision {
             return Err((409, "account_revision_mismatch"));
         }
@@ -149,6 +153,7 @@ impl Stored {
             slot.payload = payload(&new["payload"]);
         }
         self.key_state = Some(body["key_state"].clone());
+        self.data_key = None;
         self.revision += 1;
         let slots = self.slots.iter().zip(1..);
         let slots = slots.map(|(slot, n)| json!({ "slot": n, "generation": slot.generation }));
@@ -215,7 +220,59 @@ impl Stored {
             key_epoch: KeyEpoch::new(self.epoch()).expect("an epoch"),
             generation: Generation::new(self.slots[at].generation + 1).expect("a generation"),
         };
-        let sealed = seal_slot(SlotKey::Plain, &context, document, &mut OsRandom).expect("seal");
+        let key = self
+            .data_key
+            .as_ref()
+            .map_or(SlotKey::Plain, SlotKey::Encrypted);
+        let sealed = seal_slot(key, &context, document, &mut OsRandom).expect("seal");
         self.set(at, Some(sealed));
+    }
+
+    /// 다른 기기가 공유 암호를 켠다. 이미 켰으면 바꾼다.
+    pub(crate) fn other_sets_password(&mut self, password: &str) {
+        self.other_changes_keys(Some(password));
+    }
+
+    /// 다른 기기가 공유 암호를 끈다.
+    pub(crate) fn other_turns_off(&mut self) {
+        self.other_changes_keys(None);
+    }
+
+    fn other_changes_keys(&mut self, password: Option<&str>) {
+        let account = Uuid::parse_str(self.account()).expect("an account");
+        let state = self.key_state.as_ref().expect("a key state").to_string();
+        let state = KeyState::from_json(&state).expect("a key state");
+        let now = AccountSnapshot {
+            account_id: AccountId::from_bytes(account.into_bytes()),
+            key_state: Some(&state),
+            slots: self.slots.each_ref().map(|slot| SlotSnapshot {
+                generation: Generation::new(slot.generation).expect("a generation"),
+                payload: slot.payload.as_deref(),
+            }),
+        };
+        let change = match (&self.data_key, password.map(Password::new)) {
+            (Some(key), Some(new)) => change_password(&now, key, &new, &mut OsRandom),
+            (None, Some(new)) => enable_password(&now, &new, &mut OsRandom),
+            (Some(key), None) => disable_password(&now, key),
+            (None, None) => panic!("it is already off"),
+        }
+        .expect("a change");
+        self.key_state = serde_json::from_str(&change.key_state.to_json()).expect("json");
+        for (slot, new) in self.slots.iter_mut().zip(change.slots) {
+            slot.generation += 1;
+            slot.payload = new.payload;
+        }
+        self.revision += 1;
+        self.data_key = change.keys.map(|keys| keys.data_key);
+    }
+
+    /// 앱이 만든 키 상태를 암호로 연다. 그 뒤에는 다른 기기로서 저장할 수 있다.
+    pub(crate) fn unlock(&mut self, password: &str) {
+        let account = Uuid::parse_str(self.account()).expect("an account");
+        let state = self.key_state.as_ref().expect("a key state").to_string();
+        let state = KeyState::from_json(&state).expect("a key state");
+        let account = AccountId::from_bytes(account.into_bytes());
+        let key = state.unlock_with_password(&account, &Password::new(password));
+        self.data_key = Some(key.expect("the password opens it"));
     }
 }

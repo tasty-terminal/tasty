@@ -1,7 +1,7 @@
 //! 보낸 뒤의 표를 값으로 본다. 정상 서버가 만들 수 없는 답도 여기서 본다.
 
 use serde_json::json;
-use tasty_account_envelope::Generation;
+use tasty_account_envelope::{Generation, Mode};
 use tasty_account_hub::{
     ApiError, ApiProblem, KeyStateCommit, LoginProvider, ProblemCode, SessionError,
     SettingsOverview, SlotSummary, Transient, TransientKind, UnconfirmedKind,
@@ -14,9 +14,17 @@ const HELD: Asked = Asked::Sending { may_confirm: false };
 /// 보내기 전의 리비전.
 const BEFORE: u64 = 20;
 
+fn note() -> KeyNote {
+    KeyNote {
+        state: KeyStateHash([1; 32]),
+        key_epoch: 5,
+        revision: BEFORE,
+    }
+}
+
 fn record() -> DeviceRecord {
     DeviceRecord {
-        mode: Mode::Encrypted,
+        mode: Mode::Plain,
         key_epoch: KeyEpoch::new(5).expect("an epoch"),
         generations: [Some(Generation::new(7).expect("a generation")); 3],
     }
@@ -79,6 +87,13 @@ fn unsure(reason: Reason, login_ended: bool) -> ChangeStep {
     }
 }
 
+fn refused_step(reason: Reason, login_ended: bool) -> ChangeStep {
+    ChangeStep::Refused {
+        reason,
+        login_ended,
+    }
+}
+
 #[test]
 fn a_change_is_sorted_by_the_first_row_that_fits() {
     use UnconfirmedKind::{AccountConflict, NoResponse, NotRead};
@@ -131,14 +146,14 @@ fn a_change_is_sorted_by_the_first_row_that_fits() {
         ),
         (
             "3",
-            superseded(overview(BEFORE, 6, 8), false),
+            superseded(overview(BEFORE, 5, 7), false),
             SENDING,
             false,
             ChangeStep::Unchanged,
         ),
         (
             "3",
-            superseded(overview(BEFORE, 6, 8), true),
+            superseded(overview(BEFORE, 5, 7), true),
             Asked::Confirming,
             true,
             ChangeStep::Unchanged,
@@ -148,6 +163,14 @@ fn a_change_is_sorted_by_the_first_row_that_fits() {
             superseded(overview(21, 6, 8), false),
             SENDING,
             false,
+            conflict(false),
+        ),
+        // 키 세대가 그대로면 되지 않은 것이다. 응답을 잃었어도 리비전이 달라져 더는 될 수 없다.
+        (
+            "4",
+            superseded(overview(21, 5, 8), true),
+            SENDING,
+            true,
             conflict(false),
         ),
         // 확인하는 호출은 앞선 쓰기를 모르므로 늘 적용됐을 수 있다고 한다. 처음 보낸 때의 것을 쓴다.
@@ -207,6 +230,21 @@ fn a_change_is_sorted_by_the_first_row_that_fits() {
             true,
             unsure(Reason::Unreachable, false),
         ),
+        // 응답을 잃은 적 없이 거절됐으면 읽지 못했어도 되지 않은 것이다.
+        (
+            "8",
+            unconfirmed(AccountConflict, closed()),
+            HELD,
+            false,
+            refused_step(Reason::Unreachable, false),
+        ),
+        (
+            "8",
+            error(SessionError::LoginRequired),
+            Asked::Confirming,
+            false,
+            refused_step(Reason::Server, true),
+        ),
         // 확인하지 못한 것은 어떤 실패든 바뀌지 않았다는 뜻이 아니다.
         (
             "7",
@@ -258,7 +296,7 @@ fn a_change_is_sorted_by_the_first_row_that_fits() {
             ChangeStep::Failed(Reason::Server),
         ),
     ] {
-        let step = sort_change(&result, asked, BEFORE, was_lost, Some(&record()));
+        let step = sort_change(&result, asked, &note(), was_lost, Some(&record()));
         assert_eq!(step, expected, "{row}: {result:?}");
     }
 }

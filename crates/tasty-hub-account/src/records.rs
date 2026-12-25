@@ -12,7 +12,8 @@ use tasty_account_envelope::{DeviceRecord, Generation, KeyEpoch, Mode};
 use tasty_account_hub::Uuid;
 use tasty_utils::file_replace;
 
-use crate::local::LoginMark;
+use crate::local::{KeyStateHash, LoginMark};
+use crate::noted::KeyNote;
 
 pub(crate) const FILE_NAME: &str = "hub-account.json";
 const VERSION: u64 = 1;
@@ -77,6 +78,20 @@ pub(crate) struct HubRecord {
     pub(crate) key_discard: bool,
     /// 계정마다 이 기기가 본 상태. 로그아웃해도 남긴다.
     pub(crate) accounts: BTreeMap<Uuid, DeviceRecord>,
+    /// 계정마다, 사용자가 새 복구 키를 간직했다고 하지 않은 변경의 지문. 로그아웃해도 남긴다. 빈 목록은 두지 않는다.
+    pub(crate) key_notes: BTreeMap<Uuid, Vec<KeyNote>>,
+}
+
+impl HubRecord {
+    /// 조건에 맞는 지문만 남긴다.
+    pub(crate) fn retain_key_notes(&mut self, account: Uuid, keeps: impl FnMut(&KeyNote) -> bool) {
+        if let Some(notes) = self.key_notes.get_mut(&account) {
+            notes.retain(keeps);
+            if notes.is_empty() {
+                self.key_notes.remove(&account);
+            }
+        }
+    }
 }
 
 pub(crate) fn path_in(home: &Path) -> PathBuf {
@@ -143,6 +158,15 @@ struct FileHub {
     key_discard: bool,
     #[serde(default)]
     accounts: BTreeMap<String, FileAccount>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    key_notes: BTreeMap<String, Vec<FileKeyNote>>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FileKeyNote {
+    state: String,
+    key_epoch: u64,
+    account_revision: u64,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -186,6 +210,14 @@ impl FileHub {
             accounts: accounts
                 .map(|(id, seen)| (id.to_string(), FileAccount::from_record(seen)))
                 .collect(),
+            key_notes: record
+                .key_notes
+                .iter()
+                .map(|(id, notes)| {
+                    let notes = notes.iter().map(FileKeyNote::from_record).collect();
+                    (id.to_string(), notes)
+                })
+                .collect(),
         }
     }
 
@@ -206,6 +238,32 @@ impl FileHub {
             accounts: accounts
                 .map(|(id, seen)| Some((Uuid::parse_str(&id).ok()?, seen.into_record()?)))
                 .collect::<Option<_>>()?,
+            key_notes: self
+                .key_notes
+                .into_iter()
+                .map(|(id, notes)| {
+                    let notes = notes.into_iter().map(FileKeyNote::into_record);
+                    Some((Uuid::parse_str(&id).ok()?, notes.collect::<Option<_>>()?))
+                })
+                .collect::<Option<_>>()?,
+        })
+    }
+}
+
+impl FileKeyNote {
+    fn from_record(note: &KeyNote) -> Self {
+        Self {
+            state: note.state.to_string(),
+            key_epoch: note.key_epoch,
+            account_revision: note.revision,
+        }
+    }
+
+    fn into_record(self) -> Option<KeyNote> {
+        Some(KeyNote {
+            state: KeyStateHash::parse(&self.state)?,
+            key_epoch: self.key_epoch,
+            revision: self.account_revision,
         })
     }
 }

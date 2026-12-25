@@ -146,6 +146,17 @@ impl<'a> SecretInput<'a> {
         self
     }
 
+    /// 고치지 못하게 한다. 고르고 복사할 수는 있다.
+    pub fn read_only(mut self, read_only: bool) -> Self {
+        self.input = self.input.read_only(read_only);
+        self
+    }
+
+    pub fn align(mut self, align: egui::Align) -> Self {
+        self.input = self.input.align(align);
+        self
+    }
+
     /// 거짓이면 글자 칸과 버튼을 함께 끈다.
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.input = self.input.enabled(enabled);

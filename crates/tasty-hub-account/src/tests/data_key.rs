@@ -24,7 +24,7 @@ pub fn read_key(device: &Device, mark: LoginMark, epoch: u64) -> Option<u8> {
     let read = device.local.data_key(mark, state(epoch)).wait();
     match read.expect("worker").expect("signed in") {
         DataKeyRead::Key(key) => Some(key.as_bytes()[0]),
-        DataKeyRead::None => None,
+        DataKeyRead::None | DataKeyRead::Other => None,
         DataKeyRead::Locked(error) => panic!("locked: {error}"),
     }
 }

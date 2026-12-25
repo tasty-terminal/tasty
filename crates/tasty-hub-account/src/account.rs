@@ -83,6 +83,14 @@ pub enum HubLink {
     MayRemain,
 }
 
+/// 로그인한 계정의 비밀을 이 컴퓨터에 둔 곳. 하나만 저장하지 못했을 수 있으므로 따로 든다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredAt {
+    pub login: Storage,
+    /// 가진 데이터 키가 없으면 없다.
+    pub key: Option<Storage>,
+}
+
 /// [`Account::sign_out`]의 결과.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignOutEnd {
@@ -154,23 +162,28 @@ impl Account {
         })
     }
 
-    /// 앞서 맡긴 일이 끝난 뒤, 바뀐 기록이 파일에 있는지와 `login`의 토큰을 둔 곳을 읽는다. 그 로그인이 끝났으면 둔 곳은
-    /// `None`이다.
+    /// 앞서 맡긴 일이 끝난 뒤, 바뀐 기록이 파일에 있는지와 `login`의 토큰과 데이터 키를 둔 곳을 읽는다. 그 로그인이 끝났으면
+    /// 둔 곳은 `None`이다.
     ///
     /// 결과에 [`RecordWrite`]가 없는 일(저장 칸 읽기, 토큰 갱신과 만료) 뒤에 부른다. 기록을 다시 쓰는 데 성공한 일은 메모리에만
-    /// 있던 토큰을 키 저장소로 옮기므로 둔 곳도 달라질 수 있다. 파일을 쓰지 않고 키 저장소를 부르지 않는다.
+    /// 있던 토큰과 키를 키 저장소로 옮기므로 둔 곳도 달라질 수 있다. 파일을 쓰지 않고 키 저장소를 부르지 않는다.
     pub fn settled(
         &self,
         login: Option<&Login>,
-        done: impl FnOnce(RecordWrite, Option<Storage>) + Send + 'static,
+        done: impl FnOnce(RecordWrite, Option<StoredAt>) + Send + 'static,
     ) -> io::Result<()> {
         let local = self.shared.local.clone();
         let mark = login.map(Login::mark);
         spawn("hub-settled", move || {
-            let storage = mark.and_then(|mark| local.storage(mark).wait().ok()?.ok());
+            let stored = mark.and_then(|mark| {
+                Some(StoredAt {
+                    login: local.storage(mark).wait().ok()?.ok()?,
+                    key: local.key_storage(mark).wait().ok()?.ok()?,
+                })
+            });
             // 답이 없으면 worker가 끝났다. 앱을 끄는 중이라 알릴 것이 없다.
             if let Ok(record) = local.record().wait() {
-                done(record, storage);
+                done(record, stored);
             }
         })
     }
@@ -312,6 +325,15 @@ impl Shared {
         let (items_left, record) = match result {
             Ok(Ok(SignOut::Done(record))) => (None, record),
             Ok(Ok(SignOut::ItemsLeft(items, error, record))) => (Some((items, error)), record),
+            Ok(Ok(SignOut::Expired(items_left, record))) => {
+                lock(&self.current).take_if(|current| current.mark() == login.mark());
+                // 연결은 Hub가 이미 끊었다.
+                return SignOutEnd::SignedOut {
+                    items_left,
+                    record,
+                    link: HubLink::Ended,
+                };
+            }
             Ok(Ok(SignOut::KeyKept(error))) => return SignOutEnd::KeyKept(error),
             Ok(Ok(SignOut::LoginKept(error, record))) => {
                 return SignOutEnd::LoginKept { error, record };

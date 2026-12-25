@@ -352,6 +352,7 @@ writer를 거치는 IPC 요청은 결과가 나온 뒤 응답한다. 핸들러�
 |---|---|---|---|---|
 | `config.toml` | `SettingsStorage::save` → `Settings::save` | file writer(부팅 정규화·셸 확인·테마 조정 포함) | 예(공용 교체, fsync 없음). 해석하지 못한 원본은 저장 직전 백업 | 같은 대상 잠금과 원본 변경 관측 |
 | 사용자가 고른 설정 문서(`tasty-settings-*.toml`) | 내보내기의 ordered command(`settings_export::ExportJob`) | 기존 file writer | 덮어쓰기는 예(공용 교체, 기본 fsync 없음). 새 파일은 이름을 붙이는 순간에 같은 이름이 있으면 실패하며, 이름을 한 번에 붙이지 못하는 파일 시스템에는 직접 쓴다 | 없음. 설정 snapshot과 병합하지 않음 |
+| 사용자가 고른 복구 키 파일(`tasty-hub-recovery-key.txt`) | `KeyFile`(`src/app/hub_account/key_file.rs`)의 ordered command | 기존 file writer | 위의 설정 문서와 같다. 다만 덮어쓴 파일도 새 파일의 권한이고(Unix는 만들 때부터 0600, Windows는 폴더의 상속 ACL), 있던 파일의 권한·소유자·확장 속성을 물려받지 않는다. 내용을 디스크에 내린 뒤 이름을 붙이거나 바꾼다 | 없음. 자리를 고르는 동안 계정이나 보이던 키가 바뀌었으면 쓰지 않는다. 키와 경로를 로그에 적지 않는다 |
 | `settings-import.json` | `settings_import::commit`(기록·삭제), `settings_import::recovery`(기동 때 복구·삭제) | file writer, 기동 때는 bootstrap 스레드 | 예(공용 안전 교체·sync, 소유자만 읽기) | 기록 파일의 참여 잠금 |
 | `presets/**.toml` | `PresetStore`의 관측값 검사·공용 교체 | 실행 중 명령은 file worker, 초기 읽기·ID 보정은 load 호출 스레드 | 예(fsync 없음) | 저장 이름 선택의 참여자 잠금 + 대상 잠금·관측 충돌 검사 |
 | `port-favorites.toml`·`explorer-favorites.toml`·`remote-force-detached.toml` | `SharedList::update`가 잠금 안에서 snapshot 접수, file writer가 교체 | file writer | 예(공용 교체, fsync 없음) | 참여자 잠금·원본 fingerprint/링크 대상 비교 |

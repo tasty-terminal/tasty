@@ -19,7 +19,10 @@ use tasty_account_envelope::{
 };
 use tasty_account_hub::{DeviceName, HubUrl, RefreshToken, StoreError, TokenSet, TokenStore, Uuid};
 
+use crate::noted::{KeyNote, KeysNow};
+use crate::password::NewKey;
 use crate::records::RecordsProblem;
+use crate::snapshot::Snapshot;
 use crate::standing::{Seen, Standing};
 use crate::vault::{KeyError, KeyStore};
 use worker::Worker;
@@ -68,6 +71,22 @@ pub(crate) struct KeyStateHash(pub(crate) [u8; 32]);
 impl KeyStateHash {
     pub(crate) fn of(state: &KeyState) -> Self {
         Self(Sha256::digest(state.to_json().as_bytes()).into())
+    }
+
+    pub(crate) fn parse(text: &str) -> Option<Self> {
+        let digits = text.len() == 64 && text.bytes().all(|c| c.is_ascii_hexdigit());
+        let half = |text: &str| u128::from_str_radix(text, 16).ok();
+        let (high, low) = digits.then(|| text.split_at(32))?;
+        let mut bytes = [0; 32];
+        bytes[..16].copy_from_slice(&half(high)?.to_be_bytes());
+        bytes[16..].copy_from_slice(&half(low)?.to_be_bytes());
+        Some(Self(bytes))
+    }
+}
+
+impl fmt::Display for KeyStateHash {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
     }
 }
 
@@ -130,6 +149,8 @@ pub(crate) enum DataKeyRead {
     Key(DataKey),
     /// 쓸 수 있는 키가 없다. 암호화된 계정은 잠긴 상태다.
     None,
+    /// 이 계정의 키가 있지만 다른 키 상태의 것이라 쓸 수 없다. 잠긴 상태다.
+    Other,
     /// 키 저장소가 잠겼거나 거부했다. 아무것도 지우지 않았다.
     Locked(KeyError),
 }
@@ -139,6 +160,8 @@ pub(crate) enum DataKeyRead {
 pub(crate) enum SignOut {
     /// 데이터 키와 토큰을 모두 지웠다.
     Done(RecordWrite),
+    /// 그사이 로그인이 만료돼 토큰은 이미 지워졌고 데이터 키를 지웠다. 지우지 못했으면 남은 것과 까닭이 있다. 그 키는 쓰지 않는다.
+    Expired(Option<(LeftItems, KeyError)>, RecordWrite),
     /// 데이터 키를 지우지 못해 거기서 멈췄다. 바뀐 것이 없다.
     KeyKept(KeyError),
     /// 데이터 키는 지웠거나 쓰지 않게 했고, 토큰은 지우지 못했다. 로그인은 그대로다. 앞서 시작한 일의 데이터 키는 더 받지
@@ -192,6 +215,14 @@ impl KeyWork {
     pub(crate) fn mark(self) -> LoginMark {
         self.mark
     }
+}
+
+/// [`Local::accept`]의 결과.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Accepted {
+    pub(crate) standing: Standing,
+    /// 받아들인 키 상태와 같은 지문이 있다.
+    pub(crate) noted: bool,
 }
 
 /// 데이터 키나 계정 기록을 받지 않았다. 그 일을 시작한 뒤에 로그아웃했거나 로그인이 바뀌었다.
@@ -384,6 +415,12 @@ impl Local {
         self.ask(move |worker| worker.storage(mark))
     }
 
+    /// 로그인 `mark`의 계정의 데이터 키가 지금 어디에 있는지. 가진 키가 없거나 아직 읽지 않았으면 `None`이다. 로그인의 토큰을 둔 곳과
+    /// 다를 수 있다.
+    pub fn key_storage(&self, mark: LoginMark) -> Reply<Result<Option<Storage>, NotSignedIn>> {
+        self.ask(move |worker| worker.key_storage(mark))
+    }
+
     /// 로그인한 계정의 데이터 키를 읽는다. `state`는 지금 Hub에 있는 키 상태의 해시다.
     pub(crate) fn data_key(
         &self,
@@ -420,14 +457,41 @@ impl Local {
         self.ask(move |worker| worker.store_data_key(work, state, key))
     }
 
-    /// Hub가 준 상태를 기록과 비교하고, 받아들였으면 기록을 올린다. 그사이에 다른 일이 끼지 않는다.
+    /// Hub가 준 상태를 기록과 비교하고, 받아들였으면 기록을 올리고 지문을 견준다. 그사이에 다른 일이 끼지 않는다.
     pub(crate) fn accept(
         &self,
         work: KeyWork,
         account: Uuid,
         seen: Seen,
-    ) -> Reply<Result<Standing, LateKey>> {
-        self.ask(move |worker| worker.accept(work, account, &seen))
+        now: KeysNow,
+    ) -> Reply<Result<Accepted, LateKey>> {
+        self.ask(move |worker| worker.accept(work, account, &seen, &now))
+    }
+
+    /// 새 복구 키를 만드는 변경의 지문을 적는다. 답이 온 뒤에 변경을 보낸다. 파일에 쓰지 못한 것은 메모리에 남는다.
+    pub(crate) fn note_key(
+        &self,
+        work: KeyWork,
+        account: Uuid,
+        note: KeyNote,
+    ) -> Reply<Result<RecordWrite, LateKey>> {
+        self.ask(move |worker| worker.note_key(work, account, note))
+    }
+
+    /// 지문 하나를 지운다. 로그인하지 않았어도 한다.
+    pub(crate) fn drop_note(&self, account: Uuid, state: KeyStateHash) -> Reply<RecordWrite> {
+        self.ask(move |worker| worker.drop_note(account, state))
+    }
+
+    /// 사용자가 새 복구 키를 간직했다고 했다. 다음 실행이 그 키를 잃었다고 알리지 않는다.
+    pub fn key_is_kept(&self, key: &NewKey) -> Reply<RecordWrite> {
+        self.drop_note(key.account_id(), key.note().state)
+    }
+
+    /// `snapshot`의 키 상태를 만든 변경의 지문을 지운다. 사용자가 잃은 키의 알림을 닫았다. 다른 지문은 남는다.
+    pub fn close_key_note(&self, snapshot: &Snapshot) -> Option<Reply<RecordWrite>> {
+        let state = KeyStateHash::of(snapshot.key_state()?);
+        Some(self.drop_note(snapshot.account_id(), state))
     }
 
     /// Hub가 확정한 것으로 기록을 올린다. 낮추지 않는다. `keys`가 평문이면 남은 데이터 키를 먼저 지운다.
@@ -460,13 +524,15 @@ impl Local {
         })
     }
 
-    /// 데이터 키를 지우고, 그다음 `account`의 기록을 지운다. 키를 지우지 못하면 기록도 그대로다.
+    /// 데이터 키를 지우고, 그다음 `account`의 기록을 지운다. 키를 지우지 못하면 기록도 그대로다. `now`와 같은 지문만 남긴다.
+    /// 잃은 복구 키의 알림이 기록을 지운 뒤에도 나와야 한다.
     pub(crate) fn forget_account(
         &self,
         work: KeyWork,
         account: Uuid,
+        now: Option<KeyStateHash>,
     ) -> Reply<Result<Result<RecordWrite, KeyError>, LateKey>> {
-        self.ask(move |worker| worker.forget_account(work, account))
+        self.ask(move |worker| worker.forget_account(work, account, now))
     }
 
     /// 데이터 키를 지우고, 그다음 토큰을 지운다. Hub에는 알리지 않는다.

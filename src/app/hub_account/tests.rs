@@ -2,6 +2,8 @@
 
 pub(crate) mod fake;
 mod get_tests;
+mod key_popup_tests;
+pub(crate) mod key_tests;
 mod result_tests;
 mod save_end_tests;
 pub(crate) mod save_tests;

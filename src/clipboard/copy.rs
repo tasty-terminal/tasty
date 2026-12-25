@@ -24,6 +24,8 @@ pub(crate) enum CopyToast {
     CopiedOsc52,
     /// The address of a Tasty Hub sign-in (`settings.hub.address_copied`).
     HubSignInAddress,
+    /// A new recovery key of Tasty Hub (`settings.hub.key_copied`).
+    HubRecoveryKey,
 }
 
 impl CopyToast {
@@ -34,14 +36,17 @@ impl CopyToast {
             Self::CopiedPath => "toast.copied_path",
             Self::CopiedOsc52 => "toast.copied_osc52",
             Self::HubSignInAddress => "settings.hub.address_copied",
+            Self::HubRecoveryKey => "settings.hub.key_copied",
         }
     }
 
     fn kind(self) -> ToastKind {
         match self {
-            Self::Copied | Self::Cut | Self::CopiedPath | Self::HubSignInAddress => {
-                ToastKind::Success
-            }
+            Self::Copied
+            | Self::Cut
+            | Self::CopiedPath
+            | Self::HubSignInAddress
+            | Self::HubRecoveryKey => ToastKind::Success,
             Self::CopiedOsc52 => ToastKind::Info,
         }
     }

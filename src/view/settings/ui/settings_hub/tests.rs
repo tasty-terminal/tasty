@@ -2,6 +2,8 @@
 
 mod focus_tests;
 mod get_tests;
+mod open_popup_tests;
+mod passphrase_tests;
 mod save_tests;
 
 use tasty_hub_account::KeyError;
@@ -123,7 +125,10 @@ fn a_sign_in_shows_each_step() {
     page.show();
     assert!(page.shows("settings.hub.open_failed"));
     page.window.press("settings.hub.copy_address");
-    assert_eq!(page.window.st.hub.take_copied(), Some(address));
+    assert_eq!(
+        page.window.st.hub.take_copied(),
+        Some(Copied::Address(address))
+    );
     page.rig.service.browser_answered(number, true);
     page.show();
     assert!(page.shows("settings.hub.waiting") && !page.shows("settings.hub.open_failed"));
@@ -439,7 +444,7 @@ fn a_row_is_seen_only_on_an_uncovered_page() {
 fn a_conflict_that_is_held_is_not_drawn_while_signed_out() {
     let mut page = signed_in();
     let mut state = page.rig.state().clone();
-    state.conflict = Some(tasty_ui_widgets::HubConflict { unsure: false });
+    state.conflict = Some(tasty_ui_widgets::HubConflict::default());
     page.show_state(&state);
     assert!(page.shows("settings.hub.op_conflict"));
     state.results = [

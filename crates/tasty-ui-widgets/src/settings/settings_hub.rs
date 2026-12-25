@@ -5,7 +5,9 @@
 
 mod device;
 mod parts;
+mod passphrase;
 mod popups;
+mod recovery_key;
 mod results;
 mod save;
 mod sign_in;
@@ -28,13 +30,20 @@ use crate::{
 use parts::{beside, block, head, status_line};
 
 pub use device::{HubDeviceCheck, HubDeviceView};
+pub use passphrase::{
+    HubPassphraseForm, HubPassphraseKind, HubPassphraseStep, HubPassphraseView, hub_passphrase,
+    hub_passphrase_height,
+};
 pub use popups::{
     HubForget, HubLoss, HubPopup, HubPopupPress, HubPopupStep, hub_page_left, hub_popup,
     hub_popup_closed_by_key, hub_popup_height,
 };
+pub use recovery_key::{
+    HubKeyForm, HubKeyPress, HubKeyView, hub_recovery_key, hub_recovery_key_height,
+};
 pub use results::{
-    HubConflict, HubMoved, HubNotSaved, HubReason, HubResult, HubResultKind, HubResultSlot,
-    HubSaveMoved, hub_clear_not_sent,
+    HubConflict, HubHeldKey, HubMoved, HubNotSaved, HubReason, HubResult, HubResultKind,
+    HubResultSlot, HubSaveMoved, hub_clear_not_sent,
 };
 pub use save::{
     HubSaveForm, HubSaveMode, HubSaveNotice, HubSavePress, HubSaveStep, HubSaveView, HubSlotDiff,
@@ -71,6 +80,10 @@ pub enum HubAction {
     Save(u8),
     /// 이 번호의 칸을 받는다.
     Get(u8),
+    /// 이 작업의 팝업을 연다. 누른 버튼을 함께 준다.
+    Passphrase(HubPassphraseKind, HubFocus),
+    /// 잃은 복구 키의 알림을 닫는다.
+    CloseKeyGone,
     /// 적은 기기 이름을 쓴다.
     SetDevice,
 }
@@ -141,8 +154,10 @@ pub struct HubAccountView<'a> {
     pub name: Option<&'a str>,
     /// 로그인한 서비스의 이름. 모르는 서비스면 없다.
     pub service: Option<&'a str>,
-    /// 키 저장소가 없어 로그인과 키가 Tasty를 끌 때까지만 남는다.
+    /// 키 저장소에 두지 못해 로그인이 Tasty를 끌 때까지만 남는다.
     pub memory_only: bool,
+    /// 저장 칸을 연 키를 이 컴퓨터에 두지 못해 Tasty를 끌 때까지만 남는다. 로그인과 따로다. 암호가 켜져 있을 때만 그린다.
+    pub key_memory_only: bool,
 }
 
 /// 이름은 뺀다.
@@ -152,6 +167,7 @@ impl fmt::Debug for HubAccountView<'_> {
             .field("name", &self.name.map(|_| Hidden))
             .field("service", &self.service)
             .field("memory_only", &self.memory_only)
+            .field("key_memory_only", &self.key_memory_only)
             .finish()
     }
 }
@@ -173,6 +189,8 @@ pub enum HubBody<'a> {
     SignedOut(HubSignIn),
     SignedIn {
         account: HubAccountView<'a>,
+        /// 새 복구 키를 보이지 못한 채 잃었다. 목록이 보일 때만 그린다.
+        key_gone: bool,
         /// 저장 칸을 바꾸다 다른 변경을 만났다.
         conflict: Option<HubConflict>,
         slots: HubSlots<'a>,
@@ -196,6 +214,12 @@ pub enum HubFocus {
     Get(u8),
     /// 그 번호의 행에서 켜진 첫 버튼.
     Row(u8),
+    /// 이 작업의 팝업을 여는, 암호 영역의 버튼.
+    Passphrase(HubPassphraseKind),
+    /// 그 번호의 잠긴 행에 있는 암호 입력.
+    Unlock(u8),
+    /// 잃은 복구 키의 알림에 있는 새 복구 키 만들기.
+    KeyGone,
 }
 
 impl HubFocus {
@@ -205,10 +229,13 @@ impl HubFocus {
         Some(match body {
             HubBody::SignedOut(_) => Self::SignIn,
             HubBody::StoreFailed(_) | HubBody::LoginUnread(_) => Self::Again,
-            HubBody::SignedIn { slots, .. } => wanted
+            HubBody::SignedIn {
+                slots, key_gone, ..
+            } => wanted
                 .iter()
                 .find_map(|focus| match focus {
                     Self::SignOut => Some(Self::SignOut),
+                    Self::KeyGone if !key_gone => None,
                     focus => slots.button(*focus),
                 })
                 .unwrap_or(Self::Refresh),
@@ -324,15 +351,16 @@ impl Page<'_, '_> {
             }
             HubBody::SignedIn {
                 account,
+                key_gone,
                 conflict,
                 slots,
             } => {
                 self.sign_out_failed(ui, view);
                 self.record_unsaved(ui, view);
                 self.account(ui, account);
-                self.slots(ui, slots, conflict, view.results);
+                self.slots(ui, slots, key_gone, conflict, view.results);
                 if let HubSlots::List(list) = slots {
-                    self.password(ui, list.sharing);
+                    self.password(ui, list, account.key_memory_only);
                 }
                 self.device(ui, view.device, device);
             }
@@ -535,6 +563,7 @@ impl Page<'_, '_> {
             .into_iter()
             .chain([notice.body])
             .chain(notice.more)
+            .filter(|line| !line.is_empty())
             .map(str::to_owned)
             .collect();
         let salt = (notice.title, notice.id.map(|id| format!("{id:?}")));

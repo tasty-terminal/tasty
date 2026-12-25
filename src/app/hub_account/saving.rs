@@ -933,6 +933,7 @@ impl HubAccount {
         self.state.slots = SlotsState::Failed(reason);
         self.tell_unsent();
         self.saves_unread(wake);
+        self.keys_unread(wake);
     }
 }
 

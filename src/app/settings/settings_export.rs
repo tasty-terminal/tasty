@@ -160,7 +160,7 @@ impl ExportJob {
         let written = if self.overwrite {
             file_replace::replace(&self.path, bytes)
         } else {
-            file_replace::create_new_or_in_place(&self.path, bytes)
+            file_replace::create_new_or_in_place(&self.path, bytes, file_replace::Access::Folder)
         };
         written.map_err(|error| match error.kind() {
             ErrorKind::AlreadyExists if !self.overwrite => self.exists(),

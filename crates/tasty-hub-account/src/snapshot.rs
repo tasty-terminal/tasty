@@ -16,7 +16,9 @@ use tasty_account_envelope::{
 use tasty_account_hub::{SessionError, SettingsOverview, SlotContent, SlotId, Uuid};
 
 use crate::account::Login;
-use crate::local::{DataKeyRead, KeyStateHash, KeyWork, RecordWrite, Storage};
+use crate::local::{Accepted, DataKeyRead, KeyStateHash, KeyWork, RecordWrite, Storage};
+use crate::noted::KeysNow;
+use crate::password::PendingChange;
 use crate::request::{Reason, RequestError};
 use crate::shown::Basis;
 use crate::standing::{Block, Seen, SeenKeys, Standing, at, generation};
@@ -66,6 +68,10 @@ struct Inner {
     standing: Standing,
     access: Access,
     slots: [Slot; 3],
+    /// 이 키 상태를 만든 변경의 지문이 이 컴퓨터의 기록에 있다.
+    noted: bool,
+    /// 이 컴퓨터에 있는 데이터 키는 다른 키 상태의 것이다.
+    other_key: bool,
     /// 이 상태를 읽었을 때까지 본 것. 같은 상태를 다시 연 것도 그대로 쓴다.
     basis: Basis,
 }
@@ -273,8 +279,23 @@ impl Snapshot {
         allowed.then(|| ForgetTarget(self.clone()))
     }
 
+    /// 이 키 상태를 이 컴퓨터가 만들었는데 사용자가 새 복구 키를 간직했다고 한 적이 없다. 그 키를 들고 있지 않으면 잃은 것이다.
+    pub fn has_key_note(&self) -> bool {
+        self.0.noted
+    }
+
+    /// 잠긴 까닭이 키가 없어서가 아니라, 이 컴퓨터가 칸을 열던 키가 그 뒤에 바뀌어서다. 암호가 바뀌었는지는 모른다.
+    pub fn has_other_key(&self) -> bool {
+        self.0.other_key
+    }
+
     pub(crate) fn work(&self) -> KeyWork {
         self.0.work
+    }
+
+    /// 앞서 보낸 변경과 견줄 값.
+    pub(crate) fn keys_now(&self) -> KeysNow {
+        self.0.state.keys_now()
     }
 
     pub(crate) fn standing(&self) -> &Standing {
@@ -321,6 +342,8 @@ impl Snapshot {
         state: State,
         standing: Standing,
         access: Access,
+        noted: bool,
+        other_key: bool,
         basis: Basis,
     ) -> Self {
         let slots = SlotId::ALL.map(|id| Slot {
@@ -338,6 +361,8 @@ impl Snapshot {
             standing,
             access,
             slots,
+            noted,
+            other_key,
             basis,
         }))
     }
@@ -350,6 +375,8 @@ impl Snapshot {
             inner.state.clone(),
             inner.standing,
             Access::Encrypted(key),
+            inner.noted,
+            false,
             inner.basis,
         )
     }
@@ -371,6 +398,14 @@ impl fmt::Debug for Snapshot {
 }
 
 impl State {
+    fn keys_now(&self) -> KeysNow {
+        KeysNow {
+            state: self.keys.as_ref().map(KeyStateHash::of),
+            key_epoch: self.keys.as_ref().map_or(0, |keys| keys.key_epoch().get()),
+            revision: self.revision,
+        }
+    }
+
     fn context(&self, slot: SlotId) -> Option<SlotContext> {
         Some(SlotContext {
             account_id: AccountId::from_bytes(self.account.into_bytes()),
@@ -498,11 +533,20 @@ impl Dropped for ForgetAccountEnd {
 impl Login {
     /// 계정의 상태와 저장 칸을 읽는다. 기다리지 않고 맡긴다. `done`은 꼭 한 번 부른다.
     ///
+    /// `held`는 되었는지 몰라 들고 있는 암호 변경이다. 읽은 키 상태가 그 가운데 하나가 보낸 것이면 그 데이터 키를 이 컴퓨터에
+    /// 두고 칸을 연다. 어느 것이 되었는지는 [`PendingChange::fate_in`]으로 본다.
+    ///
     /// 요청하는 동안이나 하기 전에 로그아웃했으면(토큰을 지우지 못해 로그인이 그대로인
     /// [`SignOutEnd::LoginKept`](crate::SignOutEnd::LoginKept)도) [`ReadError::Dropped`]를 준다. 요청하다 panic했을 때도
     /// 그렇다. 요청 worker를 쓸 수 없으면 `done`을 부른 스레드에서 바로 부른다. 이 형의 다른 함수도 같다.
-    pub fn read(&self, done: impl FnOnce(Result<Snapshot, ReadError>) + Send + 'static) {
-        self.submit(self.local().key_work(self.mark()), done, load);
+    pub fn read(
+        &self,
+        held: Vec<PendingChange>,
+        done: impl FnOnce(Result<Snapshot, ReadError>) + Send + 'static,
+    ) {
+        self.submit(self.local().key_work(self.mark()), done, move |work| {
+            load(work, &held)
+        });
     }
 
     /// 공유 암호로 데이터 키를 얻어 이 컴퓨터에 두고 칸을 연다. 키 상태를 바꾸지 않고 Hub에 요청하지 않는다.
@@ -519,20 +563,22 @@ impl Login {
     }
 
     /// 이 컴퓨터가 기억하는 이 계정의 기록과 데이터 키를 지우고 다시 읽는다. 옛 상태를 받아들이게 되므로 사용자의 확인을
-    /// 받고 부른다.
+    /// 받고 부른다. `held`는 [`Login::read`]와 같다.
     pub fn forget_account(
         &self,
         target: ForgetTarget,
+        held: Vec<PendingChange>,
         done: impl FnOnce(ForgetAccountEnd) + Send + 'static,
     ) {
         let ForgetTarget(snapshot) = target;
         self.submit(snapshot.work(), done, move |work| {
             let account = snapshot.account_id();
-            let forgotten = work.local().forget_account(work.work, account).wait();
+            let now = snapshot.keys_now().state;
+            let forgotten = work.local().forget_account(work.work, account, now).wait();
             Ok(match forgotten.map_err(|_| Late)?.map_err(|_| Late)? {
                 Ok(record) => ForgetAccountEnd::Forgotten {
                     record,
-                    read: load(work)?,
+                    read: load(work, &held)?,
                 },
                 Err(error) => ForgetAccountEnd::KeyKept(error),
             })
@@ -568,13 +614,16 @@ fn not_unlocked(error: &Error) -> UnlockEnd {
 }
 
 /// 목록과 칸이 어긋나면 처음부터 한 번 더 읽는다. 이 작업이 이미 다시 읽었으면 하지 않는다. 다시 읽을 때마다 판정도 처음부터 한다.
-pub(crate) fn load(work: &mut Work<'_>) -> Result<Result<Snapshot, ReadError>, Late> {
+pub(crate) fn load(
+    work: &mut Work<'_>,
+    held: &[PendingChange],
+) -> Result<Result<Snapshot, ReadError>, Late> {
     let mut read = read_state(work)?;
     if matches!(read, Err(ReadError::Mismatch)) && work.take_reread() {
         read = read_state(work)?;
     }
     match read {
-        Ok(state) => accept(work, state),
+        Ok(state) => accept(work, state, held),
         Err(error) => Ok(Err(error)),
     }
 }
@@ -637,24 +686,49 @@ pub(crate) fn matches_content(known: &SlotContent, content: &SlotContent) -> boo
 }
 
 /// 되돌림을 판정하고, 받아들였으면 기록을 올리고, 데이터 키를 찾는다.
-fn accept(work: &mut Work<'_>, state: State) -> Result<Result<Snapshot, ReadError>, Late> {
+fn accept(
+    work: &mut Work<'_>,
+    state: State,
+    held: &[PendingChange],
+) -> Result<Result<Snapshot, ReadError>, Late> {
     let keys = SeenKeys::read(state.key_value.as_ref()).0;
+    let now = state.keys_now();
+    let made = held.iter().find(|held| held.made_keys(state.account, &now));
+    if let Some(made) = made {
+        // 보낸 것이 적용됐으므로 그때 만든 세대도 본 것이다. 먼저 올리지 않으면 칸 하나만 옛것이어도 키 상태까지 옛것이 된다.
+        made.raise_record(work)?;
+    }
     let seen = Seen {
         keys,
         generations: state.slots.each_ref().map(|s| generation(s.generation)),
     };
-    let accepted = work.local().accept(work.work, state.account, seen).wait();
-    let standing = accepted.map_err(|_| Late)?.map_err(|_| Late)?;
-    let access = match &state.keys {
+    let accepted = work
+        .local()
+        .accept(work.work, state.account, seen, now)
+        .wait();
+    let Accepted { standing, noted } = accepted.map_err(|_| Late)?.map_err(|_| Late)?;
+    let made_key = made.and_then(PendingChange::data_key);
+    let mut other_key = false;
+    let access = match (&state.keys, made_key) {
         _ if standing.block.is_some() => Access::Locked,
-        None | Some(KeyState::Plain { .. }) => Access::Plain,
-        Some(keys) => {
+        (None | Some(KeyState::Plain { .. }), _) => Access::Plain,
+        (Some(keys), Some(key)) => {
+            let hash = KeyStateHash::of(keys);
+            let stored = work.local().store_data_key(work.work, hash, key.clone());
+            stored.wait().map_err(|_| Late)?.map_err(|_| Late)?;
+            Access::Encrypted(key)
+        }
+        (Some(keys), None) => {
             let read = work
                 .local()
                 .data_key(work.work.mark(), KeyStateHash::of(keys));
             match read.wait().map_err(|_| Late)?.map_err(|_| Late)? {
                 DataKeyRead::Key(key) => Access::Encrypted(key),
                 DataKeyRead::None => Access::Locked,
+                DataKeyRead::Other => {
+                    other_key = true;
+                    Access::Locked
+                }
                 DataKeyRead::Locked(error) => return Ok(Err(ReadError::KeyStore(error))),
             }
         }
@@ -664,6 +738,8 @@ fn accept(work: &mut Work<'_>, state: State) -> Result<Result<Snapshot, ReadErro
         state,
         standing,
         access,
+        noted,
+        other_key,
         work.basis(),
     )))
 }

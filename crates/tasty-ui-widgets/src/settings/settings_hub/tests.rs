@@ -1,5 +1,6 @@
 //! 페이지와 팝업이 받은 상태를 어떻게 보이고 무엇을 돌려주는지 본다. 문구 대신 키를 그려 어느 문구가 어디에 있는지 찾는다.
 
+mod passphrase_tests;
 mod save_tests;
 
 use egui::Rect;
@@ -209,11 +210,13 @@ const ACCOUNT: HubAccountView<'static> = HubAccountView {
     name: Some("name"),
     service: Some("GitHub"),
     memory_only: false,
+    key_memory_only: false,
 };
 
 fn signed_in(slots: HubSlots<'_>) -> HubBody<'_> {
     HubBody::SignedIn {
         account: ACCOUNT,
+        key_gone: false,
         conflict: None,
         slots,
     }
@@ -425,9 +428,11 @@ fn an_account_without_a_name_or_a_known_service_is_no_error() {
         name: None,
         service: None,
         memory_only: true,
+        key_memory_only: false,
     };
     window.page(&view(HubBody::SignedIn {
         account,
+        key_gone: false,
         conflict: None,
         slots: HubSlots::Loading,
     }));
@@ -488,7 +493,7 @@ fn a_row_shows_what_is_known_and_offers_what_can_be_done() {
         (
             HubSlotState::Locked,
             &["saved_at(time1)", "locked_desc"],
-            &["clear"],
+            &["pw_enter", "clear"],
         ),
         (
             HubSlotState::Newer,
@@ -517,6 +522,10 @@ fn a_row_shows_what_is_known_and_offers_what_can_be_done() {
         for (label, action) in [
             ("save_here", HubAction::Save(1)),
             ("get", HubAction::Get(1)),
+            (
+                "pw_enter",
+                HubAction::Passphrase(HubPassphraseKind::Enter, HubFocus::Unlock(1)),
+            ),
             ("clear", HubAction::Clear(1)),
             ("forget", HubAction::Forget(Some(1))),
         ] {
@@ -803,10 +812,38 @@ fn the_words_of_a_conflict_follow_what_the_page_shows() {
     ] {
         window.page(&view(HubBody::SignedIn {
             account: ACCOUNT,
-            conflict: Some(HubConflict { unsure }),
+            key_gone: false,
+            conflict: Some(HubConflict {
+                unsure,
+                ..HubConflict::default()
+            }),
             slots,
         }));
         window.assert_order(&["no_sync", "op_conflict", body]);
+    }
+}
+
+/// 아무것도 하지 않은 사이에 달라졌으면 제목만 있다. 목록이 보이지 않아도 같다.
+#[test]
+fn a_conflict_without_any_work_has_its_title_alone() {
+    let slots = [slot(1, HubSlotState::Empty)];
+    let mut window = Window::new();
+    for slots in [listed(&slots), HubSlots::Loading] {
+        for untouched in [true, false] {
+            window.page(&view(HubBody::SignedIn {
+                account: ACCOUNT,
+                key_gone: false,
+                conflict: Some(HubConflict {
+                    untouched,
+                    ..HubConflict::default()
+                }),
+                slots,
+            }));
+            assert!(window.shows("op_conflict"));
+            let words = window.words();
+            let told = words.iter().any(|word| word.starts_with("op_conflict_"));
+            assert_eq!(told, !untouched);
+        }
     }
 }
 
@@ -1156,6 +1193,7 @@ fn names_stay_out_of_debug() {
     };
     let body = HubBody::SignedIn {
         account,
+        key_gone: false,
         conflict: None,
         slots: listed(&slots),
     };

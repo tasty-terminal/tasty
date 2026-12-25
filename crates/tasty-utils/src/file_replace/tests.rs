@@ -216,6 +216,44 @@ fn an_existing_secret_is_private_before_any_payload_is_written() {
 }
 
 #[cfg(unix)]
+fn mode(file: &File) -> u32 {
+    use std::os::unix::fs::PermissionsExt;
+    file.metadata().unwrap().permissions().mode() & 0o777
+}
+
+/// 넓은 권한이던 파일을 비밀로 바꾸면, 쓰기 전부터 0600이고 있던 파일을 열어 둔 쪽은 비밀을 보지 못한다.
+#[cfg(unix)]
+#[test]
+fn a_wide_file_is_replaced_by_a_private_one() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("key.txt");
+    let link = dir.path().join_local("link.txt");
+    fs::write(&path, b"old").unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).unwrap();
+    std::os::unix::fs::symlink(&path, &link).unwrap();
+    let mut opened = File::open(&path).unwrap();
+    replace_private_using(&link, |file| {
+        assert_eq!((mode(file), file.metadata()?.len()), (0o600, 0));
+        file.write_all(b"secret")?;
+        assert_eq!(fs::read(&path)?, b"old");
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(fs::read(&path).unwrap(), b"secret");
+    assert_eq!(mode(&File::open(&path).unwrap()), 0o600);
+    assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
+    let mut seen = String::new();
+    io::Read::read_to_string(&mut opened, &mut seen).unwrap();
+    assert_eq!(seen, "old");
+    assert!(leftovers(dir.path()).is_empty());
+
+    replace_private(&dir.path().join_local("new.txt"), b"secret").unwrap();
+    let new = File::open(dir.path().join_local("new.txt")).unwrap();
+    assert_eq!(mode(&new), 0o600);
+}
+
+#[cfg(unix)]
 #[test]
 fn rename_does_not_bypass_existing_file_write_permissions() {
     use std::os::unix::fs::PermissionsExt;
@@ -289,7 +327,8 @@ fn owner_group_extended_attributes_and_acl_survive_before_and_after_writing() {
     check(&File::open(&path).unwrap());
     assert_eq!(fs::read(&path).unwrap(), b"new");
     let destination = dir.path().join_local("new-destination");
-    replace_using_source(&destination, Options::default(), Some(&path), |file| {
+    let source = Some(path.as_path());
+    replace_using_source(&destination, Options::default(), source, false, |file| {
         check(file);
         assert_eq!(file.metadata()?.len(), 0);
         file.write_all(b"copy")
@@ -494,12 +533,14 @@ fn without_any_exclusive_publish_the_file_is_written_in_place() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join_local("document.toml");
     let write = |file: &mut File| write_temp(file, b"mine", true);
-    new_file::create_or_in_place_with(&path, write, publish_unsupported).unwrap();
+    new_file::create_or_in_place_with(&path, Access::Folder, write, publish_unsupported).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"mine");
     assert!(leftovers(dir.path()).is_empty());
 
     let write = |file: &mut File| write_temp(file, b"second", true);
-    let error = new_file::create_or_in_place_with(&path, write, publish_unsupported).unwrap_err();
+    let error =
+        new_file::create_or_in_place_with(&path, Access::Folder, write, publish_unsupported)
+            .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read(&path).unwrap(), b"mine");
     assert!(leftovers(dir.path()).is_empty());
@@ -518,9 +559,27 @@ fn a_failed_write_in_place_leaves_no_file() {
         }
         Ok(())
     };
-    let error = new_file::create_or_in_place_with(&path, write, publish_unsupported).unwrap_err();
+    let error =
+        new_file::create_or_in_place_with(&path, Access::Folder, write, publish_unsupported)
+            .unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::StorageFull);
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0);
+}
+
+/// 비밀은 이름을 붙이는 연산이 없는 파일 시스템에서도 만들 때부터 소유자만 읽는다.
+#[cfg(unix)]
+#[test]
+fn a_private_file_written_in_place_starts_private() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("secret.txt");
+    let write = |file: &mut File| {
+        assert_eq!((mode(file), file.metadata()?.len()), (0o600, 0));
+        write_temp(file, b"mine", true)
+    };
+    let owner = Access::Owner;
+    new_file::create_or_in_place_with(&path, owner, write, publish_unsupported).unwrap();
+    assert_eq!(mode(&File::open(&path).unwrap()), 0o600);
+    assert_eq!(fs::read(&path).unwrap(), b"mine");
 }
 
 /// 덜 쓴 파일을 허용하지 않는 쪽은 미지원을 그대로 받고 아무 파일도 남기지 않는다.
@@ -570,7 +629,7 @@ fn a_new_file_is_published_under_a_path_longer_than_max_path() {
     let path = folder.join_local("document.toml");
     create_new(&path, b"first", Access::Folder).unwrap();
     assert_eq!(fs::read(&path).unwrap(), b"first");
-    let error = create_new_or_in_place(&path, b"second").unwrap_err();
+    let error = create_new_or_in_place(&path, b"second", Access::Folder).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
     assert_eq!(fs::read(&path).unwrap(), b"first");
     assert!(leftovers(&folder).is_empty());

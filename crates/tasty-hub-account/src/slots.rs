@@ -861,7 +861,7 @@ fn fetch(work: &mut Work<'_>, target: &FetchTarget) -> Result<FetchEnd, Late> {
     }
     // 목록부터 다시 읽는 것이 이 작업의 한 번이다. 그 읽기가 또 어긋나면 거기서 끝낸다.
     work.take_reread();
-    Ok(match load(work)? {
+    Ok(match load(work, &[])? {
         Ok(snapshot) => FetchEnd::Moved(snapshot),
         Err(error) => FetchEnd::Failed(error),
     })

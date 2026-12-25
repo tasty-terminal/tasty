@@ -316,6 +316,50 @@ mod tests {
         assert_eq!(descriptor(&path), expected);
     }
 
+    /// 다른 사용자가 읽을 수 있던 파일을 비밀로 덮어쓰면, 내용을 쓰기 전부터 폴더에서 물려받은 권한뿐이다. 다른 교체는 원본의
+    /// 권한을 지킨다. 링크로 골라도 같다.
+    #[test]
+    fn a_private_replacement_takes_the_folder_acl_instead_of_a_wide_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let fresh = dir.path().join_local("fresh");
+        std::fs::write(&fresh, b"").unwrap();
+        let inherited = descriptor(&fresh);
+        for linked in [false, true] {
+            let path = dir.path().join_local(format!("key-{linked}"));
+            std::fs::write(&path, b"old").unwrap();
+            let granted = std::process::Command::new("icacls")
+                .arg(&path)
+                .args(["/grant", "*S-1-1-0:(R)"])
+                .output()
+                .unwrap();
+            assert!(granted.status.success(), "{granted:?}");
+            let wide = descriptor(&path);
+            assert_ne!(wide, inherited);
+            super::super::replace(&path, b"settings").unwrap();
+            assert_eq!(descriptor(&path), wide);
+
+            let link = dir.path().join_local(format!("link-{linked}"));
+            let chosen = if linked {
+                std::os::windows::fs::symlink_file(&path, &link).expect("the right to make links");
+                &link
+            } else {
+                &path
+            };
+            super::super::replace_private_using(chosen, |file| {
+                let temp = std::fs::read_dir(dir.path())?
+                    .map(|entry| entry.unwrap().path())
+                    .find(|path| path.extension().is_some_and(|end| end == "tmp"))
+                    .unwrap();
+                assert_eq!(descriptor(&temp), inherited);
+                assert_eq!(file.metadata()?.len(), 0);
+                std::io::Write::write_all(file, b"secret")
+            })
+            .unwrap();
+            assert_eq!(descriptor(&path), inherited, "{linked}");
+            assert_eq!(std::fs::read(&path).unwrap(), b"secret");
+        }
+    }
+
     /// Mandatory label ACEs read by path, independently of the handle-based product check.
     fn label_aces(path: &std::path::Path) -> Vec<Vec<u8>> {
         use windows_sys::Win32::Security::{ACE_HEADER, GetAce, GetSecurityDescriptorSacl};

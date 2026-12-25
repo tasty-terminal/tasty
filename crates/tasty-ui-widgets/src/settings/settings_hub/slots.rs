@@ -6,7 +6,7 @@ use egui::vec2;
 
 use super::parts::{beside, block, head, status_line};
 use super::results::{HubConflict, HubReason, HubResult};
-use super::{HubAction, HubFocus, HubNotice, Page};
+use super::{HubAction, HubFocus, HubNotice, HubPassphraseKind, Page};
 use crate::settings::hub_themes::hub_themes_rule as rule;
 use crate::settings::settings_share::parts::{
     Face, Hidden, in_view, note_press, one_line, platform_name, text, working_in,
@@ -114,8 +114,23 @@ impl<'a> HubSlots<'a> {
     /// `focus`가 가리키는, 저장 칸의 자리에서 지금 누를 수 있는 버튼.
     pub(super) fn button(self, focus: HubFocus) -> Option<HubFocus> {
         let own = match focus {
-            HubFocus::Clear(n) | HubFocus::Save(n) | HubFocus::Get(n) | HubFocus::Row(n) => Some(n),
+            HubFocus::Clear(n)
+            | HubFocus::Save(n)
+            | HubFocus::Get(n)
+            | HubFocus::Unlock(n)
+            | HubFocus::Row(n) => Some(n),
             HubFocus::Forget(own) => own,
+            HubFocus::Passphrase(kind) => {
+                let Self::List(list) = self else {
+                    return None;
+                };
+                let has = list.passphrase_buttons().iter().any(|own| own.0 == kind);
+                return (has && list.can_change_passphrase()).then_some(focus);
+            }
+            HubFocus::KeyGone => {
+                let can = matches!(self, Self::List(list) if list.can_renew());
+                return can.then_some(focus);
+            }
             HubFocus::Again => {
                 let blocked = !matches!(self, Self::Loading | Self::List(_));
                 return blocked.then_some(focus);
@@ -137,6 +152,9 @@ impl<'a> HubSlots<'a> {
         .filter(|_| !list.is_busy(n))
     }
 }
+
+/// 여는 팝업, 문구의 키, 모양.
+type PassphraseButton = (HubPassphraseKind, &'static str, ButtonVariant);
 
 /// 행의 버튼 하나.
 struct RowButton {
@@ -162,12 +180,20 @@ impl HubSlotList<'_> {
     fn buttons(&self, slot: &HubSlot) -> Vec<RowButton> {
         let n = slot.n;
         let mut buttons = Vec::new();
-        if self.can_save(slot) {
+        if can_save(slot) {
             buttons.push(RowButton {
                 key: "settings.hub.save_here",
                 action: HubAction::Save(n),
                 variant: ButtonVariant::Secondary,
                 focus: HubFocus::Save(n),
+            });
+        }
+        if slot.state == HubSlotState::Locked {
+            buttons.push(RowButton {
+                key: "settings.hub.pw_enter",
+                action: HubAction::Passphrase(HubPassphraseKind::Enter, HubFocus::Unlock(n)),
+                variant: ButtonVariant::Secondary,
+                focus: HubFocus::Unlock(n),
             });
         }
         if can_get(slot) {
@@ -197,11 +223,51 @@ impl HubSlotList<'_> {
         buttons
     }
 
-    /// 키가 없는 계정에는 저장할 수 없다.
-    fn can_save(&self, slot: &HubSlot) -> bool {
-        self.sharing != HubSharing::Locked
-            && !matches!(slot.state, HubSlotState::Locked | HubSlotState::Older)
+    /// 암호 영역의 버튼을 왼쪽부터.
+    fn passphrase_buttons(&self) -> &'static [PassphraseButton] {
+        const SECONDARY: ButtonVariant = ButtonVariant::Secondary;
+        const GHOST: ButtonVariant = ButtonVariant::Ghost;
+        match self.sharing {
+            HubSharing::Off => &[(
+                HubPassphraseKind::TurnOn,
+                "settings.hub.pw_turn_on",
+                SECONDARY,
+            )],
+            HubSharing::Locked => &[(HubPassphraseKind::Enter, "settings.hub.pw_enter", SECONDARY)],
+            HubSharing::On => &[
+                (
+                    HubPassphraseKind::Change,
+                    "settings.hub.pw_change",
+                    SECONDARY,
+                ),
+                (HubPassphraseKind::NewKey, "settings.hub.pw_new_key", GHOST),
+                (
+                    HubPassphraseKind::TurnOff,
+                    "settings.hub.pw_turn_off",
+                    GHOST,
+                ),
+            ],
+        }
     }
+
+    /// 세 칸을 모두 다시 저장해야 하는 일은 이전 상태인 칸이 있으면 할 수 없다. 암호 입력에는 칸이 필요 없다.
+    fn can_change_passphrase(&self) -> bool {
+        self.sharing == HubSharing::Locked || !self.has_older()
+    }
+
+    fn has_older(&self) -> bool {
+        self.slots.iter().any(|s| s.state == HubSlotState::Older)
+    }
+
+    /// 새 복구 키를 만들 수 있다.
+    fn can_renew(&self) -> bool {
+        self.sharing == HubSharing::On && self.can_change_passphrase()
+    }
+}
+
+/// 암호로 잠긴 계정에서도 버튼은 있다. 호출자가 암호 입력부터 연다.
+fn can_save(slot: &HubSlot) -> bool {
+    !matches!(slot.state, HubSlotState::Locked | HubSlotState::Older)
 }
 
 impl HubSlot {
@@ -239,6 +305,7 @@ impl Page<'_, '_> {
         &mut self,
         ui: &mut egui::Ui,
         slots: HubSlots<'_>,
+        key_gone: bool,
         conflict: Option<HubConflict>,
         results: &[HubResult],
     ) {
@@ -257,6 +324,11 @@ impl Page<'_, '_> {
             let no_sync = copy.get("settings.hub.no_sync");
             let muted = theme.text_muted().to_egui();
             text(ui, theme, &no_sync, Face::Caption, muted);
+            if let HubSlots::List(list) = slots
+                && key_gone
+            {
+                self.key_gone(ui, list);
+            }
             if let Some(conflict) = conflict {
                 // 비우거나 저장하는 중인 칸이 있으면 그 칸의 최신 내용은 보이지 않는다.
                 let listed = matches!(
@@ -496,10 +568,30 @@ impl Page<'_, '_> {
         status_line(ui, theme, ShareTone::Warning, &warn);
     }
 
-    /// Hub 암호의 상태. 칸과 함께 오므로 목록이 보일 때만 둔다.
-    pub(super) fn password(&mut self, ui: &mut egui::Ui, sharing: HubSharing) {
+    /// 새 복구 키를 간직하기 전에 잃었다. 칸이 모두 열려 있을 때만 새 키를 만들 수 있다.
+    fn key_gone(&mut self, ui: &mut egui::Ui, list: HubSlotList<'_>) {
+        let close = ("settings.hub.unsure_close", HubAction::CloseKeyGone);
+        let make = (
+            "settings.hub.pw_new_key",
+            HubAction::Passphrase(HubPassphraseKind::NewKey, HubFocus::KeyGone),
+        );
+        let focus = self.focused(HubFocus::KeyGone).then(|| make.1.clone());
+        let both = [make, close.clone()];
+        let only = [close];
+        let notice = HubNotice {
+            title: "settings.hub.key_gone_title",
+            body: &self.copy.get("settings.hub.key_gone_body"),
+            buttons: if list.can_renew() { &both } else { &only },
+            focus,
+            ..HubNotice::WARNING
+        };
+        self.notice(ui, notice);
+    }
+
+    /// 공유 암호의 상태와 할 수 있는 일. 칸과 함께 오므로 목록이 보일 때만 둔다. `key_unsaved`면 칸을 연 키가 메모리에만 있다.
+    pub(super) fn password(&mut self, ui: &mut egui::Ui, list: HubSlotList<'_>, key_unsaved: bool) {
         let (theme, copy) = (self.theme, self.copy);
-        let (variant, label, desc) = match sharing {
+        let (variant, label, desc) = match list.sharing {
             HubSharing::Off => (
                 TagVariant::Default,
                 "settings.hub.pw_off",
@@ -523,6 +615,32 @@ impl Page<'_, '_> {
                 tag(ui, theme, &copy.get(label), variant, false);
                 let secondary = theme.text_secondary().to_egui();
                 text(ui, theme, &copy.get(desc), Face::Caption, secondary);
+            });
+            if key_unsaved && list.sharing == HubSharing::On {
+                let words = copy.get("settings.hub.pw_key_unsaved");
+                status_line(ui, theme, ShareTone::Info, &words);
+            }
+            let enabled = list.can_change_passphrase();
+            if !enabled {
+                let words = copy.get("settings.hub.pw_needs_slots");
+                status_line(ui, theme, ShareTone::Info, &words);
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::splat(theme.spacing_sm.value());
+                for (kind, key, variant) in list.passphrase_buttons() {
+                    let label = copy.get(key);
+                    let drawn = Button::new(&label)
+                        .variant(*variant)
+                        .size(ControlSize::Sm)
+                        .enabled(enabled)
+                        .request_focus(self.focused(HubFocus::Passphrase(*kind)))
+                        .show(ui, theme);
+                    note_press(ui, SharePage::Hub, &drawn);
+                    if drawn.clicked() {
+                        let own = HubFocus::Passphrase(*kind);
+                        self.press(HubAction::Passphrase(*kind, own));
+                    }
+                }
             });
         });
     }

@@ -8,11 +8,12 @@ use tasty_account_envelope::{DataKey, Generation, KeyEpoch, Mode};
 use tasty_account_hub::{HubUrl, RefreshToken, StoreError, Uuid};
 
 use super::{
-    Attempt, DataKeyRead, ForgetRecords, KeyStateHash, KeyWork, LateKey, LeftItems, LoginMark,
-    NotSignedIn, Opened, RecordWrite, SignOut, SignedIn, Storage, lock,
+    Accepted, Attempt, DataKeyRead, ForgetRecords, KeyStateHash, KeyWork, LateKey, LeftItems,
+    LoginMark, NotSignedIn, Opened, RecordWrite, SignOut, SignedIn, Storage, lock,
 };
+use crate::noted::{Fate, KeyNote, KeysNow};
 use crate::records::{self, HubRecord, Records, RecordsProblem};
-use crate::standing::{self, Seen, SeenKeys, Standing, judge};
+use crate::standing::{self, Seen, SeenKeys, judge};
 use crate::vault::{Item, KeyError, KeySecret, KeyStore, LoginSecret};
 
 pub(super) struct Worker {
@@ -28,6 +29,8 @@ pub(super) struct Worker {
     shared: Shared,
     /// 성립한 로그인. 키 저장소 항목의 주인이다.
     owner: Option<Owner>,
+    /// 만료돼 지운 로그인. 그 로그인의 로그아웃이 늦게 왔을 때 데이터 키를 지우는 데 쓴다.
+    expired: Option<LoginMark>,
     /// 읽었거나 받은 데이터 키.
     key: Option<HeldKey>,
 }
@@ -62,6 +65,7 @@ impl Worker {
             write_error: None,
             shared,
             owner: None,
+            expired: None,
             key: None,
         }
     }
@@ -432,11 +436,15 @@ impl Worker {
     pub(super) fn clear(&mut self, mark: LoginMark) {
         if self.owner_of(mark).is_ok() {
             self.owner = None;
+            self.expired = Some(mark);
             self.drop_stored_login();
         }
     }
 
     pub(super) fn sign_out(&mut self, mark: LoginMark) -> Result<SignOut, NotSignedIn> {
+        if self.owner.is_none() && self.expired.take_if(|expired| *expired == mark).is_some() {
+            return Ok(self.sign_out_expired());
+        }
         // 메모리에만 있는 로그인은 키 저장소가 없어졌어도 로그아웃한다. 저장소에 남은 것은 표식이 없어 쓰이지 않는 앞
         // 로그인과, 쓰지 않는다고 적는 데이터 키다. 막으면 앱을 끌 때까지 로그아웃할 수 없다. 적지도 못했으면 결과로 알린다.
         let in_memory = self.owner_of(mark)?.storage != Storage::System;
@@ -466,6 +474,21 @@ impl Worker {
             Some(error) => SignOut::ItemsLeft(self.left_items(), error, record),
             None => SignOut::Done(record),
         })
+    }
+
+    /// 로그아웃을 맡긴 뒤 그 로그인이 만료됐다. 만료는 데이터 키를 남기지만 사용자는 로그아웃하려 했으므로 지운다.
+    fn sign_out_expired(&mut self) -> SignOut {
+        let deleted = self.delete_item(Item::DataKey);
+        if deleted.is_err() {
+            self.hub().key_discard = true;
+        }
+        self.key = None;
+        self.shared.sign_outs.fetch_add(1, Ordering::SeqCst);
+        let record = self.write_records();
+        SignOut::Expired(
+            deleted.err().map(|error| (self.left_items(), error)),
+            record,
+        )
     }
 
     /// 손상된 기록을 지운다. 키 저장소를 먼저 비우고 파일을 나중에 옮긴다. 파일을 먼저 옮기면 남은 항목을 다시 찾을 수
@@ -529,6 +552,13 @@ impl Worker {
         Ok(self.owner_of(mark)?.storage.clone())
     }
 
+    pub(super) fn key_storage(&self, mark: LoginMark) -> Result<Option<Storage>, NotSignedIn> {
+        let account = self.owner_of(mark)?.login.account;
+        let key = self.key.as_ref();
+        let own = key.filter(|key| key.secret.account == account);
+        Ok(own.map(|key| key.storage.clone()))
+    }
+
     pub(super) fn data_key(
         &mut self,
         mark: LoginMark,
@@ -539,8 +569,11 @@ impl Worker {
             return Ok(DataKeyRead::Locked(error));
         }
         let key = self.key.as_ref().map(|key| &key.secret);
-        let key = key.filter(|key| key.state == state);
-        let read = key.map_or(DataKeyRead::None, |key| DataKeyRead::Key(key.key.clone()));
+        let read = match key {
+            Some(key) if key.state == state => DataKeyRead::Key(key.key.clone()),
+            Some(_) => DataKeyRead::Other,
+            None => DataKeyRead::None,
+        };
         self.settle();
         Ok(read)
     }
@@ -599,14 +632,43 @@ impl Worker {
         work: KeyWork,
         account: Uuid,
         seen: &Seen,
-    ) -> Result<Standing, LateKey> {
+        now: &KeysNow,
+    ) -> Result<Accepted, LateKey> {
         self.account_of(work)?;
         let standing = judge(self.hub().accounts.get(&account), seen);
+        let mut noted = false;
+        if standing.block.is_none() {
+            self.hub().retain_key_notes(account, |note| {
+                let fate = note.fate(now);
+                noted |= fate == Fate::Made;
+                matches!(fate, Fate::Made | Fate::Open)
+            });
+        }
         if let (None, SeenKeys::Known(mode, epoch)) = (standing.block, seen.keys) {
             let keys = Some((mode, epoch));
             self.raise(work, account, keys, seen.generations.map(Some))?;
         }
-        Ok(standing)
+        Ok(Accepted { standing, noted })
+    }
+
+    pub(super) fn note_key(
+        &mut self,
+        work: KeyWork,
+        account: Uuid,
+        note: KeyNote,
+    ) -> Result<RecordWrite, LateKey> {
+        self.account_of(work)?;
+        let notes = self.hub().key_notes.entry(account).or_default();
+        notes.push(note);
+        Ok(self.write_records())
+    }
+
+    pub(super) fn drop_note(&mut self, account: Uuid, state: KeyStateHash) -> RecordWrite {
+        if self.records.is_some() {
+            self.hub()
+                .retain_key_notes(account, |note| note.state != state);
+        }
+        self.write_records()
     }
 
     pub(super) fn raise(
@@ -636,6 +698,7 @@ impl Worker {
         &mut self,
         work: KeyWork,
         account: Uuid,
+        now: Option<KeyStateHash>,
     ) -> Result<Result<RecordWrite, KeyError>, LateKey> {
         self.account_of(work)?;
         if let Err(error) = self.delete_item(Item::DataKey) {
@@ -643,6 +706,8 @@ impl Worker {
         }
         self.key = None;
         self.hub().accounts.remove(&account);
+        self.hub()
+            .retain_key_notes(account, |note| Some(note.state) == now);
         let written = self.write_records();
         self.settle();
         Ok(Ok(written))

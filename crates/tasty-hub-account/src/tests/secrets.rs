@@ -217,7 +217,7 @@ fn assert_clean(log: &str, shown: &str, errors: &str, records: &str, hidden: &[S
         ("debug", shown, "KeyOperation { task: Change"),
         ("debug", shown, "DamagedSlots(Cleanup { task: Change"),
         ("debug", shown, "Unconfirmed(PendingChange { account: "),
-        ("debug", shown, "Committed { recovery_key: Some("),
+        ("debug", shown, "Committed { new_key: Some(NewKey { task: "),
         ("debug", shown, "Snapshot { account: "),
         ("debug", shown, "Slot { id: "),
         ("debug", shown, "Fetched(..)"),
@@ -279,7 +279,9 @@ fn use_an_account() -> (String, Vec<String>) {
     let login = sign_in::opened_login(&device);
     let ask = || {
         let (sender, answer) = mpsc::channel();
-        login.read(move |result| sender.send(result).expect("the test waits"));
+        login.read(Vec::new(), move |result| {
+            sender.send(result).expect("the test waits")
+        });
         answer.recv_timeout(WAIT).expect("an answer")
     };
     shown += &format!("{:?}", ask().expect("an overview"));
@@ -315,19 +317,17 @@ fn change_passwords(
     const PASSWORDS: [&str; 2] = ["pass/SECRET+one=17", "pass/SECRET+two=28"];
     const DOCUMENTS: [&str; 2] = ["doc/SECRET+one=36", "doc/SECRET+two=47"];
     let mut shown = String::new();
-    let snapshot = || wait(&answer(|done| login.read(done))).expect("a snapshot");
+    let snapshot = || wait(&answer(|done| login.read(Vec::new(), done))).expect("a snapshot");
     let new = |text: &str| NewPassword::check(text, text).expect("a good password");
     let hide = |secret: &[u8], hidden: &mut Vec<String>| hidden.extend(shapes(secret));
     let mut keep = |end: ChangeEnd, shown: &mut String| {
         *shown += &format!("{end:?}");
-        let ChangeEnd::Committed {
-            recovery_key, kept, ..
-        } = end
-        else {
+        let ChangeEnd::Committed { new_key, kept, .. } = end else {
             panic!("not committed: {end:?}");
         };
         *shown += &format!("{:?}", kept.wait());
-        let key = recovery_key.expect("a recovery key");
+        let key = new_key.expect("a new key");
+        let key = key.recovery_key().expect("a recovery key");
         hide(key.as_bytes(), hidden);
         hide(key.to_text().as_bytes(), hidden);
         let item = device.store.state().items[&Item::DataKey].clone();
@@ -378,7 +378,9 @@ fn change_passwords(
     // 비운 뒤의 읽기는 되고 확인은 실패한다.
     hub.next(OVERVIEW, Next::Before(Box::new(|_| {})));
     hub.next(OVERVIEW, Next::Refuse(503, None, TOKEN.to_owned()));
-    let end = wait(&answer(|done| login.clean(cleanup, done))).end;
+    let end = wait(&answer(|done| login.clean(cleanup, done)))
+        .finished
+        .end;
     shown += &format!("{end:?}");
     let ChangeEnd::Unconfirmed(pending) = end else {
         panic!("known: {end:?}");

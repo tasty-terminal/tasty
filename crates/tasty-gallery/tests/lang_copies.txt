@@ -2,10 +2,12 @@
 src/catalog.rs	Add remote workspace	context_menu.add_remote_workspace,remote_attach.heading
 src/catalog.rs	Command palette	command_palette.heading
 src/catalog.rs	Convert surface	attach.pending.convert
+src/catalog.rs	Hub passphrase	settings.hub.password
 src/catalog.rs	Input	attach.pending.input,settings.terminal.input
 src/catalog.rs	Listening ports	port_scanner.heading
 src/catalog.rs	Overlays	settings.appearance.colors.group.overlays
 src/catalog.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.share.group_plugins,settings.tab.plugin,setup.step_plugins,tutorial.step_sidebar_plugins_title
+src/catalog.rs	Recovery key	settings.hub.recover_field
 src/catalog.rs	Remote connections	remote_tool.heading
 src/catalog.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
 src/catalog.rs	Tasty Hub	settings.hub.l2
@@ -25,7 +27,7 @@ src/catalog/components/chrome/fullscreen_stage.rs	Notifications	fullscreen.notif
 src/catalog/components/chrome/modifier_hint.rs	Apply workspace preset	preset.popup.apply_workspace_title
 src/catalog/components/chrome/modifier_hint.rs	Close tab	attach.pending.close_tab,explorer.tab.close
 src/catalog/components/chrome/modifier_hint.rs	Command palette	command_palette.heading
-src/catalog/components/chrome/modifier_hint.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy,tutorial.net_copy,workflow.detail.copy
+src/catalog/components/chrome/modifier_hint.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,settings.hub.key_copy,terminal_context_menu.copy,terminal_context_menu.link_copy,tutorial.net_copy,workflow.detail.copy
 src/catalog/components/chrome/modifier_hint.rs	Ctrl	settings.terminal.link_modifier_ctrl
 src/catalog/components/chrome/modifier_hint.rs	New tab	attach.pending.new_tab,explorer.tab.new,settings.file_handler.handlers.placement_tab
 src/catalog/components/chrome/modifier_hint.rs	New workspace	remote_attach.new_workspace,settings.file_handler.handlers.placement_workspace
@@ -62,7 +64,7 @@ src/catalog/components/chrome/tools_menu.rs	built-in	file_handler.picker.origin_
 src/catalog/components/chrome/window_tab_focus.rs	Add attach	remote_tool.attach_add
 src/catalog/components/chrome/window_tab_focus.rs	Add passkey	remote_tool.passkey_add
 src/catalog/components/explorer/explorer_context_menu.rs	Add to favorites	explorer.popup.add_favorite.title
-src/catalog/components/explorer/explorer_context_menu.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy,tutorial.net_copy,workflow.detail.copy
+src/catalog/components/explorer/explorer_context_menu.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,settings.hub.key_copy,terminal_context_menu.copy,terminal_context_menu.link_copy,tutorial.net_copy,workflow.detail.copy
 src/catalog/components/explorer/explorer_context_menu.rs	Copy path	notice.copy_path
 src/catalog/components/explorer/explorer_context_menu.rs	Cut	explorer.context_menu.cut
 src/catalog/components/explorer/explorer_context_menu.rs	Delete	display_window.delete_confirm,display_window.list_delete,preset.toolbar.delete,remote_tool.delete,screenshot_queue.delete
@@ -245,7 +247,7 @@ src/catalog/components/popups/preset_surface_settings.rs	OK	button.ok
 src/catalog/components/popups/preset_surface_settings.rs	Startup command	preset.edit.startup
 src/catalog/components/popups/preset_surface_settings.rs	Terminal	convert_popup.terminal,settings.appearance.subtab.terminal,settings.share.group_terminal,settings.tab.terminal,settings.terminal.heading,surface.kind.terminal
 src/catalog/components/popups/preset_surface_settings.rs	unsaved	preset.settings.unsaved
-src/catalog/components/popups/preset_view.rs	Done	preset.toolbar.done,tutorial.btn_done
+src/catalog/components/popups/preset_view.rs	Done	preset.toolbar.done,settings.hub.done,tutorial.btn_done
 src/catalog/components/popups/preset_view.rs	Edit	explorer.props.perm.edit,preset.toolbar.edit,remote_tool.edit,settings.file_handler.hook_handlers.seq_edit
 src/catalog/components/popups/preset_view.rs	Pane	preset.tab.pane,settings.keybindings.subtab.pane,tutorial.step_pane_title
 src/catalog/components/popups/preset_view.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
@@ -288,7 +290,7 @@ src/catalog/components/primitives/prim_drilldown.rs	Applied	settings.keybindings
 src/catalog/components/primitives/prim_drilldown.rs	Apply	explorer.props.perm.apply,gallery_plugin_setup.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
 src/catalog/components/primitives/prim_drilldown.rs	Back	explorer.nav.back,html_address.back,settings.keybindings.preset_back,settings.share.back,setup.back,tutorial.btn_back
 src/catalog/components/primitives/prim_drilldown.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,hub.install.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,settings.share.cancel,setup.cancel,transfer.progress.cancel
-src/catalog/components/primitives/prim_drilldown.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,terminal_context_menu.copy,terminal_context_menu.link_copy,tutorial.net_copy,workflow.detail.copy
+src/catalog/components/primitives/prim_drilldown.rs	Copy	explorer.context_menu.copy_files,explorer.properties.copy,settings.hub.key_copy,terminal_context_menu.copy,terminal_context_menu.link_copy,tutorial.net_copy,workflow.detail.copy
 src/catalog/components/primitives/prim_drilldown.rs	Current	settings.keybindings.preset_col_before
 src/catalog/components/primitives/prim_drilldown.rs	Default	settings.appearance.colors.default
 src/catalog/components/primitives/prim_drilldown.rs	Find	explorer.command.find
@@ -305,6 +307,7 @@ src/catalog/components/primitives/prim_forms.rs	Reduced motion	settings.accessib
 src/catalog/components/primitives/prim_forms.rs	Select	terminal_context_menu.link_select
 src/catalog/components/primitives/prim_forms.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/primitives/prim_help_hint.rs	copy	explorer.remote.op_copy
+src/catalog/components/primitives/prim_input.rs	At least 10 characters	settings.hub.pw_min
 src/catalog/components/primitives/prim_input.rs	Disabled	plugins.disabled
 src/catalog/components/primitives/prim_input.rs	Filter…	port_scanner.search_placeholder
 src/catalog/components/primitives/prim_layout_shell.rs	Appearance	settings.appearance.heading,settings.share.group_appearance,settings.tab.appearance,setup.step_appearance
@@ -324,7 +327,7 @@ src/catalog/components/primitives/prim_listctrl.rs	Default	settings.appearance.c
 src/catalog/components/primitives/prim_listctrl.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/primitives/prim_listctrl.rs	edited	settings.file_handler.hook_handlers.edited
 src/catalog/components/primitives/prim_multiselect.rs	Cancelled	workflow.job_status.cancelled,workflow.job_tooltip.cancelled,workflow.tooltip.cancelled
-src/catalog/components/primitives/prim_multiselect.rs	Done	preset.toolbar.done,tutorial.btn_done
+src/catalog/components/primitives/prim_multiselect.rs	Done	preset.toolbar.done,settings.hub.done,tutorial.btn_done
 src/catalog/components/primitives/prim_multiselect.rs	Duration	workflow.detail.duration
 src/catalog/components/primitives/prim_multiselect.rs	Failed	workflow.job_status.failed,workflow.job_tooltip.failed,workflow.tooltip.failed
 src/catalog/components/primitives/prim_multiselect.rs	Name	explorer.column.name,filepicker.column.name,remote_tool.field_name
@@ -547,6 +550,8 @@ src/catalog/components/settings_pages/settings_hook_seq.rs	Cancel	button.cancel,
 src/catalog/components/settings_pages/settings_hook_seq.rs	you	file_handler.picker.origin_user
 src/catalog/components/settings_pages/settings_hub.rs	GitHub	about.repository
 src/catalog/components/settings_pages/settings_hub.rs	{}	remote.size_sync.names
+src/catalog/components/settings_pages/settings_hub_passphrase.rs	off	settings.file_handler.extension_mapping.off
+src/catalog/components/settings_pages/settings_hub_passphrase.rs	{}	remote.size_sync.names
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	Close active:	settings.keybindings.close_active_label
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	Closes in order: tab → pane → workspace.	settings.keybindings.close_active_desc
 src/catalog/components/settings_pages/settings_keybinding_rows.rs	New workspace:	settings.keybindings.new_workspace_label

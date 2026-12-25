@@ -9,7 +9,7 @@ use super::slots::{HubSlot, HubSlotState, sentences};
 use crate::settings::hub_themes::hub_themes_rule as rule;
 use crate::settings::settings_share::parts::{
     Face, Notice, note_press, one_line, platform_name, remember_keyboard, scroll_by_key, text,
-    working_in,
+    working_in, working_width,
 };
 use crate::{Button, ButtonVariant, ControlSize, ShareCopy, SharePage, ShareTone, ShareWait};
 
@@ -61,6 +61,8 @@ pub enum HubPopup<'a> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HubPopupPress {
+    /// 왼쪽에 따로 둔, 다른 길로 가는 버튼.
+    Side,
     Cancel,
     Confirm,
 }
@@ -73,6 +75,13 @@ pub fn hub_popup_height(
     popup: HubPopup<'_>,
     width: f32,
 ) -> f32 {
+    probe(ui, width, |ui| {
+        draw(ui, theme, copy, popup, false, false);
+    })
+}
+
+/// 보이지 않게 그려서 높이를 잰다.
+pub(super) fn probe(ui: &mut egui::Ui, width: f32, content: impl FnOnce(&mut egui::Ui)) -> f32 {
     let room = Rect::from_min_size(ui.max_rect().min, vec2(width, f32::INFINITY));
     let mut probe = ui.new_child(
         UiBuilder::new()
@@ -81,7 +90,7 @@ pub fn hub_popup_height(
             .layout(Layout::top_down(Align::Min))
             .invisible(),
     );
-    draw(&mut probe, theme, copy, popup, false, false);
+    content(&mut probe);
     probe.min_rect().height()
 }
 
@@ -119,46 +128,82 @@ fn draw(
     scrolls: bool,
 ) -> Option<HubPopupPress> {
     let face = popup.face(copy);
-    let pad = crate::margin_all(theme.spacing_md);
-    ui.spacing_mut().item_spacing = vec2(theme.spacing_sm.value(), 0.0);
-    egui::Frame::new()
-        .inner_margin(egui::Margin { bottom: 0, ..pad })
-        .show(ui, |ui| title(ui, theme, &face));
-    let content = |ui: &mut egui::Ui| {
+    let shell = Shell {
+        theme,
+        title: &face.title,
+        tone: face.tone,
+        to_top: focus,
+        scrolls,
+    };
+    shell.show(
+        ui,
+        |ui| popup.content(ui, theme, copy),
+        |ui, measured| question_footer(ui, theme, copy, &face, focus && !measured),
+    )
+}
+
+/// 팝업의 틀. 제목과 버튼 줄은 그대로 두고 그 사이의 내용만 스크롤한다.
+pub(super) struct Shell<'a> {
+    pub(super) theme: &'a Theme,
+    pub(super) title: &'a str,
+    /// 있으면 제목 앞에 경고 글리프를 둔다.
+    pub(super) tone: Option<ShareTone>,
+    /// 내용을 맨 위로 올린다.
+    pub(super) to_top: bool,
+    /// 거짓이면 높이를 재려고 모두 펼친다.
+    pub(super) scrolls: bool,
+}
+
+impl Shell<'_> {
+    /// `footer`의 두 번째 값이 참이면 높이만 재는 것이다. 보이지 않고, 포커스를 부탁하면 안 된다.
+    pub(super) fn show(
+        &self,
+        ui: &mut egui::Ui,
+        content: impl FnOnce(&mut egui::Ui),
+        footer: impl Fn(&mut egui::Ui, bool) -> Footer,
+    ) -> Option<HubPopupPress> {
+        let theme = self.theme;
+        let pad = crate::margin_all(theme.spacing_md);
+        ui.spacing_mut().item_spacing = vec2(theme.spacing_sm.value(), 0.0);
         egui::Frame::new()
-            .inner_margin(egui::Margin {
-                top: crate::margin_all(theme.spacing_sm).top,
-                bottom: 0,
-                ..pad
-            })
-            .show(ui, |ui| {
-                block(ui, theme.spacing_md, |ui| popup.content(ui, theme, copy));
+            .inner_margin(egui::Margin { bottom: 0, ..pad })
+            .show(ui, |ui| title(ui, theme, self.title, self.tone));
+        let content = |ui: &mut egui::Ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin {
+                    top: crate::margin_all(theme.spacing_sm).top,
+                    bottom: 0,
+                    ..pad
+                })
+                .show(ui, |ui| block(ui, theme.spacing_md, content));
+        };
+        let scrolled = if self.scrolls {
+            let width = ui.available_width() - pad.sum().x;
+            let buttons = probe(ui, width, |ui| {
+                footer(ui, true);
             });
-    };
-    let scrolled = if scrolls {
-        let below = ControlSize::Md.height(theme) + pad.sum().y;
-        let mut area = egui::ScrollArea::vertical()
-            .id_salt("settings_hub_popup")
-            .auto_shrink([false, true])
-            .min_scrolled_height(0.0)
-            .max_height((ui.available_height() - below).max(0.0))
-            .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
-        if focus {
-            area = area.vertical_scroll_offset(0.0);
+            let below = buttons + pad.sum().y;
+            let mut area = egui::ScrollArea::vertical()
+                .id_salt("settings_hub_popup")
+                .auto_shrink([false, true])
+                .min_scrolled_height(0.0)
+                .max_height((ui.available_height() - below).max(0.0))
+                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL);
+            if self.to_top {
+                area = area.vertical_scroll_offset(0.0);
+            }
+            Some(area.show(ui, content))
+        } else {
+            content(ui);
+            None
+        };
+        let row = egui::Frame::new().inner_margin(pad);
+        let footer = row.show(ui, |ui| footer(ui, false)).inner;
+        if let (Some(scrolled), Some(button)) = (scrolled, footer.focused) {
+            scroll_by_key(ui, scrolled, button);
         }
-        Some(area.show(ui, content))
-    } else {
-        content(ui);
-        None
-    };
-    let footer = egui::Frame::new()
-        .inner_margin(pad)
-        .show(ui, |ui| footer(ui, theme, copy, &face, focus))
-        .inner;
-    if let (Some(scrolled), Some(button)) = (scrolled, footer.focused) {
-        scroll_by_key(ui, scrolled, button);
+        footer.pressed
     }
-    footer.pressed
 }
 
 /// 팝업마다 다른 제목과 버튼.
@@ -427,7 +472,7 @@ fn loss_row(ui: &mut egui::Ui, theme: &Theme, copy: ShareCopy<'_>, row: &HubLoss
     });
 }
 
-fn note(
+pub(super) fn note(
     ui: &mut egui::Ui,
     theme: &Theme,
     tone: ShareTone,
@@ -450,10 +495,10 @@ fn note(
     .show(ui, theme);
 }
 
-fn title(ui: &mut egui::Ui, theme: &Theme, face: &PopupFace) {
+fn title(ui: &mut egui::Ui, theme: &Theme, words: &str, tone: Option<ShareTone>) {
     ui.horizontal_top(|ui| {
         ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
-        let ink = match face.tone {
+        let ink = match tone {
             Some(ShareTone::Danger) => Some(theme.accent_danger_raised()),
             Some(_) => Some(theme.accent_warning_raised()),
             None => None,
@@ -466,17 +511,24 @@ fn title(ui: &mut egui::Ui, theme: &Theme, face: &PopupFace) {
                 .paint_at(ui, rect);
         }
         let primary = theme.text_primary().to_egui();
-        text(ui, theme, &face.title, Face::StrongTitle, primary);
+        text(ui, theme, words, Face::StrongTitle, primary);
     });
 }
 
-struct Footer {
+pub(super) struct Footer {
     pressed: Option<HubPopupPress>,
     /// 포커스가 있는 버튼.
     focused: Option<egui::Id>,
 }
 
-fn footer(
+/// 버튼 줄의 왼쪽에 놓이는 것.
+pub(super) enum FooterLeft<'a> {
+    /// 처리 중 표시와 그 글.
+    Working(&'a str),
+    Button(Button<'a>),
+}
+
+fn question_footer(
     ui: &mut egui::Ui,
     theme: &Theme,
     copy: ShareCopy<'_>,
@@ -484,52 +536,120 @@ fn footer(
     focus: bool,
 ) -> Footer {
     let cancel = copy.get("settings.share.cancel");
+    let working = copy.get("settings.hub.signing_out");
     let enabled = face.working.is_none();
-    let buttons = [
-        Button::new(&cancel)
-            .variant(ButtonVariant::Ghost)
-            .enabled(enabled)
-            .request_focus(focus && face.cancel_first),
-        Button::new(&face.confirm)
-            .variant(face.confirm_variant)
-            .enabled(enabled)
-            .request_focus(focus && !face.cancel_first),
+    let buttons = vec![
+        (
+            HubPopupPress::Cancel,
+            Button::new(&cancel)
+                .variant(ButtonVariant::Ghost)
+                .enabled(enabled)
+                .request_focus(focus && face.cancel_first),
+        ),
+        (
+            HubPopupPress::Confirm,
+            Button::new(&face.confirm)
+                .variant(face.confirm_variant)
+                .enabled(enabled)
+                .request_focus(focus && !face.cancel_first),
+        ),
     ];
+    let shown = face.working.is_some_and(|wait| wait.shown);
+    let left = shown.then_some(FooterLeft::Working(&working));
+    footer(ui, theme, left, buttons)
+}
+
+/// `buttons`는 오른쪽 끝에 왼쪽 것부터 놓는다. 한 줄에 들어가지 않는 것부터 다음 줄로 내린다.
+pub(super) fn footer(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    left: Option<FooterLeft<'_>>,
+    buttons: Vec<(HubPopupPress, Button<'_>)>,
+) -> Footer {
     let gap = theme.spacing_sm.value();
-    let widths: f32 = buttons
-        .iter()
-        .map(|button| button.desired_width(ui, theme).value())
-        .sum();
-    let height = ControlSize::Md.height(theme);
-    let size = vec2(ui.available_width(), height);
-    // 버튼은 오른쪽 끝에 두되 Tab이 왼쪽부터 가도록 왼쪽부터 그린다.
-    let start = ui.max_rect().left() + size.x - widths - gap;
-    ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        if face.working.is_some_and(|wait| wait.shown) {
-            let word = copy.get("settings.hub.signing_out");
-            working_in(ui, theme, &word, height);
+    let has_left = left.is_some();
+    let left = left.map(|left| match left {
+        FooterLeft::Working(word) => FooterItem::Working(word),
+        FooterLeft::Button(button) => FooterItem::Button(HubPopupPress::Side, button),
+    });
+    let buttons = buttons
+        .into_iter()
+        .map(|(press, button)| FooterItem::Button(press, button));
+    let items: Vec<_> = left.into_iter().chain(buttons).collect();
+    let widths: Vec<f32> = items.iter().map(|item| item.width(ui, theme)).collect();
+    let room = ui.available_width();
+    let mut items = items.into_iter().zip(widths.iter().copied());
+    let mut footer = Footer {
+        pressed: None,
+        focused: None,
+    };
+    for (at, (count, used)) in rows(&widths, gap, room).into_iter().enumerate() {
+        if at > 0 {
+            ui.add_space(gap);
         }
-        ui.add_space((start - ui.cursor().left()).max(0.0));
-        let mut footer = Footer {
-            pressed: None,
-            focused: None,
-        };
-        let presses = [HubPopupPress::Cancel, HubPopupPress::Confirm];
-        for (button, press) in buttons.into_iter().zip(presses) {
-            let drawn = button.show(ui, theme);
-            note_press(ui, SharePage::Hub, &drawn);
-            if drawn.clicked() {
-                footer.pressed = Some(press);
+        let size = vec2(room, ControlSize::Md.height(theme));
+        // 버튼은 오른쪽 끝에 두되 Tab이 왼쪽부터 가도록 왼쪽부터 그린다.
+        ui.allocate_ui_with_layout(size, Layout::left_to_right(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            let free = (room - used).max(0.0);
+            let at_left = at == 0 && has_left;
+            if !at_left {
+                ui.add_space(free);
             }
-            if drawn.has_focus() {
-                footer.focused = Some(drawn.id);
+            for (nth, (item, _)) in items.by_ref().take(count).enumerate() {
+                if nth > 0 {
+                    let pushed = if nth == 1 && at_left { free } else { 0.0 };
+                    ui.add_space(gap + pushed);
+                }
+                match item {
+                    FooterItem::Working(word) => working_in(ui, theme, word, size.y),
+                    FooterItem::Button(press, button) => footer.show(ui, theme, press, button),
+                }
             }
-            if press == HubPopupPress::Cancel {
-                ui.add_space(gap);
+        });
+    }
+    footer
+}
+
+/// 줄마다 놓이는 것의 수와 그 폭(사이의 간격까지).
+fn rows(widths: &[f32], gap: f32, room: f32) -> Vec<(usize, f32)> {
+    let mut rows: Vec<(usize, f32)> = Vec::new();
+    for &width in widths {
+        match rows.last_mut() {
+            // 폭을 더하면서 생긴 어림의 차이는 넘친 것이 아니다.
+            Some((count, used)) if *used + gap + width <= room + 0.01 => {
+                *count += 1;
+                *used += gap + width;
             }
+            _ => rows.push((1, width)),
         }
-        footer
-    })
-    .inner
+    }
+    rows
+}
+
+enum FooterItem<'a> {
+    Working(&'a str),
+    Button(HubPopupPress, Button<'a>),
+}
+
+impl FooterItem<'_> {
+    fn width(&self, ui: &egui::Ui, theme: &Theme) -> f32 {
+        match self {
+            Self::Working(word) => working_width(ui, theme, word),
+            Self::Button(_, button) => button.desired_width(ui, theme).value(),
+        }
+    }
+}
+
+impl Footer {
+    fn show(&mut self, ui: &mut egui::Ui, theme: &Theme, press: HubPopupPress, button: Button<'_>) {
+        let drawn = button.show(ui, theme);
+        note_press(ui, SharePage::Hub, &drawn);
+        if drawn.clicked() {
+            self.pressed = Some(press);
+        }
+        if drawn.has_focus() {
+            self.focused = Some(drawn.id);
+        }
+    }
 }

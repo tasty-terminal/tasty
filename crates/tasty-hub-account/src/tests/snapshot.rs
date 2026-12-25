@@ -29,7 +29,9 @@ pub fn unlocked(rig: &Rig, snapshot: &Snapshot) -> Snapshot {
 
 fn forget(rig: &Rig, snapshot: &Snapshot) -> ForgetAccountEnd {
     let target = snapshot.to_forget().expect("it can be forgotten");
-    wait(&answer(|done| rig.login.forget_account(target, done)))
+    wait(&answer(|done| {
+        rig.login.forget_account(target, Vec::new(), done)
+    }))
 }
 
 fn assert_no_writes(rig: &Rig) {
@@ -442,6 +444,7 @@ fn the_password_opens_the_slots_without_a_request() {
     rig.stored(|stored| stored.other_sets_password(PASSWORD));
     let locked = rig.snapshot();
     assert_eq!(locked.sharing(), Some(Sharing::Locked));
+    assert!(!locked.has_other_key(), "there was no key");
     assert!(
         locked.to_save(ONE).is_none(),
         "a locked account takes no save"
@@ -463,7 +466,14 @@ fn the_password_opens_the_slots_without_a_request() {
     assert_eq!(rig.snapshot().sharing(), Some(Sharing::Encrypted));
     // 다른 기기가 암호를 바꾸면 그 키를 쓰지 않는다.
     rig.stored(|stored| stored.other_sets_password("the next passphrase"));
-    assert_eq!(rig.snapshot().sharing(), Some(Sharing::Locked));
+    let replaced = rig.snapshot();
+    assert_eq!(replaced.sharing(), Some(Sharing::Locked));
+    assert!(replaced.has_other_key());
+    let UnlockEnd::Unlocked { snapshot, .. } = unlock(&rig, &replaced, "the next passphrase")
+    else {
+        panic!("still locked");
+    };
+    assert!(!snapshot.has_other_key());
     // 키 저장소가 거부하면 키가 없는 것으로 다루지 않는다.
     rig.stored(|stored| stored.other_sets_password(PASSWORD));
     unlocked(&rig, &rig.snapshot());
@@ -560,7 +570,7 @@ fn a_snapshot_of_another_login_sends_nothing() {
         assert_eq!(wait(&clear).end, crate::ClearEnd::Dropped);
     }
     assert_eq!(rig.hub.settings_requests(""), before);
-    let read = wait(&answer(|done| b.read(done))).expect("the new login");
+    let read = wait(&answer(|done| b.read(Vec::new(), done))).expect("the new login");
     assert_eq!(read.account_id(), account(2));
 }
 
@@ -631,6 +641,6 @@ fn a_state_can_be_compared_after_it_is_dropped_but_not_with_another_account() {
     assert_eq!(mark.change_to(&rig.snapshot(), ONE), Some(SlotChange::Same));
     // 같은 Hub의 다른 계정이다.
     let login = sign_in(&rig.device, &rig.hub, account(7));
-    let other = wait(&answer(|done| login.read(done))).expect("the other account");
+    let other = wait(&answer(|done| login.read(Vec::new(), done))).expect("the other account");
     assert_eq!(mark.change_to(&other, ONE), None);
 }
