@@ -1196,6 +1196,47 @@ fn store_waiting_effect_input(
     }
 }
 
+/// 화면에서 연 새 탭과 탐색기로 바꾼 surface 도 마지막 보기 방식을 받는다. 정한 값은 바꾸지 않고, 분할과 여는 폴더는
+/// 건드리지 않는다.
+#[test]
+fn an_explorer_opened_from_the_screen_gets_the_last_view_mode() {
+    use super::create_spec::{Spec, fill_view_defaults};
+    use crate::app::command::{ConvertSurfaceTarget, DomainIntent};
+    let (_, mut session) = crate::state::tests::test_state();
+    session.runtime.settings.general.explorer_view_mode = "icons".into();
+    let filled = |intent: DomainIntent| {
+        let mut spec = Spec::from_intent(&intent).expect("a creation");
+        fill_view_defaults(&session.as_ref(), &mut spec);
+        spec.params
+    };
+    let tab = |params| DomainIntent::CreateTab {
+        pane_id: 1,
+        cwd: None,
+        cwd_source: None,
+        kind: "explorer".into(),
+        name: None,
+        surface_params: params,
+        activate: true,
+    };
+    assert_eq!(
+        filled(tab(serde_json::json!({}))),
+        serde_json::json!({"view_mode":"icons"})
+    );
+    assert_eq!(
+        filled(tab(serde_json::json!({"view_mode":"list"}))),
+        serde_json::json!({"view_mode":"list"})
+    );
+    let converted = filled(DomainIntent::ConvertSurface {
+        surface_id: 1,
+        target: ConvertSurfaceTarget::Kind {
+            cwd: None,
+            kind: "explorer".into(),
+            params: serde_json::json!({}),
+        },
+    });
+    assert_eq!(converted["view_mode"], "icons");
+}
+
 /// 명시 cwd 는 kind 와 관계없이 create 에 간다. explorer 는 그 폴더를 루트로 열고 탭 이름도 그 폴더다.
 #[test]
 fn an_explicit_cwd_opens_an_explorer_there_from_every_creation_method() {

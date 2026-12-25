@@ -749,7 +749,7 @@ impl JournalApplication {
                 .map_err(|error| {
                     JsonRpcResponse::invalid_params(serde_json::Value::Null, error.to_string())
                 })
-                .and_then(|spec| {
+                .and_then(|mut spec| {
                     use super::create_spec::Destination as D;
                     let core = &session.core_state;
                     let index = match &spec.destination {
@@ -797,6 +797,7 @@ impl JournalApplication {
                             ));
                         }
                     }
+                    super::create_spec::fill_view_defaults(&session.as_ref(), &mut spec);
                     Request::from_spec(spec, session)
                 })
                 .and_then(|request| hold_explorer_floor(request, session, &views));

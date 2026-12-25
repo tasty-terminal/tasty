@@ -19,6 +19,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 단축키나 메뉴로 연 새 탐색기 탭과 탐색기로 바꾼 surface도 [마지막에 고른 보기 방식](docs/surfaces/explorer/index.md)으로 열린다.
+
 ### Fixed
 
 - 원격 워크스페이스 조회를 시작하지 못했을 때 영어 내부 오류 대신 표시 언어의 안내를 보인다.

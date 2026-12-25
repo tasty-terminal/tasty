@@ -87,6 +87,22 @@ fn fill_new_tab_defaults(
     }
 }
 
+/// 화면에서 연 새 탭과 탐색기로 바꾼 surface에 종류의 기본값(탐색기는 마지막 보기 방식)을 넣는다. `tab.create`는
+/// 이미 채워 와 바뀌지 않는다. 여는 폴더는 화면 경로가 정하므로 @home은 해석하지 않는다.
+pub(super) fn fill_view_defaults(
+    engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+    spec: &mut Spec,
+) {
+    let fills = match spec.destination {
+        Destination::Tab { .. } => true,
+        Destination::Convert { .. } => spec.kind == "explorer",
+        _ => false,
+    };
+    if fills {
+        fill_new_tab_defaults(engine, &spec.kind, &mut spec.params, true);
+    }
+}
+
 /// 종류를 정해 연 창의 첫 surface 인자를 `tab.create` 와 같은 규칙으로 채운다.
 pub(in crate::app::journal) fn complete_first_surface_params(
     engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
