@@ -2676,6 +2676,7 @@ new_workspace_hint = "在远程以默认名称和工作目录创建工作区，�
 creating_workspace = "正在创建工作区…"
 create_timeout = "远程未在 {secs} 秒内完成工作区创建。"
 create_failed_generic = "远程未返回新工作区的 ID。"
+unavailable = "现在无法开始远程操作。请稍后重试。"
 try_again = "重试"
 cancel = "取消"
 stop = "停止"

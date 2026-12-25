@@ -159,6 +159,12 @@ fn browser_error_text(error: anyhow::Error, profile: &str) -> String {
     }
 }
 
+/// 이 앱의 상태 때문에 조회나 생성을 시작하지 못했다. 이유는 로그에 남기고 사용자에게는 표시 언어의 안내를 준다.
+fn unavailable(reason: impl std::fmt::Display) -> String {
+    tracing::warn!("remote browser operation not started: {reason}");
+    tasty_i18n::t("remote_attach.unavailable").to_owned()
+}
+
 impl Remote {
     pub fn begin_browser(
         &mut self,
@@ -196,11 +202,11 @@ impl Remote {
     ) -> Result<(), String> {
         self.cancel_browser(id);
         if self.browsers.sessions.len() >= 64 {
-            return Err("remote browser capacity exhausted".into());
+            return Err(unavailable("remote browser capacity exhausted"));
         }
-        let attempt = self.begin_attempt(None, None).map_err(str::to_owned)?;
+        let attempt = self.begin_attempt(None, None).map_err(unavailable)?;
         let cancel = crate::ssh::SshCancel::new();
-        attempt.register_ssh(cancel.clone())?;
+        attempt.register_ssh(cancel.clone()).map_err(unavailable)?;
         let token = attempt.clone();
         let tx = self.browsers.tx.clone();
         self.browsers.sessions.insert(
@@ -231,7 +237,7 @@ impl Remote {
         if result.is_err() {
             self.cancel_browser(id);
         }
-        result
+        result.map_err(unavailable)
     }
     /// 원격 workspace 를 만든다. `inherit_cwd` 는 client 가 정한 첫 터미널의 cwd 상속 원본이다.
     /// None 이면 싣지 않고 원격이 자기 포커스와 자기 설정으로 정한다.
@@ -245,16 +251,16 @@ impl Remote {
             .browsers
             .sessions
             .get(&id)
-            .ok_or("remote browser not found")?;
+            .ok_or_else(|| unavailable("remote browser not found"))?;
         if session.attempt.is_some() {
-            return Err("remote browser operation in progress".into());
+            return Err(unavailable("remote browser operation in progress"));
         }
         let instance = session
             .instance
             .clone()
-            .ok_or("remote browser has no endpoint")?;
+            .ok_or_else(|| unavailable("remote browser has no endpoint"))?;
         let profile = session.profile.clone();
-        let attempt = self.begin_attempt(None, None).map_err(str::to_owned)?;
+        let attempt = self.begin_attempt(None, None).map_err(unavailable)?;
         let token = attempt.clone();
         let tx = self.browsers.tx.clone();
         let sending = Arc::new(SendGate::default());
@@ -308,7 +314,7 @@ impl Remote {
         {
             session.attempt = None;
         }
-        result
+        result.map_err(unavailable)
     }
     /// 만들기 요청을 아직 보내지 않았으면 보내지 않게 하고 조회는 남긴다. 이미 보냈으면 거짓이고, 그 결과는 그대로
     /// 온다.
@@ -353,14 +359,14 @@ impl Remote {
             .browsers
             .sessions
             .get(&id)
-            .ok_or("remote browser not found")?;
+            .ok_or_else(|| unavailable("remote browser not found"))?;
         if session.attempt.is_some() {
-            return Err("remote browser operation in progress".into());
+            return Err(unavailable("remote browser operation in progress"));
         }
         let instance = session
             .instance
             .clone()
-            .ok_or("remote browser has no endpoint")?;
+            .ok_or_else(|| unavailable("remote browser has no endpoint"))?;
         Ok(
             crate::transport::AttachEndpoint::profile(session.profile.clone())
                 .expecting_instance(Some(instance)),
@@ -482,6 +488,29 @@ mod tests {
         remote.cancel_attempt(&token);
         assert!(
             matches!(open(String::new(),None,&token), Err(error) if error.to_string()=="remote browser cancelled")
+        );
+    }
+
+    /// 시작하지 못한 이유의 영어 원문은 로그에만 남고 화면에는 표시 언어의 안내가 나온다.
+    #[test]
+    fn a_browser_that_cannot_start_answers_in_the_display_language() {
+        tasty_i18n::init("en");
+        let mut remote = Remote::new();
+        let expected = tasty_i18n::t("remote_attach.unavailable");
+        assert_ne!(expected, "remote_attach.unavailable");
+        let id: BrowserId = 1;
+        assert_eq!(
+            remote.create_in_browser(id, Arc::new(|| {}), None),
+            Err(expected.to_owned())
+        );
+        running(&mut remote, id, true);
+        assert_eq!(
+            remote.create_in_browser(id, Arc::new(|| {}), None),
+            Err(expected.to_owned())
+        );
+        assert_eq!(
+            remote.browser_connection(id).err().as_deref(),
+            Some(expected)
         );
     }
 

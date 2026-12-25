@@ -2731,6 +2731,7 @@ new_workspace_hint = "Creates a workspace on the remote with its default name an
 creating_workspace = "Creating workspace…"
 create_timeout = "The remote did not finish creating the workspace within {secs}s."
 create_failed_generic = "The remote did not report a new workspace id."
+unavailable = "The remote operation cannot start right now. Try again in a moment."
 try_again = "Try again"
 cancel = "Cancel"
 stop = "Stop"
