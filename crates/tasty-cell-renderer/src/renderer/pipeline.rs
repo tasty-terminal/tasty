@@ -4,12 +4,28 @@ use super::types::{BgInstance, GlyphInstance, LineInstance, Uniforms, ViewportSi
 use tasty_font::{FontConfig, FontRequest, GlyphAtlas};
 use tasty_type_geometry::length::PhysicalPx;
 
-impl CellRenderer {
-    pub fn new(
+/// device 하나에 묶인 자원. 처음 만들 때와 새 device로 옮길 때([`CellRenderer::move_to_device`]) 함께 만든다.
+struct DeviceParts {
+    bg_pipeline: wgpu::RenderPipeline,
+    line_pipeline: wgpu::RenderPipeline,
+    glyph_pipeline: wgpu::RenderPipeline,
+    uniform_buffer: wgpu::Buffer,
+    bg_bind_group_layout: wgpu::BindGroupLayout,
+    glyph_bind_group_layout: wgpu::BindGroupLayout,
+    bg_bind_group: wgpu::BindGroup,
+    glyph_bind_group: wgpu::BindGroup,
+    bg_instance_buffer: wgpu::Buffer,
+    glyph_instance_buffer: wgpu::Buffer,
+    max_instances: usize,
+    atlas: GlyphAtlas,
+}
+
+impl DeviceParts {
+    fn new(
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         surface_format: wgpu::TextureFormat,
-        font_config: FontConfig,
+        cell_size: [f32; 2],
         viewport: ViewportSize,
     ) -> Self {
         let atlas = GlyphAtlas::new(device);
@@ -260,32 +276,59 @@ impl CellRenderer {
             cache: None,
         });
 
-        let uniforms = viewport.uniforms([
-            font_config.metrics.cell_width,
-            font_config.metrics.cell_height,
-        ]);
+        let uniforms = viewport.uniforms(cell_size);
         queue.write_buffer(&uniform_buffer, 0, bytemuck::bytes_of(&uniforms));
 
-        let (cell_height, baseline) = (
-            font_config.metrics.cell_height,
-            font_config.metrics.baseline,
-        );
         Self {
             bg_pipeline,
             line_pipeline,
-            decorations: Default::default(),
-            last_frame_line_draws: Default::default(),
             glyph_pipeline,
             uniform_buffer,
-            _bg_bind_group_layout: bg_bind_group_layout,
-            _glyph_bind_group_layout: glyph_bind_group_layout,
+            bg_bind_group_layout,
+            glyph_bind_group_layout,
             bg_bind_group,
             glyph_bind_group,
             bg_instance_buffer,
             glyph_instance_buffer,
             max_instances,
-            font_config,
             atlas,
+        }
+    }
+}
+
+impl CellRenderer {
+    pub fn new(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        surface_format: wgpu::TextureFormat,
+        font_config: FontConfig,
+        viewport: ViewportSize,
+    ) -> Self {
+        let cell_size = [
+            font_config.metrics.cell_width,
+            font_config.metrics.cell_height,
+        ];
+        let parts = DeviceParts::new(device, queue, surface_format, cell_size, viewport);
+        let (cell_height, baseline) = (
+            font_config.metrics.cell_height,
+            font_config.metrics.baseline,
+        );
+        Self {
+            bg_pipeline: parts.bg_pipeline,
+            line_pipeline: parts.line_pipeline,
+            decorations: Default::default(),
+            last_frame_line_draws: Default::default(),
+            glyph_pipeline: parts.glyph_pipeline,
+            uniform_buffer: parts.uniform_buffer,
+            _bg_bind_group_layout: parts.bg_bind_group_layout,
+            _glyph_bind_group_layout: parts.glyph_bind_group_layout,
+            bg_bind_group: parts.bg_bind_group,
+            glyph_bind_group: parts.glyph_bind_group,
+            bg_instance_buffer: parts.bg_instance_buffer,
+            glyph_instance_buffer: parts.glyph_instance_buffer,
+            max_instances: parts.max_instances,
+            font_config,
+            atlas: parts.atlas,
             bg_instances: Vec::with_capacity(300 * 100),
             glyph_instances: Vec::with_capacity(300 * 100),
             surface_ranges: Vec::with_capacity(8),
@@ -303,6 +346,39 @@ impl CellRenderer {
             #[cfg(debug_assertions)]
             font_updates: 0,
         }
+    }
+
+    /// 옛 device를 잃어 `device`에서 GPU 자원을 다시 만든다. 글꼴과 셀 크기는 그대로다. 쌓아 둔
+    /// 인스턴스는 옛 아틀라스의 좌표라 버리므로, 다음 프레임은 `begin_frame`부터 다시 쌓아야 한다.
+    pub fn move_to_device(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        surface_format: wgpu::TextureFormat,
+        viewport: ViewportSize,
+    ) {
+        let cell_size = [
+            self.font_config.metrics.cell_width,
+            self.font_config.metrics.cell_height,
+        ];
+        let parts = DeviceParts::new(device, queue, surface_format, cell_size, viewport);
+        self.bg_pipeline = parts.bg_pipeline;
+        self.line_pipeline = parts.line_pipeline;
+        self.glyph_pipeline = parts.glyph_pipeline;
+        self.uniform_buffer = parts.uniform_buffer;
+        self._bg_bind_group_layout = parts.bg_bind_group_layout;
+        self._glyph_bind_group_layout = parts.glyph_bind_group_layout;
+        self.bg_bind_group = parts.bg_bind_group;
+        self.glyph_bind_group = parts.glyph_bind_group;
+        self.bg_instance_buffer = parts.bg_instance_buffer;
+        self.glyph_instance_buffer = parts.glyph_instance_buffer;
+        self.max_instances = parts.max_instances;
+        self.atlas = parts.atlas;
+        self.decorations = Default::default();
+        self.reuse = Default::default();
+        self.bg_instances.clear();
+        self.glyph_instances.clear();
+        self.surface_ranges.clear();
     }
 
     /// Update font configuration (font size and/or family changed).

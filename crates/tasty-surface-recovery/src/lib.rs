@@ -149,8 +149,9 @@ impl SurfaceRecovery {
         self.surface = Surface::Reconfigure;
     }
 
-    /// 표면을 새로 만들지 못했다. 무효 상태를 두고 간격표만큼 다음 시도를 늦춘다.
-    pub fn create_failed(&mut self, now: Instant) {
+    /// 표면을 새로 만들지 못했다. 무효 상태를 두고 간격표만큼 다음 시도를 늦춘다. 연속 실패 1, 2, 4,
+    /// 8, …번째에 `true`를 돌려준다.
+    pub fn create_failed(&mut self, now: Instant) -> bool {
         let failures = match self.surface {
             Surface::Recreate { failures, .. } => failures.saturating_add(1),
             _ => 1,
@@ -159,6 +160,15 @@ impl SurfaceRecovery {
             failures,
             not_before: Some(now + delay_after(failures)),
         };
+        failures.is_power_of_two()
+    }
+
+    /// GPU device를 잃어 표면과 device를 함께 새로 만들고 구성했다. 바로 획득할 수 있다. 실패 횟수는
+    /// present가 지울 때까지 두어, 새 device도 곧 잃는 상태에서 시도 간격이 계속 늘게 한다.
+    pub fn device_replaced(&mut self) {
+        self.surface = Surface::Valid;
+        self.wait = Wait::None;
+        self.woken = None;
     }
 
     /// 표면을 구성했다. 새로 만들 표면은 만든 뒤에만 구성하므로 그대로 둔다.
@@ -321,6 +331,29 @@ mod tests {
         // 다음 실패는 두 번째 실패다. 이른 요청은 세지 않았다.
         assert!(recovery.failed(Failure::Timeout, at));
         assert_eq!(recovery.next_wake(), Some(at + MS16 * 2));
+    }
+
+    /// 새 device로 옮긴 표면은 바로 획득한다. present 전에 또 잃으면 간격이 이어서 늘고, present가
+    /// 지운다.
+    #[test]
+    fn a_replaced_device_is_acquired_at_once_and_keeps_the_growing_interval() {
+        let mut now = Instant::now();
+        let mut recovery = SurfaceRecovery::new(false);
+        for n in 1..=3 {
+            recovery.failed(Failure::Lost, now);
+            let at = recovery.next_wake().unwrap();
+            assert_eq!(at - now, delay_after(n));
+            assert!(recovery.create_failed(at));
+            assert_eq!(recovery.step(at), Step::Wait);
+            recovery.device_replaced();
+            assert_eq!(recovery.step(at), Step::Acquire);
+            assert!(!recovery.needs_configure());
+            assert_eq!(recovery.next_wake(), None);
+            now = at;
+        }
+        recovery.presented();
+        recovery.failed(Failure::Lost, now);
+        assert_eq!(recovery.next_wake(), Some(now + MS16));
     }
 
     /// 깨울 시각은 그 시각에 한 번 깨운다. 그 뒤로 시도 결과가 없으면 다시 깨우지 않고, 새 대기는

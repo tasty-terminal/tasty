@@ -58,25 +58,34 @@ impl GpuState {
         paint_jobs: &[egui::ClippedPrimitive],
         screen_descriptor: &egui_wgpu::ScreenDescriptor,
     ) {
+        self.upload_egui_textures(textures_delta);
+        // 이 프레임의 앞선 제출에서 device를 잃었으면 egui 렌더러가 버퍼를 쓰지 못해 패닉한다.
+        if self.device_lost() {
+            return;
+        }
         tasty_view::window_pass::egui(
             &self.device,
             &self.queue,
             &mut self.egui_renderer,
             view,
-            textures_delta,
+            &egui::TexturesDelta::default(),
             paint_jobs,
             screen_descriptor,
         );
     }
 
-    /// Applies the texture changes of a frame that is not drawn.
-    pub(super) fn keep_egui_textures(&mut self, textures: &egui::TexturesDelta) {
+    fn upload_egui_textures(&mut self, textures: &egui::TexturesDelta) {
         for (id, deltas) in &textures.set {
             for delta in deltas {
                 self.egui_renderer
                     .update_texture(&self.device, &self.queue, *id, delta);
             }
         }
+    }
+
+    /// Applies the texture changes of a frame that is not drawn.
+    pub(super) fn keep_egui_textures(&mut self, textures: &egui::TexturesDelta) {
+        self.upload_egui_textures(textures);
         self.free_egui_textures(textures);
     }
 

@@ -49,6 +49,10 @@ impl GpuState {
             }
             return;
         };
+        // 잃은 device로는 구성하지 않는다. 새 device로 옮길 때 창의 그때 크기로 구성한다.
+        if self.device_lost() {
+            return;
+        }
         // 잃은 표면은 새로 만든 뒤에만 구성한다. 간격 안이거나 만들지 못하면 무효 상태를 그대로 둔다.
         match self.surface_recovery.configure_step(Instant::now()) {
             Configure::Hold => return,
@@ -82,7 +86,7 @@ impl GpuState {
             .create_surface(self.surface_window.clone())
         {
             Ok(surface) => {
-                self.surface = surface;
+                self.surface = surface.into();
                 self.surface_recovery.created();
                 tracing::info!(target: "tasty::gpu::surface", phase = "recreate");
                 true
@@ -110,6 +114,11 @@ impl GpuState {
         if self.window_size.width == 0 || self.window_size.height == 0 {
             // 0이 아닌 크기 변경이 연다. 그때까지 옛 표면도 획득하지 않는다.
             self.surface_recovery.zero_sized();
+            return Err(SurfaceError::Waiting);
+        }
+        if self.device_lost() {
+            // 이 프레임의 터미널과 메시는 옛 device에 준비했다. 옮긴 뒤 다음 프레임부터 그린다.
+            self.replace_lost_device();
             return Err(SurfaceError::Waiting);
         }
         if matches!(step, Step::Recreate | Step::Reconfigure) {
@@ -168,6 +177,10 @@ impl GpuState {
         self.observe_timeout(result.as_ref().err());
         if let Err(error) = &result {
             self.note_acquire_error(error);
+        }
+        #[cfg(debug_assertions)]
+        if result.is_ok() {
+            self.debug_after_acquire();
         }
         tracing::debug!(target: "tasty::gpu::surface", phase = "acquire",
             elapsed_us = start.elapsed().as_micros() as u64, error = ?result.as_ref().err());
@@ -236,6 +249,7 @@ impl GpuState {
     /// 표면의 다음 시도 시각이 왔으면 창을 다시 그리게 하고, 다음으로 깨울 시각을 돌려준다.
     /// View가 아닌 창(홈 사용 중, 셸 설정, 부팅 오류)이 대기 직전에 부른다.
     pub fn drive_surface_wake(&mut self, now: Instant) -> Option<Instant> {
+        self.note_device_loss(now);
         if self.surface_recovery.take_wake(now) {
             self.surface_window.request_redraw();
         }
@@ -259,7 +273,10 @@ impl GpuState {
     pub(super) fn present_surface(&mut self, output: wgpu::SurfaceTexture) {
         let start = Instant::now();
         self.queue.present(output);
-        self.surface_recovery.presented();
+        // 제출하다 device를 잃은 프레임은 보였다고 볼 수 없다. 시도 간격을 되돌리지 않는다.
+        if !self.device_lost() {
+            self.surface_recovery.presented();
+        }
         tracing::debug!(target: "tasty::gpu::surface", phase = "present",
             elapsed_us = start.elapsed().as_micros() as u64);
     }

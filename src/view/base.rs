@@ -15,4 +15,7 @@ impl tasty_view::window::WindowRenderer for crate::gpu::GpuState {
     fn surface_recovery_mut(&mut self) -> &mut tasty_view::surface_recovery::SurfaceRecovery {
         &mut self.surface_recovery
     }
+    fn note_device_loss(&mut self, now: std::time::Instant) {
+        self.note_device_loss(now);
+    }
 }

@@ -2,7 +2,7 @@
 //! 열린 창이 있으면 그 창의 것을 다시 쓴다.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 use anyhow::Result;
 use winit::dpi::PhysicalSize;
@@ -53,9 +53,14 @@ impl SharedDevice {
     }
 
     /// 끝난 제출을 거두고 분실을 확인한다. 기다리지 않는다.
-    fn usable(&self) -> bool {
+    pub(super) fn usable(&self) -> bool {
         self.collect();
-        !self.lost.load(Ordering::Acquire)
+        !self.is_lost()
+    }
+
+    /// 지금까지 알려진 분실. GPU를 부르지 않는다.
+    pub(super) fn is_lost(&self) -> bool {
+        self.lost.load(Ordering::Acquire)
     }
 
     /// 빈 제출로 끝난 제출을 거둔다. `Device::poll`은 그 호출에서 분실이 드러나면 패닉하지만, 제출은 같은
@@ -70,26 +75,38 @@ impl SharedDevice {
 }
 
 /// 열린 창들이 쓰는 device를 가리킨다. 소유는 창([`DeviceLease`])만 하므로 마지막 창이 닫히면 device와
-/// 그 메모리가 회수된다.
-#[derive(Default)]
-pub(crate) struct DeviceSlot(Weak<SharedDevice>);
+/// 그 메모리가 회수된다. 복사본은 같은 자리를 가리킨다. 창은 하나를 갖고 있다가 device를 잃으면 이
+/// 자리에서 새 device를 받으므로, 함께 잃은 창들이 다시 하나를 나눠 쓴다.
+#[derive(Clone, Default)]
+pub(crate) struct DeviceSlot(Arc<Mutex<Weak<SharedDevice>>>);
+
+static SLOT_POISONED: AtomicBool = AtomicBool::new(false);
 
 impl DeviceSlot {
-    /// 쓸 수 있는 device를 돌려준다. 없거나 분실됐으면 새로 만든다. 분실된 것을 쓰던 창은 그대로 둔다.
-    async fn get_or_request(&mut self, adapter: &wgpu::Adapter) -> Result<Arc<SharedDevice>> {
-        if let Some(shared) = self.0.upgrade().filter(|shared| shared.usable()) {
+    fn current(&self) -> std::sync::MutexGuard<'_, Weak<SharedDevice>> {
+        tasty_utils::poison::recover_mutex(self.0.lock(), "the GPU device slot", &SLOT_POISONED)
+    }
+
+    /// 쓸 수 있는 device를 돌려준다. 없거나 분실됐으면 새로 만든다. 분실된 것을 쓰던 창은 스스로 여기로
+    /// 와서 옮긴다(`GpuState::replace_lost_device`).
+    pub(super) async fn get_or_request(
+        &self,
+        adapter: &wgpu::Adapter,
+    ) -> Result<Arc<SharedDevice>> {
+        let current = self.current().upgrade();
+        if let Some(shared) = current.filter(|shared| shared.usable()) {
             return Ok(shared);
         }
         let shared = SharedDevice::request(adapter).await?;
-        self.0 = Arc::downgrade(&shared);
+        *self.current() = Arc::downgrade(&shared);
         Ok(shared)
     }
 
     /// 다음 창이 `device`를 쓰게 한다. 돌려준 것을 창이 받을 때까지 쥐고 있어야 한다.
     #[cfg(all(test, debug_assertions, target_os = "linux"))]
-    pub(super) fn seed(&mut self, device: wgpu::Device, queue: wgpu::Queue) -> Arc<SharedDevice> {
+    pub(super) fn seed(&self, device: wgpu::Device, queue: wgpu::Queue) -> Arc<SharedDevice> {
         let shared = SharedDevice::watch(device, queue);
-        self.0 = Arc::downgrade(&shared);
+        *self.current() = Arc::downgrade(&shared);
         shared
     }
 }
@@ -109,7 +126,7 @@ impl Drop for DeviceLease {
 pub(super) async fn configured_surface(
     instance: &wgpu::Instance,
     adapter: &wgpu::Adapter,
-    slot: &mut DeviceSlot,
+    slot: &DeviceSlot,
     window: &Arc<Window>,
     size: PhysicalSize<u32>,
 ) -> Result<(
@@ -129,7 +146,7 @@ pub(super) async fn configured_surface(
     anyhow::bail!("the GPU device was lost while the window was being set up")
 }
 
-fn surface_config(
+pub(super) fn surface_config(
     surface: &wgpu::Surface<'_>,
     adapter: &wgpu::Adapter,
     device: &wgpu::Device,

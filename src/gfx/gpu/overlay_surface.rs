@@ -21,7 +21,7 @@ pub(crate) struct OverlaySurfaceParts<S> {
 #[cfg(windows)]
 pub(crate) type OverlaySurface = OverlaySurfaceParts<Option<super::overlay_bitmap::OverlayBitmap>>;
 #[cfg(not(windows))]
-pub(crate) type OverlaySurface = OverlaySurfaceParts<wgpu::Surface<'static>>;
+pub(crate) type OverlaySurface = OverlaySurfaceParts<super::window_surface::WindowSurface>;
 
 impl<S> OverlaySurfaceParts<S> {
     /// 오버레이 pass 가 그릴 수 있다. 보이는 중이거나 보이기 전 준비 중일 때다. 숨겨 둔 host 에는 그리지
@@ -165,7 +165,7 @@ impl super::GpuState {
             surface.configure(&self.device, &config);
             #[cfg(target_os = "macos")]
             super::drawable::overlay(&*host);
-            (surface, config)
+            (surface.into(), config)
         };
         tracing::info!(
             alpha = ?config.alpha_mode,

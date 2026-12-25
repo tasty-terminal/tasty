@@ -229,6 +229,8 @@ MainView는 GPU 시도 직전에 dirty만 소비하고, `GpuState::submit_frame`
 | 재생성 성공 | 재구성 필요 |
 | 재생성 실패 | 재생성 실패 +1, 간격표만큼 다음 시도 시각. 무효 상태를 그대로 둔다 |
 | 구성 | 재구성 필요 → 정상 |
+| device 분실 통지 | 획득 Lost와 같다. 잃은 device마다 한 번만 알린다 |
+| 새 device로 옮김 | 정상, 모든 대기를 지운다. 실패 횟수는 그대로 둔다 |
 | present 성공 | 실패·가림 횟수, 모든 대기, 재생성 상태를 지운다 |
 | 보인다는 사건 | 가림 대기만 연다. 실패 대기는 마감을 지킨다 |
 | 획득하려는 창의 한 축이 0(표면 상태와 관계없이) | 크기 0 대기 |
@@ -333,13 +335,42 @@ present를 마친 프레임만 센다. 로딩 화면·모달의 present와 구�
 캡처 파일을 대조한다.
 
 Debug 빌드의 opt-in 결함 주입은 `src/gfx/gpu/debug_surface.rs`에 격리하고 공용 획득에서 쓴다.
-`TASTY_DEBUG_GPU_FAULT=timeout:1`(또는 occluded/lost/outdated/oom)과
+`TASTY_DEBUG_GPU_FAULT=timeout:1`(또는 occluded/lost/outdated/oom/device-lost/device-lost-drawing)과
 `TASTY_DEBUG_GPU_FAULT_AFTER_MS`는 각 창 표면의 첫 획득 이후 지정 시간이 지난 다음 획득
 시도를 합성 오류로 끝낸다. 설정 같은 보조 창도 자기 첫 획득부터 시간을 잰다. 창별 오류 횟수는
 최대 1000회, 지연은 최대 60초이며 유휴 창을 스스로 깨우지 않는다. 주입한 오류는 실제 오류와
-같은 전이를 거치므로 lost는 실제로 표면을 새로 만든다. `TASTY_DEBUG_GPU_RESIZE_REPEATS`는 첫
+같은 전이를 거치므로 lost는 실제로 표면을 새로 만든다. device-lost는 오류를 돌려주는 대신 창들이
+나눠 쓰는 device를 실제로 버린다. device-lost-drawing은 이미지를 획득한 뒤 그리는 도중에 버린다. `TASTY_DEBUG_GPU_RESIZE_REPEATS`는 첫
 시도에 동일 크기의 실제 공용 resize를 최대 1000회 호출하는 계측 fixture다. OS의 중복 이벤트를
 발생시켰다는 뜻은 아니다. release에는 이 모듈과 환경 변수 처리 경로가 없다.
+
+### device 분실
+
+드라이버가 재시작되는 등으로 잃은 device는 돌아오지 않는다. 표면만 다시 만들어서는 회복하지 못하므로
+창이 GPU 자원을 모두 새 device에서 다시 만든다(`src/gfx/gpu/device_recovery.rs`).
+
+- **발견**: wgpu의 분실 콜백이 `SharedDevice`에 표시한다. 창은 깨울 시각을 정할 때
+  (`ViewBase::drive_deferred`, `GpuState::drive_surface_wake`) 이 표시를 보고 복구 상태에 한 번 알린다.
+  device를 나눠 쓰므로 그릴 일이 없던 창도 이때 깨어난다. 모든 창이 쉬고 있으면 다음 GPU 제출에서
+  발견한다.
+- **시점**: 획득 준비(`prepare_acquire`)가 기다림과 크기 0을 확인한 뒤 옮긴다. 그 프레임의 터미널과
+  메시는 옛 device에 준비했으므로 그리지 않고 `Waiting`을 돌려주며 다시 그리기를 요청한다. 옮기기 전에는
+  크기 변경이 와도 표면을 구성하지 않고, 옮길 때 창의 그때 크기로 구성한다.
+- **그리는 도중의 분실**: 제출이 분실을 알릴 수 있으므로 이미지를 획득한 뒤에도 잃는다. 잃은 device에서는
+  egui 렌더러가 버퍼를 쓰지 못해 패닉하므로 그 프레임의 남은 egui 그리기를 건너뛴다. 획득한 이미지는
+  wgpu 30이 돌려주지 않아, 그 표면을 버릴 때 Vulkan backend가 패닉한다. `WindowSurface`의 drop이 이
+  패닉을 막는다. 앱은 계속 돌지만 패닉 훅이 crash report를 하나 남긴다.
+- **새 device**: 창들이 같은 `DeviceSlot`에서 받는다. 먼저 옮기는 창이 만들고 나머지는 그것을 나눠 쓴다.
+  만드는 동안 창 스레드가 멈추는 것은 첫 창과 같다.
+- **egui 텍스처**: egui는 텍스처를 바뀔 때 한 번만 보낸다. `EguiPainter`가 이미지 텍스처의 원본을 쥐고
+  있다가 다시 올리고, 글꼴 아틀라스는 egui가 가진 것을 읽는다. 그래서 창의 egui 텍스처 갱신과 해제는
+  `EguiPainter`의 메서드로만 한다. 이미지가 살아 있는 동안 그 픽셀이 메모리에도 남는다.
+- **플러그인 화면**: 대상별 렌더러를 버린다. 새 대상에는 텍스처가 없어 전체 재전송을 요청하고, 받을
+  때까지 그 영역은 비어 있다.
+- **WebView 오버레이**: Windows는 비트맵만 다시 만든다. 다른 OS는 host를 떼고 WebView 동기화가 다시
+  붙인다.
+- **실패**: 새 device를 만들지 못하면 표면 재생성 실패와 같은 간격표로 다시 시도한다. 어댑터는 다시
+  고르지 않으므로, 어댑터 자체가 사라졌으면 앱을 다시 시작해야 한다.
 
 ### 유발원과 상한 적용
 

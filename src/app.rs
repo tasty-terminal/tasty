@@ -691,7 +691,7 @@ impl App {
                 GpuState::new_with_font(
                     instance.get().expect("selected GPU has an instance"),
                     &adapter,
-                    &mut shared.device,
+                    &shared.device,
                     window,
                     appearance,
                     theme_runtime,

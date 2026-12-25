@@ -20,6 +20,7 @@ use egui::epaint::textures::TexturesDelta;
 use egui::epaint::{ClippedPrimitive, Primitive, TextureId};
 
 use super::GpuState;
+use super::shared_device::SharedDevice;
 use crate::app::plugins::plugin_display::MeshFrame;
 use full_request::FullRequestPacer;
 use tasty_model::PhysicalRect;
@@ -472,14 +473,18 @@ fn placed_primitives(
 
 /// 전용 pass에서 캐시 도형을 대상 영역에 합성한다. 호출 순서는 surface·팝업 경로에서 정한다.
 fn composite_mesh_target(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
+    shared: &SharedDevice,
     target: &mut EguiMeshRenderTarget,
     view: &wgpu::TextureView,
     rect: PhysicalRect,
     size_in_pixels: [u32; 2],
     page_clip: Option<&[egui::Rect]>,
 ) {
+    // 잃은 device에서는 egui 렌더러가 버퍼를 쓰지 못해 패닉한다.
+    if shared.is_lost() {
+        return;
+    }
+    let (device, queue) = (&shared.device, &shared.queue);
     let ppp = target.shapes.ppp;
     let Some(placed) = target.shapes.placed(rect) else {
         return;
@@ -757,15 +762,7 @@ impl GpuState {
                 // egui의 단색 사각형은 기본 폰트 텍스처의 흰색 픽셀을 쓴다.
                 t.shapes
                     .set_bed(bed.filter(|_| t.live_textures.contains_key(&TextureId::Managed(0))));
-                composite_mesh_target(
-                    &self.device,
-                    &self.queue,
-                    t,
-                    view,
-                    *rect,
-                    size_in_pixels,
-                    None,
-                );
+                composite_mesh_target(&self.device_lease.0, t, view, *rect, size_in_pixels, None);
             }
         }
     }
@@ -869,15 +866,7 @@ impl GpuState {
                 // egui의 단색 사각형은 기본 폰트 텍스처의 흰색 픽셀을 쓴다.
                 t.shapes
                     .set_bed(bed.filter(|_| t.live_textures.contains_key(&TextureId::Managed(0))));
-                composite_mesh_target(
-                    &self.device,
-                    &self.queue,
-                    t,
-                    view,
-                    *rect,
-                    size_in_pixels,
-                    None,
-                );
+                composite_mesh_target(&self.device_lease.0, t, view, *rect, size_in_pixels, None);
             }
         }
     }
@@ -896,8 +885,7 @@ impl GpuState {
     ) {
         if let Some(target) = self.egui_mesh_popup_targets.get_mut(&body.instance) {
             composite_mesh_target(
-                &self.device,
-                &self.queue,
+                &self.device_lease.0,
                 target,
                 view,
                 body.region,
@@ -1062,8 +1050,7 @@ impl GpuState {
     ) {
         if let Some(target) = self.egui_mesh_banner_targets.get_mut(&body.instance) {
             composite_mesh_target(
-                &self.device,
-                &self.queue,
+                &self.device_lease.0,
                 target,
                 view,
                 body.region,

@@ -5,11 +5,13 @@ mod boot_surface_tests;
 #[cfg(debug_assertions)]
 mod debug_surface;
 mod delayed_repaint;
+mod device_recovery;
 #[cfg(target_os = "macos")]
 mod drawable;
 pub(crate) mod edit_keys;
 mod egui_bridge;
 mod egui_mesh_prepare;
+mod egui_painter;
 pub(crate) mod fonts;
 mod frame_timing;
 mod ime_field;
@@ -49,6 +51,7 @@ pub(crate) mod text_selection;
 mod window_cursor;
 mod window_layers;
 mod window_pass;
+mod window_surface;
 mod winit_events;
 
 use crate::runtime::engine::engine_read::EngineRead;
@@ -207,7 +210,7 @@ struct PluginMeshes {
 }
 
 pub struct GpuState {
-    pub(super) surface: wgpu::Surface<'static>,
+    pub(super) surface: window_surface::WindowSurface,
     /// 표면의 복구 상태. 획득·구성·present 경계가 전이를 알리고, 창은 그려도 되는지와 깨울 시각을 묻는다.
     pub(crate) surface_recovery: tasty_view::surface_recovery::SurfaceRecovery,
     /// 표면을 다시 만들 때 쓰는 Instance와 창.
@@ -242,7 +245,7 @@ pub struct GpuState {
     /// Edit keys judged before egui-winit (`edit_keys.rs`).
     ime_field: Option<ime_field::Field>,
     pub(super) edit_keys: edit_keys::EditKeyState,
-    pub(super) egui_renderer: egui_wgpu::Renderer,
+    pub(super) egui_renderer: egui_painter::EguiPainter,
     /// native WebView 위 창 단위 오버레이 host 와 그 surface. 그림 위치가 오버레이 창인 모드가 필요할 때
     /// WebView 동기화 뒤 훅이 붙인다. OS host 를 만들지 못하면 `None` 이다.
     pub(super) overlay_surface: Option<overlay_surface::OverlaySurface>,
@@ -307,8 +310,13 @@ pub struct GpuState {
     window_cursor_reset: bool,
     /// 타이틀바 닫기 등을 해당 창의 AppEvent로 보내는 proxy.
     pub(super) proxy: EventLoopProxy<AppEvent>,
+    /// device를 잃었을 때 새 device를 받는 어댑터와 자리.
+    adapter: wgpu::Adapter,
+    devices: shared_device::DeviceSlot,
+    /// 지금 쥔 device의 분실을 복구 상태에 알렸다.
+    device_loss_noted: bool,
     /// 이 창이 쥔 공유 device. 위의 GPU 자원이 모두 놓인 뒤 버려지도록 마지막에 둔다.
-    _device_lease: shared_device::DeviceLease,
+    device_lease: shared_device::DeviceLease,
 }
 
 impl GpuState {
@@ -326,7 +334,7 @@ impl GpuState {
         Self::new_with_font(
             instance,
             adapter,
-            &mut shared_device::DeviceSlot::default(),
+            &shared_device::DeviceSlot::default(),
             window,
             appearance,
             Some(theme_runtime),
@@ -342,7 +350,7 @@ impl GpuState {
     pub(crate) async fn new_with_font(
         instance: &wgpu::Instance,
         adapter: &wgpu::Adapter,
-        devices: &mut shared_device::DeviceSlot,
+        devices: &shared_device::DeviceSlot,
         window: Arc<Window>,
         appearance: &AppearanceSettings,
         theme_runtime: Option<tasty_themes::ThemeRuntime>,
@@ -438,17 +446,10 @@ impl GpuState {
         // 가운데 누름이 다른 앱의 선택을 창 스레드에서 기다리지 않게 한다. 글자 선택도 PRIMARY에 쓰지 않는다.
         egui_state.set_primary_selection(false);
 
-        let egui_renderer = egui_wgpu::Renderer::new(
-            &device,
-            surface_format,
-            egui_wgpu::RendererOptions {
-                dithering: false,
-                ..Default::default()
-            },
-        );
+        let egui_renderer = egui_painter::EguiPainter::new(&lease.0, surface_format);
 
         Ok(Self {
-            surface,
+            surface: surface.into(),
             surface_recovery: tasty_view::surface_recovery::SurfaceRecovery::new(
                 tasty_view::window::occlusion_events_arrive(&window),
             ),
@@ -499,7 +500,10 @@ impl GpuState {
             egui_input_cuts: Default::default(),
             window_cursor_reset: false,
             proxy,
-            _device_lease: lease,
+            adapter: adapter.clone(),
+            devices: devices.clone(),
+            device_loss_noted: false,
+            device_lease: lease,
         })
     }
 

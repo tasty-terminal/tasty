@@ -118,3 +118,88 @@ fn a_loss_found_while_closing_a_window_does_not_end_the_app() {
     LOST.store(false, Ordering::Release);
     draws(&mut open(&mut rig));
 }
+
+/// Draws until the window shows a frame again, like its redraws at the times the recovery state sets.
+fn draws_again((window, gpu): &mut (Arc<winit::window::Window>, super::GpuState)) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        gpu.drive_surface_wake(std::time::Instant::now());
+        let output = super::boot_surface_tests::pass(gpu);
+        if gpu.finish_egui_frame(window, output) == tasty_view::window::UiPresent::Shown
+            && !gpu.device_lost()
+        {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the window never draws again"
+        );
+        tasty_utils::time::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// The windows that were open when the device was lost draw again, still share one device, and keep
+/// the font atlas egui sent only once.
+#[test]
+fn open_windows_move_to_one_new_device_after_a_loss() {
+    alone!("open_windows_move_to_one_new_device_after_a_loss");
+    let mut rig = rig();
+    let Some(mut first) = open_losable(&mut rig) else {
+        tracing::warn!("skipped: no Vulkan device with a core timeline semaphore");
+        return;
+    };
+    let mut second = open(&mut rig);
+    draws(&mut second);
+    let lost = first.1.device.clone();
+    assert_eq!(second.1.device, lost);
+
+    LOST.store(true, Ordering::Release);
+    draws_again(&mut first);
+    draws_again(&mut second);
+    assert_ne!(first.1.device, lost);
+    assert_eq!(first.1.device, second.1.device);
+    let atlas = egui::TextureId::default();
+    assert!(first.1.egui_renderer.texture(&atlas).is_some());
+    assert!(second.1.egui_renderer.texture(&atlas).is_some());
+}
+
+/// A window with nothing to draw learns of the loss another window found, and asks for a redraw once.
+#[test]
+fn an_idle_window_wakes_up_for_a_loss_found_elsewhere() {
+    alone!("an_idle_window_wakes_up_for_a_loss_found_elsewhere");
+    let mut rig = rig();
+    let Some(mut first) = open_losable(&mut rig) else {
+        tracing::warn!("skipped: no Vulkan device with a core timeline semaphore");
+        return;
+    };
+    let mut idle = open(&mut rig);
+    draws(&mut idle);
+    let now = std::time::Instant::now();
+    assert_eq!(idle.1.drive_surface_wake(now), None);
+
+    LOST.store(true, Ordering::Release);
+    draws_again(&mut first);
+    let wake = idle.1.drive_surface_wake(now).expect("a wake");
+    assert_eq!(idle.1.drive_surface_wake(now), Some(wake));
+    assert_eq!(idle.1.drive_surface_wake(wake), None);
+    draws_again(&mut idle);
+    assert_eq!(idle.1.device, first.1.device);
+}
+
+/// The first submission of a frame finds the loss after the image was acquired. The frame ends without a
+/// panic, and so does closing the window before it moves to a new device.
+#[test]
+fn a_window_that_lost_its_device_while_drawing_closes_without_ending_the_app() {
+    alone!("a_window_that_lost_its_device_while_drawing_closes_without_ending_the_app");
+    let mut rig = rig();
+    let Some(mut first) = open_losable(&mut rig) else {
+        tracing::warn!("skipped: no Vulkan device with a core timeline semaphore");
+        return;
+    };
+    LOST.store(true, Ordering::Release);
+    let output = super::boot_surface_tests::pass(&mut first.1);
+    first.1.finish_egui_frame(&first.0, output);
+    assert!(first.1.device_lost());
+    drop(first);
+    draws(&mut open(&mut rig));
+}

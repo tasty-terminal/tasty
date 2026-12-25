@@ -10,6 +10,9 @@ pub trait WindowRenderer {
     /// 이 창 표면의 복구 상태. 그려도 되는지와 다음에 깨울 시각을 답한다.
     fn surface_recovery(&self) -> &SurfaceRecovery;
     fn surface_recovery_mut(&mut self) -> &mut SurfaceRecovery;
+    /// 이 창의 GPU device를 잃었으면 복구 상태에 한 번 알린다. 그러면 그릴 일이 없던 창도 깨어나
+    /// 새 device로 다시 그린다.
+    fn note_device_loss(&mut self, now: std::time::Instant);
 }
 
 /// 보조 창 프레임을 present한 결과.
@@ -108,6 +111,7 @@ impl<G: WindowRenderer> ViewBase<G> {
     /// 미룬 redraw, 동기화 보류 마감, 표면의 다음 시도 시각을 처리하고 다음으로 깨울 시각을
     /// 돌려준다. 표면 시각이 오면 남겨 둔 프레임을 그린다.
     pub fn drive_deferred(&mut self, now: std::time::Instant) -> Option<std::time::Instant> {
+        self.gpu.note_device_loss(now);
         let recovery = self.gpu.surface_recovery_mut();
         if recovery.take_wake(now) {
             self.state.dirty = true;
