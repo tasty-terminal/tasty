@@ -78,7 +78,7 @@ IPC는 레코드를 비공개가 아닌 것으로 거절한다.
 - **`dev` 는 본체와 등재되지 않은 워크스페이스 크레이트가 opt 0 이다**: 외부 의존성은 `[profile.dev.package."*"]` 로 opt 3 이고, 워크스페이스 크레이트는 glob 에 안 걸려 루트 `Cargo.toml` 에 `[profile.dev.package.<이름>]` 으로 **하나씩 등재**한다. `tasty-doc-guards`는 opt 2, 나머지 등재된 크레이트는 opt 3 이다. 새 크레이트를 만들면 등재 여부를 정한다 — dev 최적화 선택과 재검토 기준은 [아키텍처 개요](../architecture/index.md).
 - **문서 가드는 개발·테스트 프로필에서 opt 2로 실행한다**: `test`가 `dev` 설정을 상속하므로 `cargo test -p tasty-doc-guards`에도 적용된다. 저장소를 반복 분석하는 실행 비용을 줄이며, debug assertions와 overflow checks는 개발 프로필의 기본값을 유지한다. 검사 대상과 실행 항목은 줄이지 않는다.
 - **`release` = thin LTO**: 크레이트 IR 요약을 공유해 cross-crate inlining 을 **병렬** 적용. 일상 "릴리즈 검증" 은 모두 이걸 쓴다.
-- **`dist` = full LTO**: 모든 IR 을 단일 LLVM 모듈로 합쳐 재최적화. 최적화 비용이 커 빌드가 오래 걸림. **배포 바이너리(DMG/MSI/AppImage) 빌드 시에만** 쓴다. (AI 자체 검증 빌드에는 절대 사용 금지.)
+- **`dist` = full LTO**: 모든 IR 을 단일 LLVM 모듈로 합쳐 재최적화. 최적화 비용이 커 빌드가 오래 걸림. **배포 바이너리(DMG/MSI/AppImage) 빌드 시에만** 쓴다. (AI 자체 검증 빌드에는 절대 사용 금지.) 예외로 릴리스의 Linux ARM64 잡은 환경 변수로 thin LTO 를 쓴다([호스트 러너의 도구](release.md#호스트-러너의-도구)).
 
 ```bash
 cargo build                 # debug

@@ -912,7 +912,7 @@ fn unsupported_scalars_fail_instead_of_being_skipped() {
         "      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n",
         "      - uses: \"actions/check\\u006fut@v4\"\n        with:\n          fetch-depth: 0\n          clean: false\n",
     );
-    assert_caught(&all, "release.yml:22 지원하지 않는 표기");
+    assert_caught(&all, "release.yml:33 지원하지 않는 표기");
 }
 
 /// M4: prepare는 if·continue-on-error 없이 정해진 한 줄(Linux·macOS) 또는 정해진 블록(Windows)만 받는다.
@@ -1050,7 +1050,7 @@ fn a_checkout_in_another_case_is_rejected() {
         "      - uses: actions/checkout@v4\n        with:\n          fetch-depth: 0\n",
         "      - uses: Actions/Checkout@v4\n        with:\n          fetch-depth: 0\n          clean: false\n",
     );
-    assert_caught(&all, "release.yml:22 지원하지 않는 표기");
+    assert_caught(&all, "release.yml:33 지원하지 않는 표기");
 }
 
 /// K1: 정리를 끈 checkout은 prepare처럼 if·continue-on-error 없이 쓴다. 조건 하나로 그 checkout만 건너뛰면

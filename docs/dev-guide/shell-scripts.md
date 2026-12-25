@@ -82,7 +82,7 @@ producer 가 SIGPIPE 로 죽어 141 을 남기고, `set -o pipefail` 이 그것�
 | 자리 | `pipefail` | 증상 |
 |---|---|---|
 | `scripts/` 대부분 | `set -euo pipefail` 또는 `set -e -o pipefail` | 대입·단독이면 종료, `if`/`\|\|` 면 조건이 뒤집힌다 |
-| `scripts/check-plugin-version-bump.sh` · `plugin-bump-fixup.sh` · `release-fork-check.sh` · `release-reuse-packages.sh` | `set -uo pipefail` (`-e` 없음) | rc 는 올라오지만 안 죽는다 — 읽는 자리에서만 드러난다 |
+| `scripts/check-plugin-version-bump.sh` · `plugin-bump-fixup.sh` · `release-fork-check.sh` · `release-reuse-packages.sh` · `release-resume.sh` | `set -uo pipefail` (`-e` 없음) | rc 는 올라오지만 안 죽는다 — 읽는 자리에서만 드러난다 |
 | `scripts/dev-setup.sh` · `what-sees-this-change.sh` | 없음(`set -e` 만 · `set -u` 만) | 미실현 |
 | `.githooks/pre-commit` · `pre-merge-commit` | `set -e` 만 | 지금은 미실현 — 한 줄 추가로 되살아난다 |
 | `.githooks/pre-push` | `set -e -o pipefail` | rc 가 올라온다 — `if`/`\|\|` 면 조건이 뒤집힌다 |

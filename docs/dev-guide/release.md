@@ -217,7 +217,7 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
 
 1. **create-release** — 태그 커밋이 `origin/main`의 조상인지 확인 → 버전 검증 → 릴리스 검사(`scripts/release-epaint-check.sh`, [계약 호환 가드](plugin-packaging.md#계약-호환-가드)) → 릴리스 노트 생성([§4](#4-커밋--body-로-릴리스-노트를-만든다)의 `scripts/release-notes.sh`) → draft release 생성(body = 릴리스 노트). `main`에 반영하지 않은 커밋의 태그이거나 릴리스 검사가 실패하면 여기서 멈추고 draft를 만들지 않는다.
 2. **build-macos / build-windows / build-windows-arm64 / build-linux-x64 / build-linux-arm64** — `build-macos`·`build-windows`·`build-linux-x64`는 먼저 같은 커밋의 Build Check 실행이 남긴 패키지를 찾고, 있으면 검증한 뒤 빌드 없이 Release에 올린다(아래 [Build Check 패키지 재사용](#build-check-패키지-재사용)). 없거나 검증에 실패하면, 그리고 두 ARM64 잡은 늘 다음 순서로 빌드한다. 각 빌드 스크립트가 로컬 키를 준비해(Linux·macOS 는 `ensure-sign-key.sh`, Windows 는 `build-windows.ps1` 이 직접) 잠금 파일의 공식 플러그인 받기(GitHub Releases, SHA-256 대조) → 빌드(`--profile dist`) → 매니페스트 서명 → GUI 패키징 → 헤드리스 압축 파일(아래 "헤드리스 산출물") → 아티팩트 업로드. GitHub Secret 관여 없음(배경은 [plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유").
-3. **publish-release** — draft를 해제해 공개한다. 파일을 올리지 않는다. 사이트 게시는 [8. 사이트 게시](#8-사이트-게시)에서 한다.
+3. **publish-release** — 자산의 집합과 체크섬을 확인한 뒤 draft를 해제해 공개한다. 파일을 올리지 않는다. 사이트 게시는 [8. 사이트 게시](#8-사이트-게시)에서 한다.
 
 #### Build Check 패키지 재사용
 
@@ -233,9 +233,25 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
 - 다섯 단계를 모두 지나면 파일을 `dist/`로 옮기고 스텝 출력 `reused=true`를 낸다. 빌드 스텝은 건너뛰고, 업로드 스텝은 빌드했을 때와 같은 줄로 같은 이름의 파일을 올린다. 그래서 두 경로의 자산 이름은 같다.
 - 어느 단계에서든 조건에 맞지 않으면 `reused=false`를 내고 잡은 기존 순서대로 빌드한다. 검증(5번)에 실패한 파일은 `dist/`에 들어가지 않으므로 Release에 올라가지 않는다. 이때 잡 로그와 실행 요약에 `failed verification`과 사유를 담은 경고가 남는다. 조건에 맞는 실행이 없을 때는 `No Build Check run`으로 시작하는 알림이 남는다. 재사용 스텝 자체가 실패해도 잡은 빌드로 넘어간다.
 - 어느 경로였는지는 태그 실행의 잡 로그에서 `Reuse Build Check packages` 스텝의 `reused=` 줄과 빌드 스텝이 건너뛰어졌는지로 확인한다.
-- `release.yml`의 수동 실행(`workflow_dispatch`)은 재사용을 시도하지 않고 늘 빌드한다. 두 ARM64 잡은 Build Check에 없으므로 늘 빌드한다.
+- `resume_tag` 를 주지 않은 `release.yml`의 수동 실행(`workflow_dispatch`)은 재사용을 시도하지 않고 늘 빌드한다. [이어서 배포할 때](#초안에서-멈춘-릴리스-이어서-배포하기)는 태그 커밋의 Build Check 패키지를 같은 방법으로 찾는다. 두 ARM64 잡은 Build Check에 없으므로 늘 빌드한다.
 - 권한: 다른 실행의 잡·아티팩트를 읽는 데는 `GITHUB_TOKEN`의 `actions: read`가 필요하다. `release.yml`은 워크플로 단위로 `actions: write`를 이미 갖고 있어 더한 권한은 없다.
 - 스크립트의 동작은 `scripts/tests/release-reuse-packages.sh`가 스텁 `gh`로 확인하고, `crates/tasty-doc-guards/tests/it/release_reuse_packages_script.rs`가 그 시험을 실행한다. 실제 아티팩트 올리기·받기는 이 시험이 보지 않는다.
+
+#### 초안에서 멈춘 릴리스 이어서 배포하기
+
+`create-release` 는 성공했는데 빌드 잡이 러너 장애나 빌드 환경 문제로 실패하면 Release 는 초안으로 남는다. 태그의 소스에 결함이 없으면 버전을 올리지 않고 같은 태그를 이어서 배포한다(2026-12-25 결정). 소스에 결함이 있으면 patch 버전을 올려 새 태그로 낸다. 일시적인 장애면 `gh run rerun <run-id> --failed` 로 충분하다. 이 재실행은 태그에 담긴 워크플로를 쓰므로, 워크플로나 빌드 환경을 고쳐야 하면 아래 방법을 쓴다.
+
+1. 고친 워크플로를 `develop` 에 push 한다. 태그와 `main` 은 옮기지 않는다.
+2. 그 태그의 다른 release.yml 실행이 끝났는지 확인하고 수동 실행을 시작한다.
+   ```bash
+   gh workflow run release.yml --ref develop -f resume_tag=vX.Y.Z
+   ```
+
+- `create-release` 는 새 초안을 만들지 않는다. `scripts/release-resume.sh plan` 이 그 태그의 초안을 읽어 올릴 파일이 모두 있는 잡을 건너뛰게 하고, 태그 커밋이 `main` 에 있는지와 버전, 릴리스 검사를 태그의 소스에서 다시 확인한다. 이미 공개된 Release 는 거부한다.
+- 파일이 하나라도 빠진 잡은 태그 커밋을 checkout 해 태그의 빌드 스크립트로 전부 다시 만들고 올린다. 잡의 스텝과 환경 변수는 수동 실행한 ref 의 `release.yml` 것을 쓴다. 그래서 고칠 것이 빌드 스크립트 안에 있으면 이 방법으로 반영되지 않는다.
+- `publish-release` 는 태그 실행과 같은 확인을 거쳐 공개한다. `scripts/release-resume.sh verify` 가 초안의 파일 집합이 다섯 잡의 업로드 줄과 정확히 같은지, 체크섬 파일의 값이 GitHub 가 계산한 각 자산의 SHA-256 과 같은지 본다. 다르면 공개하지 않는다.
+- Release 를 공개한 뒤에는 태그 실행이나 이어서 배포한 실행의 빌드 잡을 다시 돌리지 않는다. 업로드 스텝은 공개 여부를 보지 않고 같은 이름의 파일을 덮어쓴다.
+- 스크립트의 동작은 `scripts/tests/release-resume.sh` 가 스텁 `gh` 로 확인하고, `crates/tasty-doc-guards/tests/it/release_resume_script.rs` 가 그 시험과 워크플로 배선을 확인한다.
 
 ### 7. 검증
 
@@ -377,6 +393,7 @@ release 의 `build-linux-arm64` 는 GitHub 호스트 러너 `ubuntu-24.04-arm` �
 - 버전: `cargo-deb`·`cargo-generate-rpm` 은 이전 self-hosted ARM64 러너 홈과 같은 버전이다. rustup 은 러너 이미지에 있으면 그것을 쓰고, 없을 때만 그 러너와 같은 버전을 SHA-256 을 대조해 설치한다. 툴체인은 어느 쪽이든 `rust-toolchain.toml` 의 것이다. `linuxdeploy` 는 그 러너가 쓰던 continuous 빌드를 더 받을 수 없어, 받을 수 있는 태그 고정본을 SHA-256 과 함께 쓴다.
 - AppImage: 호스트 러너의 FUSE 에 기대지 않도록 `APPIMAGE_EXTRACT_AND_RUN=1` 로 linuxdeploy 를 풀어서 실행한다.
 - 서명 키: 러너 홈이 잡마다 새로 만들어지므로 `ensure-sign-key.sh` 가 매 실행 새 dev 키를 만든다. 산출물은 그 키로 서명하고 공개키를 임베드한다([plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유"). 그래서 Linux ARM64 는 릴리스마다 서명 키가 달라, 이전 판으로 되돌리면 그보다 새 판의 플러그인을 다시 승인해야 할 수 있다.
+- 메모리: 이 러너의 메모리는 16GB 다. aarch64 Linux 의 전체 LTO 는 최대 18.2GiB 를 써서 0.18.0 태그 실행의 이 잡이 메모리 부족으로 두 번 꺼졌다. 그래서 이 잡만 `CARGO_PROFILE_DIST_LTO=thin`·`CARGO_PROFILE_DIST_CODEGEN_UNITS=1` 로 빌드한다(2026-12-25 결정). 0.18.0 의 GUI 실행 파일을 다른 aarch64 Linux 에서 재면 최대 메모리는 6.2GiB 이고, 크기는 전체 LTO 의 110MB 에서 121MB 로 는다. 코드 단위를 기본값으로 두면 4.9GiB·145MB 다. 실행 속도 차이는 미측정이다. 로컬에서 `build-linux.sh` 를 돌리면 aarch64 도 전체 LTO 를 쓴다.
 - `build-linux.sh` 에 도구 의존성을 더하면 이 스크립트에도 더한다. 빠지면 호스트 러너 잡만 실패한다.
 
 ### Windows GUI 설치 형식

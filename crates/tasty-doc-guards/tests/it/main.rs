@@ -48,6 +48,7 @@ mod popup_attributes_are_declared;
 mod release_epaint_check_is_wired;
 mod release_fork_check_script;
 mod release_notes_script;
+mod release_resume_script;
 mod release_reuse_packages_script;
 mod remote_path_boundary;
 mod remote_profile_kinds_match_the_gallery;
