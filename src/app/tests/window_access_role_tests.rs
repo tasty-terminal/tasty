@@ -1255,3 +1255,61 @@ fn a_missing_cwd_refuses_a_new_plugin_window_but_not_the_open_one() {
         assert_eq!(app.view.views.len(), 2);
     });
 }
+
+/// 밀린 입력을 버리며 분할선 끌기를 취소하면 되돌린 크기를 바로 내고 다시 그린다. 끌고 있지 않으면 아무것도 하지 않는다.
+#[test]
+fn cancelling_a_divider_drag_sends_the_restored_size_at_once() {
+    use crate::app::frame::frame_effect::{FrameEffect, GeometryEffect};
+
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "cancelling_a_divider_drag_sends_the_restored_size_at_once",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN], 0, |app, ids, _| {
+        let main = app
+            .view
+            .views
+            .get_mut(&ids[0])
+            .and_then(|view| view.as_main_mut())
+            .expect("main window");
+        let boundaries = |main: &mut crate::view::main::MainView| {
+            main.state
+                .take_pending_intents()
+                .into_iter()
+                .filter(|intent| {
+                    matches!(
+                        intent.body,
+                        crate::intent::Intent::Frame(FrameEffect::Geometry(
+                            GeometryEffect::DragBoundary
+                        ))
+                    )
+                })
+                .count()
+        };
+        main.state.take_pending_intents();
+        main.base.state.dirty = false;
+        main.cancel_divider_drag();
+        assert_eq!(boundaries(main), 0);
+        assert!(!main.base.state.dirty);
+
+        let zero = tasty_model::PhysicalPx(0.0);
+        main.dragging_divider = Some(crate::view::main::pointer::divider_drag::DividerDrag {
+            info: tasty_model::DividerInfo {
+                direction: tasty_model::SplitDirection::Vertical,
+                split_rect: tasty_model::PhysicalRect {
+                    x: zero,
+                    y: zero,
+                    width: zero,
+                    height: zero,
+                },
+            },
+            sequence: 1,
+        });
+        main.cancel_divider_drag();
+        assert!(main.dragging_divider.is_none());
+        assert_eq!(boundaries(main), 1);
+        assert!(main.base.state.dirty);
+    });
+}

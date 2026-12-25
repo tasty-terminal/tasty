@@ -1,7 +1,7 @@
 //! 마우스·드래그·드롭·선택.
 
 pub(crate) mod clipboard;
-pub(super) mod divider_drag;
+pub(crate) mod divider_drag;
 pub(super) mod file_drag;
 pub(super) mod file_drop;
 pub(super) mod mouse;

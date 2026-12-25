@@ -165,7 +165,12 @@ fn hold_window_input<V: View>(view: &mut V, event: &WindowEvent, input: WindowIn
     };
     let handed = popups.has_undrawn_handed_escape();
     let base = view.base_mut();
-    base.gpu.hold_window_input(&base.winit, event, handed)
+    let held = base.gpu.hold_window_input(&base.winit, event, handed);
+    if held {
+        // 창은 dirty일 때만 그린다. 그려야 앞 입력이 정착해 기다리는 사건이 풀린다.
+        view.mark_dirty();
+    }
+    held
 }
 
 /// 별도 창 단계 3~5(`settle`, 키 사건의 단계 4 수신 결과. 관리자가 없는 창이나 키가 아닌 사건은 None), egui 에 실은

@@ -32,6 +32,16 @@ impl super::super::MainView {
         true
     }
 
+    /// 끌기를 취소하고 미리보기 전 비율로 되돌린다. 되돌린 크기도 쓰로틀 간격을 기다리지 않는다.
+    pub(crate) fn cancel_divider_drag(&mut self) {
+        let Some(drag) = self.dragging_divider.take() else {
+            return;
+        };
+        self.state.layout_previews.cancel(drag.sequence);
+        self.mark_drag_boundary();
+        self.mark_dirty();
+    }
+
     /// 끌기의 첫 크기와 마지막 크기가 쓰로틀 간격을 기다리지 않게 한다.
     pub(in super::super) fn mark_drag_boundary(&mut self) {
         self.state.dispatch_intent(

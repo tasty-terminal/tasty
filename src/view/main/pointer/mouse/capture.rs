@@ -21,9 +21,7 @@ fn hit_body_minimized(
 impl MainView {
     pub(in crate::view::main) fn cancel_button(&mut self, button: MouseButton) {
         if button == MouseButton::Left {
-            if let Some(drag) = self.dragging_divider.take() {
-                self.state.layout_previews.cancel(drag.sequence);
-            }
+            self.cancel_divider_drag();
             self.left_mouse_down = false;
             self.left_select_bypass = false;
             self.link_click_consumed = false;

@@ -146,9 +146,15 @@ impl App {
             return true;
         }
         let handed = main.state.popups.has_undrawn_handed_escape();
-        main.base
+        let held = main
+            .base
             .gpu
-            .hold_window_input(&main.base.winit, event, handed)
+            .hold_window_input(&main.base.winit, event, handed);
+        if held {
+            // 메인 창은 dirty일 때만 그린다. 그려야 앞 입력이 정착해 기다리는 사건이 풀린다.
+            crate::view::ui::View::mark_dirty(main);
+        }
+        held
     }
 
     /// 창이 처리할 사건의 도착 시각을 바꾸고 앞 값을 돌려준다.

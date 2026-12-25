@@ -628,9 +628,7 @@ impl crate::app::App {
         else {
             return;
         };
-        if let Some(drag) = main.dragging_divider.take() {
-            main.state.layout_previews.cancel(drag.sequence);
-        }
+        main.cancel_divider_drag();
         main.left_mouse_down = false;
         main.left_select_bypass = false;
         main.state.pointer_grabs.stop_reports();
