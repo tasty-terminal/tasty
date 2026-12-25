@@ -197,24 +197,16 @@ pub fn draw_explorer(
 
     // 탐색기 빈 영역에서도 탐색기 메뉴를 사용한다. 하위 위젯이 처리한 클릭은 건드리지 않는다.
     // 빈 영역 메뉴를 열지 않는 폴더는 `ExplorerView::opens_empty_area_menu` 가 정한다.
-    if action.is_none() && view.opens_empty_area_menu() {
-        let pos = ui.input(|i| {
-            if i.pointer.secondary_clicked() {
-                i.pointer.interact_pos()
-            } else {
-                None
-            }
+    if action.is_none()
+        && view.opens_empty_area_menu()
+        && let Some(pos) = secondary_click_in(ui, surface_rect)
+    {
+        action = Some(ExplorerAction::ContextMenu {
+            target: ExplorerMenuTarget::Empty,
+            cwd: panel.current_root().to_path_buf(),
+            x: pos.x,
+            y: pos.y,
         });
-        if let Some(pos) = pos
-            && surface_rect.contains(pos)
-        {
-            action = Some(ExplorerAction::ContextMenu {
-                target: ExplorerMenuTarget::Empty,
-                cwd: panel.current_root().to_path_buf(),
-                x: pos.x,
-                y: pos.y,
-            });
-        }
     }
 
     action
@@ -977,6 +969,21 @@ fn handle_entry_context(
     true
 }
 
+/// `rect` 안을 우클릭한 자리. 위에 뜬 팝업이나 메뉴를 누른 것이면 탐색기의 클릭이 아니므로 없다.
+fn secondary_click_in(ui: &egui::Ui, rect: egui::Rect) -> Option<egui::Pos2> {
+    let pos = ui.input(|i| {
+        i.pointer
+            .secondary_clicked()
+            .then(|| i.pointer.interact_pos())
+            .flatten()
+    })?;
+    let uncovered = ui
+        .ctx()
+        .layer_id_at(pos)
+        .is_none_or(|top| top.order <= ui.layer_id().order);
+    (rect.contains(pos) && uncovered).then_some(pos)
+}
+
 /// content 빈 영역 우클릭 → cwd 대상 메뉴 (선택 해제).
 fn handle_background_context(
     ui: &egui::Ui,
@@ -988,16 +995,7 @@ fn handle_background_context(
     if action.is_some() {
         return;
     }
-    let pos = ui.input(|i| {
-        if i.pointer.secondary_clicked() {
-            i.pointer.interact_pos()
-        } else {
-            None
-        }
-    });
-    if let Some(pos) = pos
-        && rect.contains(pos)
-    {
+    if let Some(pos) = secondary_click_in(ui, rect) {
         view.clear_selection();
         *action = Some(ExplorerAction::ContextMenu {
             target: ExplorerMenuTarget::Empty,

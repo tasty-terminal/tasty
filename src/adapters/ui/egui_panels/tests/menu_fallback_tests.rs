@@ -404,3 +404,37 @@ fn held_explorer_preview_paints_without_exposing_input_or_context_menus() {
         Some(root)
     );
 }
+
+/// Given 탐색기 칸 위에 뜬 팝업, When 팝업 위를 우클릭한다, Then 가려진 칸의 메뉴 요청이 없다. 팝업을 벗어난 자리를
+/// 우클릭하면 그 칸의 메뉴가 열린다.
+#[test]
+fn a_right_click_on_a_popup_opens_no_menu_of_the_covered_explorer() {
+    let (mut state, mut session, sid, root) = crate::state::tests::explorer_fixture(false);
+    let ctx = tasty_egui_theme::new_context();
+    let covered = egui::Rect::from_center_size(pos2(W / 2.0, H / 2.0), vec2(200.0, 100.0));
+    let mut run = |state: &mut RequestContext, click: Option<egui::Pos2>| {
+        state.dialogs.pending_native_menu = None;
+        let engine = session.borrow_mut();
+        let read = engine.read();
+        ctx.run_pass(input(click), |ctx| {
+            crate::adapters::ui::draw_egui_panels(ctx, state, &read, &pane_rects(sid), 1.0);
+            egui::Area::new(egui::Id::unique("covering_popup"))
+                .order(egui::Order::Foreground)
+                .fixed_pos(covered.min)
+                .show(ctx, |ui| {
+                    ui.allocate_response(covered.size(), egui::Sense::click())
+                });
+        })
+        .textures_delta
+        .clear();
+        state.dialogs.pending_native_menu.take()
+    };
+    run(&mut state, None);
+    run(&mut state, None);
+    set_state(&mut state, sid, LoadState::Ok);
+    let menu = run(&mut state, Some(covered.center()));
+    assert!(menu.is_none(), "covered: {}", kind(&menu));
+    let beside = covered.center_bottom() + vec2(0.0, 60.0);
+    let menu = run(&mut state, Some(beside));
+    assert_eq!(empty_area_cwd(menu, sid), Some(root));
+}

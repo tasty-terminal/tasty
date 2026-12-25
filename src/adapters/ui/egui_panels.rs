@@ -834,6 +834,13 @@ fn emit_surface_menu_fallback(
         }
     });
     let Some(pos) = secondary_pos else { return };
+    // surface는 Background 층에 그린다. 위에 뜬 팝업이나 메뉴를 누른 것이면 surface의 클릭이 아니다.
+    if ctx
+        .layer_id_at(pos)
+        .is_some_and(|top| top.order > egui::Order::Background)
+    {
+        return;
+    }
     for info in infos {
         let Some(sid) = info.surface_id else { continue };
         let within = pos.x >= info.logical_x
