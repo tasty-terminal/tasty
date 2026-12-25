@@ -958,7 +958,7 @@ impl super::GpuState {
                 #[cfg(debug_assertions)]
                 LineItem::Debug(input) => {
                     tracing::warn!(
-                        ?input,
+                        kind = input.kind(),
                         "a debug input waited in a window with no entry for it"
                     );
                 }

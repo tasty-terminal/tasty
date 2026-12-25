@@ -46,6 +46,18 @@ pub(crate) enum DebugInput {
     Clipboard(egui::Event),
 }
 
+impl DebugInput {
+    /// 로그에 남기는 이름. 넣은 글자·키·붙여넣기 내용은 싣지 않는다.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::Key { .. } => "key",
+            Self::Pointer { .. } => "pointer",
+            Self::Text(_) => "text",
+            Self::Clipboard(_) => "clipboard",
+        }
+    }
+}
+
 /// debug 주입 하나가 창 입구를 지난 결과.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum DebugEntered {
