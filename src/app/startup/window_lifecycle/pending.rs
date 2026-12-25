@@ -243,7 +243,7 @@ impl App {
             return;
         };
         let id = pending.engine;
-        self.forget_pending_plugin_window(pending.window.id());
+        self.fail_pending_plugin_window(pending.window.id());
         if let Some(completion) = pending.completion.take() {
             completion.reply_window_create(Err(error.clone()));
         }
@@ -293,7 +293,7 @@ impl App {
         }
         let Some(session) = self.engines.session_mut(id) else {
             if let Some(pending) = self.pending_window.take() {
-                self.forget_pending_plugin_window(pending.window.id());
+                self.fail_pending_plugin_window(pending.window.id());
                 if let Some(completion) = pending.completion {
                     completion.reply_window_create(Err("opening engine disappeared".into()));
                 }
@@ -310,7 +310,7 @@ impl App {
         if let Err(error) = result {
             self.release_failed_pending_window(id);
             if let Some(pending) = self.pending_window.take() {
-                self.forget_pending_plugin_window(pending.window.id());
+                self.fail_pending_plugin_window(pending.window.id());
                 if let Some(completion) = pending.completion {
                     completion.reply_window_create(Err(error.clone()));
                 }
@@ -341,7 +341,7 @@ impl App {
             };
             self.release_failed_pending_window(id);
             if let Some(pending) = self.pending_window.take() {
-                self.forget_pending_plugin_window(pending.window.id());
+                self.fail_pending_plugin_window(pending.window.id());
                 if let Some(completion) = pending.completion {
                     completion.reply_window_create(Err(error.clone()));
                 }
@@ -366,7 +366,7 @@ impl App {
         let mut state = match self.assemble_app_state(presentation) {
             Ok(state) => state,
             Err(error) => {
-                self.forget_pending_plugin_window(pending.window.id());
+                self.fail_pending_plugin_window(pending.window.id());
                 self.release_failed_pending_window(id);
                 if let Some(completion) = pending.completion {
                     completion.reply_window_create(Err(error.clone()));

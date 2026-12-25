@@ -507,6 +507,69 @@ fn a_failure_after_the_cancel_does_not_report_the_close_again() {
     });
 }
 
+/// 만들기에 실패한 플러그인 창은 `window.open`이 이미 ID로 성공을 답했으므로 그 ID의 닫힘을 한 번 알린다. 첫 surface
+/// 준비의 실패와 저장 기록에 묶이기 전의 실패를 각각 일으킨다.
+#[test]
+fn a_plugin_window_that_fails_to_open_reports_its_close_once() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_plugin_window_that_fails_to_open_reports_its_close_once",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN], 0, |app, ids, active| {
+        start_plugin_manager(app);
+        let mut expected = Vec::new();
+        let finish: [fn(&mut App); 2] = [settle_pending_window, |app| {
+            app.fail_unbound_pending_window("the test fails this window".into())
+        }];
+        for finish in finish {
+            let pending = app.begin_plugin_window_of_kind_for_test(active, "viewer", Some(ids[0]));
+            assert_eq!(closed_notices(app), expected);
+            finish(app);
+            assert!(app.pending_window.is_none());
+            assert!(!app.plugin_windows.contains(pending));
+            expected.push((u64::from(pending), "crash".to_owned()));
+            expected.sort();
+            assert_eq!(closed_notices(app), expected);
+        }
+    });
+}
+
+/// 스스로 닫기를 요청한 플러그인 창은 버튼으로 닫을 때처럼 등록을 지우고 알린다. 메인 창이면 그 창이 주인인 플러그인
+/// 창도 닫는다.
+#[test]
+fn a_window_that_closes_itself_ends_its_plugin_windows() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "a_window_that_closes_itself_ends_its_plugin_windows",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, MAIN, MAIN, MAIN], 0, |app, ids, _| {
+        let [main, _, viewer, owned] = ids else {
+            unreachable!()
+        };
+        start_plugin_manager(app);
+        app.plugin_windows.own_for_test(*viewer, None);
+        app.plugin_windows.own_for_test(*owned, Some(*main));
+
+        app.close_self_requesting_window(*viewer);
+        assert!(!app.plugin_windows.contains(*viewer));
+        assert!(!app.view.views.contains_key(viewer));
+        let mut expected = vec![(u64::from(*viewer), "user".to_owned())];
+        assert_eq!(closed_notices(app), expected);
+
+        app.close_self_requesting_window(*main);
+        assert!(!app.plugin_windows.contains(*owned));
+        assert!(!app.view.views.contains_key(owned));
+        expected.push((u64::from(*owned), "owner_closed".to_owned()));
+        expected.sort();
+        assert_eq!(closed_notices(app), expected);
+        assert_eq!(app.workspace_window_count(), 1);
+    });
+}
+
 /// 모든 창을 park하면 플러그인 창은 park하지 않고 닫는다. 등록과 주인 관계가 남지 않고, parked engine은 메인 창의
 /// 것뿐이라 새 창이 이어받는 engine이 늘 메인 창의 것이다. 닫힘 통지는 창마다 한 번이다.
 #[test]

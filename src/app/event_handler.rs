@@ -1521,12 +1521,19 @@ impl App {
         }
     }
 
-    /// 내부 close_requested를 처리한다. 버튼 닫기와 달리 plugin·Lua 창 닫기 통지는 보내지 않는다.
-    fn close_self_requesting_window(&mut self, id: WindowId) {
+    /// 내부 close_requested를 처리한다. 버튼 닫기와 달리 plugin·Lua 창 닫기 통지는 보내지 않는다. 플러그인 창은 연
+    /// 플러그인이 닫힘을 알아야 하고 park하지 않으므로 버튼 닫기와 같은 길로 닫는다.
+    pub(in crate::app) fn close_self_requesting_window(&mut self, id: WindowId) {
+        if self.plugin_windows.contains(id) {
+            self.close_main_window(id, tasty_plugin_protocol::LifecycleReason::User);
+            return;
+        }
         self.pending_focus_hint_clear.remove(&id);
         self.view.forget_closed_window(id);
         // 조건식 안에서 drop되지 않게 먼저 꺼내 은퇴 처리를 수행한다.
         if let Some(w) = self.view.views.remove(&id) {
+            // 이 창이 주인인 플러그인 창을 먼저 닫는다. 남겨 두면 메인 창 수에 들어 마지막 창을 park하지 않는다.
+            self.plugin_window_closed(id);
             let was_last_main = crate::view::main::role::parks_on_self_close(
                 w.window_role(),
                 self.main_window_count(),

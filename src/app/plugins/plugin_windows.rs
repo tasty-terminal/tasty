@@ -421,8 +421,8 @@ impl App {
             .is_some_and(|p| p.window.id() == id)
         {
             self.plugin_windows.cancelled = Some(id);
-            // `window.open`이 이미 이 ID로 성공을 답했으므로 화면에 나오지 않은 창도 닫힘을 알린다. 뒤이은 정리나
-            // 만들기 실패는 통지하지 않으므로, 등록을 지운 이번 한 번뿐이다.
+            // `window.open`이 이미 이 ID로 성공을 답했으므로 화면에 나오지 않은 창도 닫힘을 알린다. 여기서 등록을
+            // 지우므로 뒤이은 정리나 만들기 실패는 다시 알리지 않는다.
             if self.plugin_windows.open.remove(&id).is_some() {
                 self.emit_cancelled_window_closed(id, reason);
             }
@@ -446,6 +446,15 @@ impl App {
                 &payload,
                 tasty_plugin_protocol::EventScope::System,
             );
+        }
+    }
+    /// 만들기에 실패한 대기 창의 등록을 지운다. `window.open`이 이미 이 ID로 성공을 답했으므로 닫힘을 한 번 알린다.
+    /// 취소한 창은 취소할 때 등록을 지우고 알렸으므로 다시 알리지 않는다.
+    pub(in super::super) fn fail_pending_plugin_window(&mut self, id: WindowId) {
+        let announced = self.plugin_windows.open.contains_key(&id);
+        self.forget_pending_plugin_window(id);
+        if announced {
+            self.emit_cancelled_window_closed(id, tasty_plugin_protocol::LifecycleReason::Crash);
         }
     }
     pub(in super::super) fn forget_pending_plugin_window(&mut self, id: WindowId) {
