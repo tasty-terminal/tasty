@@ -158,22 +158,31 @@ impl MainView {
     pub(crate) fn debug_inject_mesh_pointer(
         &mut self,
         engine: &EngineRead<'_>,
-        surface_id: u32,
+        surface_id: Option<u32>,
         fx: f32,
         fy: f32,
         action: InjectPointer,
     ) -> bool {
-        let terminal_rect = self.compute_terminal_rect();
-        let Some(rect) = self.state.surface_rect_by_id(
-            engine,
-            surface_id,
-            terminal_rect,
-            self.base.gpu.scale_factor(),
-        ) else {
-            return false;
+        // surface를 지정했으면 그 영역, 아니면 창 전체에 대한 정규화 좌표다. 분할선은 어느 surface에도 들지 않아 창
+        // 좌표로 짚는다.
+        let (x, y) = if let Some(surface_id) = surface_id {
+            let terminal_rect = self.compute_terminal_rect();
+            let Some(rect) = self.state.surface_rect_by_id(
+                engine,
+                surface_id,
+                terminal_rect,
+                self.base.gpu.scale_factor(),
+            ) else {
+                return false;
+            };
+            (
+                rect.x.value() + fx * rect.width.value(),
+                rect.y.value() + fy * rect.height.value(),
+            )
+        } else {
+            let size = self.window_surface_size();
+            (fx * size.width as f32, fy * size.height as f32)
         };
-        let x = rect.x.value() + fx * rect.width.value();
-        let y = rect.y.value() + fy * rect.height.value();
         let pos = PhysicalPosition::new(x as f64, y as f64);
         // cursor_position 은 handle_mouse_input/wheel 의 hit-test 출발점이라 먼저 갱신.
         self.cursor_position = Some(pos);

@@ -305,7 +305,7 @@ impl App {
                 return reject_unknown_scroll_unit(cmd);
             };
             let surface_id = match params::read_u32(params, "surface_id") {
-                Ok(v) => v.unwrap_or(0),
+                Ok(v) => v,
                 Err(msg) => return reject_bad_params(cmd, &msg),
             };
             let (fx, fy, action) = match read_pointer_params(params, unit) {

@@ -4959,16 +4959,16 @@ help = "`move`、`press`、`release` のいずれか"
 help = "0＝左、1＝中央、2＝右"
 
 [cli.help._root.debug.inject.window-mouse]
-about = "正規化されたサーフェスローカル座標でウィンドウメッシュにポインターイベントを注入"
+about = "正規化座標でウィンドウメッシュにポインターイベントを注入。座標はサーフェス基準で、`--surface` を省略するとウィンドウ全体が基準"
 
 [cli.help._root.debug.inject.window-mouse.arg.surface]
-help = "対象サーフェスの id"
+help = "対象サーフェスの id。省略するとウィンドウ座標を使う（例: 分割線のドラッグ）"
 
 [cli.help._root.debug.inject.window-mouse.arg.fx]
-help = "サーフェスローカルx座標 [0,1]"
+help = "サーフェスまたはウィンドウ基準のx座標 [0,1]"
 
 [cli.help._root.debug.inject.window-mouse.arg.fy]
-help = "サーフェスローカルy座標 [0,1]"
+help = "サーフェスまたはウィンドウ基準のy座標 [0,1]"
 
 [cli.help._root.debug.inject.window-mouse.arg.event_type]
 help = "`move`、`press`、`release`、`scroll` のいずれか"

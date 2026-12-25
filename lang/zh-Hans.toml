@@ -5107,16 +5107,16 @@ help = "`move`、`press`、`release` 之一"
 help = "0 = 左键，1 = 中键，2 = 右键"
 
 [cli.help._root.debug.inject.window-mouse]
-about = "向窗口网格注入指针事件，使用归一化的 Surface 局部坐标定位"
+about = "向窗口网格注入指针事件，使用相对于 Surface 的归一化坐标定位；省略 `--surface` 时相对于整个窗口"
 
 [cli.help._root.debug.inject.window-mouse.arg.surface]
-help = "目标 Surface ID"
+help = "目标 Surface ID。省略时使用窗口坐标（例如拖动分隔线）"
 
 [cli.help._root.debug.inject.window-mouse.arg.fx]
-help = "Surface 局部 x 坐标，范围为 [0,1]"
+help = "相对于 Surface 或窗口的 x 坐标 [0,1]"
 
 [cli.help._root.debug.inject.window-mouse.arg.fy]
-help = "Surface 局部 y 坐标，范围 [0,1]"
+help = "相对于 Surface 或窗口的 y 坐标 [0,1]"
 
 [cli.help._root.debug.inject.window-mouse.arg.event_type]
 help = "`move`、`press`、`release`、`scroll` 之一"

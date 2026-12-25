@@ -5060,16 +5060,16 @@ help = "One of `move`, `press`, `release`"
 help = "0 = left, 1 = middle, 2 = right"
 
 [cli.help._root.debug.inject.window-mouse]
-about = "Inject a pointer event into the window mesh, addressed by normalized surface-local coordinates"
+about = "Inject a pointer event into the window mesh, addressed by normalized coordinates of a surface, or of the whole window without `--surface`"
 
 [cli.help._root.debug.inject.window-mouse.arg.surface]
-help = "Target surface id"
+help = "Target surface id. Omit it to use window coordinates, e.g. to drag a divider"
 
 [cli.help._root.debug.inject.window-mouse.arg.fx]
-help = "Surface-local x in [0,1]"
+help = "X in [0,1] of the surface or window"
 
 [cli.help._root.debug.inject.window-mouse.arg.fy]
-help = "Surface-local y in [0,1]"
+help = "Y in [0,1] of the surface or window"
 
 [cli.help._root.debug.inject.window-mouse.arg.event_type]
 help = "One of `move`, `press`, `release`, `scroll`"

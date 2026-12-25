@@ -4961,16 +4961,16 @@ help = "`move`, `press`, `release` 중 하나"
 help = "0 = 왼쪽, 1 = 가운데, 2 = 오른쪽"
 
 [cli.help._root.debug.inject.window-mouse]
-about = "정규화된 서피스 로컬 좌표로 윈도우 메시의 포인터 이벤트 주입"
+about = "정규화된 좌표로 윈도우 메시에 포인터 이벤트 주입. 좌표는 서피스 기준이며 `--surface` 를 생략하면 윈도우 전체 기준"
 
 [cli.help._root.debug.inject.window-mouse.arg.surface]
-help = "대상 서피스 id"
+help = "대상 서피스 id. 생략하면 윈도우 좌표를 쓴다(예: 분할선 끌기)"
 
 [cli.help._root.debug.inject.window-mouse.arg.fx]
-help = "서피스 로컬 x 좌표 [0,1]"
+help = "서피스 또는 윈도우 기준 x 좌표 [0,1]"
 
 [cli.help._root.debug.inject.window-mouse.arg.fy]
-help = "서피스 로컬 y 좌표 [0,1]"
+help = "서피스 또는 윈도우 기준 y 좌표 [0,1]"
 
 [cli.help._root.debug.inject.window-mouse.arg.event_type]
 help = "`move`, `press`, `release`, `scroll` 중 하나"

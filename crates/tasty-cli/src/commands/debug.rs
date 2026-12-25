@@ -698,15 +698,15 @@ pub enum InjectDebugCommands {
         button: u64,
     },
     /// Inject a pointer event into the window mesh, addressed by normalized
-    /// surface-local coordinates.
+    /// coordinates of a surface, or of the whole window without `--surface`.
     WindowMouse {
-        /// Target surface id.
+        /// Target surface id. Omit it to use window coordinates, e.g. to drag a divider.
         #[arg(long)]
         surface: Option<u32>,
-        /// Surface-local x in [0,1].
+        /// X in [0,1] of the surface or window.
         #[arg(long, default_value_t = 0.5)]
         fx: f64,
-        /// Surface-local y in [0,1].
+        /// Y in [0,1] of the surface or window.
         #[arg(long, default_value_t = 0.5)]
         fy: f64,
         /// One of `move`, `press`, `release`, `scroll`.
