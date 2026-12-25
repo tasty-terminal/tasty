@@ -784,6 +784,8 @@ impl MainView {
         } else {
             let terminal_rect = self.compute_terminal_rect();
             let (cols, rows) = self.base.gpu.grid_size_for_rect(&terminal_rect);
+            // 여기서 지금 표면 크기로 기본 grid를 내므로, 복구가 바꾼 크기 때문에 다음 프레임이 또 내지 않게 한다.
+            self.base.gpu.take_recovery_resize();
             self.state.dispatch_intent(
                 crate::intent::Intent::Frame(
                     crate::app::frame::frame_effect::GeometryEffect::DefaultGrid { cols, rows }
