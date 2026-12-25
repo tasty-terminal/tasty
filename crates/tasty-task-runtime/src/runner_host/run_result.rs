@@ -1,7 +1,7 @@
 //! 작업 출력 캡처와 실행 결과의 직렬화·저장·조회.
 
 use super::run_stop::HANDLE_STARTED_AT_FIELD;
-use super::store_keys::delete_slots;
+use super::store_keys::{delete_if_present, delete_slots};
 use super::*;
 use crate::reason::RUN_STREAMS;
 
@@ -211,7 +211,7 @@ pub(crate) fn load_run_result(
 pub(crate) fn evict_run_result(ctx: &RunnerContext, workspace_id: u32, task_id: &str) {
     super::postprocess::evict_postprocess_result(ctx, workspace_id, task_id);
     let key = run_result_key(task_id);
-    let res = ctx.with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Global, &key, None));
+    let res = ctx.with_memory(move |mem| delete_if_present(mem, &key));
     if let Err(e) = res {
         tracing::warn!("evict run_result {task_id}: {e}");
     }
@@ -220,7 +220,7 @@ pub(crate) fn evict_run_result(ctx: &RunnerContext, workspace_id: u32, task_id: 
 /// executor 밖의 삭제·GC도 정리할 수 있도록 task와 workspace ID로 handle을 지운다.
 pub(crate) fn evict_handle_key(ctx: &RunnerContext, _workspace_id: u32, task_id: &str) {
     let key = handle_key(task_id);
-    let res = ctx.with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Global, &key, None));
+    let res = ctx.with_memory(move |mem| delete_if_present(mem, &key));
     if let Err(e) = res {
         tracing::warn!("evict handle {task_id}: {e}");
     }
@@ -242,13 +242,12 @@ pub(crate) fn evict_task_side_keys_in(
     _workspace_id: u32,
     task_id: &str,
 ) {
-    let scope = Scope::Global;
     for key in [
         handle_key(task_id),
         run_result_key(task_id),
         super::postprocess::postprocess_result_key(task_id),
     ] {
-        if let Err(e) = mem.delete(HOST_OWNER, &scope, &key, None) {
+        if let Err(e) = delete_if_present(mem, &key) {
             tracing::warn!("evict {key}: {e}");
         }
     }

@@ -439,7 +439,7 @@ fn load_report(
 
 pub(crate) fn evict_postprocess_result(ctx: &RunnerContext, _workspace_id: u32, task_id: &str) {
     let key = postprocess_result_key(task_id);
-    let res = ctx.with_memory(move |mem| mem.delete(HOST_OWNER, &Scope::Global, &key, None));
+    let res = ctx.with_memory(move |mem| super::store_keys::delete_if_present(mem, &key));
     if let Err(e) = res {
         tracing::warn!("evict postprocess result {task_id}: {e}");
     }

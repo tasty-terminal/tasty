@@ -281,6 +281,22 @@ fn failed_reads(faults: &Faults) -> u32 {
     u32::MAX - faults.key_reads.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// 결과도 후처리도 저장하지 않은 task 를 정리해도 없는 기록을 지웠다는 경고가 남지 않는다. 저장소가 실패하면 남는다.
+#[test]
+fn evicting_a_task_without_stored_results_does_not_warn() {
+    let faults = Arc::new(Faults::default());
+    let (_dir, ctx) = ctx(&faults);
+    let evict = |id: &str| {
+        super::run_result::evict_run_result(&ctx, 1, id);
+        super::postprocess::evict_postprocess_result(&ctx, 1, id);
+        super::run_result::evict_handle_key(&ctx, 1, id);
+    };
+    assert_eq!(warnings_in(|| evict("tr-none")), 0);
+    Faults::arm(&faults.units_before_body, u32::MAX);
+    assert!(warnings_in(|| evict("tr-none")) > 0);
+    Faults::arm(&faults.units_before_body, 0);
+}
+
 /// 반환이 계속 실패하면 tick 마다 한 번만 시도하고, 경고는 처음 실패할 때만 남긴다.
 #[test]
 fn a_return_that_keeps_failing_is_tried_once_a_tick_and_warned_about_once() {

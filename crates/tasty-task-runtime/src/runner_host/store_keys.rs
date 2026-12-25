@@ -157,7 +157,15 @@ pub(crate) fn read_slots(
 }
 
 pub(crate) fn delete_slots(mem: &mut dyn MemoryStorage, task_id: &str) -> tasty_memory::Result<()> {
-    match mem.delete(HOST_OWNER, &Scope::Global, &slots_key(task_id), None) {
+    delete_if_present(mem, &slots_key(task_id))
+}
+
+/// 키를 지운다. 저장한 적이 없거나 이미 지운 키는 성공으로 본다.
+pub(crate) fn delete_if_present(
+    mem: &mut dyn MemoryStorage,
+    key: &str,
+) -> tasty_memory::Result<()> {
+    match mem.delete(HOST_OWNER, &Scope::Global, key, None) {
         Ok(_) | Err(MemoryError::NotFound { .. }) => Ok(()),
         Err(error) => Err(error),
     }
