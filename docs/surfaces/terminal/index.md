@@ -48,6 +48,15 @@ ConPTY(Windows) / Unix PTY 로 네이티브 셸 실행(`TERM=xterm-256color`).
 - 설치되고 활성인 플러그인이 매니페스트 `contributes.strip_inherited_env` 로 선언한 변수(이름·이름 접두사·이름+값 접두사). 특정 제품의 세션 표지·비밀은 그 제품 플러그인이 선언한다. 번들 플러그인의 목록은 [Claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md#tasty-자식에서-지우는-세션-변수)·[Codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md#tasty-자식에서-지우는-세션-변수) 문서에 있다. 선언 형식과 적용 조건은 [플러그인 제작 가이드](../../dev-guide/plugin-development.md#상속-환경변수-제거-contributesstrip_inherited_env)에 있다.
 - 바깥 Tasty 인스턴스의 신원 `TASTY_SESSION_TOKEN`·`TASTY_SURFACE_ID`·`TASTY_PARENT_HOME`·`TASTY_AGENT_ID`: 이 Tasty 를 다른 Tasty 의 터미널에서 띄웠으면 바깥 인스턴스의 세션 토큰·surface·완료 알림 경로·에이전트 ID 가 남아 있다. 셸에서 부른 `tasty` 가 그 토큰을 실으면 이 인스턴스는 모르는 토큰이라 요청을 거절한다. 네 값을 먼저 지우고 `TASTY_SURFACE_ID`·`TASTY_PARENT_HOME` 은 이 셸의 값으로 다시 넣는다. 세션 토큰·에이전트 ID 는 일반 셸에 이 인스턴스가 발급한 값이 없으므로 넣지 않는다. 셸 설정의 환경변수에 같은 이름을 넣으면 그 값은 남는다. Claude 플러그인이 띄우는 자식은 실행 명령 앞에 이 인스턴스가 발급한 값을 붙인다. 목록은 `crates/tasty-utils/src/process.rs` 의 `OUTER_IDENTITY_ENV` 한 곳에 있고, surface 훅·전역 훅·hook_handler 실행과 작업 자식(Run·후처리·reduce custom 셸, [agent runner](../../dev-guide/agent-runner.md))도 같은 목록을 지운다. 플러그인 선언은 `TASTY_*` 를 지울 수 없다.
 
+<a id="bash-의-로캘과-path"></a>
+bash 를 합성 rcfile 로 띄우면 사용자 rc 보다 먼저 로캘과 `PATH` 를 다음과 같이 정한다.
+
+- Windows(Git Bash): `LANG`·`LC_ALL` 을 `en_US.UTF-8` 로, `PATH` 앞에 `/usr/local/bin:/usr/bin:/bin` 을 넣는다.
+- macOS·Linux: 적용 중인 로캘(`LC_ALL`, `LC_CTYPE`, `LANG` 순으로 처음 값이 있는 것)이 UTF-8 이면 그대로 둔다. 아니면 `LANG` 만 macOS 는 `en_US.UTF-8`, Linux 는 `C.UTF-8` 로 정한다. `LC_ALL` 과 `PATH` 는 바꾸지 않는다.
+
+- Given Linux 에서 `LANG=ko_KR.UTF-8` 이고 `LC_ALL` 이 없다 When bash 탭을 연다 Then 셸의 `LANG` 은 `ko_KR.UTF-8` 이고 `LC_ALL` 은 없으며, 사용자 프로필이 `PATH` 를 바꾸지 않으면 맨 앞은 Tasty 실행 파일 디렉터리다.
+- Given macOS·Linux 에서 로캘 변수가 하나도 없다 When bash 탭을 연다 Then 사용자 프로필을 읽기 전에 `LANG` 이 위의 UTF-8 로캘로 정해진다.
+
 macOS·Linux 에서 `SHELL` 은 Tasty 프로세스가 받은 값을 그대로 넘긴다. Tasty 를 띄운 환경에 `SHELL` 이 없을 때만 portable-pty 가 사용자 계정의 로그인 셸(passwd 항목)을 넣는다. 두 경우 모두 실제로 실행한 셸 경로와 다를 수 있다. 셸 설정의 환경변수에 `SHELL` 을 넣으면 그 값이 이긴다.
 
 판정은 `crates/tasty-utils/src/process.rs` 의 `is_stripped_inherited_env` 한 곳에 있고, 터미널 셸·surface 훅·전역 훅·hook_handler 실행·작업 자식이 같은 판정을 쓴다([훅](../../features/hooks/index.md#셸-핸들러-환경변수-tasty_hook_)). Windows·macOS·Linux 가 같은 코드 경로를 쓴다. 플러그인 규칙은 설치 목록과 사용자의 비활성 설정만 따른다. 부팅은 엔진이 첫 셸을 만들기 전에 규칙을 반영하므로([부팅 순서](../../architecture/boot-sequence.md)) 복원 셸도 첫 셸부터 같은 규칙을 받는다.
@@ -60,7 +69,7 @@ macOS·Linux 에서 `SHELL` 은 Tasty 프로세스가 받은 값을 그대로 �
 
 숨은 터미널의 크기는 그 터미널을 그릴 때 적용한다. 규칙은 [그릴 때 적용 정책](../../design/policies/render-on-draw.md)에 있다.
 
-**작업 디렉토리 상속**: 새 surface 생성 시 소스의 현재 cwd 를 상속(`general.inherit_cwd`, 기본 on). macOS/Linux 는 셸 PID 로 OS 직접 조회(`proc_pidinfo` / `/proc/<pid>/cwd`, OSC 7 캐시 우선), Windows 는 타 프로세스 cwd API 부재로 셸이 내보내는 OSC 7 캐시에만 의존(합성 rcfile 로 OSC 7 emit 강제). 합성 rcfile 은 OSC 0(cwd 기반 탭 제목, `__tasty_title`)도 함께 보내며, 빌트인 블록에 버전 스탬프(`# tasty-bashrc-v<N>`)를 심어 스탬프가 다른 기존 `~/.tasty/bashrc.default` 를 셸 spawn 시 자동 재생성한다(`ensure_compiled_bashrc_in`). carry 규칙은 [surface-cwd invariant](../../design/policies/cwd.md#surface-cwd-invariant).
+**작업 디렉토리 상속**: 새 surface 생성 시 소스의 현재 cwd 를 상속(`general.inherit_cwd`, 기본 on). macOS/Linux 는 셸 PID 로 OS 직접 조회(`proc_pidinfo` / `/proc/<pid>/cwd`, OSC 7 캐시 우선), Windows 는 타 프로세스 cwd API 부재로 셸이 내보내는 OSC 7 캐시에만 의존(합성 rcfile 로 OSC 7 emit 강제). 합성 rcfile 이 정하는 로캘과 `PATH` 는 [bash 의 로캘과 PATH](#bash-의-로캘과-path)에 있다. 합성 rcfile 은 OSC 0(cwd 기반 탭 제목, `__tasty_title`)도 함께 보내며, 빌트인 블록에 버전 스탬프(`# tasty-bashrc-v<N>`)를 심어 스탬프가 다른 기존 `~/.tasty/bashrc.default` 를 셸 spawn 시 자동 재생성한다(`ensure_compiled_bashrc_in`). carry 규칙은 [surface-cwd invariant](../../design/policies/cwd.md#surface-cwd-invariant).
 
 ### 프로세스 종료 / 절전 복귀
 
