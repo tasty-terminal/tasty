@@ -6,7 +6,6 @@ use crate::i18n::t;
 use crate::runtime::engine::engine_read::EngineRead;
 use crate::state::MainViewState;
 use crate::theme::Theme;
-use tasty_terminal::search::{SearchError, SearchOptions};
 use tasty_type_geometry::length::LogicalPx;
 
 /// 매치 카운터(`3/17`) 폰트. DTCG primitive `font-size-12` 는 있으나 semantic role 이
@@ -105,6 +104,12 @@ pub(crate) fn draw_search_bar(
 ) -> PopupAction {
     let theme = crate::theme::theme();
     let want_focus = cx.keys.receives();
+
+    if let Some(terminal) = engine.find_terminal_by_id(target)
+        && search.refresh_if_changed(terminal)
+    {
+        ui.ctx().request_repaint();
+    }
 
     // Layout stays inside the body. Allow the Input's outside ring into the shell padding.
     ui.set_clip_rect(
@@ -535,34 +540,8 @@ fn toggle_button(
 
 /// 검색 상태 필드를 빌려 검색을 실행한다.
 fn run_search(search: &mut crate::search_state::SearchState, engine: &EngineRead<'_>) {
-    let surface_id = search.surface_id;
-    let query = search.query.clone();
-    let options = SearchOptions {
-        case_insensitive: search.case_insensitive,
-        regex: search.regex,
-        whole_word: search.whole_word,
-    };
-    let result = engine.find_terminal_by_id(surface_id).map(|terminal| {
-        terminal.with_content(|view| {
-            search.epoch = view.cut().epoch;
-            view.search(&query, &options)
-        })
-    });
-    match result {
-        Some(Ok(matches)) => {
-            search.matches = matches;
-            search.last_error = None;
-        }
-        Some(Err(SearchError::InvalidRegex(msg))) => {
-            search.matches.clear();
-            search.last_error = Some(msg);
-        }
-        None => {}
-    }
-    if search.matches.is_empty() {
-        search.current_index = 0;
-    } else if search.current_index >= search.matches.len() {
-        search.current_index = search.matches.len() - 1;
+    if let Some(terminal) = engine.find_terminal_by_id(search.surface_id) {
+        search.execute(terminal);
     }
 }
 

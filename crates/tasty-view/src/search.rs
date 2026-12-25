@@ -2,6 +2,7 @@ use tasty_terminal::search::{SearchError, SearchMatch, SearchOptions};
 
 pub struct SearchState {
     pub epoch: tasty_terminal::ContentEpoch,
+    searched_cut: Option<tasty_terminal::ContentCut>,
     pub query: String,
     /// All matches in the terminal buffer (sorted oldest→newest).
     pub matches: Vec<SearchMatch>,
@@ -27,6 +28,7 @@ impl SearchState {
     pub fn new() -> Self {
         Self {
             epoch: Default::default(),
+            searched_cut: None,
             query: String::new(),
             matches: Vec::new(),
             current_index: 0,
@@ -49,7 +51,9 @@ impl SearchState {
     pub fn execute(&mut self, terminal: &tasty_terminal::Terminal) {
         let options = self.options();
         let result = terminal.with_content(|view| {
-            self.epoch = view.cut().epoch;
+            let cut = view.cut();
+            self.epoch = cut.epoch;
+            self.searched_cut = Some(cut);
             view.search(&self.query, &options)
         });
         match result {
@@ -67,6 +71,26 @@ impl SearchState {
         } else if self.current_index >= self.matches.len() {
             self.current_index = self.matches.len() - 1;
         }
+    }
+
+    pub fn refresh_if_changed(&mut self, terminal: &tasty_terminal::Terminal) -> bool {
+        if self.query.is_empty() || self.searched_cut == Some(terminal.content_cut()) {
+            return false;
+        }
+        let epoch = self.epoch;
+        let selected = self.matches.get(self.current_index).cloned();
+        self.execute(terminal);
+        if self.epoch == epoch
+            && let Some(selected) = selected
+            && let Ok(index) = self
+                .matches
+                .binary_search_by_key(&(selected.row, selected.col_start), |found| {
+                    (found.row, found.col_start)
+                })
+        {
+            self.current_index = index;
+        }
+        true
     }
 
     /// Move to the next match. Wraps around.
@@ -88,6 +112,7 @@ impl SearchState {
     }
 
     pub fn clear(&mut self) {
+        self.searched_cut = None;
         self.query.clear();
         self.matches.clear();
         self.current_index = 0;
@@ -119,6 +144,24 @@ impl SearchState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn navigation_uses_matches_after_screen_rewrite() {
+        let mut terminal = tasty_terminal::Terminal::new_detached(20, 4);
+        terminal.feed_bytes(b"needle\r\nneedle");
+        let mut search = SearchState::new();
+        search.query = "needle".into();
+        search.execute(&terminal);
+        search.next_match();
+        terminal.feed_bytes(b"\x1b[1;1Hxxxxxx\x1b[3;1Hneedle");
+        assert!(search.refresh_if_changed(&terminal));
+        assert_eq!(search.matches[search.current_index].row, 1);
+        search.next_match();
+        assert_eq!(search.matches[search.current_index].row, 2);
+        search.prev_match();
+        assert_eq!(search.matches[search.current_index].row, 1);
+        assert!(!search.refresh_if_changed(&terminal));
+    }
+
     #[test]
     fn search_rows_survive_trim_but_not_history_reset() {
         let mut terminal = tasty_terminal::Terminal::new_detached(20, 3);
