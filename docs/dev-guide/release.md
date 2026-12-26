@@ -65,16 +65,23 @@ git push origin release
 
 fast-forward가 거부되면 `release`에 `develop`에 없는 커밋이 있는 것이다. merge로 합치지 않고, 릴리스를 멈추고 그 커밋이 왜 생겼는지부터 확인한다.
 
-릴리스 후보의 실제 실행 검증은 이 `release`에서 한다. 검증 중 찾은 버그는 `develop`에 고쳐 넣고, `release`를 그 커밋으로 다시 fast-forward해 push한다. `release`에 직접 커밋하지 않는다.
+릴리스 후보의 실제 실행 검증은 이 `release`에서 한다. 검증 중 찾은 버그는 `develop`에 고쳐 넣고, `release`를 그 커밋으로 다시 fast-forward해 push한다. `release`에 직접 커밋하지 않는다. 잠금의 번들 플러그인이 후보의 본체 버전보다 높은 Tasty를 요구하면 그 후보의 release 빌드는 플러그인을 받아들이지 않으므로, 플러그인이 걸린 검증은 경고만 남기고 받아들이는 debug 빌드로 한다([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전)).
 
 §1~§4의 버전 커밋은 `develop`에서 만든다. 버전 커밋은 `develop` 끝에 올라가므로 릴리스에는 그때까지 `develop`에 들어온 커밋이 모두 들어간다.
 
 `release` push는 평상시 검사와 함께 `.github/workflows/build-check.yml`의 패키징 빌드(`build-macos`·`build-windows`·`build-linux-x64`)도 시작한다. 배포 패키징 스크립트의 결함을 태그 전에 드러내기 위해서다. ARM64 패키징은 여기에 없고 태그 release에서만 돈다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)). 같은 `release`에 새 push가 오면 앞선 실행은 취소되고 최신 후보만 잰다. 세 잡은 만든 패키지와 체크섬 파일을 워크플로 아티팩트로 7일 동안 남기고, 같은 커밋의 태그 실행이 그 아티팩트를 받아 Release에 올린다([Build Check 패키지 재사용](#build-check-패키지-재사용)).
 
-- 세 잡이 모두 성공해야 §1로 넘어간다. 러너가 offline이라 잡이 Queued로 남으면 결과가 나올 때까지 태그를 만들지 않는다.
-- 같은 조건을 태그 전 마지막 후보에도 적용한다. §5는 `release`를 버전 커밋으로 fast-forward해 먼저 push하고, 그 SHA의 세 잡이 성공한 뒤에 같은 SHA로 `main`과 태그를 push한다. 그 SHA는 §1~§4에서 바꾼 패키징 입력(공식 플러그인 잠금 파일과 픽스처 등)을 모두 담으므로, 태그 대상은 늘 이 성공 조건을 지난 최종 후보다.
-- 잡이 실패하면 태그를 만들지 않는다. 잡 로그에서 실패한 단계를 찾아 원인을 `develop`에 고쳐 넣고 `release`를 그 커밋으로 fast-forward해 다시 push한다. 러너 환경(도구 미설치, 디스크 부족 등)이 원인이면 러너를 고친 뒤 실행을 다시 돌린다(`gh run rerun <run-id> --failed`).
-- 실행 결과는 `gh run list --workflow=build-check.yml --commit <sha>`로 그 SHA의 실행을 찾고 `gh run view <run-id> --json jobs`로 세 잡의 `conclusion`이 모두 `success`인지 본다.
+- 세 잡이 모두 성공해야 §1로 넘어간다. 예외는 바로 아래의 플러그인 최소 버전 거절뿐이다. 러너가 offline이라 잡이 Queued로 남으면 결과가 나올 때까지 태그를 만들지 않는다.
+- 잠금 파일(`official-plugins.lock.toml`)의 `bundle = true` 플러그인 가운데 `min_tasty_version`이 후보 커밋의 `Cargo.toml` 버전보다 높은 것이 있으면, 버전을 올리기 전 후보의 세 잡은 모두 공식 플러그인 받기에서 실패한다. 받기가 체크아웃의 본체 버전으로 최소 버전을 판정하기 때문이다([받기 스크립트](plugin-packaging.md#받기-스크립트)). 이 실패는 §1로 넘어가는 것을 막지 않는다. 패키징은 §5에서 버전 커밋 SHA의 세 잡으로 판정하며, 거기에는 이 예외가 없다.
+  - 넘어가기 전에 세 잡이 모두 끝났는지 확인하고 실패한 잡의 로그를 모두 본다. 받기 단계의 `invalid` 줄마다 사유가 `requires Tasty <요구 버전> or newer (this is Tasty <후보 버전>)`이고, 요구 버전이 이번에 릴리스할 버전 이하여야 한다. 한 잡이라도 다른 단계나 다른 사유로 실패했으면 아래의 일반 실패로 처리한다.
+  - 받기 단계의 실패 출력은 이 `invalid` 줄뿐이어야 한다. `unreadable` 줄, 사유가 다른 `invalid` 줄, 그 밖의 오류 줄이 함께 있으면 최소 버전 거절 줄이 있어도 일반 실패로 처리한다. 거절 뒤에 늘 따라오는 마무리 줄은 오류로 세지 않는다. `<n> of <m> manifest(s) failed`와, 패키징 스크립트가 받기 실패를 알리는 `Error: could not fetch the locked official plugins for <플랫폼>`(Windows는 `fetch-official-plugins.sh failed with exit code 1`)이 그것이다.
+  - 받기 뒤의 빌드·패키징은 이 후보에서 돌지 않으므로, 그 결함은 버전 커밋의 세 잡에서 처음 드러난다. 그때는 §5의 실패 절차대로 고침과 새 버전 커밋을 만든다.
+  - 이 실패를 피하려고 받기에 `--preview-tasty-version`을 넘기지 않는다. 릴리스할 버전은 버전 커밋에서 정해지고, 미리보기로 만든 패키지는 옛 버전의 본체가 자기 번들 플러그인을 거절하는 조합이다.
+- 세 잡이 모두 성공해야 한다는 조건은 태그 전 마지막 후보에 예외 없이 적용한다. §5는 `release`를 버전 커밋으로 fast-forward해 먼저 push하고, 그 SHA의 세 잡이 성공한 뒤에 같은 SHA로 `main`과 태그를 push한다. 그 SHA는 §1~§4에서 바꾼 패키징 입력(공식 플러그인 잠금 파일과 픽스처 등)을 모두 담으므로, 태그 대상은 늘 이 성공 조건을 지난 최종 후보다.
+- 위 예외에 해당하지 않는 일반 실패면 §1로 넘어가지 않고 태그도 만들지 않는다. 잡 로그에서 실패한 단계를 찾아 원인을 `develop`에 고쳐 넣고 `release`를 그 커밋으로 fast-forward해 다시 push한다. 러너 환경(도구 미설치, 디스크 부족 등)이 원인이면 러너를 고친 뒤 실행을 다시 돌린다(`gh run rerun <run-id> --failed`).
+- 실행 결과는 `gh run list --workflow=build-check.yml --commit <sha>`로 그 SHA의 실행을 찾고 `gh run view <run-id> --json jobs`로 세 잡의 `conclusion`을 본다. 실패한 잡의 로그는 `gh run view <run-id> --log-failed`로 본다.
+  - 버전을 올리기 전 후보는 그 SHA의 실행에서 세 잡이 모두 끝났고, 잡마다 `conclusion`이 `success`이거나 로그로 확인한 위 예외의 `failure`일 때만 §1로 넘어간다. 취소(`cancelled`)·건너뜀(`skipped`)·시간 초과(`timed_out`)처럼 성공도 실패도 아닌 잡이 하나라도 있으면 넘어가지 않고, 그 실행을 다시 돌려(`gh run rerun <run-id>`) 결과를 받는다.
+  - 버전 커밋 SHA(§5)는 세 잡이 모두 `success`여야 한다.
 - hotfix도 같은 `release` push를 지나므로 같은 조건을 적용한다([hotfix](branching.md#hotfix)).
 
 ### 계약 값을 올리는 릴리스

@@ -37,7 +37,7 @@ rebase까지 끝난 이 커밋이 `develop`에 반영할 커밋이다. 이 커�
 
 ## release 승격
 
-1. `release`를 `develop`에서 고른 커밋으로 fast-forward하고(`git merge --ff-only <커밋>`) push한다. `develop`의 끝이 아닌 과거 커밋을 골라도 된다.
+1. `release`를 `develop`에서 고른 커밋으로 fast-forward하고(`git merge --ff-only <커밋>`) push한다. `develop`의 끝이 아닌 과거 커밋을 골라도 된다. 이 push가 시작하는 Build Check의 판정과 예외는 [릴리스 단계](release.md#릴리스-단계)를 따른다.
 2. 그 릴리스 후보에서 실제 실행 검증을 한다. 검증에서 찾은 버그는 `develop`에 고쳐 넣고 `release`를 그 커밋으로 다시 fast-forward한다. `release`에 직접 커밋하지 않는다.
 3. 본체 버전, README 배지, CHANGELOG, 릴리스 노트를 담은 버전 커밋을 `develop`에 만들고 `release`를 그 커밋으로 fast-forward한다([릴리스 절차](release.md)).
 
