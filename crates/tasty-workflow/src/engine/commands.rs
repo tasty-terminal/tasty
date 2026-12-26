@@ -1,6 +1,6 @@
 //! 자리 하나에 대한 명령 — 취소와 재시도.
 
-use super::ask::Todo;
+use super::ask::{Todo, gone};
 use super::batch::{Batch, Step};
 use super::bundle;
 use super::{Engine, Report};
@@ -12,6 +12,16 @@ use crate::record::{BundleState, JobState, RunState, RunView, SkipReason, SlotRe
 
 fn refuse<T>(reason: Refusal, detail: String) -> Result<T> {
     Err(Error::Refused { reason, detail })
+}
+
+fn refuse_gone<T>(slot_id: &str, task_run: &str) -> Result<T> {
+    refuse(
+        Refusal::TaskRunGone,
+        format!(
+            "task {slot_id} cannot be retried: the record of its task run {task_run} is deleted; \
+             submit the workflow again"
+        ),
+    )
 }
 
 /// 명령할 자리와 그 기록. 아직 열지 않은 job 의 자리는 거절한다.
@@ -112,6 +122,8 @@ impl Engine<'_> {
     /// 성공하지 못하고 끝났거나 결과를 알 수 없는 자리를 다시 돌린다. 이미 끝난 뒤 자리는 되돌리지
     /// 않는다. 같은 머신에 함께 맡긴 자리면 그 자리들이 모두 끝난 뒤에 모두 다시 돌린다.
     ///
+    /// 자리를 되돌린 뒤 task 실행의 기록이 지워진 것을 알면 자리를 실패로 끝내고 거절한다.
+    ///
     /// 거절해도 그 앞에 바뀐 것이 있을 수 있으므로, 바뀐 것은 오류일 때도 `report` 에 더한다.
     pub fn retry_slot(&mut self, run_id: &str, slot_id: &str, report: &mut Report) -> Result<()> {
         let view = self.existing(run_id)?;
@@ -135,13 +147,7 @@ impl Engine<'_> {
         if let Some(task_run) = &again
             && !self.runners.for_slots(&[slot]).exists(task_run)?
         {
-            return refuse(
-                Refusal::TaskRunGone,
-                format!(
-                    "task {slot_id} cannot be retried: the record of its task run {task_run} is \
-                     deleted; submit the workflow again"
-                ),
-            );
+            return refuse_gone(slot_id, task_run);
         }
         let state = if again.is_some() {
             SlotState::Requested
@@ -163,7 +169,18 @@ impl Engine<'_> {
             Ok(())
         })?;
         if let Some(task_run) = again {
-            self.runners.for_slots(&[slot]).retry(&task_run)?;
+            let tasks = self.runners.for_slots(&[slot]);
+            if let Err(error) = tasks.retry(&task_run) {
+                // 위에서 확인한 뒤에 정리가 기록을 지웠을 수 있다.
+                if !matches!(tasks.exists(&task_run), Ok(false)) {
+                    return Err(error.into());
+                }
+                self.write(report, &mut todo, |batch| {
+                    batch.observe(run_id, slot_id, gone(slot_id, &task_run))
+                })?;
+                self.follow(todo, report);
+                return refuse_gone(slot_id, &task_run);
+            }
         }
         self.follow(todo, report);
         Ok(())

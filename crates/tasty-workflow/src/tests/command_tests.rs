@@ -283,6 +283,60 @@ fn a_slot_whose_task_run_record_is_gone_is_not_reopened() {
     assert_eq!(w.disk.entries, before);
 }
 
+fn assert_failed_for_a_gone_record(w: &mut World, run: &str, slot: &str, task_run: &str) {
+    let rec = w.slot(run, slot);
+    assert_eq!(rec.state, SlotState::Failed);
+    let error = rec.error.expect("a reason");
+    assert_eq!(error.stage, "persistence");
+    assert!(error.message.contains(task_run), "{}", error.message);
+}
+
+/// 기록이 있음을 확인한 뒤 새 회차를 열기 전에 정리가 그 기록을 지운다.
+#[test]
+fn a_slot_whose_task_run_record_vanishes_during_a_retry_fails() {
+    let mut w = World::new();
+    let run = w.graph(vec![plain("a"), plain("other")]);
+    w.fail(&run, "a");
+    let task_run = w.task_run(&run, "a");
+    w.tasks.vanish_on_retry.set(true);
+    let mut report = Report::default();
+    let retried = w.engine().retry_slot(&run, "a", &mut report);
+    assert_eq!(refusal(retried), Refusal::TaskRunGone);
+    assert_eq!(report.errors, []);
+    assert_failed_for_a_gone_record(&mut w, &run, "a", &task_run);
+    // 자리가 남지 않으므로 다른 자리가 끝나면 실행도 끝난다.
+    let report = w.done(&run, "other", json!({}));
+    assert_eq!(report.finished_runs, [run]);
+}
+
+#[test]
+fn a_reopened_slot_whose_task_run_record_is_deleted_fails_at_the_next_reconcile() {
+    let mut w = World::new();
+    let run = w.graph(vec![plain("a"), plain("other")]);
+    w.fail(&run, "a");
+    w.retry(&run, "a").expect("retry");
+    assert_eq!(w.state(&run, "a"), SlotState::Requested);
+    let task_run = w.task_run(&run, "a");
+    w.tasks.runs.borrow_mut().remove(&task_run);
+    assert_eq!(w.reconcile().errors, []);
+    assert_failed_for_a_gone_record(&mut w, &run, "a", &task_run);
+    let again = w.reconcile();
+    assert_eq!((again.written, again.errors), (0, vec![]));
+    assert_eq!(refusal(w.retry(&run, "a")), Refusal::TaskRunGone);
+}
+
+/// 기록이 없다고 확인하지 못했으면 자리를 끝내지 않는다.
+#[test]
+fn a_slot_stays_requested_while_the_task_side_does_not_answer() {
+    let mut w = World::new();
+    let run = w.graph(vec![plain("a"), plain("other")]);
+    w.fail(&run, "a");
+    w.retry(&run, "a").expect("retry");
+    w.tasks.down.set(true);
+    assert!(!w.reconcile().errors.is_empty());
+    assert_eq!(w.state(&run, "a"), SlotState::Requested);
+}
+
 #[test]
 fn the_caller_chooses_the_run_id_and_who_submitted() {
     let mut w = World::new();

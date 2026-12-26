@@ -51,6 +51,8 @@ pub struct Tasks {
     pub find_down: Cell<bool>,
     /// 취소를 받아도 바로 끝나지 않는다.
     pub slow_cancel: Cell<bool>,
+    /// 새 회차를 열기 직전에 그 실행의 기록이 지워진다.
+    pub vanish_on_retry: Cell<bool>,
     /// 묶음을 맡는 머신. 자기 엔진과 저장소가 있다.
     pub far: Option<Box<RefCell<World>>>,
     /// 맡긴 묶음을 아직 어느 머신도 맡지 않았다.
@@ -80,6 +82,12 @@ impl Tasks {
         } else {
             Ok(())
         }
+    }
+
+    /// 기록이 남은 실행. 없으면 실제 task 쪽처럼 답하지 못한다.
+    fn known(&self, id: &str) -> Result<Run, Unavailable> {
+        let run = self.runs.borrow().get(id).cloned();
+        run.ok_or_else(|| Unavailable(format!("no task run {id}")))
     }
 
     pub fn change(&self, id: &str, change: impl FnOnce(&mut Run)) {
@@ -324,8 +332,7 @@ impl TaskRuns for Tasks {
 
     fn status(&self, task_run: &str) -> Result<TaskRunReport, Unavailable> {
         self.up()?;
-        let run = self.runs.borrow()[task_run].clone();
-        Ok(self.with_slots(run))
+        Ok(self.with_slots(self.known(task_run)?))
     }
 
     fn exists(&self, task_run: &str) -> Result<bool, Unavailable> {
@@ -375,6 +382,10 @@ impl TaskRuns for Tasks {
 
     fn retry(&self, task_run: &str) -> Result<(), Unavailable> {
         self.up()?;
+        if self.vanish_on_retry.get() {
+            self.runs.borrow_mut().remove(task_run);
+        }
+        self.known(task_run)?;
         self.change(task_run, |run| {
             run.attempts += 1;
             run.report = fresh_report();

@@ -6,9 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::batch::Batch;
 use super::bundle::{self, BundleAnswer};
 use super::{Engine, Report, SlotError};
-use crate::error::{Error, Result};
+use crate::error::{Error, Failure, Result, STAGE_PERSISTENCE};
 use crate::plan::{Slot, Work};
-use crate::ports::{RunRequest, TaskRunReport, TaskRuns, Write};
+use crate::ports::{RunRequest, TaskRunReport, TaskRunState, TaskRuns, Write};
 use crate::record::{
     BundleState, PendingRelease, RELEASE_KEY_PREFIX, RunState, RunView, SlotRecord, SlotState,
     TaskRunOwner, get, index_key, release_key,
@@ -201,7 +201,12 @@ impl Engine<'_> {
             Ask::Stop => stop(rec, tasks),
             Ask::Sync => match (&rec.task_run, rec.state) {
                 (Some(id), SlotState::Requested | SlotState::Unknown) => {
-                    Ok(Some(Answer::Seen(tasks.status(id)?)))
+                    let seen = match tasks.status(id) {
+                        Ok(seen) => seen,
+                        Err(_) if matches!(tasks.exists(id), Ok(false)) => gone(slot_id, id),
+                        Err(error) => return Err(error.into()),
+                    };
+                    Ok(Some(Answer::Seen(seen)))
                 }
                 _ => Ok(None),
             },
@@ -228,7 +233,8 @@ impl Engine<'_> {
         }
     }
 
-    /// 끝났다고 알려 온 task 실행의 자리를 맞춘다. 읽지 못하면 오류다.
+    /// 끝났다고 알려 온 task 실행의 자리를 맞춘다. 읽지 못하면 오류다. 다만 기록이 지워진 것이
+    /// 확인되면 자리를 실패로 끝낸다.
     pub(super) fn sync_slot(
         &mut self,
         owner: &TaskRunOwner,
@@ -303,6 +309,25 @@ impl Engine<'_> {
         self.store
             .commit(vec![Write::Delete { key }])
             .map_err(Error::Store)
+    }
+}
+
+/// 기록이 지워진 task 실행의 보고. 결과를 읽을 길이 없고 다시 물어도 같으므로 실패다.
+pub(super) fn gone(slot_id: &str, task_run: &str) -> TaskRunReport {
+    TaskRunReport {
+        state: TaskRunState::Failed,
+        attempt_id: None,
+        exit_code: None,
+        output: None,
+        session: None,
+        error: Some(Failure::new(
+            STAGE_PERSISTENCE,
+            format!(
+                "task {slot_id}: the record of its task run {task_run} is deleted; its result \
+                 cannot be read"
+            ),
+        )),
+        slots: BTreeMap::new(),
     }
 }
 

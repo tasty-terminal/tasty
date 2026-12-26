@@ -122,6 +122,8 @@ impl From<Unavailable> for Error {
 pub(crate) const STAGE_INPUT: &str = "input";
 pub(crate) const STAGE_ROUTE: &str = "route";
 pub(crate) const STAGE_CALL: &str = "call";
+/// task 실행의 기록을 읽을 수 없다. task 쪽이 기록 문제에 쓰는 이름과 같다.
+pub(crate) const STAGE_PERSISTENCE: &str = "persistence";
 
 /// 바로 받을 수 있을 때만 받는 실행을 지금 받지 못했다는 실패 코드.
 const ADMISSION_BUSY: &str = "admission_busy";
