@@ -113,6 +113,8 @@ pub(crate) struct JournalApplication {
     known_displays: display_ledger::DisplayLedger,
     /// 기록을 읽지 못한 슬롯. 원본 위에 이어 쓰지 않도록 이번 실행에서는 고르지 않는다.
     damaged_slots: std::collections::BTreeSet<u32>,
+    /// 저널을 열 때 있던 legacy 슬롯 파일의 번호. 손상된 슬롯을 대신할 번호를 고를 때 쓴다.
+    legacy_slots: std::collections::BTreeSet<u32>,
     started: bool,
     /// 저널을 열지 못한 이유. 부팅 오류 화면이 문구를 고를 때 읽는다.
     #[cfg(feature = "gui")]
@@ -254,6 +256,7 @@ impl JournalApplication {
             known_slots: Default::default(),
             known_displays: Default::default(),
             damaged_slots: Default::default(),
+            legacy_slots: Default::default(),
             started: false,
             #[cfg(feature = "gui")]
             startup_failure: None,
@@ -367,7 +370,8 @@ impl JournalApplication {
     }
 
     /// 프로세스의 첫 engine을 연다. 저널에 은퇴하지 않은 슬롯이 있으면 요청한 번호 대신 그 가운데
-    /// 가장 낮은 번호를 쓴다(GUI의 첫 창과 headless의 engine).
+    /// 가장 낮은 번호를 쓴다(GUI의 첫 창과 headless의 engine). 그런 슬롯이 없고 요청한 슬롯이 손상됐으면,
+    /// 복원할 때는 아직 가져오지 않은 legacy 슬롯 파일을 쓰고 그것도 없으면 새 번호를 쓴다.
     pub(crate) fn begin_first_engine(
         &mut self,
         session: &EngineSession,

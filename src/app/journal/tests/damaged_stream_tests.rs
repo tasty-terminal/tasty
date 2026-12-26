@@ -37,12 +37,31 @@ impl crate::core::layout_persistence::import::ScrollbackSource for NoHistory {
 
 /// Slots 1 and 2 each hold one workspace; the last event of slot 2 is made undecodable.
 fn damaged_home() -> TempHome {
-    damaged_home_with(&[2])
+    damaged_home_with(&[1, 2, 3], &[2])
 }
 
-/// Slots 1 to 3 each hold one workspace; the last event of every slot in `damaged` is made
-/// undecodable.
-fn damaged_home_with(damaged: &[u32]) -> TempHome {
+/// A saved layout with one workspace named after the slot.
+fn layout_json(slot: u32) -> String {
+    serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":format!("slot-{slot}"),"subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[{"name":"t","explicit_name":null,"surface":{"Leaf":{"Terminal":{"cwd":null,"restore_command":null,"scrollback_ref":null}}}}],"active_tab":0}}}]})
+    .to_string()
+}
+
+/// Writes `layouts/NN.json` files that the journal has not imported.
+fn write_legacy_slots(home: &TempHome, slots: &[u32]) {
+    let layouts = home.dir.path().join_local("layouts");
+    std::fs::create_dir(&layouts).unwrap();
+    for slot in slots {
+        std::fs::write(
+            layouts.join_local(format!("{slot:02}.json")),
+            layout_json(*slot),
+        )
+        .unwrap();
+    }
+}
+
+/// Every journal slot in `saved` holds one workspace; the last event of every slot in `damaged`
+/// is made undecodable.
+fn damaged_home_with(saved: &[u32], damaged: &[u32]) -> TempHome {
     let home = TempHome::new();
     let directory = home.dir.path().join_local("structure");
     std::fs::create_dir(&directory).unwrap();
@@ -56,13 +75,12 @@ fn damaged_home_with(damaged: &[u32]) -> TempHome {
     .unwrap();
     let mut store = tasty_event_store::EventStore::open(&home.database(), JOURNAL_ID).unwrap();
     let epoch = store.acquire_writer().unwrap();
-    for slot in [1u32, 2, 3] {
-        let layout = serde_json::json!({"version":2,"active_workspace":0,"workspaces":[{"name":format!("slot-{slot}"),"subtitle":"","description":"","category":0,"focused_pane_index":0,"pane_layout":{"Leaf":{"tabs":[{"name":"t","explicit_name":null,"surface":{"Leaf":{"Terminal":{"cwd":null,"restore_command":null,"scrollback_ref":null}}}}],"active_tab":0}}}]});
+    for &slot in saved {
         crate::core::layout_persistence::import::import_slot(
             &mut store,
             epoch,
             slot,
-            &layout.to_string(),
+            &layout_json(slot),
             &NoHistory,
         )
         .unwrap();
@@ -251,11 +269,11 @@ fn the_worker_refuses_to_open_a_damaged_slot() {
 }
 
 /// Opens the process's first engine the way the first GUI window and the headless engine do.
-fn boot_first(slot: u32) -> (JournalApplication, EngineSession) {
+fn boot_first(slot: u32, resume: bool) -> (JournalApplication, EngineSession) {
     let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
     let mut session = session(Some(slot));
     journal
-        .begin_first_engine(&session, EngineSelection::Slot { slot, resume: true })
+        .begin_first_engine(&session, EngineSelection::Slot { slot, resume })
         .unwrap();
     let mut stall = StallBudget::new(&journal);
     loop {
@@ -270,8 +288,8 @@ fn boot_first(slot: u32) -> (JournalApplication, EngineSession) {
 
 #[test]
 fn the_first_engine_restores_the_lowest_readable_slot_past_a_damaged_one() {
-    let home = damaged_home_with(&[1]);
-    let (journal, engine) = boot_first(1);
+    let home = damaged_home_with(&[1, 2, 3], &[1]);
+    let (journal, engine) = boot_first(1, true);
     assert!(!journal.is_halted());
     assert_eq!(engine.persistence.slot, Some(2));
     assert_eq!(workspace_names(&engine), vec!["slot-2".to_owned()]);
@@ -281,7 +299,7 @@ fn the_first_engine_restores_the_lowest_readable_slot_past_a_damaged_one() {
 
 #[test]
 fn the_first_engine_starts_a_fresh_slot_when_every_saved_slot_is_damaged() {
-    let home = damaged_home_with(&[1, 2, 3]);
+    let home = damaged_home_with(&[1, 2, 3], &[1, 2, 3]);
     let connection = rusqlite::Connection::open(home.database()).unwrap();
     let count = |connection: &rusqlite::Connection| -> i64 {
         connection
@@ -294,7 +312,7 @@ fn the_first_engine_starts_a_fresh_slot_when_every_saved_slot_is_damaged() {
             .unwrap()
     };
     let before = count(&connection);
-    let (mut journal, engine) = boot_first(1);
+    let (mut journal, engine) = boot_first(1, true);
     assert!(!journal.is_halted());
     assert_eq!(engine.persistence.slot, Some(4));
     assert_eq!(engine.core_state.local_workspaces().len(), 1);
@@ -317,9 +335,65 @@ fn the_first_engine_starts_a_fresh_slot_when_every_saved_slot_is_damaged() {
     drop(home);
 }
 
+/// The first engine does not restore, so its fresh slot must not take the number of a slot file
+/// that the journal has not imported: records there would hide the file from later restores.
+#[test]
+fn a_fresh_slot_leaves_an_unimported_slot_file_restorable() {
+    let home = damaged_home_with(&[1], &[1]);
+    write_legacy_slots(&home, &[1, 2]);
+    let (journal, engine) = boot_first(1, false);
+    assert!(!journal.is_halted());
+    assert_eq!(engine.persistence.slot, Some(3));
+    drop(journal);
+    assert!(rows(&home).0.is_empty(), "slot 2 gets no records");
+
+    // Building the first session moved this thread's home; point the restart at the damaged home.
+    tasty_utils::path::push_home_override(home.dir.path().to_path_buf());
+    let (journal, engine) = boot(
+        EngineSelection::Slot {
+            slot: 2,
+            resume: true,
+        },
+        Some(2),
+    );
+    assert_eq!(engine.persistence.slot, Some(2));
+    assert_eq!(workspace_names(&engine), vec!["slot-2".to_owned()]);
+    drop(journal);
+    tasty_utils::path::pop_home_override();
+}
+
+#[test]
+fn the_first_engine_restores_an_unimported_slot_file_past_a_damaged_slot() {
+    let home = damaged_home_with(&[1], &[1]);
+    write_legacy_slots(&home, &[1, 2]);
+    let (journal, engine) = boot_first(1, true);
+    assert!(!journal.is_halted());
+    assert_eq!(engine.persistence.slot, Some(2));
+    assert_eq!(workspace_names(&engine), vec!["slot-2".to_owned()]);
+    drop(journal);
+    drop(home);
+}
+
+#[test]
+fn a_later_engine_gets_a_fresh_slot_above_the_slot_files() {
+    let home = damaged_home();
+    write_legacy_slots(&home, &[7]);
+    let (journal, engine) = boot(
+        EngineSelection::Slot {
+            slot: 2,
+            resume: true,
+        },
+        Some(2),
+    );
+    assert!(!journal.is_halted());
+    assert_eq!(engine.persistence.slot, Some(8));
+    drop(journal);
+    drop(home);
+}
+
 #[test]
 fn two_damaged_openings_in_one_bootstrap_get_different_fresh_slots() {
-    let home = damaged_home_with(&[2, 3]);
+    let home = damaged_home_with(&[1, 2, 3], &[2, 3]);
     let mut journal = JournalApplication::new(Arc::new(|| {})).unwrap();
     let mut first = session(Some(2));
     let mut second = session(Some(3));
@@ -417,7 +491,7 @@ fn a_view_save_waits_while_a_slot_is_damaged() {
 #[test]
 fn a_skipped_snapshot_row_survives_view_saves_and_restarts() {
     use sha2::Digest;
-    let home = damaged_home_with(&[]);
+    let home = damaged_home_with(&[1, 2, 3], &[]);
     let body = b"checksum holds but this is no snapshot".to_vec();
     let snapshot = {
         let mut store = tasty_event_store::EventStore::open(&home.database(), JOURNAL_ID).unwrap();

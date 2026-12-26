@@ -102,6 +102,12 @@ pub(crate) fn list_slots() -> Vec<LayoutSlotId> {
     }
 }
 
+/// `home` 아래 legacy 슬롯 파일의 번호. 저널 worker가 자기 홈을 읽을 때 쓴다. 불완전한 목록도 읽은 만큼
+/// 돌려준다.
+pub(crate) fn list_slots_of_home(home: &Path) -> Vec<LayoutSlotId> {
+    list_slots_in(&home.join_local(LAYOUTS_SUBDIR)).slots
+}
+
 /// 파일 부재와 읽기·해석 실패를 구별해 기존 레이아웃을 무심코 덮지 않게 한다.
 pub(crate) enum SlotLoad {
     Loaded(SavedLayout),

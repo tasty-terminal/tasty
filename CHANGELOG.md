@@ -48,6 +48,7 @@
 - 터미널 검색 막대를 연 채 화면 내용이 바뀌면 찾은 위치와 개수를 다시 맞춘다. 전에는 이전 화면의 위치로 이동했다.
 - macOS·Linux의 bash 탭이 사용자의 로캘을 `en_US.UTF-8`로 덮고 `PATH` 맨 앞에 `/usr/local/bin:/usr/bin:/bin`을 넣던 문제를 고쳤다. `en_US.UTF-8`이 없는 Linux에서 셸을 열 때마다 나오던 `setlocale` 경고도 사라진다. 이제 [로캘이 UTF-8이 아닐 때만 `LANG`을 정하고](docs/surfaces/terminal/index.md#bash-의-로캘과-path) `PATH`는 바꾸지 않는다.
 - 서브 이벤트의 [키 보내기](docs/features/keybindings/index.md#sub-events-서브탭)가 디스플레이 윈도우의 Markdown·HTML 화면에 닿지 않던 문제를 고쳤다. 예를 들어 메인 윈도우에서 누른 조합으로 옆 윈도우의 문서를 넘길 수 있다.
+- 레이아웃 복원을 끈 채 [손상된 슬롯](docs/features/layout-persistence/index.md#손상된-journal-기록의-적재)을 피해 새 슬롯으로 시작하면, 아직 가져오지 않은 이전 형식 레이아웃 파일(`layouts/NN.json`)이 나중에 복원을 켜도 열리지 않던 문제를 고쳤다. 손상된 슬롯이 있는 동안 그런 파일을 가져오면 레이아웃 저장소가 멈추던 문제도 고쳤다.
 
 ## [0.18.0] - 2026-12-25
 

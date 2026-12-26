@@ -35,6 +35,11 @@ pub(crate) enum JournalError {
         stored: Option<u64>,
         model: Option<u64>,
     },
+    /// 읽으려는 stream의 기록이 손상됐다.
+    DamagedStream {
+        stream: String,
+        cause: String,
+    },
     /// 아직 적용한 batch가 없는 모델은 snapshot으로 저장하지 않는다.
     #[cfg(test)]
     NothingApplied,
@@ -54,6 +59,9 @@ impl fmt::Display for JournalError {
                 f,
                 "snapshot {snapshot_id} is at batch {stored:?}, but its model says {model:?}"
             ),
+            Self::DamagedStream { stream, cause } => {
+                write!(f, "stream {stream} has damaged records: {cause}")
+            }
             #[cfg(test)]
             Self::NothingApplied => f.write_str("the model has no applied batch to snapshot"),
         }
@@ -262,9 +270,17 @@ fn apply_recoverable(
     )
 }
 
-/// 엔진 stream 하나의 모델. 이벤트가 아직 없는 엔진이면 빈 모델이다.
+/// 엔진 stream 하나의 모델. 이벤트가 아직 없는 엔진이면 빈 모델이다. 다른 stream의 손상은 막지 않고,
+/// 이 stream이 손상됐으면 오류다.
 pub(crate) fn load(store: &EventStore, stream: &StreamId) -> Result<JournalModel, JournalError> {
-    Ok(load_all(store)?.stream(stream.as_str()))
+    let (models, mut report) = load_recoverable(store)?;
+    match report.damaged.remove(stream.as_str()) {
+        Some(cause) => Err(JournalError::DamagedStream {
+            stream: stream.as_str().to_owned(),
+            cause,
+        }),
+        None => Ok(models.stream(stream.as_str())),
+    }
 }
 
 /// 전체 로그만으로 모든 엔진 모델을 만든다. snapshot+tail 결과와 대조할 때 쓴다.

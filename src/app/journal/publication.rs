@@ -33,8 +33,10 @@ impl JournalApplication {
                     bootstrap,
                     runtime_epoch,
                     damage,
+                    legacy_slots,
                     ..
                 } => {
+                    self.legacy_slots = legacy_slots.into_iter().collect();
                     for layout in damage.damaged.keys().filter_map(|s| LayoutStream::parse(s)) {
                         match layout {
                             LayoutStream::Slot(slot) => {
@@ -255,24 +257,49 @@ impl JournalApplication {
                 *slot = *available;
                 session.persistence.slot = Some(*available);
             }
-            if let EngineSelection::Slot { slot, .. } = &mut opening.selection
+            if let EngineSelection::Slot { slot, resume } = &mut opening.selection
                 && self.damaged_slots.contains(slot)
             {
-                // 손상된 슬롯 대신 어떤 기록에도 쓰이지 않은 번호로 새로 시작한다.
-                let fresh = self
-                    .known_slots
-                    .keys()
-                    .chain(&self.damaged_slots)
-                    .copied()
-                    .chain(occupied.iter().filter_map(|(_, used)| *used))
-                    .chain(assigned.iter().copied())
-                    .max()
-                    .unwrap_or(0)
-                    + 1;
-                assigned.push(fresh);
-                tracing::warn!(damaged = *slot, fresh, "starting a new layout slot instead");
-                *slot = fresh;
-                session.persistence.slot = Some(fresh);
+                // 복원하는 첫 engine은 아직 가져오지 않은 legacy 슬롯 파일을 대신 연다.
+                let legacy = if opening.select_available_slot && *resume {
+                    self.legacy_slots.iter().copied().find(|candidate| {
+                        !self.known_slots.contains_key(candidate)
+                            && !self.damaged_slots.contains(candidate)
+                            && !assigned.contains(candidate)
+                            && !occupied
+                                .iter()
+                                .any(|(id, used)| *id != session.id && *used == Some(*candidate))
+                    })
+                } else {
+                    None
+                };
+                let replacement = if let Some(legacy) = legacy {
+                    tracing::warn!(
+                        damaged = *slot,
+                        legacy,
+                        "opening a legacy slot file instead"
+                    );
+                    legacy
+                } else {
+                    // 저널 기록에도 legacy 슬롯 파일에도 쓰이지 않은 번호로 새로 시작한다. 파일의 번호를
+                    // 쓰면 그 stream에 기록이 생겨 나중에 파일을 가져오지 못한다.
+                    let fresh = self
+                        .known_slots
+                        .keys()
+                        .chain(&self.damaged_slots)
+                        .chain(&self.legacy_slots)
+                        .copied()
+                        .chain(occupied.iter().filter_map(|(_, used)| *used))
+                        .chain(assigned.iter().copied())
+                        .max()
+                        .unwrap_or(0)
+                        + 1;
+                    tracing::warn!(damaged = *slot, fresh, "starting a new layout slot instead");
+                    fresh
+                };
+                assigned.push(replacement);
+                *slot = replacement;
+                session.persistence.slot = Some(replacement);
             }
             let resumed = matches!(
                 opening.selection,

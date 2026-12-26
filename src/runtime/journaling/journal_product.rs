@@ -337,6 +337,8 @@ pub(crate) enum Completion {
         bootstrap: StructureModels,
         /// 적재하지 못해 `bootstrap`에서 빠진 stream과 건너뛴 snapshot.
         damage: crate::runtime::journaling::journal::LoadReport,
+        /// worker의 홈에 있는 `layouts/NN.json` 번호. 아직 저널로 가져오지 않은 파일도 포함한다.
+        legacy_slots: Vec<u32>,
     },
     StartupFailed(StartupFailure),
     /// Canonical/publication cut is no longer available. Every App reader and writer must halt.

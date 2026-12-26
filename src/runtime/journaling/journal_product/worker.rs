@@ -1004,6 +1004,7 @@ fn open_published_executor(
         send(Completion::StartupFailed(error.into()));
         return None;
     }
+    let legacy_slots = crate::core::layout_persistence::list_slots_of_home(home);
     let published = {
         let inner = executor.inner.lock().expect("new executor lock");
         let cut = inner.state.batch;
@@ -1015,6 +1016,7 @@ fn open_published_executor(
             cut,
             bootstrap: inner.state.clone(),
             damage: executor.decider().report(),
+            legacy_slots,
         }) {
             return None;
         }
