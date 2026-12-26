@@ -1,5 +1,6 @@
 //! 마스터가 아닌 노드에 낸 제출이 올라가 마스터의 실행이 되는 길을 여러 노드로 돌려 본다.
 
+use tasty_network_nodes::RELEASE_METHOD;
 use tasty_network_nodes::submit::{HandError, Stand, Submission, Submissions};
 use tasty_network_nodes::upward::ITEM_BYTES;
 
@@ -195,7 +196,8 @@ fn a_key_the_network_entrusted_to_this_machine_is_known_before_the_program_sees_
     );
 }
 
-/// 흐름에서 빠진 하위를 상태만 보려고 당긴 것은 제출을 가져간 것이 아니다.
+/// 흐름에서 빠진 하위를 상태만 보려고 당긴 것은 제출을 가져간 것이 아니다. 해제가 닿기 전에 leaf가
+/// 상태만 답하는 것을 보고, 그 뒤에 해제를 받게 한다.
 #[test]
 fn a_submission_that_only_a_watching_hub_saw_goes_to_the_next_network() {
     let net = Net::new();
@@ -221,6 +223,25 @@ fn a_submission_that_only_a_watching_hub_saw_goes_to_the_next_network() {
     eventually("the hub asks the leaf only for its status", || {
         net.pulled_for_status_only("l")
     });
+    // 해제는 아직 닿지 않는다. 먼저 닿으면 leaf는 소속이 없어서 항목을 싣지 않은 것이 된다.
+    net.swap("l", Peer::Without(leaf.clone(), RELEASE_METHOD));
+    eventually("the leaf answers the status-only pull", || {
+        net.answered_for_status_only("l").is_some()
+    });
+    let answer = net.answered_for_status_only("l").expect("an answer");
+    assert_eq!(answer["items"], json!([]), "{answer}");
+    assert_eq!(answer["status"]["master"], "m", "{answer}");
+    assert_ne!(super::membership::membership(&leaf), Value::Null);
+    let items = leaf.pending().expect("pending")["items"].clone();
+    assert_eq!(items.as_array().map(Vec::len), Some(1), "{items}");
+    assert_eq!(
+        (&items[0]["master"], &items[0]["sent"], &items[0]["state"]),
+        (&Value::Null, &Value::Null, &json!("not_asked"))
+    );
+    eventually("the hub takes the answer", || {
+        hub.pending().expect("pending")["pulling"][0]["failures"] == 0
+    });
+
     net.swap("l", Peer::Node(leaf.clone()));
     eventually("the release arrives", || {
         super::membership::membership(&leaf) == Value::Null

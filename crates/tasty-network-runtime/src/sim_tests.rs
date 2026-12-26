@@ -66,6 +66,8 @@ enum Peer {
     SlowToOpen(NetworkNodes, Duration),
     /// 요청 채널은 열리지만 요청마다 이 실패를 낸다.
     Fails(Arc<dyn Fn() -> RequestError + Send + Sync>),
+    /// 이 메서드의 요청만 닿지 않는 노드.
+    Without(NetworkNodes, &'static str),
 }
 
 /// 구성 요청에 답한 직후에 부르는 함수. 인자는 답한 노드의 기기 ID다.
@@ -86,6 +88,8 @@ struct Net {
     relayed: Mutex<BTreeMap<String, u32>>,
     /// 노드마다, 마지막으로 온 주기 통신이 상태만 달라는 것이었는가.
     status_only: Mutex<BTreeMap<String, bool>>,
+    /// 노드마다, 상태만 달라는 주기 통신에 마지막으로 성공으로 한 답.
+    status_answers: Mutex<BTreeMap<String, Value>>,
     /// 노드마다 다시 시작한 횟수. 그 전에 연 채널은 끊긴다.
     restarts: Mutex<BTreeMap<String, u32>>,
     homes: Mutex<BTreeMap<String, tempfile::TempDir>>,
@@ -219,8 +223,8 @@ impl Channel for SimChannel {
         if self.net.restarts(&self.to) != self.restarts {
             return Err(RequestError::Io(std::io::ErrorKind::BrokenPipe.into()));
         }
+        let status_only = method == PULL_METHOD && params["status_only"] == true;
         if method == PULL_METHOD {
-            let status_only = params["status_only"] == true;
             lock(&self.net.status_only).insert(self.to.clone(), status_only);
         }
         let counted = match method {
@@ -240,9 +244,13 @@ impl Channel for SimChannel {
             lost();
             return Err(RequestError::Closed(ReadFailure::PeerClosed));
         }
-        match &self.peer {
+        let answer = match &self.peer {
             Peer::Node(node) | Peer::SlowToOpen(node, _) => self.ask(node, method, params),
             Peer::Fails(failure) => Err(failure()),
+            Peer::Without(_, blocked) if *blocked == method => {
+                Err(RequestError::Io(std::io::ErrorKind::BrokenPipe.into()))
+            }
+            Peer::Without(node, _) => self.ask(node, method, params),
             Peer::Slow(node, wait) => {
                 if *wait >= timeout {
                     tasty_utils::time::sleep(timeout);
@@ -255,7 +263,11 @@ impl Channel for SimChannel {
                 json!({"code": -32601, "message": "Method not found"}),
             )),
             Peer::Down | Peer::SlowToFail(_) => Err(RequestError::Protocol("down")),
+        };
+        if status_only && let Ok(answer) = &answer {
+            lock(&self.net.status_answers).insert(self.to.clone(), answer.clone());
         }
+        answer
     }
 
     fn stale(&self) -> bool {
@@ -366,9 +378,12 @@ impl Net {
 
     fn node(&self, id: &str) -> NetworkNodes {
         match lock(&self.peers).get(id) {
-            Some(Peer::Node(node) | Peer::Slow(node, _) | Peer::SlowToOpen(node, _)) => {
-                node.clone()
-            }
+            Some(
+                Peer::Node(node)
+                | Peer::Slow(node, _)
+                | Peer::SlowToOpen(node, _)
+                | Peer::Without(node, _),
+            ) => node.clone(),
             _ => panic!("no node {id}"),
         }
     }
@@ -387,6 +402,11 @@ impl Net {
     /// 그 노드에 마지막으로 온 주기 통신이 상태만 달라는 것이었는가.
     fn pulled_for_status_only(&self, id: &str) -> bool {
         lock(&self.status_only).get(id).copied().unwrap_or(false)
+    }
+
+    /// 그 노드가 상태만 달라는 주기 통신에 마지막으로 성공으로 한 답.
+    fn answered_for_status_only(&self, id: &str) -> Option<Value> {
+        lock(&self.status_answers).get(id).cloned()
     }
 
     fn asked(&self, id: &str) -> u32 {
