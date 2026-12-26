@@ -132,6 +132,11 @@ pub(crate) struct TerminalState {
     /// A mirror lost part of its stream. Delayed responses wait for the next connection,
     /// which clears this; user input still flows to the current one.
     responses_retired: bool,
+    /// Whether this terminal answers the queries it parses (DSR, DA, XTVERSION, color
+    /// and size reports). False on an attach mirror: the server terminal parses the same
+    /// bytes and answers on the PTY, so a second answer from the mirror would arrive
+    /// later as stray input to whatever reads the PTY then.
+    answers_queries: bool,
     content_revision: u64,
     /// 화면의 글자를 다른 칸으로 옮기거나 화면 전체를 다시 시작한 횟수.
     /// 칸 안의 변경(출력·덮어쓰기·부분 소거)은 세지 않는다. 증가 지점은 [`TerminalState::note_relayout`]의 호출부다.
@@ -434,6 +439,7 @@ impl TerminalState {
         Self {
             connection: binding::ConnectionLease::new(),
             responses_retired: false,
+            answers_queries: true,
             content_revision: 0,
             relayout_seq: 0,
             primary_surface: Surface::new(cols, rows),

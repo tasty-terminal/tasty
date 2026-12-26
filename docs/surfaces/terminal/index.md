@@ -106,7 +106,7 @@ macOS·Linux에는 이 Windows 전용 처리를 적용하지 않는다.
 | Pty / PtyState | 자식 프로세스, PTY master, writer·reader worker, OS resize 예약·적용, 종료 관측, Drop의 종료·회수 | `pty.rs` |
 | OutputSink | 사용자 입력과 VT 응답을 내보내는 현재 연결. local Pty writer 또는 mirror의 attach 입력 채널 | `sink.rs` |
 
-- TerminalState는 Pty를 모르고 OutputSink로만 byte를 내보낸다. DSR/DA/OSC 조회 응답도 ingest 중에 같은 sink로 나간다. mirror에는 Pty가 없으며 sink는 attach 입력 채널이다.
+- TerminalState는 Pty를 모르고 OutputSink로만 byte를 내보낸다. DSR/DA/OSC 조회 응답도 ingest 중에 같은 sink로 나간다. mirror에는 Pty가 없으며 sink는 attach 입력 채널이다. attach mirror는 조회에 답하지 않는다. 같은 바이트를 먼저 읽은 서버 터미널이 PTY에 답하므로, mirror가 또 답하면 그 응답이 조회한 프로그램이 끝난 뒤 셸 입력으로 남는다(`Terminal::leave_queries_to_source`).
 - Pty는 VT를 모르고 읽은 raw 청크를 받는 쪽 계약(`PtyOutput`)으로 넘긴다. 같은 reader worker가 청크를 바로 ingest하지만 grid와 lock은 Terminal 쪽 소유다.
 - Remote attach의 `Terminal::snapshot_and_stream(&mut self)`은 VT snapshot·cols/rows·구독 등록을 같은 parser lock 안에서 캡처한다. snapshot 뒤의 `Output`과 `Resize`는 하나의 `AttachEventReceiver`에 발생 순서대로 들어가므로 출력 청크와 크기 변경의 경계가 뒤섞이지 않는다.
 - 이 구독은 최대 256개 event와 1 MiB 큐 바이트 예산을 함께 적용하며 producer를 기다리게 하지 않는다. 한도를 넘으면 이미 수락한 prefix 뒤에 `Loss`를 한 번 전달하고 `Disconnected`로 끝난다. Remote는 손실된 구독을 계속 표시하지 않고 원 registration을 끊어 새 snapshot으로 재연결한다. 구독 해제는 원본 PTY 종료가 아니다.

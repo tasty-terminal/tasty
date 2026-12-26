@@ -90,6 +90,9 @@ pub(super) fn bind_mirror_input(
 ) {
     // 키 인코딩은 클라이언트 OS가 아니라 입력을 읽는 서버 PTY를 따른다.
     mirror.set_win32_console_input(frame_tx.win32_console_input());
+    // 조회(DSR·DA·색·크기)는 같은 바이트를 먼저 읽은 서버 터미널이 PTY에 답한다. mirror가 또 답하면
+    // 그 응답이 왕복 시간만큼 늦게 닿아, 조회한 프로그램이 끝난 뒤 셸 입력으로 남는다.
+    mirror.leave_queries_to_source();
     let sender = frame_tx.clone();
     mirror.bind_external_input(
         Arc::new(move |bytes| {

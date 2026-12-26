@@ -95,7 +95,13 @@ impl TerminalState {
     /// TUI that polls (e.g. `ESC[6n` faster than `INPUT_ECHO_WINDOW`) hold the
     /// echo-suppression window open forever and stay `busy == false` while it is
     /// plainly producing output.
+    ///
+    /// A mirror ([`Terminal::leave_queries_to_source`](crate::Terminal::leave_queries_to_source))
+    /// sends nothing: the terminal it mirrors has already answered the same query.
     pub(crate) fn send_terminal_response(&mut self, response: &str) {
+        if !self.answers_queries {
+            return;
+        }
         self.enqueue_to_pty(response.as_bytes().to_vec());
     }
 
@@ -240,6 +246,12 @@ impl Terminal {
         state.renew_output_stream();
         state.parser = termwiz::escape::parser::Parser::new();
         state.responses_retired = true;
+    }
+
+    /// Stop answering terminal queries, for a mirror of a terminal that answers them itself.
+    /// User input and delayed host responses (OSC 52 read) still go to the sink.
+    pub fn leave_queries_to_source(&mut self) {
+        self.lock_state().answers_queries = false;
     }
 
     /// Plumb the host's resolved theme palette so OSC 10/11/12/4 color *queries*

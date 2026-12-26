@@ -1582,6 +1582,20 @@ fn da1_query_still_emits_primary_attributes_response() {
 }
 
 #[test]
+fn a_mirror_leaves_queries_to_its_source_but_still_sends_input() {
+    use std::sync::mpsc;
+    let mut t = Terminal::new_detached(80, 24);
+    let (tx, rx) = mpsc::channel::<Vec<u8>>();
+    t.set_input_sink(tx);
+    t.leave_queries_to_source();
+    // DA1, DA2, DSR, CPR, XTVERSION, size report: the source terminal answers each.
+    t.feed_bytes(b"\x1b[c\x1b[>c\x1b[5n\x1b[6n\x1b[>q\x1b[18t");
+    assert!(rx.try_recv().is_err(), "a mirror answered a query");
+    t.send_key("x");
+    assert_eq!(rx.try_recv().expect("input was dropped"), b"x".to_vec());
+}
+
+#[test]
 fn detached_input_without_sink_is_dropped() {
     // No sink wired: must not panic or hang, just drop.
     let mut t = Terminal::new_detached(40, 12);
