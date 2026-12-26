@@ -126,6 +126,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION="${{ needs.create-release.outputs.version }}"
+          # 공개한 뒤 다시 돌린 빌드 잡이 자산을 덮어쓰지 않게 한다(docs/dev-guide/release.md#초안에서-멈춘-릴리스-이어서-배포하기).
+          if [ "$(gh release view "v${VERSION}" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "::error::Release v${VERSION} is not a draft; refusing to overwrite its assets"
+            exit 1
+          fi
           gh release upload --clobber "v${VERSION}" "dist/Tasty-${VERSION}-macos-arm64.dmg"
           gh release upload --clobber "v${VERSION}" "dist/tasty-headless-${VERSION}-macos-arm64.tar.gz"
           gh release upload --clobber "v${VERSION}" "dist/SHA256SUMS-macos.txt"
@@ -203,6 +208,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $VERSION = "${{ needs.create-release.outputs.version }}"
+          $isDraft = gh release view "v${VERSION}" --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0 -or $isDraft -ne 'true') {
+            Write-Host "::error::Release v${VERSION} is not a draft; refusing to overwrite its assets"
+            exit 1
+          }
           gh release upload --clobber "v${VERSION}" "dist/tasty-${VERSION}-windows-x64.zip"
           gh release upload --clobber "v${VERSION}" "dist/tasty-${VERSION}-windows-x64.msi"
           gh release upload --clobber "v${VERSION}" "dist/tasty-headless-${VERSION}-windows-x64.zip"
@@ -239,6 +249,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $VERSION = "${{ needs.create-release.outputs.version }}"
+          $isDraft = gh release view "v${VERSION}" --json isDraft --jq .isDraft
+          if ($LASTEXITCODE -ne 0 -or $isDraft -ne 'true') {
+            Write-Host "::error::Release v${VERSION} is not a draft; refusing to overwrite its assets"
+            exit 1
+          }
           gh release upload --clobber "v${VERSION}" "dist/tasty-${VERSION}-windows-arm64.zip"
           gh release upload --clobber "v${VERSION}" "dist/tasty-${VERSION}-windows-arm64.msi"
           gh release upload --clobber "v${VERSION}" "dist/tasty-headless-${VERSION}-windows-arm64.zip"
@@ -287,6 +302,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION="${{ needs.create-release.outputs.version }}"
+          if [ "$(gh release view "v${VERSION}" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "::error::Release v${VERSION} is not a draft; refusing to overwrite its assets"
+            exit 1
+          fi
           gh release upload --clobber "v${VERSION}" "dist/tasty-${VERSION}-linux-x64.tar.gz"
           gh release upload --clobber "v${VERSION}" "dist/tasty-headless-${VERSION}-linux-x64.tar.gz"
           gh release upload --clobber "v${VERSION}" "dist/tasty_${VERSION}-1_amd64.deb"
@@ -335,6 +354,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           VERSION="${{ needs.create-release.outputs.version }}"
+          if [ "$(gh release view "v${VERSION}" --json isDraft --jq .isDraft)" != "true" ]; then
+            echo "::error::Release v${VERSION} is not a draft; refusing to overwrite its assets"
+            exit 1
+          fi
           gh release upload --clobber "v${VERSION}" "dist/tasty-${VERSION}-linux-arm64.tar.gz"
           gh release upload --clobber "v${VERSION}" "dist/tasty-headless-${VERSION}-linux-arm64.tar.gz"
           gh release upload --clobber "v${VERSION}" "dist/tasty_${VERSION}-1_arm64.deb"

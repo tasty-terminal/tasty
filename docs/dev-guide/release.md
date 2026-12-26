@@ -223,7 +223,7 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
 ### 6. 워크플로 (release.yml)
 
 1. **create-release** — 태그 커밋이 `origin/main`의 조상인지 확인 → 버전 검증 → 릴리스 검사(`scripts/release-epaint-check.sh`, [계약 호환 가드](plugin-packaging.md#계약-호환-가드)) → 릴리스 노트 생성([§4](#4-커밋--body-로-릴리스-노트를-만든다)의 `scripts/release-notes.sh`) → draft release 생성(body = 릴리스 노트). `main`에 반영하지 않은 커밋의 태그이거나 릴리스 검사가 실패하면 여기서 멈추고 draft를 만들지 않는다.
-2. **build-macos / build-windows / build-windows-arm64 / build-linux-x64 / build-linux-arm64** — `build-macos`·`build-windows`·`build-linux-x64`는 먼저 같은 커밋의 Build Check 실행이 남긴 패키지를 찾고, 있으면 검증한 뒤 빌드 없이 Release에 올린다(아래 [Build Check 패키지 재사용](#build-check-패키지-재사용)). 없거나 검증에 실패하면, 그리고 두 ARM64 잡은 늘 다음 순서로 빌드한다. 각 빌드 스크립트가 로컬 키를 준비해(Linux·macOS 는 `ensure-sign-key.sh`, Windows 는 `build-windows.ps1` 이 직접) 잠금 파일의 공식 플러그인 받기(GitHub Releases, SHA-256 대조) → 빌드(`--profile dist`) → 매니페스트 서명 → GUI 패키징 → 헤드리스 압축 파일(아래 "헤드리스 산출물") → 아티팩트 업로드. GitHub Secret 관여 없음(배경은 [plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유").
+2. **build-macos / build-windows / build-windows-arm64 / build-linux-x64 / build-linux-arm64** — `build-macos`·`build-windows`·`build-linux-x64`는 먼저 같은 커밋의 Build Check 실행이 남긴 패키지를 찾고, 있으면 검증한 뒤 빌드 없이 Release에 올린다(아래 [Build Check 패키지 재사용](#build-check-패키지-재사용)). 없거나 검증에 실패하면, 그리고 두 ARM64 잡은 늘 다음 순서로 빌드한다. 각 빌드 스크립트가 로컬 키를 준비해(Linux·macOS 는 `ensure-sign-key.sh`, Windows 는 `build-windows.ps1` 이 직접) 잠금 파일의 공식 플러그인 받기(GitHub Releases, SHA-256 대조) → 빌드(`--profile dist`) → 매니페스트 서명 → GUI 패키징 → 헤드리스 압축 파일(아래 "헤드리스 산출물") → 아티팩트 업로드. GitHub Secret 관여 없음(배경은 [plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유"). 어느 경로든 올리기 전에 Release가 초안인지 확인한다.
 3. **publish-release** — 자산의 집합과 체크섬을 확인한 뒤 draft를 해제해 공개한다. 파일을 올리지 않는다. 사이트 게시는 [8. 사이트 게시](#8-사이트-게시)에서 한다.
 
 #### Build Check 패키지 재사용
@@ -257,8 +257,8 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
 - `create-release` 는 새 초안을 만들지 않는다. `scripts/release-resume.sh plan` 이 그 태그의 초안을 읽어 올릴 파일이 모두 있는 잡을 건너뛰게 하고, 태그 커밋이 `main` 에 있는지와 버전, 릴리스 검사를 태그의 소스에서 다시 확인한다. 이미 공개된 Release 는 거부한다.
 - 파일이 하나라도 빠진 잡은 태그 커밋을 checkout 해 태그의 빌드 스크립트로 전부 다시 만들고 올린다. 잡의 스텝과 환경 변수는 수동 실행한 ref 의 `release.yml` 것을 쓴다. 그래서 고칠 것이 빌드 스크립트 안에 있으면 이 방법으로 반영되지 않는다.
 - `publish-release` 는 태그 실행과 같은 확인을 거쳐 공개한다. `scripts/release-resume.sh verify` 가 초안의 파일 집합이 다섯 잡의 업로드 줄과 정확히 같은지, 체크섬 파일의 값이 GitHub 가 계산한 각 자산의 SHA-256 과 같은지 본다. 다르면 공개하지 않는다.
-- Release 를 공개한 뒤에는 태그 실행이나 이어서 배포한 실행의 빌드 잡을 다시 돌리지 않는다. 업로드 스텝은 공개 여부를 보지 않고 같은 이름의 파일을 덮어쓴다.
-- 스크립트의 동작은 `scripts/tests/release-resume.sh` 가 스텁 `gh` 로 확인하고, `crates/tasty-doc-guards/tests/it/release_resume_script.rs` 가 그 시험과 워크플로 배선을 확인한다.
+- 빌드 잡의 업로드 스텝은 올리기 전에 Release 가 초안인지 확인한다. 초안이 아니거나 조회에 실패하면 아무것도 올리지 않고 잡이 실패하므로, 공개한 뒤 빌드 잡을 다시 돌려도 공개된 자산은 바뀌지 않는다. `gh run rerun` 은 그 실행이 처음 시작할 때 쓴 워크플로를 그대로 쓴다. 태그 실행이면 태그에 담긴 `release.yml`, `resume_tag` 수동 실행이면 그때 `--ref` 로 준 커밋의 `release.yml` 이다. 그 워크플로에 초안 확인이 없으면(확인을 넣기 전의 태그 실행, 확인을 넣기 전에 시작한 수동 실행) 다시 돌린 빌드 잡은 공개된 자산을 덮어쓴다. 그런 실행은 공개한 뒤 빌드 잡을 다시 돌리지 않는다.
+- 스크립트의 동작은 `scripts/tests/release-resume.sh` 가 스텁 `gh` 로 확인하고, `crates/tasty-doc-guards/tests/it/release_resume_script.rs` 가 그 시험과 워크플로 배선을 확인한다. 배선에는 다섯 빌드 잡의 초안 확인이 업로드보다 앞에 있는지도 들어간다.
 
 ### 7. 검증
 
@@ -479,6 +479,7 @@ cd ~/actions-runner && ./config.sh remove --token <REMOVAL_TOKEN>   # token: Set
 | 러너 offline | `systemctl status` → `restart` |
 | Windows arm64 잡(release 의 `build-windows-arm64`)이 Queued 에 머묾, 또는 24시간 뒤 취소됨 | 전용 러너 `tasty-win-arm64` 가 offline 이다. `timeout-minutes` 는 러너를 기다린 시간을 세지 않아 러너가 돌아올 때까지 Queued 로 머물고, 24시간이 지나면 GitHub 가 잡을 취소한다. 호스트가 로그온 상태인지 확인하고 러너를 띄우는 예약 작업을 실행한다([운영 명령](#운영-명령)). 잡이 이미 취소됐으면 `gh run rerun <run-id> --failed` 로 다시 실행한다. release 실행이면 `publish-release` 도 건너뛴 상태라 함께 확인한다 |
 | release upload 실패 | `GH_TOKEN` 권한/tag 이름 확인 (`--clobber` 재업로드) |
+| 업로드 스텝이 `is not a draft; refusing to overwrite its assets`로 실패 | 이미 공개된 Release에 빌드 잡을 다시 돌린 것이면 다시 돌리지 않는다. 자산을 바꿔야 하면 patch 버전을 올려 새 태그로 낸다. Release 조회가 실패해도 같은 메시지가 나오므로 로그에 `gh` 오류가 있으면 `GH_TOKEN` 권한과 tag 이름을 확인한다 |
 | Windows `candle could not be found` | WiX 3.x 미설치/`WIX` env 누락 → `winget install` 후 서비스 재시작 |
 | Windows ARM64 `MSVC ARM64 build tools not found` | Visual Studio Installer 에서 `Microsoft.VisualStudio.Component.VC.Tools.ARM64` 추가 |
 | Windows ARM64 `clang-cl not found` 또는 `aws-lc-sys` 링크 `LNK1181` | Visual Studio Installer 에서 `Microsoft.VisualStudio.Component.VC.Llvm.Clang` 추가 |

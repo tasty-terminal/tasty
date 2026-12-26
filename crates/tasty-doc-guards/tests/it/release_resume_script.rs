@@ -58,6 +58,13 @@ fn every_build_job_builds_the_tag_commit_and_skips_itself_by_name() {
         ] {
             assert!(body.contains(&want), "{name}에 `{want}`가 없다");
         }
+        let draft = body
+            .find("--json isDraft")
+            .unwrap_or_else(|| panic!("{name}이 업로드 전에 초안인지 확인하지 않는다"));
+        let upload = body
+            .find("gh release upload ")
+            .unwrap_or_else(|| panic!("{name}에 업로드 줄이 없다"));
+        assert!(draft < upload, "{name}의 초안 확인이 업로드 뒤에 있다");
     }
     let publish = job(&workflow, "publish-release");
     let verify = publish
