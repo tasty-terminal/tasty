@@ -12,6 +12,7 @@ mod commands;
 mod delete;
 mod fill;
 mod judge;
+mod rewind;
 
 use std::collections::BTreeSet;
 

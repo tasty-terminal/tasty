@@ -590,6 +590,8 @@ fn only_a_settled_run_is_deleted() {
     let host = dirs.stopped_host();
     let run = host.ended_holding("k1", success());
     assert!(!host.desk.settled(&run).unwrap());
+    // 요소를 쥐고 있어도 프로세스는 끝났다.
+    assert!(host.desk.processes_ended(&run).unwrap());
     assert!(host.desk.delete(&run).is_err());
     assert_eq!(host.desk.find("k1").unwrap(), Some(run.clone()));
     host.desk.release(&run, "place").unwrap();
@@ -599,6 +601,7 @@ fn only_a_settled_run_is_deleted() {
     assert!(host.desk.status(&run).is_err());
     // 없는 실행은 이미 정리된 것이다.
     assert!(host.desk.settled(&run).unwrap());
+    assert!(host.desk.processes_ended(&run).unwrap());
     host.desk.delete(&run).unwrap();
 
     let waiting = host.run("k1", sh("true"));

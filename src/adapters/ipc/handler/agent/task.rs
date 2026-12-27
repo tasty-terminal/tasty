@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use crate::adapters::ipc::handler::pipeline::params::{self, p_try};
 use crate::runtime::engine::engine_access::EngineMut;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::app::services::AppServices;
 use crate::app::services::workflows::submission::{Outcome, Submitter};
@@ -14,6 +14,7 @@ use tasty_agent::task::{Completion, CompletionOutcome};
 use tasty_agent::{AgentError, TaskResult, TaskState};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
+use tasty_memory::MemoryStorage;
 use tasty_task_runtime::TaskTx;
 use tasty_task_runtime::run_card::TaskRunCard;
 use tasty_workflow::Error;
@@ -149,7 +150,15 @@ pub fn handle_task_get(
     )
 }
 
-/// 그 task 실행이 든 자리에 명령하고, 명령한 뒤의 보기로 답한다.
+/// 그 자리의 지금 task 실행. 아직 요청하지 않았으면 없다.
+fn task_run_at(mem: &dyn MemoryStorage, at: &read::SlotAddress) -> Result<Option<String>, Error> {
+    let run = read::run(mem, &at.run_id)?;
+    let mut slots = run.into_iter().flat_map(|r| r.jobs).flat_map(|j| j.slots);
+    Ok(slots.find(|s| s.id == at.slot_id).and_then(|s| s.task_run))
+}
+
+/// 그 task 실행이 든 자리에 명령하고, 명령한 뒤의 보기로 답한다. 재시도는 자리에서 그 실행을 떼고 새로
+/// 요청할 수 있으므로 자리의 지금 실행을 보인다.
 fn command_slot(core: &AppServices, id: Value, params: &Value, retry: bool) -> JsonRpcResponse {
     let task_run = match task_id_param(params, &id) {
         Ok(t) => t,
@@ -174,7 +183,7 @@ fn command_slot(core: &AppServices, id: Value, params: &Value, retry: bool) -> J
             let (run_id, slot_id) = (slot.run_id.clone(), slot.slot_id.clone());
             let done = wait_engine(|done| {
                 if retry {
-                    engine.retry_slot(run_id, slot_id, done);
+                    engine.retry_slot(run_id, slot_id, Map::new(), done);
                 } else {
                     engine.cancel_slot(run_id, slot_id, done);
                 }
@@ -182,12 +191,23 @@ fn command_slot(core: &AppServices, id: Value, params: &Value, retry: bool) -> J
             if let Err(error) = done {
                 return Ok(Some(Err((error, slot))));
             }
-            let (ids, asked) = (BTreeSet::from([task_run.clone()]), task_run);
+            let at = slot.clone();
             let card = memory
-                .run_blocking(0, move |mem| tasks.cards().read(mem, &ids, now_ms()))
-                .map_err(lost)?
-                .map_err(|e| Error::Tasks(e.to_string()))?
-                .remove(&asked);
+                .run_blocking(0, move |mem| {
+                    let shown = if retry {
+                        task_run_at(&*mem, &at)?
+                    } else {
+                        Some(task_run.clone())
+                    };
+                    let Some(shown) = shown else {
+                        return Ok(None);
+                    };
+                    let ids = BTreeSet::from([shown.clone()]);
+                    let cards = tasks.cards().read(mem, &ids, now_ms());
+                    let mut cards = cards.map_err(|e| Error::Tasks(e.to_string()))?;
+                    Ok::<_, Error>(cards.remove(&shown))
+                })
+                .map_err(lost)??;
             let reply = json!({"task": card, "run_id": slot.run_id, "slot": slot.slot_id});
             Ok(Some(Ok(reply)))
         },

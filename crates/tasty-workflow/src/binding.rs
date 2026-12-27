@@ -107,6 +107,12 @@ impl InputBinding {
         }
     }
 
+    /// `slot_id` 의 출력을 값으로 읽는가.
+    pub(crate) fn reads_output_of(&self, slot_id: &str) -> bool {
+        let mut sources = self.sources().iter();
+        sources.any(|s| s.read.is_output() && s.from_task == slot_id)
+    }
+
     /// 이 연결 때문에 먼저 끝나야 하는 자리.
     pub fn slots(&self) -> Vec<&str> {
         match self {

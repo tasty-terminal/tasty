@@ -144,7 +144,8 @@ pub enum AgentCommands {
         #[arg(long)]
         id: String,
     },
-    /// Retry a task run that failed, was cancelled, or whose result is unknown.
+    /// Retry the task of a workflow run that this task run belongs to, together
+    /// with every task after it.
     TaskRetry {
         /// Task run id to retry.
         #[arg(long)]
@@ -274,13 +275,19 @@ pub enum AgentCommands {
         /// Id of the task in the run, as `workflow-get` lists it.
         slot: String,
     },
-    /// Retry one task of a workflow run. Later tasks that have already ended,
-    /// skipped ones included, stay as they are and are retried one by one.
+    /// Retry a workflow run from one task: that task and every task after it
+    /// run again, and earlier tasks stay as they are. Refused while a later
+    /// task is still running.
     WorkflowRetry {
         /// Run id from `workflow-list`.
         run_id: String,
         /// Id of the task in the run, as `workflow-get` lists it.
         slot: String,
+        /// A value the retried tasks read in place of the output of an earlier
+        /// task that succeeded, as `TASK=JSON`. Omitted = the recorded output.
+        /// Repeat for more tasks.
+        #[arg(long = "output", value_name = "TASK=JSON", value_parser = parse_json_input)]
+        outputs: Vec<(String, serde_json::Value)>,
     },
     /// Output one workflow run as parent ID tables of its jobs and tasks, as
     /// JSON or as Graphviz dot.

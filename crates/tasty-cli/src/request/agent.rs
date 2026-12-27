@@ -87,10 +87,17 @@ pub(super) fn agent_command_to_method_params(
             "agent.workflow_cancel",
             serde_json::json!({ "run_id": run_id, "slot": slot }),
         ),
-        WorkflowRetry { run_id, slot } => (
-            "agent.workflow_retry",
-            serde_json::json!({ "run_id": run_id, "slot": slot }),
-        ),
+        WorkflowRetry {
+            run_id,
+            slot,
+            outputs,
+        } => {
+            let mut p = serde_json::json!({ "run_id": run_id, "slot": slot });
+            if !outputs.is_empty() {
+                p["outputs"] = outputs.iter().cloned().collect();
+            }
+            ("agent.workflow_retry", p)
+        }
         // 표와 dot 은 이 응답으로 CLI 가 만든다.
         WorkflowGet { id, .. } => ("agent.workflow_get", serde_json::json!({ "run_id": id })),
         WorkflowReport {

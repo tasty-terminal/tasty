@@ -7439,7 +7439,7 @@ about = "Cancel a task run. A workflow run that waits for it goes on as its defi
 help = "Task run id to cancel"
 
 [cli.help._root.agent.task-retry]
-about = "Retry a task run that failed, was cancelled, or whose result is unknown"
+about = "Retry the task of a workflow run that this task run belongs to, together with every task after it"
 [cli.help._root.agent.task-retry.arg.id]
 help = "Task run id to retry"
 
@@ -7588,7 +7588,10 @@ help = "Run id from `workflow-list`"
 help = "Id of the task in the run, as `workflow-get` lists it"
 
 [cli.help._root.agent.workflow-retry]
-about = "Retry one task of a workflow run. Later tasks that have already ended, skipped ones included, stay as they are and are retried one by one"
+about = "Retry a workflow run from one task: that task and every task after it run again, and earlier tasks stay as they are. Refused while a later task is still running"
+
+[cli.help._root.agent.workflow-retry.arg.outputs]
+help = "A value the retried tasks read in place of the output of an earlier task that succeeded, as `TASK=JSON`. Omitted = the recorded output. Repeat for more tasks"
 
 [cli.help._root.agent.workflow-retry.arg.run_id]
 help = "Run id from `workflow-list`"

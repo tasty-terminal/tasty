@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tasty_memory::writer::MemoryAccess;
 use tasty_utils::poison::recover_mutex;
 use tasty_workflow::{
@@ -302,11 +302,18 @@ impl WorkflowService {
         });
     }
 
-    pub fn retry_slot(&self, run_id: String, slot_id: String, done: Done<()>) {
+    /// 자리와 그 뒤의 자리를 다시 돌린다. `outputs` 는 앞 자리의 출력 대신 읽을 값이다([`Engine::retry_slot`]).
+    pub fn retry_slot(
+        &self,
+        run_id: String,
+        slot_id: String,
+        outputs: Map<String, Value>,
+        done: Done<()>,
+    ) {
         self.push(move |worker| {
             let mut report = Report::default();
-            let retried =
-                worker.with_engine(|engine| engine.retry_slot(&run_id, &slot_id, &mut report));
+            let retried = worker
+                .with_engine(|engine| engine.retry_slot(&run_id, &slot_id, &outputs, &mut report));
             // 거절해도 그 앞에 끝난 실행이 있으면 알린다.
             worker.tell(&report);
             done(retried);

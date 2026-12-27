@@ -16,5 +16,6 @@ mod given_tests;
 mod judge_tests;
 mod local_tests;
 mod result_tests;
+mod rewind_tests;
 mod route_tests;
 mod wiring_tests;

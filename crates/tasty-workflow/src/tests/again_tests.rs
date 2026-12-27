@@ -1,6 +1,6 @@
 //! 함께 맡긴 자리들의 재시도, 새 회차, 취소.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::entrust_tests::{hear, states};
 use super::given_tests::{boolean, instead, reader, step};
@@ -63,10 +63,11 @@ fn a_group_is_not_retried_while_another_group_has_an_outcome_of_it() {
 
     far_done(&mut w, &run, "x", json!(true));
     far_done(&mut w, &run, "y", json!(true));
+    // `y` 는 다시 도는 `a` 의 뒤이므로 `y` 의 묶음도 처음부터 돈다.
     w.retry(&run, "b").expect("retry");
     assert_eq!(
         states(&mut w, &run),
-        "a=requested b=pending x=succeeded y=succeeded z=requested"
+        "a=requested b=pending x=requested y=pending z=requested"
     );
 }
 
@@ -234,7 +235,7 @@ fn a_retry_first_records_how_the_group_really_ended() {
     let run = unknown(&mut w);
     there(&mut w, &run, "b", |far, id| far.done(id, "b", json!(true)));
     let mut report = Report::default();
-    let refused = w.engine().retry_slot(&run, "b", &mut report);
+    let refused = w.engine().retry_slot(&run, "b", &Map::new(), &mut report);
     assert_eq!(
         reason(refused.map(|()| Report::default())),
         Refusal::SlotState
@@ -276,11 +277,8 @@ fn a_task_whose_fallback_ran_beside_it_is_not_retried() {
 fn a_retried_task_that_was_not_admitted_fails_alone() {
     let mut w = World::new();
     let run = w.local_graph(vec![
-        step("a", json!({"on_failure": {"kind": "continue_downstream"}})),
-        step(
-            "c",
-            json!({"depends_on": ["a"], "on_failure": {"kind": "continue_downstream"}}),
-        ),
+        step("a", json!({})),
+        step("c", json!({})),
         step("d", json!({"depends_on": ["c"]})),
     ]);
     w.fail(&run, "a");

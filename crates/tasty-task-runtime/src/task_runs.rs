@@ -824,6 +824,23 @@ impl TaskRunDesk {
         Ok(settled)
     }
 
+    /// 실행이 띄운 프로세스의 종료가 확인됐는가. [`Self::settled`] 와 달리 쥔 요소는 보지 않는다. 없는 실행이면
+    /// 참이다.
+    pub fn processes_ended(&self, task_run: &str) -> Result<bool, Unanswered> {
+        let id = task_run.to_string();
+        let hub = self.scope.waker_hub().clone();
+        let ended = self
+            .tasks
+            .with_memory(move |mem| -> tasty_agent::Result<bool> {
+                let Some((task, _)) = TaskStore::locate(&*mem, &id)? else {
+                    return Ok(true);
+                };
+                Ok(!hub.is_starting(task.workspace_id, &id)
+                    && !crate::runner_host::has_stored_handle(&*mem, &id))
+            })?;
+        Ok(ended)
+    }
+
     /// 끝난 실행의 기록을 지운다. 요소나 handle 을 쥔 실행이면 답하지 못한다. 없는 실행이면 아무 일도
     /// 하지 않는다.
     pub fn delete(&self, task_run: &str) -> Result<(), Unanswered> {

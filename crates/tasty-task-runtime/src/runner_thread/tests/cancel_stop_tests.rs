@@ -804,6 +804,7 @@ fn a_run_still_confirming_its_exit_is_neither_settled_nor_deleted() {
         let refused = desk.delete(&task.id).unwrap_err().to_string();
         assert!(refused.contains(refusal), "{refused}");
         assert_eq!(desk.settled(&task.id), Ok(false));
+        assert_eq!(desk.processes_ended(&task.id), Ok(false));
         assert_eq!(stored_pid(&mem, &task.id), Some(pid));
         assert_eq!(gpu_holders(&pools).len(), usize::from(takes_gpu));
 
@@ -817,6 +818,7 @@ fn a_run_still_confirming_its_exit_is_neither_settled_nor_deleted() {
             "그룹이 빈 뒤 정리하지 않았다: {takes_gpu}"
         );
         assert!(gpu_holders(&pools).is_empty());
+        assert_eq!(desk.processes_ended(&task.id), Ok(true));
         desk.delete(&task.id).unwrap();
         assert!(desk.status(&task.id).is_err());
     }

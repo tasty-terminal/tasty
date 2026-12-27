@@ -1023,6 +1023,20 @@ mod workspace_category_tests {
         }
     }
 
+    #[test]
+    fn a_retry_sends_the_outputs_given_by_hand() {
+        let args = ["tasty", "agent", "workflow-retry", "r1", "build"];
+        let given = ["--output", "a=1", "--output", r#"b={"n":"x=y"}"#];
+        let r = req(&[&args[..], &given].concat());
+        assert_eq!(
+            r.params,
+            serde_json::json!({"run_id": "r1", "slot": "build",
+                "outputs": {"a": 1, "b": {"n": "x=y"}}})
+        );
+        let wrong = [&args[..], &["--output", "a=text"]].concat();
+        assert!(Cli::try_parse_from(wrong).is_err());
+    }
+
     /// 제출 명령은 workspace 를 받지 않는다. 모든 task 는 호스트의 workflow workspace 에서 돈다.
     #[test]
     fn submissions_take_no_workspace_argument() {

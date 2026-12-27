@@ -51,6 +51,8 @@ pub struct Tasks {
     pub find_down: Cell<bool>,
     /// 취소를 받아도 바로 끝나지 않는다.
     pub slow_cancel: Cell<bool>,
+    /// 끝났지만 프로세스의 종료가 아직 확인되지 않은 실행.
+    pub lingering: RefCell<BTreeSet<String>>,
     /// 새 회차를 열기 직전에 그 실행의 기록이 지워진다.
     pub vanish_on_retry: Cell<bool>,
     /// 묶음을 맡는 머신. 자기 엔진과 저장소가 있다.
@@ -338,6 +340,11 @@ impl TaskRuns for Tasks {
     fn exists(&self, task_run: &str) -> Result<bool, Unavailable> {
         self.up()?;
         Ok(self.runs.borrow().contains_key(task_run))
+    }
+
+    fn processes_ended(&self, task_run: &str) -> Result<bool, Unavailable> {
+        self.up()?;
+        Ok(!self.lingering.borrow().contains(task_run))
     }
 
     fn cancel(&self, task_run: &str) -> Result<(), Unavailable> {
@@ -650,8 +657,14 @@ impl World {
     }
 
     pub fn retry(&mut self, run: &str, slot: &str) -> Result<Report, Error> {
+        self.retry_with(run, slot, json!({}))
+    }
+
+    /// 앞 자리의 출력을 손으로 넣어 다시 돌린다.
+    pub fn retry_with(&mut self, run: &str, slot: &str, outputs: Value) -> Result<Report, Error> {
+        let outputs = outputs.as_object().expect("outputs");
         let mut report = Report::default();
-        let retried = self.engine().retry_slot(run, slot, &mut report);
+        let retried = self.engine().retry_slot(run, slot, outputs, &mut report);
         retried.map(|()| report)
     }
 

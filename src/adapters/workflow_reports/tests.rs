@@ -485,6 +485,9 @@ mod lost_ends {
         fn exists(&self, _: &str) -> Answer<bool> {
             Ok(true)
         }
+        fn processes_ended(&self, _: &str) -> Answer<bool> {
+            unreachable!("nothing is retried here")
+        }
         fn cancel(&self, id: &str) -> Answer<()> {
             self.0.lock().unwrap().get_mut(id).unwrap().1 = true;
             Ok(())

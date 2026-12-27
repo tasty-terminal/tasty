@@ -109,6 +109,9 @@ impl TaskRuns for Collected {
     fn exists(&self, _: &str) -> Result<bool, Unavailable> {
         no_runs()
     }
+    fn processes_ended(&self, _: &str) -> Result<bool, Unavailable> {
+        no_runs()
+    }
     fn cancel(&self, _: &str) -> Result<(), Unavailable> {
         no_runs()
     }

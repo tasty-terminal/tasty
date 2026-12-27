@@ -718,7 +718,12 @@ fn an_outside_task_is_retried_only_after_the_tasks_that_read_it_ended() {
     hear(&mut w, &run);
     let ended = "a=succeeded x=failed b=skipped y=requested";
     assert_eq!(states(&mut w, &run), ended);
+    // `b` 가 뒤이므로 함께 맡겼던 `a` 까지 처음부터 돈다.
     w.retry(&run, "x").expect("retry");
+    let again = "a=requested x=requested b=pending y=requested";
+    assert_eq!(states(&mut w, &run), again);
+    assert_eq!(bundle(&mut w, &run).round, 1);
+    w.check_indexes();
 }
 
 /// 하위 실행은 자기 정의로 묶고 자기 머신을 갖는다. 부른 자리를 취소하면 맡긴 실행에도 취소가 간다.

@@ -25,6 +25,8 @@ struct Far {
     cancels: Mutex<Vec<String>>,
     /// 있으면 실행은 끝났고 올라오던 결과는 사라졌다. 물으면 이것으로 답한다.
     only_there: Mutex<Option<Report>>,
+    /// 끝난 실행의 프로세스가 아직 남아 있다.
+    unsettled: AtomicBool,
     submits: AtomicUsize,
 }
 
@@ -117,7 +119,7 @@ impl WorkflowNodes for Far {
     }
 
     fn settled(&self, _: &str, _: &str) -> Result<bool, Failure> {
-        Ok(true)
+        Ok(!self.unsettled.load(Ordering::SeqCst))
     }
 
     fn hold_key(&self, _: &str, _: &str) -> Result<bool, Failure> {
@@ -560,6 +562,29 @@ fn a_result_that_got_lost_is_read_with_the_state_of_each_task() {
     let status = bench.host.ended(&run);
     assert_eq!(status.state, TaskState::Succeeded, "{status:?}");
     assert_eq!(status.slots, ended.slots);
+}
+
+/// 자리가 모두 끝났다고 올라와도, 맡은 머신이 프로세스까지 정리하기 전에는 프로세스가 끝났다고 답하지 않는다.
+#[test]
+fn the_processes_of_an_entrusted_run_are_not_ended_until_the_machine_settles() {
+    let bench = Bench::new();
+    bench.far.unsettled.store(true, Ordering::SeqCst);
+    let ended = of(true, slot("succeeded"), slot("succeeded"));
+    bench.far.now(Progress::Ended(ended));
+    let run = bench.entrusted();
+    let status = bench.host.ended(&run);
+    assert_eq!(status.state, TaskState::Succeeded, "{status:?}");
+    let gone = || bench.host.desk.processes_ended(&run).unwrap();
+    for _ in 0..10 {
+        assert!(!gone());
+        tasty_utils::time::sleep(Duration::from_millis(30));
+    }
+    bench.far.unsettled.store(false, Ordering::SeqCst);
+    assert!(holds_by_every(
+        Instant::now() + WAIT,
+        Duration::from_millis(10),
+        |_| gone()
+    ));
 }
 
 /// 큰 상태에서는 이 머신이 읽지 않는 출력부터 뺀다. 다 빼도 크면 저장할 수 없으므로 실패다.

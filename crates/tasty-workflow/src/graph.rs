@@ -102,12 +102,10 @@ impl<'a> JobGraph<'a> {
         false
     }
 
-    /// 서로를 기다려 영영 돌지 못하는 자리의 고리. 대신할 자리는 원래 자리가 끝나기를 기다리고, 원래
-    /// 자리를 순서로 기다리는 자리는 그것이 실패하면 대신할 자리가 끝나기를 기다린다.
-    pub fn cycle(&self) -> Option<Vec<String>> {
-        // 앞 자리가 모두 빠진 자리를 차례로 뺀다. 남은 것은 고리이거나 고리를 기다린다.
-        let waits: BTreeMap<&str, BTreeSet<&str>> = self
-            .slots
+    /// 자리마다 끝나기를 기다리는 자리. 대신할 자리는 원래 자리가 끝나기를 기다리고, 원래 자리를 순서로 기다리는
+    /// 자리는 그것이 실패하면 대신할 자리가 끝나기를 기다린다.
+    fn waits(&self) -> BTreeMap<&'a str, BTreeSet<&'a str>> {
+        self.slots
             .iter()
             .map(|(id, slot)| {
                 let mut on: BTreeSet<&str> = self.incoming(id).into_iter().collect();
@@ -119,7 +117,30 @@ impl<'a> JobGraph<'a> {
                 );
                 (*id, on)
             })
-            .collect();
+            .collect()
+    }
+
+    /// `from` 가운데 하나라도 끝나기를 기다리는 자리 전부. 사이에 다른 자리를 두고 기다리는 자리도 든다.
+    pub fn following(&self, from: &BTreeSet<String>) -> BTreeSet<String> {
+        let waits = self.waits();
+        let mut out: BTreeSet<&str> = BTreeSet::new();
+        loop {
+            let before = out.len();
+            for (id, on) in &waits {
+                if on.iter().any(|s| from.contains(*s) || out.contains(s)) {
+                    out.insert(id);
+                }
+            }
+            if out.len() == before {
+                return out.into_iter().map(String::from).collect();
+            }
+        }
+    }
+
+    /// 서로를 기다려 영영 돌지 못하는 자리의 고리.
+    pub fn cycle(&self) -> Option<Vec<String>> {
+        // 앞 자리가 모두 빠진 자리를 차례로 뺀다. 남은 것은 고리이거나 고리를 기다린다.
+        let waits = self.waits();
         let mut waiters: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
         for (id, on) in &waits {
             for source in on {

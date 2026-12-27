@@ -1,14 +1,16 @@
-//! 자리 하나에 대한 명령 — 취소와 재시도.
+//! 자리 하나를 가리키는 명령 — 취소와 재시도.
+
+use serde_json::{Map, Value};
 
 use super::ask::{Todo, gone};
 use super::batch::{Batch, Step};
-use super::bundle;
+use super::rewind::{self, Rewind};
 use super::{Engine, Report};
 use crate::definition::OnFailure;
 use crate::error::{Error, Refusal, Result, STAGE_ROUTE};
 use crate::graph::{JobGraph, Judge, Readiness};
 use crate::plan::{Slot, Work};
-use crate::record::{BundleState, JobState, RunState, RunView, SkipReason, SlotRecord, SlotState};
+use crate::record::{BundleState, JobState, RunView, SkipReason, SlotRecord, SlotState};
 
 fn refuse<T>(reason: Refusal, detail: String) -> Result<T> {
     Err(Error::Refused { reason, detail })
@@ -102,69 +104,65 @@ impl Engine<'_> {
         Ok(Cancel::Done(report))
     }
 
-    /// 자리가 부른 하위 실행 가운데 끝나지 않은 것. 취소한 호출은 하위 실행보다 먼저 끝나므로 그 아래까지
-    /// 본다.
-    fn open_child(&self, view: &RunView, slot_id: &str) -> Result<Option<String>> {
-        let own = view.run.children.iter().filter(|c| c.slot_id == slot_id);
-        let mut left: Vec<String> = own.map(|c| c.run_id.clone()).collect();
-        while let Some(id) = left.pop() {
-            let Some(child) = self.load(&id)? else {
-                continue;
-            };
-            if child.run.state == RunState::Open {
-                return Ok(Some(id));
-            }
-            left.extend(child.run.children.into_iter().map(|c| c.run_id));
-        }
-        Ok(None)
-    }
-
-    /// 성공하지 못하고 끝났거나 결과를 알 수 없는 자리를 다시 돌린다. 이미 끝난 뒤 자리는 되돌리지
-    /// 않는다. 같은 머신에 함께 맡긴 자리면 그 자리들이 모두 끝난 뒤에 모두 다시 돌린다.
+    /// 끝났거나 결과를 알 수 없는 자리부터 다시 돌린다. 그 뒤의 자리는 모두 열기 전으로 되돌리고 앞 자리는 그대로
+    /// 둔다. `outputs` 는 앞 자리 id 마다 그 출력 대신 읽을 값이고, 적지 않은 앞 자리는 기록된 출력을 읽는다. 같은
+    /// 머신에 함께 맡긴 자리면 그 자리들이 모두 끝난 뒤에 모두 다시 돌린다.
     ///
     /// 자리를 되돌린 뒤 task 실행의 기록이 지워진 것을 알면 자리를 실패로 끝내고 거절한다.
     ///
     /// 거절해도 그 앞에 바뀐 것이 있을 수 있으므로, 바뀐 것은 오류일 때도 `report` 에 더한다.
-    pub fn retry_slot(&mut self, run_id: &str, slot_id: &str, report: &mut Report) -> Result<()> {
+    pub fn retry_slot(
+        &mut self,
+        run_id: &str,
+        slot_id: &str,
+        outputs: &Map<String, Value>,
+        report: &mut Report,
+    ) -> Result<()> {
         let view = self.existing(run_id)?;
         let (slot, rec, job) = target(&view, slot_id)?;
+        check_retry(&view, slot, rec, job, true)?;
         let bundle = view.bundle(slot_id);
-        check_retry(&view, slot, rec, job)?;
         if let Some(bundle) = bundle.filter(|(_, b)| b.state != BundleState::Waiting) {
+            if let Some(id) = outputs.keys().next() {
+                return Err(rewind::placed_together(id, slot_id).into());
+            }
             return self.retry_bundle(&view, bundle, slot_id, report);
         }
-        bundle::check_unread(&view, slot_id, &[slot_id.to_string()])?;
-        if let Some(child) = self.open_child(&view, slot_id)? {
+        let range = Rewind::from_slot(&view, slot_id);
+        range.check(&view, &*self.store, slot_id)?;
+        // 새 회차는 처음 요청한 입력으로 돈다. 입력이 달라지거나 이미 성공한 실행이면 새로 요청한다.
+        let same_input = rec.supplied.is_empty()
+            && !range.start_waits
+            && !outputs.keys().any(|id| rewind::reads_output(slot, id));
+        let again = rec
+            .task_run
+            .clone()
+            .filter(|_| same_input && rec.state != SlotState::Succeeded);
+        if again.is_none() && rec.state == SlotState::Unknown {
             return refuse(
-                Refusal::ChildRunOpen,
+                Refusal::SlotState,
                 format!(
-                    "task {slot_id} cannot be retried yet: workflow run {child} of its last round \
-                     has not finished"
+                    "task {slot_id} is unknown and may still run with its last input; cancel it \
+                     and retry after it has ended"
                 ),
             );
         }
-        let again = rec.task_run.clone();
+        let kept = again.as_ref().map(|_| slot_id);
+        range.check_ended(&view, &self.runners, slot_id, kept)?;
         if let Some(task_run) = &again
             && !self.runners.for_slots(&[slot]).exists(task_run)?
         {
             return refuse_gone(slot_id, task_run);
         }
-        let state = if again.is_some() {
-            SlotState::Requested
-        } else {
-            SlotState::Pending
-        };
-        let calls = matches!(slot.work, Work::Call(_));
         let mut todo = Todo::default();
         // 자리를 먼저 되돌린다. 새 회차를 열기 전에 꺼지면 다시 맞춰 볼 때 앞 회차의 결과로 돌아간다.
         self.write(report, &mut todo, |batch| {
-            let rec = batch.slot_mut(run_id, slot_id)?;
-            rec.reopen(state);
-            if !calls {
+            let supplied = batch.supplied(run_id, slot_id, &range, outputs)?;
+            batch.rewind(run_id, &range, kept, &supplied)?;
+            if again.is_some() {
+                let rec = batch.slot_mut(run_id, slot_id)?;
+                rec.reopen(SlotState::Requested);
                 rec.round += 1;
-            }
-            if state == SlotState::Pending {
-                batch.steps.push(Step::Judge(run_id.to_string()));
             }
             Ok(())
         })?;
@@ -198,11 +196,13 @@ impl Batch<'_> {
     }
 }
 
+/// 자리부터 다시 돌릴 수 있는가. `succeeded` 면 성공한 자리도 받는다.
 pub(super) fn check_retry(
     view: &RunView,
     slot: &Slot,
     rec: &SlotRecord,
     job: JobState,
+    succeeded: bool,
 ) -> Result<()> {
     let id = &slot.id;
     if job.is_terminal() {
@@ -214,7 +214,7 @@ pub(super) fn check_retry(
     let retryable = matches!(
         rec.state,
         SlotState::Failed | SlotState::Cancelled | SlotState::Skipped | SlotState::Unknown
-    );
+    ) || (succeeded && rec.state == SlotState::Succeeded);
     if !retryable || view.run.cancelled {
         return refuse(
             Refusal::SlotState,

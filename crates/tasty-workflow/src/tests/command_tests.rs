@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tasty_contract::types::TypeSchema;
 
 use super::support::*;
@@ -55,7 +55,7 @@ fn a_waiting_slot_is_cancelled_without_the_task_side() {
 }
 
 #[test]
-fn a_retry_opens_a_new_attempt_of_the_same_run_and_rewinds_nothing_after_it() {
+fn a_retry_opens_a_new_attempt_of_the_same_run_and_resets_what_follows() {
     let mut w = World::new();
     let run = w.graph(vec![plain("a"), after("b", &["a"]), plain("other")]);
     w.fail(&run, "a");
@@ -64,14 +64,17 @@ fn a_retry_opens_a_new_attempt_of_the_same_run_and_rewinds_nothing_after_it() {
     let a = w.slot(&run, "a");
     assert_eq!(a.state, SlotState::Requested);
     assert_eq!((a.error, a.finished_at, a.attempt_id), (None, None, None));
+    let b = w.slot(&run, "b");
+    assert_eq!((b.state, b.skip), (SlotState::Pending, None));
     // 앞 회차의 알림이 늦게 다시 와도 새 회차를 끝내지 않는다.
     assert_eq!(w.notify("r-0").written, 0);
     w.done(&run, "a", json!({}));
     let a = w.slot(&run, "a");
     assert_eq!(a.state, SlotState::Succeeded);
     assert_eq!(a.attempt_id.as_deref(), Some("r-0#2"));
-    assert_eq!(w.state(&run, "b"), SlotState::Skipped);
-    assert_eq!(w.tasks.runs.borrow().len(), 2);
+    assert_eq!(w.state(&run, "b"), SlotState::Requested);
+    assert_eq!(w.tasks.runs.borrow().len(), 3);
+    w.check_indexes();
 }
 
 /// 새 회차를 열지 못했으면 다시 맞춰 볼 때 앞 회차의 결과로 돌아간다.
@@ -90,15 +93,24 @@ fn a_retry_that_did_not_arrive_falls_back_to_the_last_result() {
 }
 
 #[test]
-fn a_skipped_slot_is_retried_with_a_request_of_its_own() {
+fn a_slot_that_never_ran_is_retried_with_a_request_of_its_own() {
+    let mut w = World::new();
+    let run = w.graph(vec![plain("a"), after("b", &["a"]), plain("other")]);
+    w.cancel(&run, "b").expect("cancel");
+    w.done(&run, "a", json!({}));
+    w.retry(&run, "b").expect("retry");
+    assert_eq!(w.state(&run, "b"), SlotState::Requested);
+    assert_eq!(w.state(&run, "a"), SlotState::Succeeded);
+}
+
+/// 앞 자리가 실패한 채면 건너뛴 자리만 다시 돌려도 다시 건너뛴다.
+#[test]
+fn a_skipped_slot_is_judged_again_when_it_is_retried() {
     let mut w = World::new();
     let run = w.graph(vec![plain("a"), after("b", &["a"]), plain("other")]);
     w.fail(&run, "a");
-    w.retry(&run, "a").expect("retry");
-    w.done(&run, "a", json!({}));
     w.retry(&run, "b").expect("retry");
-    let b = w.slot(&run, "b");
-    assert_eq!((b.state, b.skip), (SlotState::Requested, None));
+    assert_eq!(w.state(&run, "b"), SlotState::Skipped);
 }
 
 #[test]
@@ -115,16 +127,33 @@ fn a_slot_whose_fallback_ran_cannot_be_retried() {
 }
 
 #[test]
-fn a_slot_whose_fallback_failed_is_retried_without_rewinding_its_consumer() {
+fn a_slot_whose_fallback_failed_is_retried_with_its_fallback_and_consumer() {
     let mut w = World::new();
     let run = w.graph(recovering());
     w.fail(&run, "first");
     w.fail(&run, "recover");
     assert_eq!(w.state(&run, "use"), SlotState::Skipped);
     w.retry(&run, "first").expect("retry");
+    assert_eq!(w.state(&run, "recover"), SlotState::Pending);
+    assert_eq!(w.state(&run, "use"), SlotState::Pending);
     w.done(&run, "first", json!({}));
     assert_eq!(w.state(&run, "first"), SlotState::Succeeded);
-    assert_eq!(w.state(&run, "use"), SlotState::Skipped);
+    assert!(w.not_selected(&run, "recover"));
+    assert_eq!(w.state(&run, "use"), SlotState::Requested);
+}
+
+/// 원래 자리를 기다리는 자리는 대신할 자리의 결과로도 판정하므로, 대신할 자리부터 다시 돌려도 되돌린다.
+#[test]
+fn retrying_a_fallback_resets_what_waits_for_its_main() {
+    let mut w = World::new();
+    let run = w.graph(recovering());
+    w.fail(&run, "first");
+    w.fail(&run, "recover");
+    w.retry(&run, "recover").expect("retry");
+    assert_eq!(w.state(&run, "first"), SlotState::Failed);
+    assert_eq!(w.state(&run, "use"), SlotState::Pending);
+    w.done(&run, "recover", json!({}));
+    assert_eq!(w.state(&run, "use"), SlotState::Requested);
 }
 
 fn choosing() -> Vec<Value> {
@@ -300,7 +329,7 @@ fn a_slot_whose_task_run_record_vanishes_during_a_retry_fails() {
     let task_run = w.task_run(&run, "a");
     w.tasks.vanish_on_retry.set(true);
     let mut report = Report::default();
-    let retried = w.engine().retry_slot(&run, "a", &mut report);
+    let retried = w.engine().retry_slot(&run, "a", &Map::new(), &mut report);
     assert_eq!(refusal(retried), Refusal::TaskRunGone);
     assert_eq!(report.errors, []);
     assert_failed_for_a_gone_record(&mut w, &run, "a", &task_run);

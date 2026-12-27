@@ -192,6 +192,9 @@ pub trait TaskRuns {
     fn status(&self, task_run: &str) -> Result<TaskRunReport, Unavailable>;
     /// 그 실행의 기록이 남아 있는가. 끝난 지 오래된 기록은 task 쪽이 지운다.
     fn exists(&self, task_run: &str) -> Result<bool, Unavailable>;
+    /// 그 실행이 띄운 프로세스의 종료가 확인됐는가. 취소한 실행은 프로세스보다 먼저 끝난 것으로 적힌다. 쥐고 있는
+    /// 요소는 보지 않는다. 없는 실행이면 참이다.
+    fn processes_ended(&self, task_run: &str) -> Result<bool, Unavailable>;
     /// 이미 끝난 실행이면 아무 일도 하지 않는다.
     fn cancel(&self, task_run: &str) -> Result<(), Unavailable>;
     /// 묶음을 맡긴 실행의 밖의 자리에 끝난 모양을 채운다. `inputs` 는 자리 id 마다의 [`crate::Outcome`] 이다. 이미

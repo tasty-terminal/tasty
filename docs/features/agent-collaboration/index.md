@@ -39,7 +39,8 @@ task 는 한 가지 일을 하는 정의이고, workflow 는 task 를 자리에 
 | 정의를 저장하고 실행 | `workflow-def-save <파일>` 뒤 `workflow-run <이름[@버전]>` |
 | task 정의를 저장 | `task-def-save <파일>`. 정의의 자리에서 `"task": "<id>"` 로 가리킨다 |
 | task 하나만 실행 | `task-create`. job 하나와 자리 하나(id 는 둘 다 `task`)인 workflow 실행이 된다. `--local` 이면 이 머신에서 돌고, `--label <라벨>`(반복 가능)은 돌릴 머신이 가져야 하는 라벨이다. 저장한 task 를 가리키는 `--task` 와는 함께 쓰지 못하고, 그때는 task 정의에 적은 `local`·`labels` 를 쓴다 |
-| 자리 하나를 취소·재시도 | `workflow-cancel <실행 id> <자리 id>`, `workflow-retry <실행 id> <자리 id>` |
+| 자리 하나를 취소 | `workflow-cancel <실행 id> <자리 id>` |
+| 고른 자리부터 뒤를 모두 재시도 | `workflow-retry <실행 id> <자리 id> [--output <앞 자리 id>=<JSON>]...` |
 | 끝난 실행을 삭제 | `workflow-delete <실행 id>`. 하위 실행과 task 실행 기록도 함께 지운다 |
 
 실행 입력은 `--input NAME=VALUE`(문자열), `--input-json`, `--input-file`, `--input-pool`, `--input-element` 로 준다. 선언하지 않은 입력, 타입이 다른 값, 빠진 필수 입력이 있으면 제출을 거절한다. `--dry-run` 은 실행 환경을 검사하지 않는다. `--request-key` 로 같은 키를 다시 보내면 실행을 새로 만들지 않고 첫 답을 준다.

@@ -1,6 +1,6 @@
 //! workflow 실행을 만들고 바꾸는 명령 — `agent.workflow_submit`·`validate`·`cancel`·`retry`·`fill`·`delete`.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use tasty_network_nodes::submit::FROM_BELOW;
@@ -187,7 +187,8 @@ fn text(params: &Value, key: &str, id: &Value) -> Result<String, JsonRpcResponse
     })
 }
 
-/// 자리 하나에 대한 명령. `{run_id, slot}` 을 받고 그대로 돌려준다.
+/// 자리 하나를 가리키는 명령. `{run_id, slot}` 을 받고 그대로 돌려준다. 재시도는 앞 자리 id 마다 그 출력 대신 읽을 값을
+/// `outputs` 로 더 받는다.
 pub fn handle_workflow_slot(
     core: &AppServices,
     _caller: &CallerContext,
@@ -200,6 +201,11 @@ pub fn handle_workflow_slot(
         (Err(e), _) | (_, Err(e)) => return e,
     };
     let retry = request.method == "agent.workflow_retry";
+    let outputs = match params.get("outputs").filter(|_| retry) {
+        None => Map::new(),
+        Some(Value::Object(outputs)) => outputs.clone(),
+        Some(_) => return JsonRpcResponse::invalid_params(id, "'outputs' must be an object"),
+    };
     let engine = core.workflows.engine.clone();
     let (run, at) = (run_id.clone(), slot.clone());
     reply_engine(
@@ -207,7 +213,7 @@ pub fn handle_workflow_slot(
         id,
         move |done| {
             if retry {
-                engine.retry_slot(run, at, done);
+                engine.retry_slot(run, at, outputs, done);
             } else {
                 engine.cancel_slot(run, at, done);
             }

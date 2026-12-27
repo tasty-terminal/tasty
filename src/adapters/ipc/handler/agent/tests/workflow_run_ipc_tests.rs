@@ -176,6 +176,79 @@ fn a_slot_is_cancelled_and_retried_by_its_run_and_id() {
     );
 }
 
+/// 성공한 실행을 재시도하면 자리가 새 실행을 요청하고, 실패한 실행을 재시도하면 같은 실행에 새 회차를 연다.
+#[test]
+fn a_task_retry_answers_with_the_task_run_the_slot_has_now() {
+    let mut host = Host::new();
+    // check 가 열려 있어 job 이 끝나지 않는다.
+    let mut workflow = two_jobs();
+    let more = ["broken", "check"].map(|id| json!({"id": id, "task": plain()}));
+    let slots = workflow.pointer_mut("/jobs/0/graph/tasks").unwrap();
+    slots.as_array_mut().unwrap().extend(more);
+    let run_id = submit(&mut host, workflow);
+
+    let done = host.requested(&run_id, "review");
+    succeed(&mut host, &done);
+    host.until(|h| (h.slot(&run_id, "review").state == SlotState::Succeeded).then_some(()));
+    let retried = host.ok("agent.task_retry", json!({ "id": done }));
+    let now = host.slot(&run_id, "review").task_run.expect("a new run");
+    assert_ne!(now, done);
+    assert_eq!(retried["task"]["run_id"], json!(now));
+    assert_eq!(retried["task"]["state"]["kind"], "ready");
+    assert_eq!(
+        (&retried["run_id"], &retried["slot"]),
+        (&json!(run_id), &json!("review"))
+    );
+
+    let failed = host.requested(&run_id, "broken");
+    host.start(&failed);
+    let report = json!({"id": failed, "state": "failed", "exit_code": 1, "error": "broken"});
+    host.ok("agent.task_set_result", report);
+    host.until(|h| (h.slot(&run_id, "broken").state == SlotState::Failed).then_some(()));
+    let retried = host.ok("agent.task_retry", json!({ "id": failed }));
+    assert_eq!(retried["task"]["run_id"], json!(failed));
+    assert_eq!(retried["task"]["state"]["kind"], "ready");
+    assert_eq!(host.slot(&run_id, "broken").task_run, Some(failed));
+}
+
+#[test]
+fn a_retry_takes_the_output_of_an_earlier_task_by_hand() {
+    let mut host = Host::new();
+    let mut use_it = plain();
+    use_it["input_schema"] = json!({"type": "object", "fields": {"seen": {"type": "json"}}});
+    let mut workflow = two_jobs();
+    let more = [
+        json!({"id": "make", "task": plain()}),
+        json!({"id": "use", "task": use_it, "bindings": {"seen": {"from_task": "make"}}}),
+        json!({"id": "check", "task": plain()}),
+    ];
+    let slots = workflow.pointer_mut("/jobs/0/graph/tasks").unwrap();
+    slots.as_array_mut().unwrap().extend(more);
+    let run_id = submit(&mut host, workflow);
+    let make = host.requested(&run_id, "make");
+    succeed(&mut host, &make);
+    let first = host.requested(&run_id, "use");
+    succeed(&mut host, &first);
+    host.until(|h| (h.slot(&run_id, "use").state == SlotState::Succeeded).then_some(()));
+
+    let retry = |outputs: Value| json!({"run_id": run_id, "slot": "use", "outputs": outputs});
+    for wrong in [json!([1]), Value::Null] {
+        let (code, _) = host.refused("agent.workflow_retry", retry(wrong));
+        assert_eq!(code, -32602);
+        let kept = host.slot(&run_id, "use");
+        assert_eq!(kept.state, SlotState::Succeeded);
+        assert_eq!(kept.task_run.as_ref(), Some(&first));
+    }
+    let wrong = retry(json!({"nope": 1}));
+    let (code, data) = host.refused("agent.workflow_retry", wrong);
+    assert_eq!((code, &data["location"]), (-32602, &json!("/outputs/nope")));
+
+    host.ok("agent.workflow_retry", retry(json!({"make": 7})));
+    let next = host.requested(&run_id, "use");
+    assert_ne!(next, first);
+    assert_eq!(host.slot(&run_id, "make").task_run, Some(make));
+}
+
 #[test]
 fn an_open_run_and_an_absent_run_are_not_deleted() {
     let mut host = Host::new();

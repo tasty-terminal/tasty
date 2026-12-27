@@ -210,6 +210,9 @@ pub struct SlotRecord {
     /// 자리를 열 때 정한 입력. 다시 요청하거나 하위 실행을 더 열 때도 이것을 쓴다. 끝나면 지운다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input: Option<SlotInput>,
+    /// 다시 돌릴 때 사용자가 손으로 넣은 앞 자리의 출력(앞 자리 id → 값). 앞 자리에 기록된 출력보다 먼저 읽는다.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub supplied: BTreeMap<String, Produced>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub task_run: Option<String>,
     /// 결과를 낸 task 실행의 회차.
@@ -245,6 +248,7 @@ impl SlotRecord {
             round: 0,
             request_key: None,
             input: None,
+            supplied: BTreeMap::new(),
             task_run: None,
             attempt_id: None,
             exit_code: None,
@@ -266,6 +270,16 @@ impl SlotRecord {
             request_key: self.request_key.take(),
             input: self.input.take(),
             task_run: self.task_run.take(),
+            ..Self::pending(&self.run_id, &self.slot_id)
+        };
+    }
+
+    /// 열기 전으로 되돌린다. 다음에 열 때 새로 요청한다. 호출 자리(`calls`)의 회차는 하위 실행을 가리키고 열 때
+    /// 오르므로 그대로 둔다.
+    pub(crate) fn rewind(&mut self, calls: bool) {
+        let round = self.round + u32::from(!calls);
+        *self = Self {
+            round,
             ..Self::pending(&self.run_id, &self.slot_id)
         };
     }

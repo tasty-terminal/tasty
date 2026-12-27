@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tasty_contract::types::{TypeDefs, TypeSchema};
 use tasty_memory::writer::MemoryAccess;
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryStore, MemoryValue, PutOpts, Scope};
@@ -156,6 +156,12 @@ impl TaskRuns for Tasks {
     fn exists(&self, task_run: &str) -> Answer<bool> {
         self.up()?;
         Ok(self.runs.lock().unwrap().contains_key(task_run))
+    }
+
+    /// 취소하면 프로세스도 바로 끝난다.
+    fn processes_ended(&self, _: &str) -> Answer<bool> {
+        self.up()?;
+        Ok(true)
     }
 
     fn cancel(&self, task_run: &str) -> Answer<()> {
@@ -634,7 +640,7 @@ fn slots_are_cancelled_retried_and_runs_deleted_by_command() {
     cancel("a").unwrap();
     assert_eq!(w.slot(&run, "a").state, SlotState::Cancelled);
     let (id, slot) = on("a");
-    answer(|done| service.retry_slot(id, slot, done)).unwrap();
+    answer(|done| service.retry_slot(id, slot, Map::new(), done)).unwrap();
     assert_eq!(w.slot(&run, "a").state, SlotState::Requested);
     let delete = |dry| answer(|done| service.delete_run(run.clone(), dry, done));
     assert!(matches!(delete(true), Err(Error::Refused { .. })));

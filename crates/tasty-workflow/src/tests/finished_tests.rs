@@ -1,6 +1,6 @@
 //! 다른 머신에서 끝난 실행의 기록을 옮겨 끝난 실행으로 저장하기.
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::given_tests::step;
 use super::support::*;
@@ -66,7 +66,7 @@ fn a_record_from_another_machine_becomes_a_finished_run_without_running() {
     assert_eq!(w.view("moved").run.state, RunState::Finished);
     assert!(
         w.engine()
-            .retry_slot("moved", "then", &mut Report::default())
+            .retry_slot("moved", "then", &Map::new(), &mut Report::default())
             .is_err()
     );
     w.check_indexes();
@@ -123,6 +123,10 @@ fn a_record_of_steps_that_share_a_machine_keeps_no_entrusted_run() {
     assert_eq!(w.state("moved", "make"), SlotState::Succeeded);
     assert_eq!(w.state("moved", "then"), SlotState::Failed);
     let mut report = Report::default();
-    assert!(w.engine().retry_slot("moved", "then", &mut report).is_err());
+    assert!(
+        w.engine()
+            .retry_slot("moved", "then", &Map::new(), &mut report)
+            .is_err()
+    );
     w.check_indexes();
 }

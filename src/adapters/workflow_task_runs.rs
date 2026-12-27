@@ -258,6 +258,9 @@ impl TaskRuns for CheckOnly<'_> {
     fn exists(&self, _: &str) -> Result<bool, Unavailable> {
         checking()
     }
+    fn processes_ended(&self, _: &str) -> Result<bool, Unavailable> {
+        checking()
+    }
     fn cancel(&self, _: &str) -> Result<(), Unavailable> {
         checking()
     }
@@ -571,6 +574,10 @@ impl TaskRuns for EngineTasks {
         found
             .map(|run| run.is_some())
             .map_err(|e| Unavailable(e.to_string()))
+    }
+
+    fn processes_ended(&self, task_run: &str) -> Result<bool, Unavailable> {
+        self.desk.processes_ended(task_run).map_err(unavailable)
     }
 
     fn cancel(&self, task_run: &str) -> Result<(), Unavailable> {

@@ -259,8 +259,8 @@ impl Reader<'_> {
         }
     }
 
-    /// 성공한 자리의 값. 자리가 성공하지 않았거나 읽을 값을 내지 않았으면 바깥이 없다. 읽는 위치가 비어
-    /// 있으면 안쪽이 없고, 비어도 되는 필드(`optional`)만 그렇게 받는다.
+    /// 성공한 자리의 값. 사용자가 손으로 넣은 출력이 있으면 그것이다. 자리가 성공하지 않았거나 읽을 값을 내지
+    /// 않았으면 바깥이 없다. 읽는 위치가 비어 있으면 안쪽이 없고, 비어도 되는 필드(`optional`)만 그렇게 받는다.
     fn read(
         &self,
         source: &BindingSource,
@@ -272,8 +272,12 @@ impl Reader<'_> {
             .slots
             .get(&source.from_task)
             .filter(|r| r.state == SlotState::Succeeded);
+        let own = self.view.slots.get(&self.slot.id);
+        let by_hand = own.and_then(|r| r.supplied.get(&source.from_task));
         let value = match source.read {
-            SourceRead::Output => from.and_then(|r| r.output.as_ref()).map(|o| &o.value),
+            SourceRead::Output => by_hand
+                .or_else(|| from.and_then(|r| r.output.as_ref()))
+                .map(|o| &o.value),
             SourceRead::Session => from.and_then(|r| r.session.as_ref()),
             SourceRead::Element => None,
         };

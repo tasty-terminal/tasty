@@ -35,7 +35,7 @@ pub enum Refusal {
     JobNotOpen,
     /// 결과를 굳힌 job 의 자리다.
     JobResultFrozen,
-    /// 그 상태의 자리에는 할 수 없는 명령이다.
+    /// 그 상태의 자리에는 할 수 없는 명령이다. 다시 돌릴 자리의 뒤 자리가 아직 돌고 있을 때도 이것이다.
     SlotState,
     /// 대신할 자리가 이미 돌았거나 돌고 있다.
     FallbackRan,

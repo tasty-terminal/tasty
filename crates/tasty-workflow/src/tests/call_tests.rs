@@ -279,9 +279,9 @@ fn the_input_of_a_call_is_checked_against_the_child_inputs() {
     assert_eq!(e.location, "/jobs/0/graph/tasks/0/call");
 }
 
-/// 도는 호출의 입력은 앞 자리를 재시도해도 바뀌지 않는다. 뒤에 여는 하위 실행도 처음 값을 받는다.
+/// 앞 자리는 그것을 읽는 호출이 도는 동안 다시 돌리지 않는다. 뒤에 여는 하위 실행도 처음 값을 받는다.
 #[test]
-fn a_retried_producer_does_not_change_the_input_of_a_running_call() {
+fn a_producer_is_not_retried_while_a_call_that_read_it_runs() {
     let list = json!({"type": "list", "items": {"type": "int64"}});
     let mut foreach = each(json!({"concurrency": 1}), json!([]));
     foreach["bindings"] = json!({"all": {"one_of": [{"from_task": "x"}, {"from_task": "y"}]}});
@@ -303,9 +303,14 @@ fn a_retried_producer_does_not_change_the_input_of_a_running_call() {
     w.fail(&run, "p");
     w.done(&run, "y", json!([1, 2]));
     w.done(&run, "q", json!(7));
-    for (retried, output) in [("x", json!([8, 9])), ("p", json!(8))] {
-        w.retry(&run, retried).expect("retry");
-        w.done(&run, retried, output);
+    for (retried, reader) in [("x", "call"), ("p", "again")] {
+        let refused = w.retry(&run, retried).expect_err("refused");
+        let Error::Refused { reason, detail } = refused else {
+            panic!("{refused:?}");
+        };
+        assert_eq!(reason, Refusal::SlotState);
+        assert!(detail.contains(reader), "{detail}");
+        assert_eq!(w.state(&run, retried), SlotState::Failed);
     }
     w.reconcile();
     for (slot, second) in [("call", 2), ("again", 7)] {

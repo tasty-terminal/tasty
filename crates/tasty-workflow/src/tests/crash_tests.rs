@@ -338,9 +338,9 @@ fn stopping_at_any_write_ends_the_same_and_runs_each_slot_once() {
     }
 }
 
-/// 자리를 연 뒤에 앞 자리를 재시도해도, 닿지 않은 요청은 열 때 정한 입력으로 다시 간다.
+/// 닿지 않은 요청이 남은 자리의 앞 자리는 다시 돌리지 않는다. 그 요청은 열 때 정한 입력으로 다시 간다.
 #[test]
-fn a_retried_producer_does_not_change_the_input_of_an_open_slot() {
+fn a_producer_is_not_retried_while_a_request_that_read_it_is_unsettled() {
     let mut w = World::new();
     let run = w.graph(vec![
         plain("x"),
@@ -361,8 +361,12 @@ fn a_retried_producer_does_not_change_the_input_of_an_open_slot() {
     assert_eq!(w.state(&run, "use"), SlotState::Requesting);
     w.tasks.refuse_requests.set(false);
     w.tasks.find_down.set(true);
-    w.retry(&run, "x").expect("retry");
-    w.done(&run, "x", json!("from x"));
+    let refused = w.retry(&run, "x").expect_err("refused");
+    let Error::Refused { reason, .. } = refused else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(reason, Refusal::SlotState);
+    assert_eq!(w.state(&run, "x"), SlotState::Failed);
     w.tasks.find_down.set(false);
     assert_eq!(w.reconcile().errors, []);
     assert_eq!(w.input(&run, "use"), json!({"v": "from y"}));

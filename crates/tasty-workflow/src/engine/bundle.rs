@@ -3,13 +3,14 @@
 //! 자리와 같은 순서로 다룬다. 요청 키를 먼저 저장하고 그 키로 요청하며, 밖의 자리의 끝난 모양은 저장된 기록에서
 //! 계산해 확인받을 때까지 다시 보낸다.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::Value;
 
 use super::ask::Ask;
 use super::batch::{Batch, Step};
 use super::commands::{check_retry, has_run, target};
+use super::rewind::Rewind;
 use super::{Engine, Report};
 use crate::definition::OnFailure;
 use crate::entrust::{self, BundlePlan};
@@ -377,7 +378,7 @@ impl Batch<'_> {
     }
 
     /// 묶음의 모든 자리를 처음으로 되돌린다. 다음 판정이 새 요청으로 맡긴다.
-    fn reset_bundle(&mut self, run_id: &str, id: &str) -> Result<()> {
+    pub(super) fn reset_bundle(&mut self, run_id: &str, id: &str) -> Result<()> {
         let (plan, rec) = self.bundle(run_id, id)?;
         for slot in &plan.slots {
             *self.slot_mut(run_id, slot)? = SlotRecord::pending(run_id, slot);
@@ -397,14 +398,20 @@ fn refuse<T>(reason: Refusal, detail: String) -> Result<T> {
 }
 
 /// 다시 돌릴 자리(`again`) 가운데 하나라도 그 끝난 모양을, 아직 도는 다른 묶음이 받았거나 받는 중이면 다시 돌릴 수
-/// 없다. 그 묶음은 앞의 모양으로 판정하므로 다시 돌린 결과와 어긋난다.
-pub(super) fn check_unread(view: &RunView, slot_id: &str, again: &[String]) -> Result<()> {
+/// 없다. 그 묶음은 앞의 모양으로 판정하므로 다시 돌린 결과와 어긋난다. 함께 처음부터 돌 묶음 `own` 은 보지 않는다.
+pub(super) fn check_unread<'a>(
+    view: &RunView,
+    slot_id: &str,
+    again: impl Iterator<Item = &'a String> + Clone,
+    own: Option<&str>,
+) -> Result<()> {
     let ended = |id: &String| view.slots.get(id).is_some_and(|r| r.state.is_terminal());
-    let reads = view.run.bundles.iter().find_map(|plan| {
+    let mut others = view.run.bundles.iter().filter(|p| Some(p.id()) != own);
+    let reads = others.find_map(|plan| {
         let rec = view.bundles.get(plan.id()).filter(|rec| rec.is_out())?;
         let sent =
             |id: &&String| rec.filled.contains(*id) || rec.kept.contains_key(*id) || ended(id);
-        let mut read = again.iter().filter(|id| plan.outside.contains(*id));
+        let mut read = again.clone().filter(|id| plan.outside.contains(*id));
         read.find(sent).map(|id| (id, plan.id()))
     });
     match reads {
@@ -420,11 +427,12 @@ pub(super) fn check_unread(view: &RunView, slot_id: &str, again: &[String]) -> R
 }
 
 /// 묶음을 다시 맡길 수 있는가. 수 있으면 참은 앞 실행을 먼저 취소해야 한다는 뜻이다. `seen` 은 앞 실행의 지금
-/// 상태이고 기록에 이미 옮겼다. 앞 실행의 기록이 없으면 없다.
+/// 상태이고 기록에 이미 옮겼다. 앞 실행의 기록이 없으면 없다. `succeeded` 는 명령할 때 이미 성공한 자리였다는 뜻이다.
 fn may_retry(
     view: &RunView,
     plan: &BundlePlan,
     slot_id: &str,
+    succeeded: bool,
     seen: Option<TaskRunState>,
 ) -> Result<bool> {
     let state = |id: &str| view.slots.get(id).map_or(SlotState::Pending, |r| r.state);
@@ -445,7 +453,7 @@ fn may_retry(
     // 맡긴 실행이 끝내지 못한 채 끝난 자리는 판정을 기다린다. 성공할 길은 없다.
     if !(over && state(slot_id) == SlotState::Pending) {
         let (slot, rec, job) = target(view, slot_id)?;
-        check_retry(view, slot, rec, job)?;
+        check_retry(view, slot, rec, job, succeeded)?;
     }
     let unknown = plan.slots.iter().any(|id| state(id) == SlotState::Unknown);
     if !over && !unknown {
@@ -467,7 +475,7 @@ fn may_retry(
             );
         }
     }
-    check_unread(view, slot_id, &plan.slots)?;
+    check_unread(view, slot_id, plan.slots.iter(), None)?;
     if let Some((id, field)) = entrust::takes_held(view, plan) {
         return refuse(
             Refusal::ElementReturned,
@@ -521,8 +529,8 @@ impl Engine<'_> {
         Ok(None)
     }
 
-    /// 묶음을 통째로 다시 돌린다. 성공한 자리도 다시 돈다. 저장된 상태는 늦을 수 있으므로 맡긴 실행의 지금 상태를
-    /// 먼저 옮기고, 그것으로 다시 돌릴 까닭이 없어졌으면 옮긴 것만 남기고 거절한다.
+    /// 묶음을 통째로 다시 돌리고 그 뒤의 자리를 되돌린다. 성공한 자리도 다시 돈다. 저장된 상태는 늦을 수 있으므로
+    /// 맡긴 실행의 지금 상태를 먼저 옮기고, 그것으로 다시 돌릴 까닭이 없어졌으면 옮긴 것만 남기고 거절한다.
     pub(super) fn retry_bundle(
         &mut self,
         view: &RunView,
@@ -536,6 +544,8 @@ impl Engine<'_> {
             Some(id) if tasks.exists(id)? => Some((id.clone(), tasks.status(id)?)),
             _ => None,
         };
+        let state = view.slots.get(slot_id).map(|r| r.state);
+        let succeeded = state == Some(SlotState::Succeeded);
         let mut todo = super::ask::Todo::default();
         let refused = self.write(report, &mut todo, |batch| {
             let mut now = None;
@@ -545,12 +555,20 @@ impl Engine<'_> {
                 batch.bundle_answered(run_id, plan.id(), answer)?;
             }
             // 아직 판정하지 않았으므로, 이 결과로 끝날 job 도 열려 있다.
-            match may_retry(batch.view(run_id)?, plan, slot_id, now) {
+            let (store, runners) = (batch.store, batch.runners);
+            let view = batch.view(run_id)?;
+            let range = Rewind::from_bundle(view, plan);
+            let stop = may_retry(view, plan, slot_id, succeeded, now).and_then(|stop| {
+                range.check(view, store, slot_id)?;
+                range.check_ended(view, &runners, slot_id, None)?;
+                Ok(stop)
+            });
+            match stop {
                 Ok(stop) => {
                     if let Some((id, _)) = old.as_ref().filter(|_| stop) {
                         tasks.cancel(id)?;
                     }
-                    batch.reset_bundle(run_id, plan.id())?;
+                    batch.rewind(run_id, &range, None, &BTreeMap::new())?;
                     Ok(None)
                 }
                 Err(refused @ Error::Refused { .. }) => Ok(Some(refused)),

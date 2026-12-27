@@ -7540,7 +7540,7 @@ about = "取消一个任务运行。等待它的工作流运行按其定义继�
 help = "要取消的任务运行 ID"
 
 [cli.help._root.agent.task-retry]
-about = "重试失败、已取消或结果未知的任务运行"
+about = "重试此任务运行所属的工作流运行中的任务及其之后的所有任务"
 [cli.help._root.agent.task-retry.arg.id]
 help = "要重试的任务运行 ID"
 
@@ -7689,7 +7689,10 @@ help = "来自 `workflow-list` 的运行 ID"
 help = "该任务在运行中的 ID，由 `workflow-get` 列出"
 
 [cli.help._root.agent.workflow-retry]
-about = "重试工作流运行中的一个任务。已经结束的后续任务（包括被跳过的）保持不变，需要逐个重试"
+about = "从选定的任务开始重试工作流运行：该任务及其之后的所有任务重新运行，之前的任务保持不变。后续任务仍在运行时会被拒绝"
+
+[cli.help._root.agent.workflow-retry.arg.outputs]
+help = "重试的任务用来代替之前已成功任务的输出的值，写作 `TASK=JSON`。省略时读取已记录的输出。有多个任务时可重复使用"
 
 [cli.help._root.agent.workflow-retry.arg.run_id]
 help = "来自 `workflow-list` 的运行 ID"
