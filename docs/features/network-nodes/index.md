@@ -688,16 +688,16 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
 
 | 파일 | 보는 것 |
 |---|---|
-| `tests/network_nodes_loopback.rs` | 신원, 구성, 그래프, 부분 갱신, 크기 제한 |
-| `tests/network_nodes_membership.rs` | 구성 적용과 해제, 소속 |
-| `tests/network_nodes_poll.rs` | 주기 통신과 항목의 전달 |
-| `tests/network_nodes_changes.rs` | 구성 명령 없이 일어난 변화 |
-| `tests/network_nodes_placement.rs` | 라벨과 가중치로 고르기, 입력 전달, 맡은 머신의 예산·풀·한도, `agent` task, 머신 하나 |
-| `tests/network_nodes_recovery.rs` | 맡긴 쪽과 맡은 쪽이 꺼졌다 돌아온 뒤의 이어받기, 꺼진 leaf의 `reach`와 알림, 확인할 수 없는 실행, 취소와 정리 확인 |
-| `tests/network_nodes_restart.rs` | 정상 종료, SIGTERM, 강제 종료로 껐다 켠 노드와 마스터가 맡았던 task와 맡긴 task를 이어받는지 |
-| `tests/network_nodes_leave.rs` | 네트워크에서 벗은 노드가 맡은 task를 멈추고, 멈춘 뒤에 새 회차가 시작되는지. 벗거나 거부한 직후 꺼졌다 켜져도 이어받지 않는지, 마스터가 듣기 전에 꺼졌으면 돌아온 뒤에 새 회차가 시작되는지. 벗은 허브에 남은 결과를 맡은 머신에서 읽는지 |
-| `tests/network_nodes_together.rs` | 풀 요소를 넘기는 task와 받는 task가 한 머신에 함께 맡겨지는 것, 제출한 쪽이 쥔 요소를 받은 task가 마스터에서만 도는 것, 한 머신에 함께 맡긴 task가 밖의 task와 값을 주고받으며 한 번씩 도는 것, 하나만 취소하기, 하나를 취소한 실행의 결과가 허브와 함께 사라져도 다시 돌지 않는 것, 호스트가 꺼지거나 네트워크에서 벗은 뒤의 이어받기와 새 회차 |
-| `tests/network_nodes_submit.rs` | leaf의 제출이 마스터의 실행 하나가 되는 것, 마스터가 꺼진 동안의 제출과 강제 종료, 네트워크 밖의 제출과 실어 보낸 마스터 |
+| `tests/network_nodes/network_nodes_loopback.rs` | 신원, 구성, 그래프, 부분 갱신, 크기 제한 |
+| `tests/network_nodes/network_nodes_membership.rs` | 구성 적용과 해제, 소속 |
+| `tests/network_nodes/network_nodes_poll.rs` | 주기 통신과 항목의 전달 |
+| `tests/network_nodes/network_nodes_changes.rs` | 구성 명령 없이 일어난 변화 |
+| `tests/network_nodes/network_nodes_placement.rs` | 라벨과 가중치로 고르기, 입력 전달, 맡은 머신의 예산·풀·한도, `agent` task, 머신 하나 |
+| `tests/network_nodes/network_nodes_recovery.rs` | 맡긴 쪽과 맡은 쪽이 꺼졌다 돌아온 뒤의 이어받기, 꺼진 leaf의 `reach`와 알림, 확인할 수 없는 실행, 취소와 정리 확인 |
+| `tests/network_nodes/network_nodes_restart.rs` | 정상 종료, SIGTERM, 강제 종료로 껐다 켠 노드와 마스터가 맡았던 task와 맡긴 task를 이어받는지 |
+| `tests/network_nodes/network_nodes_leave.rs` | 네트워크에서 벗은 노드가 맡은 task를 멈추고, 멈춘 뒤에 새 회차가 시작되는지. 벗거나 거부한 직후 꺼졌다 켜져도 이어받지 않는지, 마스터가 듣기 전에 꺼졌으면 돌아온 뒤에 새 회차가 시작되는지. 벗은 허브에 남은 결과를 맡은 머신에서 읽는지 |
+| `tests/network_nodes/network_nodes_together.rs` | 풀 요소를 넘기는 task와 받는 task가 한 머신에 함께 맡겨지는 것, 제출한 쪽이 쥔 요소를 받은 task가 마스터에서만 도는 것, 한 머신에 함께 맡긴 task가 밖의 task와 값을 주고받으며 한 번씩 도는 것, 하나만 취소하기, 하나를 취소한 실행의 결과가 허브와 함께 사라져도 다시 돌지 않는 것, 호스트가 꺼지거나 네트워크에서 벗은 뒤의 이어받기와 새 회차 |
+| `tests/network_nodes/network_nodes_submit.rs` | leaf의 제출이 마스터의 실행 하나가 되는 것, 마스터가 꺼진 동안의 제출과 강제 종료, 네트워크 밖의 제출과 실어 보낸 마스터 |
 
 ## 비-목표 (Out of scope)
 

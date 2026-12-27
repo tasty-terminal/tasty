@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # 통합 검사 파일의 read_dir( 출현 횟수를 마스킹 사본에서 세어 고정 상한과 비교한다.
 # 함수 별칭이나 다른 표기는 찾지 못하며, 같은 개수의 추가·삭제는 상쇄된다.
-# 세는 파일은 tests 바로 아래의 Cargo 통합 시험 타깃 파일과, tests/it 바로 아래의 파일이다. tests/it 아래에서는
-# 크레이트의 통합 시험을 바이너리 하나로 묶는 타깃의 진입 파일 tests/it/main.rs 와, 그 파일이 선언하는 모듈 파일을
-# 센다. src 내부 단위 검사와 그 밖의 하위 모듈 파일은 집계하지 않는다. 정책은 docs/dev-guide/guard-population.md.
+# 세는 파일은 tests 바로 아래의 Cargo 통합 시험 타깃 파일과, 통합 시험을 바이너리 하나로 묶는 폴더(tests/it 과 루트의
+# tests/attach·attach_same_combo·network_nodes·hooks) 바로 아래의 파일이다. 그 폴더에서는 진입 파일 main.rs 와 그 파일이
+# 선언하는 모듈 파일을 센다. src 내부 단위 검사와 공용 도우미 폴더 같은 그 밖의 하위 모듈 파일은 집계하지 않는다.
+# 묶음 폴더를 더하면 SCAN_SPECS 에도 더한다. 정책은 docs/dev-guide/guard-population.md.
 
 set -euo pipefail
 
@@ -13,7 +14,8 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 judge_pin_target_dir
 cd "$ROOT"
 
-SCAN_SPECS=('tests/*.rs' 'tests/it/*.rs' 'crates/*/tests/*.rs' 'crates/*/tests/it/*.rs')
+SCAN_SPECS=('tests/*.rs' 'tests/it/*.rs' 'tests/attach/*.rs' 'tests/attach_same_combo/*.rs' 'tests/network_nodes/*.rs'
+    'tests/hooks/*.rs' 'crates/*/tests/*.rs' 'crates/*/tests/it/*.rs')
 
 # 각 자리 바로 아래의 추적 파일만 센다. git pathspec은 하위 경로도 고를 수 있어 깊이를 별도로 제한한다.
 SCAN_ONE_LAYER=""
@@ -41,7 +43,7 @@ UNTRACKED=$(git ls-files --others --exclude-standard -- "${SCAN_SPECS[@]}" \
 
 if [ -n "$UNTRACKED" ]; then
     echo "인덱스에 없는 통합 시험 파일이 있다 — 이 상태에서는 판정하지 않는다."
-    echo "아래 미추적 파일이 Cargo 타깃이거나 tests/it/main.rs 가 선언한 모듈일 수 있지만 현재 Git 파일 목록에는 없다."
+    echo "아래 미추적 파일이 Cargo 타깃이거나 묶음의 main.rs 가 선언한 모듈일 수 있지만 현재 Git 파일 목록에는 없다."
     echo "누락된 집계로 상한을 판단하지 않도록 검사를 중단한다."
     printf '%s\n' "$UNTRACKED" | sed 's/^/  /'
     echo "git add 한 뒤 다시 돌려라."
@@ -73,7 +75,7 @@ CAP=54
 # 통합 시험 파일 수의 하한. 줄어든 순회 수가 수집 일부 누락 때문이 아닌지 가른다. 늘어나는 것은 실패가 아니다.
 # 2026-10-10 3cba284fd 에서 195개였다. 두세 크레이트의 시험을 옮기거나 합쳐도 남는 여유를 뒀다.
 # 2026-12-21 에 타깃 파일 대부분이 tests/it 아래의 모듈로 옮겨 가서 그 자리도 함께 센다(2026-12-22 e502ccb662 에서
-# tests 바로 아래 35개와 tests/it 아래 201개, 합 236개).
+# tests 바로 아래 35개와 tests/it 아래 201개, 합 236개). 2026-12-28 에 루트의 파일을 묶음 폴더로 옮기며 그 폴더도 함께 센다.
 MIN_FILES=140
 
 if [ "$file_count" -lt "$MIN_FILES" ]; then

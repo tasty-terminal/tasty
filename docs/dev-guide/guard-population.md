@@ -453,7 +453,8 @@ Objective-C `.m` 파일은 `//`로 시작하는 줄 주석을 인용으로 읽�
 놓칠 수 있으므로 정확한 전수 분류로 보고하지 않는다.
 
 `scripts/check-shared-walk-ratchet.sh`는 tests/*.rs와 crates/*/tests/*.rs, 그리고 통합 시험을 바이너리 하나로
-묶는 tests/it/*.rs와 crates/*/tests/it/*.rs의 직접 호출 위치를 센다. 제품 코드나 src 안의 인라인 테스트 순회를 모두 검사하는 도구는 아니다.
+묶는 폴더(tests/it, tests/attach, tests/attach_same_combo, tests/network_nodes, tests/hooks, crates/*/tests/it) 바로 아래 파일의
+직접 호출 위치를 센다. 공용 도우미 폴더(tests/common 등)는 세지 않는다. 묶음 폴더를 더하면 스크립트의 SCAN_SPECS에도 더한다. 제품 코드나 src 안의 인라인 테스트 순회를 모두 검사하는 도구는 아니다.
 상한을 넘을 때만 실패한다. 상한을 낮출 때는 실제 개선인지 검사 범위 밖으로 이동했는지 먼저 확인한다.
 검사기가 없으면 원문으로 대신 세지 않고 rc 2로 측정을 거부한다.
 현재 상한과 근거는 스크립트에 두고 문서에 개수를 복제하지 않는다.

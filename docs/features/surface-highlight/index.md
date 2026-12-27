@@ -141,6 +141,6 @@ clear는 알림 패널의 읽음 상태를 바꾸지 않는다.
 렌더 확인은 `src/view/main/redraw.rs`의 `focus_observed_effect`, 화면 표시는 divider·tab_bar·sidebar가 담당한다.
 원격 전달은 `forward_attention`, holder 확인은 `apply_attached_attention_clear`를 사용한다.
 
-검증은 상태 단위 테스트, `tests/e2e_tests.rs`의 IPC 왕복, `tests/attach_attention_loopback.rs`의 서버 wire 왕복으로 나뉜다.
+검증은 상태 단위 테스트, `tests/e2e_tests.rs`의 IPC 왕복, `tests/attach/attach_attention_loopback.rs`의 서버 wire 왕복으로 나뉜다.
 raw socket loopback은 실제 GUI mirror의 큐→소켓 및 픽셀 렌더를 실행하지 않는다.
 그 구간을 확인하려면 두 GUI 인스턴스를 연결해야 하며, 프로토콜 테스트 통과만으로 화면 검증을 대신하지 않는다.

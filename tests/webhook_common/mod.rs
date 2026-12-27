@@ -9,8 +9,7 @@
 // 시험 본문은 제품 코드의 let _ 사유 주석 정책에서 제외된다.
 #![allow(clippy::let_underscore_must_use)]
 
-#[path = "../spawn_diag/mod.rs"]
-mod spawn_diag;
+use crate::common::spawn_diag;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

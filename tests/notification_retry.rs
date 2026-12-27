@@ -1,4 +1,6 @@
 //! Exercise the real GUI router and the headless handler using the same retry contract.
+//! 다른 시험과 묶지 않는다. `notification.read`의 `all`이 바꾼 수가 정확히 1인지 보므로, 같은 인스턴스에서 다른 시험이
+//! 알림을 만들면 깨진다.
 mod common;
 
 use serde_json::{Value, json};

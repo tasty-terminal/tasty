@@ -33,8 +33,9 @@ override를 넘기지 않았을 때의 기본 실행 통과가 headless override
 
 TASTY_E2E_BIN은 스위트 분류에 따라 적용된다. DaemonKind::SameCombo는 자기 feature의
 데몬을 유지하고 HeadlessOk만 override를 받는다. 테스트 쪽 cfg뿐 아니라 데몬의 호출 경로가
-다른 경우도 SameCombo다. attach_structure_sync_loopback이 그 예다.
-HEADLESS_OK_SUITES와 EXPECTED_INSTANCE_TESTS는 양방향으로 대조하며 미분류는 SameCombo다.
+다른 경우도 SameCombo다. `attach_same_combo` 묶음의 attach_structure_sync_loopback이 그 예다.
+분류는 `tests/spawn_diag/mod.rs`의 HEADLESS_OK_SUITES가 정한다. 항목은 모듈이 아니라 실행 파일(묶음) 이름이며,
+목록에 없는 실행 파일은 SameCombo다.
 빈 값은 미설정과 같다. 경로를 지정했다면 두 분류 모두 먼저 파일이 있는지 확인한다.
 
 도우미와 하네스는 같은 최신성 검사를 사용한다. 도우미는 Cargo가 앱의 dep-info에 기록한
@@ -88,15 +89,29 @@ GUI 테스트 바이너리와 headless 데몬의 혼합을 동종 조합의 검�
 
 **공유 범위는 test binary 단위다 — `cargo test` 전체가 아니다.** `OnceLock` 은 프로세스 로컬 정적 상태이고 cargo 는 test 타겟마다 별도 프로세스를 띄우므로, 이 구조로 도달 가능한 하한은 *바이너리당 1 개*다. 이걸 "저장소 전체 1 개" 로 오해하면 인스턴스 총량을 잘못 계산하게 된다. 총량을 더 줄이려면 test binary 개수 자체를 줄여야 한다.
 
+**새 시험 파일은 데몬 종류가 같은 묶음의 모듈로 넣는다.** `tests/` 바로 아래에 파일을 두면 실행 파일이 하나 늘고, 그만큼 링크 시간·메모리·디스크를 쓴다. 묶음은 `tests/<묶음>/main.rs`가 진입 파일이고 나머지 파일이 모듈이다. 공용 모듈(`common` 등)은 `main.rs`에서 한 번만 선언하고 각 모듈은 `use crate::common;`으로 쓴다. 묶음의 시험은 `cargo test --test <묶음> <파일 이름>::`으로 고른다.
+
+| 실행 파일 | 담는 시험 | 데몬 | 번들 플러그인 |
+|---|---|---|---|
+| `it` | 앱 인스턴스를 공유하지 않는 시험 | 하네스를 쓰지 않는다 | 없음 |
+| `attach` | 헤드리스 데몬으로도 되는 attach 시험 | HeadlessOk | 있음 |
+| `attach_same_combo` | 시험과 같은 빌드 조합의 데몬이 필요한 원격 연결 시험 | SameCombo | 없음 |
+| `network_nodes` | 네트워크 노드 시험(Unix 전용) | SameCombo | 없음 |
+| `hooks` | 훅과 웹훅 시험 | HeadlessOk | 없음 |
+| `e2e_tests` | 일반 IPC 왕복과 창 시험 | SameCombo | 있음 |
+| `gui_tests` | 데스크톱 입력을 쓰는 시험(gui feature) | SameCombo | 없음 |
+
+한 프로세스나 한 인스턴스를 다른 시험과 나눌 수 없는 파일은 `tests/` 바로 아래에 따로 둔다: `shared_instance_harness`, `notification_retry`, `plugin_disable_withdraws_surface_kinds`, `host_restart`, `soak_memory`, `x11_cursor_reentry`. 이유는 각 파일의 머리 주석에 있다.
+
 **전용 인스턴스는 공유 인스턴스로 검증할 수 없을 때만 쓴다** — 기동할 때 정해지는 설정·환경을 다르게 줘야 하거나, 프로세스 경계나 프로세스 전체의 상태가 검증 대상이거나, 홈·창 포커스를 다른 시험과 나눌 수 없는 경우다.
 
 | 예외 | 사례 | 이유 |
 |------|------|------|
-| 기동 시점 config 이 달라야 함 | `spawn_with_inherit_cwd(true)` — `tests/attach_convert_cwd_loopback.rs` · `spawn_with_env(&[("TASTY_DEBUG_IPC_ROUND_TIME_BUDGET_MS", "0")])` — `tests/e2e_tests.rs` 의 `concurrent_requests_are_all_answered_when_every_round_is_cut` | `inherit_cwd` 는 격리 HOME 의 `config.toml` 에 미리 쓰는 값이라 이미 떠 있는 인스턴스에 런타임으로 바꿔 끼울 수 없다. debug 전용 회차 시간 예산([debug-ipc.md](debug-ipc.md))도 부팅 뒤 한 번 읽는 환경 변수라 같은 이유다 — 공유 인스턴스에 켜면 다른 시험이 모두 잘린 회차 위에서 돈다 |
+| 기동 시점 config 이 달라야 함 | `spawn_with_inherit_cwd(true)` — `tests/attach/attach_convert_cwd_loopback.rs` · `spawn_with_env(&[("TASTY_DEBUG_IPC_ROUND_TIME_BUDGET_MS", "0")])` — `tests/e2e_tests.rs` 의 `concurrent_requests_are_all_answered_when_every_round_is_cut` | `inherit_cwd` 는 격리 HOME 의 `config.toml` 에 미리 쓰는 값이라 이미 떠 있는 인스턴스에 런타임으로 바꿔 끼울 수 없다. debug 전용 회차 시간 예산([debug-ipc.md](debug-ipc.md))도 부팅 뒤 한 번 읽는 환경 변수라 같은 이유다 — 공유 인스턴스에 켜면 다른 시험이 모두 잘린 회차 위에서 돈다 |
 | 프로세스 자원을 외부에서 측정 | `tests/soak_memory.rs` | 프로세스 트리 RSS 를 `pid()` 로 밖에서 잰다. 다른 테스트의 활동이 섞이면 측정이 무의미해진다 |
-| 연결 상대가 다른 프로세스이거나 홈과 연결 레코드를 격리해야 함 | `tests/remote_attach_token_caller.rs` | mirror attach 는 자기 자신을 거절하므로 서버를 받는 쪽과 다른 프로세스로 띄운다. 받는 쪽은 공유 인스턴스를 쓴다. 자기 포트 거절 시험(`the_own_port_is_refused_for_a_token_too`)은 자기 홈에 자기 레코드를 게시해야 해서, 같은 자리에 다른 서버의 레코드를 두는 공유 인스턴스 대신 전용 인스턴스 하나를 쓴다 |
+| 연결 상대가 다른 프로세스이거나 홈과 연결 레코드를 격리해야 함 | `tests/attach_same_combo/remote_attach_token_caller.rs` | mirror attach 는 자기 자신을 거절하므로 서버를 받는 쪽과 다른 프로세스로 띄운다. 받는 쪽은 공유 인스턴스를 쓴다. 자기 포트 거절 시험(`the_own_port_is_refused_for_a_token_too`)은 자기 홈에 자기 레코드를 게시해야 해서, 같은 자리에 다른 서버의 레코드를 두는 공유 인스턴스 대신 전용 인스턴스 하나를 쓴다 |
 | 호스트의 재시작이 검증 대상임 | `tests/host_restart.rs` | 다시 시작한 뒤의 workspace 복원과 workflow 실행을 보려고 시험마다 호스트를 띄우고 끄고 다시 띄운다. 응답 상한이 있는 시험이 늦어지지 않도록 다른 시험과 바이너리를 나눈다 |
-| 호스트마다 기기 ID·역할·라벨이 달라야 함 | `tests/network_nodes_loopback.rs`, `tests/network_nodes_membership.rs`, `tests/network_nodes_poll.rs`, `tests/network_nodes_changes.rs`, `tests/network_nodes_placement.rs`, `tests/network_nodes_recovery.rs`, `tests/network_nodes_restart.rs`, `tests/network_nodes_leave.rs`, `tests/network_nodes_decline.rs`, `tests/network_nodes_together.rs`, `tests/network_nodes_submit.rs` | 네트워크 노드의 신원과 구성을 보려고 시험마다 마스터와 그 아래 호스트를 따로 띄우고 역할을 바꾼다. 공유 인스턴스의 역할을 바꾸면 다른 시험이 본 `system.info`가 달라진다 |
+| 호스트마다 기기 ID·역할·라벨이 달라야 함 | `tests/network_nodes/` 묶음의 `network_nodes_*.rs` | 네트워크 노드의 신원과 구성을 보려고 시험마다 마스터와 그 아래 호스트를 따로 띄우고 역할을 바꾼다. 공유 인스턴스의 역할을 바꾸면 다른 시험이 본 `system.info`가 달라진다 |
 
 웹훅 하네스(`tests/webhook_common/mod.rs`)는 인스턴스마다 `TASTY_HOME`/`webhooks.toml` 을 시딩해야 해서 공유 진입점이 없고, 재시작 영속성 테스트는 같은 HOME 을 물려받는 두 번째 인스턴스가 검증 대상 그 자체다.
 
@@ -132,7 +147,7 @@ GUI 테스트 바이너리와 headless 데몬의 혼합을 동종 조합의 검�
 
 **workspace 로 격리되지 않는 전역 상태**: headless PTY(`pty.*`), `global_hook.*`, notification 은 전역 목록이라 같은 binary 의 다른 테스트가 만든 항목까지 함께 조회된다. 공유 인스턴스 위의 목록 검증은 "내 것이 있는가"(`any`) 형태로 쓰고 길이나 `[0]` 번째를 assert 하지 않는다. surface hook(`hook.unset`)과 headless PTY(`pty.kill`)는 인스턴스가 test 프로세스와 함께 죽으므로 회수가 필수는 아니지만, 같은 binary 의 후속 테스트를 오염시키지 않도록 만든 테스트가 회수하는 것을 기본으로 한다. workspace 자체는 회수하지 않는다 — 인스턴스가 test 프로세스와 함께 죽으므로 회수할 이유가 없다.
 
-`attach_*` test binary 들이 쓰는 attach 스트림 frame/handshake 헬퍼(`read_frame` / `write_control_frame` / `open_workspace_attach` / `open_surface_attach` / `open_stream_without_attach` / `wait_for_control_event`)는 **`tests/attach_common/mod.rs`** 한 곳에 있다 — `tests/common`(인스턴스 하네스)·`tests/webhook_common`(웹훅 하네스)과 같은 층위의 세 번째 공유 test 모듈이다. 개별 `#[test]` 파일끼리는 서로 `mod` 할 수 없지만 디렉토리 모듈은 여러 test binary 가 각자 `mod attach_common;` 으로 가져갈 수 있으므로, 파일마다 복제하지 않는다. 이 모듈에는 "첫 workspace 를 집는" 헬퍼를 두지 않는다 — 공유 인스턴스 위에서 그 습관이 남으면 남의 격리 단위를 밟는다.
+`attach`·`attach_same_combo`·`network_nodes` 묶음이 쓰는 attach 스트림 frame/handshake 헬퍼(`read_frame` / `write_control_frame` / `open_workspace_attach` / `open_surface_attach` / `open_stream_without_attach` / `wait_for_control_event`)는 **`tests/attach_common/mod.rs`** 한 곳에 있다 — `tests/common`(인스턴스 하네스)·`tests/webhook_common`(웹훅 하네스)과 같은 층위의 세 번째 공유 test 모듈이다. 디렉토리 모듈은 묶음마다 `main.rs`가 `#[path]`로 한 번 선언해 가져가므로 파일마다 복제하지 않는다. 이 모듈에는 "첫 workspace 를 집는" 헬퍼를 두지 않는다 — 공유 인스턴스 위에서 그 습관이 남으면 남의 격리 단위를 밟는다.
 
 하네스 자체 검증은 `tests/shared_instance_harness.rs` — 공유 재사용(spawn 횟수 1 · 동일 port), workspace id 유일성과 그것이 `workspace.list[0]` 이 아님, 전역 `pty.list` 의 `any` assert 가 병렬/`--test-threads=1` 양쪽에서 통과하는지를 확인한다. 같은 타깃의 `call_tests` 는 시험이 소유한 loopback 서버로 요청 교환(`common::exchange`)을 검사한다. 대기 상한보다 늦게 답하는 서버가 요청을 한 번만 받는지, 상한 안의 늦은 응답은 그대로 돌려주는지 본다. 응답을 못 받으면 재전송하던 이전 동작에서는 서버가 같은 요청을 3 번 받아 첫 시험이 실패한다.
 
@@ -358,7 +373,7 @@ handshake/raise/read/clear/quiet 경과와 frame tag가 없는 과거 총시간�
 ## 5-1. 마커 대기 만료 진단 (`tests/marker_wait`)
 
 훅이 남기는 마커 파일을 기다리는 자리는 셋이다(`hooks_detection_e2e` · `hook_env_integration` ·
-`webhook_integration`). 대기 함수는 `tests/marker_wait` 한 곳에 있고 세 타깃이 `mod` 로 함께 쓴다 —
+`webhook_integration`). 대기 함수는 `tests/marker_wait` 한 곳에 있고 `hooks` 묶음의 세 모듈이 함께 쓴다 —
 같은 물음에 답하는 사본이 셋이면 하나를 고쳐도 나머지 둘은 안 고쳐진다.
 
 **만료 메시지가 두 사건을 가른다.** 마커가 안 나온 것과, 마커는 나왔는데 이 폴링 루프가 굶어

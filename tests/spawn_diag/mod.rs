@@ -142,27 +142,17 @@ pub enum DaemonKind {
 }
 
 /// 알려진 스위트만 헤드리스 override를 허용한다. 미등록 스위트는 같은 빌드 조합을 유지한다.
+/// 항목은 실행 파일(묶음) 이름이며 그 안의 모듈 이름이 아니다.
 const HEADLESS_OK_SUITES: &[&str] = &[
-    "attach_attention_loopback",
-    "attach_convert_cwd_loopback",
-    "attach_git_query_loopback",
-    "attach_list_dir_loopback",
-    "attach_local_creation_tap",
-    "attach_markdown_content_loopback",
-    "attach_html_transfer_loopback",
-    "attach_peer_reconnect",
-    "attach_silent_disconnect",
-    "hook_env_integration",
-    "hooks_detection_e2e",
+    "attach",
+    "hooks",
     "plugin_disable_withdraws_surface_kinds",
-    "remote_path_peer",
     "shared_instance_harness",
     "soak_memory",
-    "webhook_integration",
 ];
 
 /// 테스트의 cfg뿐 아니라 검증 대상 서버 경로가 빌드 조합에 의존할 수도 있다.
-/// attach_structure_sync_loopback처럼 같은 단정으로 서로 다른 서버 함수를 검사하는 경우도 같은 조합을 유지한다.
+/// attach_same_combo 묶음처럼 같은 단정으로 서로 다른 서버 함수를 검사하는 경우도 같은 조합을 유지한다.
 pub fn daemon_kind() -> DaemonKind {
     if HEADLESS_OK_SUITES.contains(&env!("CARGO_CRATE_NAME")) {
         DaemonKind::HeadlessOk
@@ -1673,9 +1663,9 @@ TU: error: ../src/freedreno/vulkan/tu_knl.cc:387: failed to open device /dev/dri
 
 /// 번들 플러그인 호출이나 플러그인 서피스가 필요한 스위트만 등록한다.
 /// 미등록 스위트는 빈 번들 루트를 사용해 불필요한 복사를 피한다.
+/// 항목은 실행 파일(묶음) 이름이며 그 안의 모듈 이름이 아니다.
 pub const SUITES_THAT_CALL_BUNDLED_PLUGINS: &[&str] = &[
-    "attach_markdown_content_loopback",
-    "attach_html_transfer_loopback",
+    "attach",
     "e2e_tests",
     "plugin_disable_withdraws_surface_kinds",
     "soak_memory",

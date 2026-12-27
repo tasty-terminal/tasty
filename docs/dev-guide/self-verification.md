@@ -336,9 +336,9 @@ exec 로 실행한다([Git 훅](git-hooks.md)). 시험과 `cargo test` 는 exec 
 셸 시험은 `scripts/tests/pre-push-git-environment.sh` 처럼 시작할 때 같은 목록을 `unset` 한다.
 
 `bash scripts/tests/git-env-isolation.sh` 는 그런 시험 타깃을 바깥 픽스처 저장소의 GIT_DIR 를 넘긴 채
-실행하고, 바깥 저장소의 config·index·HEAD 가 그대로인지 비교한다. 타깃 목록은 스크립트 안에 있으므로
-임시 저장소를 만드는 시험 타깃을 더하면 목록에도 더한다. CI 는 이 스크립트를 실행하지 않는다.
-`TASTY_E2E_DISPLAY` 가 있으면 GUI 서버를 띄우는 `attach_git_query_loopback` 도 함께 실행한다.
+실행하고, 바깥 저장소의 config·index·HEAD 가 그대로인지 비교한다. 대상 목록(`패키지:타깃:필터`)은 스크립트 안에 있으므로
+임시 저장소를 만드는 시험 모듈을 더하면 목록에도 더한다. CI 는 이 스크립트를 실행하지 않는다.
+`TASTY_E2E_DISPLAY` 가 있으면 GUI 서버를 띄우는 `attach` 묶음의 `attach_git_query_loopback` 도 함께 실행한다.
 
 ## 안티패턴 / 패턴
 

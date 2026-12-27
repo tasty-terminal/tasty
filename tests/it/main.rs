@@ -26,4 +26,6 @@ mod modal_state_has_one_writer;
 mod native_surface_labels_i18n;
 mod official_plugin_fixture_sync;
 mod plugin_bump_fixup;
+mod plugin_version_bump_channel;
+mod run_supervisor;
 mod toast_message_fits_cap;

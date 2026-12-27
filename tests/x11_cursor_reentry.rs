@@ -6,6 +6,8 @@
 //! egui 는 옛 포인터 위치로 누름을 만들고, 명령 팔레트가 열린 채 웹 화면을 누르면 팔레트 행이 눌린다.
 //!
 //! 포인터가 멈춘 채 다시 들어오게 하려고, W 위에 덮개 창 C 를 올렸다가 내린다.
+//! 시험 프로세스 안에서 winit 이벤트 루프를 만들고 X 포인터를 움직이므로 다른 시험과 묶지 않는다. `gui_tests`에 넣으면
+//! `scripts/ci-gui-tests.sh`의 `--ignored` 실행에 딸려 돈다.
 //! 실행: `TASTY_E2E_DISPLAY="$DISPLAY" cargo test --locked --test x11_cursor_reentry -- --ignored --exact a_motion_back_to_the_last_spot_before_leaving_is_reported_after_reentry`
 //! (xvfb-run 같은 래퍼 안의 셸에서 `$DISPLAY` 를 펼친다. 래퍼가 정한 DISPLAY 를 그대로 쓰려면 `TASTY_E2E_DISPLAY=inherit`).
 #![cfg(all(target_os = "linux", feature = "gui"))]

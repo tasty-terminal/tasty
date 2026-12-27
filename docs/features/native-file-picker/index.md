@@ -577,7 +577,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
 
 ### 검증 범위
 
-`tests/attach_list_dir_loopback.rs`는 실제 서버에 연결해 attach 점유 후 디렉토리 조회를
+`tests/attach/attach_list_dir_loopback.rs`는 실제 서버에 연결해 attach 점유 후 디렉토리 조회를
 확인한다. 성공, 없는 디렉토리, 점유 없는 호출의 거절을 다룬다. 이 시험은 popup의 실제
 픽셀 렌더링이나 원격 GUI 두 인스턴스의 상호작용까지 확인하지는 않는다.
 
@@ -640,7 +640,7 @@ view 는 `FilePickerProps` 만 받고 `FilePickerAction` 만 돌려주므로 상
   payload · 한 번만 꺼냄), `src/adapters/ipc/handler/extensions/file_picker.rs`(`tests` —
   trigger 성공/requester 기록/busy 거부/filters 전달, 실제 `MainViewState`/`CoreState` fixture),
   `crates/tasty-ipc/src/tests/method_meta_tests.rs`(`file_picker_trigger_requires_fs_read`),
-  `tests/attach_list_dir_loopback.rs`(실제 서버 인스턴스 상대 loopback 왕복 3 종 — 성공/디렉토리
+  `tests/attach/attach_list_dir_loopback.rs`(실제 서버 인스턴스 상대 loopback 왕복 3 종 — 성공/디렉토리
   없음 에러/attach 점유 없는 client 거부), `src/view/file_chooser.rs`(`tests` — 설정 창
   재사용의 확정·필터·이동·읽기 실패·저장 이름 검증·외부 닫힘 · 저장 모드의 단일 확정 대상·선택 해제·
   덮어쓰기 판정·더블클릭), `src/adapters/ui/popup/kinds/file_picker/tests/layout_tests.rs`(헤드리스 렌더로 footer

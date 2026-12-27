@@ -3,7 +3,7 @@
 # 바깥 저장소의 config·index·HEAD 가 그대로인지 비교한다. 바깥 저장소는 이 스크립트가 만든 픽스처다.
 # linked worktree 에서 git rebase --exec 가 GIT_DIR 를 넘기는 상황을 재현한다.
 # 사용: bash scripts/tests/git-env-isolation.sh   (저장소 루트에서)
-# TASTY_E2E_DISPLAY 가 있으면 GUI 서버를 띄우는 attach_git_query_loopback 도 함께 실행한다.
+# TASTY_E2E_DISPLAY 가 있으면 GUI 서버를 띄우는 attach 묶음의 attach_git_query_loopback 도 함께 실행한다.
 set -eu -o pipefail
 
 # 이 스크립트 자신이 바깥 환경을 상속하지 않게 먼저 지운다.
@@ -25,14 +25,15 @@ if [ -z "${RUSTUP_TOOLCHAIN:-}" ] && command -v rustup >/dev/null 2>&1; then
     fi
 fi
 
-# 패키지:타깃. 저장소 안의 시험 중 임시 폴더에서 git 이나 git 을 부르는 스크립트·바이너리를 띄우는 것.
+# 패키지:타깃:필터. 필터는 묶음 안의 모듈을 고르는 libtest 이름 조각이고, 맞는 시험이 없으면 실패로 센다.
+# 저장소 안의 시험 중 임시 폴더에서 git 이나 git 을 부르는 스크립트·바이너리를 띄우는 것.
 targets=(
-    "tasty-doc-guards:release_notes_script"
-    "tasty:plugin_bump_fixup"
-    "tasty:plugin_version_bump_channel"
+    "tasty-doc-guards:it:release_notes_script::"
+    "tasty:it:plugin_bump_fixup::"
+    "tasty:it:plugin_version_bump_channel::"
 )
 if [ -n "${TASTY_E2E_DISPLAY:-}" ]; then
-    targets+=("tasty:attach_git_query_loopback")
+    targets+=("tasty:attach:attach_git_query_loopback::")
 fi
 
 fixture="$(mktemp -d)"
@@ -51,7 +52,10 @@ ran=0
 failed=0
 for spec in "${targets[@]}"; do
     pkg="${spec%%:*}"
-    target="${spec#*:}"
+    rest="${spec#*:}"
+    target="${rest%%:*}"
+    filter="${rest#*:}"
+    log="$fixture/$ran.log"
     # 빌드는 넘겨줄 GIT_DIR 없이 한다. 실행 파일과 패키지 경로를 cargo 의 JSON 출력에서 읽는다.
     line="$(cargo test --locked -q --no-run --message-format=json -p "$pkg" --test "$target" 2>/dev/null \
         | grep '"reason":"compiler-artifact"' \
@@ -67,14 +71,14 @@ for spec in "${targets[@]}"; do
     # 시험의 cargo 스텁은 CARGO 로 진짜 cargo 를 찾는다.
     pkg_dir="$(dirname "$manifest")"
     if (cd "$pkg_dir" && CARGO="$cargo_bin" CARGO_MANIFEST_DIR="$pkg_dir" GIT_DIR="$outer/.git" \
-        "$exe" -q > "$fixture/$target.log" 2>&1); then
-        echo "[git-env] 통과 $spec"
+        "$exe" -q "$filter" > "$log" 2>&1) && ! grep -q '^running 0 tests' "$log"; then
+        echo "[git-env] 통과 $spec — $(grep '^test result' "$log")"
     else
         failed=$((failed + 1))
         echo "[git-env] 시험 실패 $spec — 실패한 시험과 panic 위치:" >&2
-        grep -E '^---- |panicked at' "$fixture/$target.log" >&2 || true
+        grep -E '^---- |panicked at' "$log" >&2 || true
         echo "[git-env] 마지막 출력:" >&2
-        tail -n 20 "$fixture/$target.log" >&2
+        tail -n 20 "$log" >&2
     fi
     ran=$((ran + 1))
 done
