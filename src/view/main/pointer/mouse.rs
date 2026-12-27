@@ -201,7 +201,7 @@ impl MainView {
         // Cursor icon is determined in the egui render cycle (gfx/gpu.rs)
     }
 
-    /// native 메뉴를 닫는 클릭의 press/release를 egui에 전달하지 않는다.
+    /// native 메뉴를 닫는 좌·중 클릭의 press/release를 egui에 전달하지 않는다.
     /// PointerGone도 보내 아래 위젯이 같은 클릭을 처리하거나 hover를 유지하지 않게 한다.
     pub(in super::super) fn begin_menu_dismiss_swallow(
         &mut self,
@@ -222,8 +222,9 @@ impl MainView {
         true
     }
 
-    /// 메뉴를 닫는 클릭인지 egui 전달 전에 한 번 판정한다.
+    /// 메뉴를 닫느라 삼킬 클릭인지 egui 전달 전에 한 번 판정한다.
     /// 결과는 egui 입력 차단과 handle_mouse_input이 함께 사용한다.
+    /// 메뉴 밖의 우클릭은 여기서 메뉴를 닫고 삼키지 않는다. 그 자리의 보통 우클릭으로 새 메뉴를 연다.
     pub(in super::super) fn take_menu_dismiss_swallow(
         &mut self,
         button_state: ElementState,
@@ -239,12 +240,19 @@ impl MainView {
                         .get_mut(crate::adapters::ui::menus::fallback_menu::ID)
                         .is_some_and(|m| m.takes_pointer_at(&self.base.gpu.egui_ctx, None, pos))
                 });
-        menu_dismiss_swallow_step(
+        match menu_dismiss_step(
             &mut self.menu_dismiss_swallow,
             menu_open,
             button_state,
             button,
-        )
+        ) {
+            MenuDismiss::Pass => false,
+            MenuDismiss::Swallow => true,
+            MenuDismiss::CloseAndPass => {
+                self.dismiss_pending_native_menu();
+                false
+            }
+        }
     }
 
     /// OS 리사이즈, 활성화 클릭, 오버레이, mesh 입력을 순서대로 처리한 뒤
@@ -1525,31 +1533,46 @@ fn cursor_moved_should_short_circuit(dragging_divider: bool, layer: PointerLayer
     !dragging_divider && !layer.is_content()
 }
 
-/// 메뉴를 닫는 클릭의 press와 release를 모두 소비한다.
+/// 열린 메뉴와 버튼 사건 하나의 관계.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuDismiss {
+    /// 메뉴와 관계없는 사건이다.
+    Pass,
+    /// 메뉴를 닫는 클릭의 누름이나 뗌이다. 아무 데도 전달하지 않는다.
+    Swallow,
+    /// 메뉴를 닫고, 그 자리의 보통 누름으로도 처리한다.
+    CloseAndPass,
+}
+
+/// 메뉴를 닫는 좌·중 클릭은 press와 release를 모두 소비한다.
 /// press를 소비한 버튼을 기억해 메뉴가 먼저 닫혀도 release를 egui에 보내지 않는다.
 /// 그렇지 않으면 메뉴 아래 위젯이 같은 클릭을 처리할 수 있다.
-fn menu_dismiss_swallow_step(
+/// 우클릭은 press와 release를 모두 통과시켜 한 번의 클릭으로 새 메뉴를 연다.
+fn menu_dismiss_step(
     swallowed: &mut Vec<MouseButton>,
     menu_open: bool,
     button_state: ElementState,
     button: MouseButton,
-) -> bool {
+) -> MenuDismiss {
     match button_state {
         ElementState::Pressed => {
             if !menu_open {
-                return false;
+                return MenuDismiss::Pass;
+            }
+            if button == MouseButton::Right {
+                return MenuDismiss::CloseAndPass;
             }
             if !swallowed.contains(&button) {
                 swallowed.push(button);
             }
-            true
+            MenuDismiss::Swallow
         }
         ElementState::Released => {
             let Some(idx) = swallowed.iter().position(|b| *b == button) else {
-                return false;
+                return MenuDismiss::Pass;
             };
             swallowed.remove(idx);
-            true
+            MenuDismiss::Swallow
         }
     }
 }
@@ -1573,16 +1596,47 @@ fn mesh_hover_transition(
 /// 입력을 그대로 보낸 경우와 소비한 경우를 비교한다.
 #[cfg(test)]
 mod menu_dismiss_tests {
-    use super::menu_dismiss_swallow_step;
+    use super::{MenuDismiss, menu_dismiss_step};
     use winit::event::{ElementState, MouseButton};
 
     const OPEN: bool = true;
     const CLOSED: bool = false;
 
+    fn swallows(
+        swallowed: &mut Vec<MouseButton>,
+        menu_open: bool,
+        state: ElementState,
+        button: MouseButton,
+    ) -> bool {
+        menu_dismiss_step(swallowed, menu_open, state, button) == MenuDismiss::Swallow
+    }
+
+    /// 메뉴 밖 우클릭은 메뉴를 닫고 누름과 뗌이 모두 통과한다. 통과한 클릭은 egui 위젯의 보조 클릭이 되어 새 메뉴를
+    /// 연다.
+    #[test]
+    fn a_right_click_outside_closes_the_menu_and_still_clicks() {
+        let mut sw = Vec::new();
+        let press = menu_dismiss_step(&mut sw, OPEN, ElementState::Pressed, MouseButton::Right);
+        assert_eq!(press, MenuDismiss::CloseAndPass);
+        for menu_open in [OPEN, CLOSED] {
+            let release = menu_dismiss_step(
+                &mut sw,
+                menu_open,
+                ElementState::Released,
+                MouseButton::Right,
+            );
+            assert_eq!(release, MenuDismiss::Pass);
+        }
+        assert_eq!(
+            click_cycle_reaches_widget(egui::PointerButton::Secondary, false),
+            (false, true)
+        );
+    }
+
     #[test]
     fn press_while_menu_open_starts_swallowing_the_cycle() {
         let mut sw = Vec::new();
-        assert!(menu_dismiss_swallow_step(
+        assert!(swallows(
             &mut sw,
             OPEN,
             ElementState::Pressed,
@@ -1596,13 +1650,13 @@ mod menu_dismiss_tests {
         // press 로 dismiss 를 건 뒤 release 전에 poll 이 메뉴를 회수하는 것이 정상
         // 경로다. 그래도 짝이 되는 release 는 삼켜져야 egui 가 쌍을 완성하지 못한다.
         let mut sw = Vec::new();
-        assert!(menu_dismiss_swallow_step(
+        assert!(swallows(
             &mut sw,
             OPEN,
             ElementState::Pressed,
             MouseButton::Left
         ));
-        assert!(menu_dismiss_swallow_step(
+        assert!(swallows(
             &mut sw,
             CLOSED,
             ElementState::Released,
@@ -1616,7 +1670,7 @@ mod menu_dismiss_tests {
         // 메뉴가 떠 있는 동안 눌린 적 없는 버튼의 release(예: 메뉴가 뜨기 전에
         // 시작된 드래그의 release)는 정상 라우팅되어야 한다.
         let mut sw = Vec::new();
-        assert!(!menu_dismiss_swallow_step(
+        assert!(!swallows(
             &mut sw,
             OPEN,
             ElementState::Released,
@@ -1627,7 +1681,7 @@ mod menu_dismiss_tests {
     #[test]
     fn press_without_menu_passes_through() {
         let mut sw = Vec::new();
-        assert!(!menu_dismiss_swallow_step(
+        assert!(!swallows(
             &mut sw,
             CLOSED,
             ElementState::Pressed,
@@ -1653,9 +1707,8 @@ mod menu_dismiss_tests {
             (open.menu.left_top() - egui::vec2(1.0, 1.0), true),
         ] {
             let mut sw = Vec::new();
-            let mut step = |menu_open, state| {
-                menu_dismiss_swallow_step(&mut sw, menu_open, state, MouseButton::Left)
-            };
+            let mut step =
+                |menu_open, state| swallows(&mut sw, menu_open, state, MouseButton::Left);
             let outside = !open.takes(pos);
             let seen = [
                 step(outside, ElementState::Pressed),
@@ -1668,23 +1721,23 @@ mod menu_dismiss_tests {
     #[test]
     fn other_button_release_does_not_end_the_swallowed_cycle() {
         let mut sw = Vec::new();
-        assert!(menu_dismiss_swallow_step(
+        assert!(swallows(
             &mut sw,
             OPEN,
             ElementState::Pressed,
-            MouseButton::Right
+            MouseButton::Middle
         ));
-        assert!(!menu_dismiss_swallow_step(
+        assert!(!swallows(
             &mut sw,
             CLOSED,
             ElementState::Released,
             MouseButton::Left
         ));
-        assert!(menu_dismiss_swallow_step(
+        assert!(swallows(
             &mut sw,
             CLOSED,
             ElementState::Released,
-            MouseButton::Right
+            MouseButton::Middle
         ));
     }
 
@@ -1763,11 +1816,6 @@ mod menu_dismiss_tests {
         // 본 검증 — 메뉴를 닫는 클릭은 그 밑의 위젯을 실행시키지 않는다.
         assert_eq!(
             click_cycle_reaches_widget(egui::PointerButton::Primary, true),
-            (false, false)
-        );
-        // 우클릭이 새 컨텍스트 메뉴를 큐에 넣는 경로도 함께 막힌다.
-        assert_eq!(
-            click_cycle_reaches_widget(egui::PointerButton::Secondary, true),
             (false, false)
         );
     }

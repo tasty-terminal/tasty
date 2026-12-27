@@ -8,6 +8,7 @@ use gtk::glib::WeakRef;
 use gtk::prelude::*;
 
 use super::super::MenuItem;
+use super::outside_press::OutsidePress;
 
 /// 부모가 자식보다 앞에 오는 순서로 담은 메뉴 목록. 메뉴는 GTK가 소유하므로 약한 참조만 갖는다.
 #[derive(Clone, Default)]
@@ -86,14 +87,16 @@ impl MenuTree {
     }
 
     /// 열린 모든 메뉴의 밖을 누르면 전부 닫고 `done`을 세운다. GTK는 펼쳐진 메뉴 중 가장 안쪽 메뉴에
-    /// 바깥 클릭을 전달하므로 모든 메뉴에 건다.
-    pub(super) fn close_on_outside_press(&self, done: &Rc<Cell<bool>>) {
+    /// 바깥 클릭을 전달하므로 모든 메뉴에 건다. 우클릭이면 누른 자리를 `press`에 남긴다.
+    pub(super) fn close_on_outside_press(&self, done: &Rc<Cell<bool>>, press: &OutsidePress) {
         for menu in self.menus() {
             let tree = self.clone();
             let done = Rc::clone(done);
-            menu.connect_button_press_event(move |_, event| {
+            let press = press.clone();
+            menu.connect_button_press_event(move |menu, event| {
                 let (x, y) = event.root();
                 if !tree.contains_root(x, y) {
+                    press.note(event, menu.scale_factor());
                     tree.close();
                     done.set(true);
                 }

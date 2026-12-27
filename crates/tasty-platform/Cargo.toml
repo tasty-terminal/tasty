@@ -74,6 +74,8 @@ tasty-utils = { path = "../tasty-utils", features = ["test-support"] }
 
 [features]
 default = []
+# 본체 시험이 GTK 없이 메뉴 핸들을 흉내 낸다(`MenuHandle::debug_simulated`).
+test-support = []
 gui = [
     "dep:winit",
     "dep:resvg",

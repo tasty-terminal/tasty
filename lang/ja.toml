@@ -4401,7 +4401,7 @@ about = "使用可能な権限を明示して子エージェントのセッシ�
 long = "使用可能な権限を明示して子エージェントのセッショントークンを発行します。子はトークンをTASTY_SESSION_TOKENに設定します。権限ごとに --permission を一度指定してください。権限なしのトークンでも、権限不要のメソッドは呼び出せます。"
 
 [cli.help._root.session.issue.arg.agent_id]
-help = "トークンを発行するエージェント識別子（必須）"
+help = "トークンを発行するエージェント識別子（必須、最大64文字）"
 
 [cli.help._root.session.issue.arg.permissions]
 help = "付与する権限トークン。繰り返し指定可能（例：surface.read）"

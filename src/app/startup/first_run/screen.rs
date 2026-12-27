@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     app::{
+        plugins::plugin_glue::os_approval,
         services::AppServices,
         settings::settings_change::{self, SettingsOutcome, SettingsPoll, SettingsWait},
     },
@@ -21,7 +22,7 @@ use crate::{
 };
 use std::ops::ControlFlow;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use tasty_host_plugin::install_approval::{ApprovalReply, AuthResult, Request, os};
+use tasty_host_plugin::install_approval::{ApprovalReply, AuthResult, Request};
 use tasty_i18n::{t, t_fmt};
 use tasty_settings::AppearanceSettings;
 use tasty_ui_widgets::SetupAction;
@@ -169,7 +170,13 @@ impl Screen {
         }
     }
     fn start_job(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>, install: bool) {
-        self.start_job_with(wake, install, os::authorize);
+        self.start_job_with(wake, install, os_approval::authorize_if_required);
+        // 개발 빌드는 인증을 기다리지 않으므로 처음부터 설치 중으로 보인다.
+        if !os_approval::required()
+            && let Some((job @ PluginJob::Authorize, _)) = &mut self.loading
+        {
+            *job = PluginJob::Install;
+        }
     }
     fn start_job_with(
         &mut self,

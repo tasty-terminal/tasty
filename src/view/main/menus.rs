@@ -9,6 +9,8 @@ pub(super) mod explorer_history;
 pub(super) mod explorer_os_items;
 pub(super) mod explorer_show_in_folder;
 pub(super) mod link_menu;
+#[cfg(target_os = "linux")]
+pub(crate) mod menu_reopen;
 pub(super) mod menu_target;
 pub(super) mod move_menu;
 pub(crate) mod plugin_menu;

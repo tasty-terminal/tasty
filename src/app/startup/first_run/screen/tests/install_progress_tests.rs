@@ -132,3 +132,39 @@ fn a_refused_prompt_never_announces_an_installation() {
         assert!(!home.path().join_local("plugins").exists());
     }
 }
+
+/// 개발 빌드의 마법사는 앱 창의 설치와 같은 기준으로 OS 인증을 건너뛴다. 인증 대기 문구도 나오지 않는다.
+#[test]
+fn a_development_build_installs_without_the_os_prompt() {
+    tasty_i18n::init("en");
+    assert!(!os_approval::required(), "a debug build skips the prompt");
+    let request = Request::new(
+        tasty_host_plugin::install_approval::Operation::Install,
+        tasty_host_plugin::install_approval::Origin::Host,
+        Default::default(),
+    );
+    let reply = os_approval::authorize_if_required(request.clone());
+    assert_eq!(request.inspect(&reply), Some(&AuthResult::Approved));
+
+    let home = tempfile::tempdir().unwrap();
+    let mut screen = install_step(home.path());
+    let (woke_tx, woke) = mpsc::channel();
+    let wake = Arc::new(move || {
+        // 시험이 먼저 끝나면 받는 쪽이 없다.
+        let _ = woke_tx.send(());
+    });
+    screen.start_job(wake.clone(), true);
+    assert_eq!(screen.progress(), (true, Some(PluginJob::Install)));
+    assert_eq!(status(&mut screen), ["plugin_auth.installing"]);
+    while screen.loading.is_some() {
+        woke.recv_timeout(LIMIT)
+            .expect("the worker wakes the screen");
+        assert!(screen.advance(None, wake.clone()).is_none());
+    }
+    assert_eq!(screen.error, None);
+    assert!(
+        home.path()
+            .join_local("plugins/com.tasty.html/viewer")
+            .exists()
+    );
+}

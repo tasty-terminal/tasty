@@ -9,7 +9,7 @@ pub enum SessionCommands {
     /// --permission once per permission; a token with none can still call the
     /// methods that need no permission at all.
     Issue {
-        /// Agent identity the token is issued to (required)
+        /// Agent identity the token is issued to, up to 64 characters (required)
         #[arg(long)]
         agent_id: String,
         /// Permission token to grant, repeatable (e.g. surface.read)

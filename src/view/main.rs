@@ -169,7 +169,11 @@ pub struct MainView {
     /// Linux 비동기 네이티브 메뉴와 결과 처리. macOS·Windows는 호출에서 결과가 돌아온다.
     pub(crate) fallback_cont: Option<MenuContinuation>,
     pub(crate) pending_menu: Option<PendingNativeMenuSlot>,
-    /// 메뉴를 닫는 클릭의 누름·뗌을 모두 소비한다. 누름만 막으면 egui가 다음 프레임에 클릭으로 처리할 수 있다.
+    pub(crate) plugin_menu: menus::plugin_menu::PluginMenuSlot,
+    /// GTK 메뉴를 닫은 우클릭의 재생.
+    #[cfg(target_os = "linux")]
+    pub(crate) menu_reopen: menus::menu_reopen::MenuReopen,
+    /// 메뉴를 닫는 좌·중 클릭의 누름·뗌을 모두 소비한다. 누름만 막으면 egui가 다음 프레임에 클릭으로 처리할 수 있다.
     pub(crate) menu_dismiss_swallow: Vec<winit::event::MouseButton>,
     /// 직전 무대 활성 상태. 진입한 프레임에서 IME·드래그·메뉴 등 진행 중 입력을 정리한다.
     pub(crate) stage_was_active: bool,
@@ -308,6 +312,9 @@ impl MainView {
             menu_stub: None,
             fallback_cont: None,
             pending_menu: None,
+            plugin_menu: Default::default(),
+            #[cfg(target_os = "linux")]
+            menu_reopen: Default::default(),
             menu_dismiss_swallow: Vec::new(),
             stage_was_active: false,
             #[cfg(debug_assertions)]

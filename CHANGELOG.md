@@ -29,6 +29,9 @@
 ### Changed
 
 - (BREAK) `tasty agent workflow-retry <실행 id> <자리 id>`와 `task-retry`가 고른 자리와 함께 [그 뒤의 자리를 모두 다시 돌린다](docs/design/systems/workflow.md#실패와-재시도). 전에는 고른 자리만 다시 돌렸다. 성공한 자리도 고를 수 있고, `--output <앞 자리 id>=<JSON>`으로 앞 자리의 출력 대신 읽을 값을 넣을 수 있다. 뒤 자리가 돌고 있으면 거절하므로 먼저 `workflow-cancel`로 취소한다.
+- (BREAK) `session.issue`(`tasty session issue`)가 64자를 넘는 [`agent_id`](docs/dev-guide/plugin-permissions.md#agent-caller--session-token--temp-grants)를 `-32602`로 거절한다. 더 긴 이름을 쓰던 호출은 이름을 줄여야 한다. 콜론이 든 이름은 그대로 받고, 이미 발급한 세션은 바뀌지 않는다.
+- macOS의 [기본 단축키](docs/features/keybindings/index.md#ui-토글--종료--변환)에 종료(Cmd+Q)가 들어갔다. 설정 파일에 `quit`이 이미 있으면(빈 값 포함) 그 값을 그대로 쓴다.
+- 우클릭 메뉴가 열린 채 다른 곳을 우클릭하면 [그 한 번으로](docs/dev-guide/context-menu.md#linux-구현-gtk-3-x11-only) 열려 있던 메뉴가 닫히고 새 자리의 메뉴가 열린다. 전에는 메뉴만 닫혔다. macOS·Windows의 OS 메뉴는 바뀌지 않는다.
 - 단축키나 메뉴로 연 새 탐색기 탭과 탐색기로 바꾼 surface도 [마지막에 고른 보기 방식](docs/surfaces/explorer/index.md)으로 열린다.
 - 마우스 제어 배너의 [⋯ 메뉴](docs/design/systems/banner.md#더보기-컨텍스트-메뉴--mouse-capture-배너-전용)가 열려 있으면 Tab·Shift+Tab·↑↓가 메뉴의 행만 고르고, Enter·Space가 고른 행을 실행한다. 메뉴를 마우스로 열었을 때도 된다. 전에는 Tab이 메뉴 밖으로 나갔다.
 - Tab이 팝업이나 스크롤 영역의 빈 배경에 서지 않는다. 화면에 표시가 없던 정지가 없어지고 다음 컨트롤로 바로 간다.

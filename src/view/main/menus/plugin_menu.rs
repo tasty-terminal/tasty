@@ -14,6 +14,18 @@ pub(crate) struct Entry {
 }
 pub(crate) type Catalog = Vec<Entry>;
 
+#[cfg(test)]
+impl Entry {
+    pub(crate) fn for_test(owner: &str, kind: &str) -> Self {
+        Self {
+            owner: owner.into(),
+            kind: kind.into(),
+            command: "probe".into(),
+            title: "Probe".into(),
+        }
+    }
+}
+
 pub(crate) fn catalog(mgr: &PluginManager) -> Catalog {
     let mut items = Vec::new();
     for pkg in mgr.packages() {
@@ -67,16 +79,52 @@ fn matches_target(engine: &EngineRead<'_>, sid: u32, item: &Entry) -> bool {
             .is_some_and(|def| def.source.plugin_id() == Some(item.owner.as_str()))
 }
 
+/// 플러그인 화면 메뉴의 진행 상태.
+#[derive(Default)]
+pub(crate) struct PluginMenuSlot {
+    /// 앞 메뉴가 닫히면 열 메뉴의 surface와 자리.
+    queued: Option<(u32, egui::Pos2)>,
+    /// 지금 열린 메뉴의 surface.
+    open_for: Option<u32>,
+}
+
+impl PluginMenuSlot {
+    pub(in super::super) fn forget_queued(&mut self) {
+        self.queued = None;
+    }
+}
+
 impl MainView {
+    /// 열린 메뉴 때문에 미룬 플러그인 메뉴를 연다. 이 메뉴가 떠 있으면 참이고, 다른 메뉴 요청은 닫힌 뒤에 본다.
+    pub(in super::super) fn open_queued_plugin_menu(&mut self, engine: &EngineRead<'_>) -> bool {
+        if self.fallback_cont.is_none() {
+            self.plugin_menu.open_for = None;
+            if let Some((sid, at)) = self.plugin_menu.queued.take() {
+                self.open_plugin_menu(engine, sid, at);
+            }
+        }
+        // 플러그인 메뉴를 연 클릭의 뗌을 egui가 같은 surface의 일반 메뉴 요청으로도 만든다. 남겨 두면 메뉴를 닫은
+        // 뒤에 그 메뉴가 뜬다.
+        if let Some(sid) = self.plugin_menu.open_for
+            && matches!(
+                self.state.dialogs.pending_native_menu,
+                Some(crate::state::PendingNativeMenu::Surface { surface_id, .. }) if surface_id == sid
+            )
+        {
+            self.state.dialogs.pending_native_menu = None;
+        }
+        self.fallback_cont.is_some()
+    }
+
+    /// `sid`에 띄울 항목이 있으면 메뉴를 열고 참을 돌려준다. 다른 메뉴가 열려 있으면 그 메뉴를 닫고, 닫힌 결과를
+    /// 회수한 뒤 연다(`open_queued_plugin_menu`).
     pub(crate) fn open_plugin_menu(
         &mut self,
         engine: &EngineRead<'_>,
         sid: u32,
         at: egui::Pos2,
     ) -> bool {
-        if self.fallback_cont.is_some()
-            || self.pending_menu.is_some()
-            || self.state.fullscreen_stage_active()
+        if self.state.fullscreen_stage_active()
             || !self.is_surface_visible(engine, sid)
             || engine.live.display_modes.is_minimized(sid)
         {
@@ -106,6 +154,12 @@ impl MainView {
         if rows.is_empty() {
             return false;
         }
+        if self.fallback_cont.is_some() || self.pending_menu.is_some() {
+            self.dismiss_pending_native_menu();
+            self.plugin_menu.queued = Some((sid, at));
+            return true;
+        }
+        self.plugin_menu.open_for = Some(sid);
         use crate::adapters::ui::menus::fallback_menu::{ID, Menu};
         let (menu, pos) = Menu::new(&self.base.gpu.egui_ctx, &rows, at);
         self.state.dialogs.fallback_menu = Some(menu);

@@ -4,6 +4,8 @@
 
 #[path = "linux_icon.rs"]
 mod icon;
+#[path = "linux_outside_press.rs"]
+mod outside_press;
 #[path = "linux_tree.rs"]
 mod tree;
 
@@ -71,6 +73,7 @@ pub struct GtkMenuHandle {
     /// 워치독 소스가 발화했는지. 메뉴가 먼저 닫혔으면 `timed_out` 없이 발화만 할 수 있다.
     watchdog_fired: Rc<Cell<bool>>,
     grabbed: Rc<Cell<bool>>,
+    outside_press: outside_press::OutsidePress,
     timeout_id: Option<gtk::glib::SourceId>,
     watchdog: Duration,
     finished: bool,
@@ -98,6 +101,11 @@ impl GtkMenuHandle {
         }
         self.tree.close();
         self.done.set(true);
+    }
+
+    /// 메뉴를 닫은 바깥 우클릭. `poll`이 결과를 낸 뒤에 부른다.
+    pub(super) fn take_outside_secondary_press(&self) -> Option<super::OutsideSecondaryPress> {
+        self.outside_press.take()
     }
 
     fn finish(&mut self) -> Option<u32> {
@@ -256,7 +264,8 @@ pub fn show_context_menu(
 
     // 메뉴 밖으로 전달된 클릭은 직접 닫는다. grab이 실패해 GTK에 클릭이 오지 않으면
     // 호스트 winit 입력 경로가 MenuHandle::dismiss를 호출한다.
-    tree.close_on_outside_press(&done);
+    let outside_press = outside_press::OutsidePress::new(&x11_gdk_display, x11_window);
+    tree.close_on_outside_press(&done, &outside_press);
 
     // GDK 이벤트 경로로 클릭을 받으려고 Seat::grab을 사용한다.
     // popup_at_rect의 map이 처리된 뒤 grab하도록 idle 콜백에 등록한다.
@@ -349,6 +358,7 @@ pub fn show_context_menu(
         timed_out,
         watchdog_fired,
         grabbed,
+        outside_press,
         timeout_id: Some(timeout_id),
         watchdog,
         finished: false,

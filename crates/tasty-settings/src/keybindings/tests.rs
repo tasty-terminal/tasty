@@ -86,6 +86,17 @@ fn no_conflicts_within_presets() {
     }
 }
 
+/// Tasty 프리셋의 종료 키는 macOS에만 있고, 그 키는 프리셋의 다른 필드와 겹치지 않는다.
+#[test]
+fn the_tasty_preset_quits_with_command_q_only_on_macos() {
+    use super::presets::tasty_preset_quit;
+    assert_eq!(tasty_preset_quit(true), ["alt+q"]);
+    assert!(tasty_preset_quit(false).is_empty());
+    let kb = KeybindingSettings::preset_tasty();
+    assert_eq!(kb.quit, tasty_preset_quit(cfg!(target_os = "macos")));
+    assert_eq!(kb.find_conflict("quit", "alt+q"), None);
+}
+
 #[test]
 fn find_conflict_detects_duplicate_across_fields() {
     let kb = KeybindingSettings::preset_tasty();

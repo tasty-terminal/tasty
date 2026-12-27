@@ -96,6 +96,7 @@ PendingNativeMenu::MyMenu { data, x, y } => {
 | `MenuOutcome::Unavailable` | Linux 전용. GTK 메뉴를 열 수 없다 — 공통 진입점이 `fallback_menu` 팝업을 연다 |
 | `MenuHandle::poll()` | 비블로킹 펌프 1 회. `None`=아직 열림 / `Some(result)`=닫힘 |
 | `MenuHandle::dismiss()` | 바깥 클릭 등으로 강제 닫기(결과는 다음 `poll()` 로 나온다) |
+| `MenuHandle::take_outside_secondary_press()` | Linux 전용. 메뉴를 닫은 바깥 우클릭의 화면 좌표와 버튼이 아직 눌려 있는지. `poll()` 이 결과를 낸 뒤에 꺼낸다 |
 | `MenuItem::new(id, label)` / `disabled(id, label)` / `separator()` | 항목 / 비활성 / 구분선 |
 | `MenuItem::submenu(label, items)` | 하위 메뉴를 여는 부모 행 |
 
@@ -272,21 +273,34 @@ winit 이 소유한 창은 GTK 소유가 아니라 기본적으로 대응하는 
 - `Seat::grab` 이 실패(`GrabStatus::Success` 가 아님)해도 패닉하지 않고 경고만 남긴 뒤 grab 없이 진행한다 — 이 경우 바깥 클릭이 GTK 에 도달하지 않지만, **그 클릭은 winit 이 받으므로** `mouse.rs` 의 press 핸들러가 `MenuHandle::dismiss()` 를 호출해 메뉴를 닫는다(아래 "메뉴를 닫는 클릭 처리" 참고). 즉 grab 실패해도 바깥 클릭 dismiss 는 그대로 동작하고, 메뉴 자체나 항목 클릭도 영향받지 않는다.
 - 완료(선택/취소/타임아웃) 시 `grabbed` 가 true 였으면 반드시 `seat.ungrab()` 으로 대칭 해제한다. 결과를 회수하지 않고 핸들이 버려지는 경로(창 종료 등)는 `Drop` 이 `popdown()` + 같은 해제를 수행한다.
 
-**메뉴를 닫는 클릭 처리**: 바깥 클릭으로 메뉴를 닫을 때는 press와 짝이 되는 release를
-모두 egui 입력 큐와 Tasty 입력 처리에 전달하지 않는다. `view/main.rs`의 `handle_event`가
-각 이벤트를 egui에 넣기 전에 `mouse.rs::take_menu_dismiss_swallow`와
-`menu_dismiss_swallow_step`으로 판단한다. egui 입력 처리와 `handle_mouse_input`은 이 결과를
-함께 사용한다. 제외한 이벤트 대신 `GpuState::push_egui_pointer_gone`으로 `PointerGone`을
-넣어 기존 hover 표시도 해제한다.
+**메뉴를 닫는 클릭 처리**: 메뉴 밖을 누르면 메뉴가 닫힌다. 우클릭은 그 한 번으로 새 자리의 메뉴도 열고, 좌·중 클릭은
+닫기만 한다.
 
-press만 제외하고 release를 전달하면 egui가 `clicked()`를 만들 수 있다.
-우클릭이면 `secondary_clicked()`로 새 메뉴를 열 수도 있어, 메뉴를 닫으려던 클릭이
-아래의 사이드바·탭·explorer 항목까지 실행하게 된다. 따라서 release도 제외해야 한다.
+좌·중 클릭은 press와 짝이 되는 release를 모두 egui 입력 큐와 Tasty 입력 처리에 전달하지 않는다. 각 이벤트를 egui에
+넣기 전에 `mouse.rs::take_menu_dismiss_swallow`와 `menu_dismiss_step`으로 판단하고, egui 입력 처리와
+`handle_mouse_input`은 이 결과를 함께 사용한다. 제외한 이벤트 대신 `GpuState::push_egui_pointer_gone`으로
+`PointerGone`을 넣어 기존 hover 표시도 해제한다. press만 제외하고 release를 전달하면 egui가 `clicked()`를 만들어,
+메뉴를 닫으려던 클릭이 아래의 사이드바·탭·explorer 항목까지 실행하게 된다. release를 제외할지는 메뉴의 현재 표시
+여부가 아니라 앞선 press 기록으로 판단한다. press로 메뉴를 닫은 뒤 release 전에 `poll_pending_native_menu`가 메뉴
+슬롯을 비울 수 있기 때문이다.
 
-release를 제외할지는 메뉴의 현재 표시 여부가 아니라 앞선 press 기록으로 판단한다.
-press로 메뉴를 닫은 뒤 release 전에 `poll_pending_native_menu`가 메뉴 슬롯을 비울 수 있기 때문이다.
-`mouse.rs`의 `menu_dismiss_tests`가 이 상태 전이를 검사하며, `egui::Context`와 대조군을 사용해
-제외한 클릭이 `clicked()`를 만들지 않는지도 확인한다.
+우클릭은 press에서 메뉴를 닫고, press와 release를 모두 보통 우클릭으로 처리한다. 새 메뉴 요청은
+`pending_native_menu`에 들어가고, `process_pending_native_menu`가 닫힌 메뉴의 결과를 회수한 뒤 연다. 플러그인 화면
+메뉴(`open_plugin_menu`)는 다른 메뉴가 열려 있으면 그 메뉴를 닫고 요청을 `MainView::plugin_menu`에 두었다가 회수 뒤
+연다. `mouse.rs`의 `menu_dismiss_tests`가 두 규칙과 egui의 클릭 판정을 검사한다.
+
+GTK grab이 성공하면 바깥 press가 winit에 오지 않으므로 위 판단을 거치지 않는다. 우클릭이면 `linux_outside_press.rs`가
+누른 자리를 남긴다. 그 자리의 맨 위 창이 메뉴를 연 창일 때만 남기므로, 다른 앱의 창을 우클릭하면 메뉴만 닫힌다.
+`poll_pending_native_menu`가 닫힘을 회수하며 그 자리를 `MainView::menu_reopen`에 두고, `App::replay_menu_reopens`
+(`src/app/frame/menu_replay.rs`)가 이동과 우클릭을 창 입구(`window_event`)로 다시 보낸다.
+
+- grab을 푼 뒤에도 버튼이 눌려 있으면 press만 보내고 winit에 오는 실제 release로 클릭을 끝낸다. GTK 메뉴는 버튼을
+  누른 채 열면 표시되지 않을 수 있다. 누른 채 창을 나가면 나가기 전에 release를 보낸다.
+- 버튼을 이미 떼었으면 release까지 보낸다. 그 뒤에 press 없이 오는 첫 우클릭 release 하나는 버린다.
+
+macOS와 Windows의 네이티브 메뉴는 닫힐 때까지 호출이 돌아오지 않아 Tasty가 닫는 클릭을 보지 않는다. 그 클릭을 창에 다시
+넘기는지는 OS가 정하며 실 기기에서 확인하지 않았다. 두 OS에서도 `fallback_menu`로 뜨는 플러그인 화면 메뉴는 위 규칙을
+따른다.
 
 **비블로킹 폴링**: `GtkMenuHandle::poll()` 은 `while gtk::events_pending() { main_iteration_do(false) }` 로 큐에 있는 것만 처리하고 즉시 반환한다. `MainView::poll_pending_native_menu` 가 두 곳에서 이를 호출한다 — `MainView::finish_redraw`(같은 프레임 안에서 `process_pending_native_menu` 보다 **먼저**, 방금 닫힌 메뉴의 뒤처리가 다음 메뉴 요청을 막지 않게)와 `about_to_wait`(메뉴가 떠 있는 동안 8ms `WaitUntil` 로 재예약되며 돌아, redraw 이벤트가 없는 순간에도 폴링이 끊기지 않게). 이 `WaitUntil` 재예약을 빠뜨리면 메뉴가 열린 채 폴링이 멈춘다. 트레이(AppIndicator) GTK 펌프도 메뉴가 떠 있으면 함께 돈다.
 
@@ -299,7 +313,7 @@ press로 메뉴를 닫은 뒤 release 전에 `poll_pending_native_menu`가 메�
 | `TASTY_DEBUG_NATIVE_MENU_FORCE_GRAB_FAIL` | grab 을 시도하지 않아 "grab 실패" 상태를 강제 |
 | `TASTY_DEBUG_NATIVE_MENU_TIMEOUT_MS` | 30초 워치독을 짧은 값으로 override |
 
-`crates/tasty-platform/src/native_menu/linux.rs` 의 `#[ignore]` 테스트(`forced_grab_failure_resolves_via_watchdog_without_blocking`)가 이 둘을 써서 "즉시 반환 · 폴링 비블로킹 · 워치독 해소"를 실제 GTK 백엔드로 검증한다. 하위 메뉴는 `linux_submenu_tests.rs` 의 `#[ignore]` 시험이 실제 포인터·키 입력으로 펼침, 선택, 바깥 클릭, 강제 닫기를 검증한다. 실행에는 X11 디스플레이가 필요하다. GTK 는 처음 초기화한 스레드에서만 쓸 수 있고 시험 하네스는 시험마다 스레드를 새로 만들므로 **시험 하나를 프로세스 하나로** 실행한다:
+`crates/tasty-platform/src/native_menu/linux.rs` 의 `#[ignore]` 테스트(`forced_grab_failure_resolves_via_watchdog_without_blocking`)가 이 둘을 써서 "즉시 반환 · 폴링 비블로킹 · 워치독 해소"를 실제 GTK 백엔드로 검증한다. 하위 메뉴는 `linux_submenu_tests.rs` 의 `#[ignore]` 시험이 실제 포인터·키 입력으로 펼침, 선택, 바깥 클릭, 강제 닫기를 검증한다. 같은 파일의 `an_outside_right_press_leaves_its_place`가 바깥 우클릭이 남기는 자리를 검증한다. 실행에는 X11 디스플레이가 필요하다. GTK 는 처음 초기화한 스레드에서만 쓸 수 있고 시험 하네스는 시험마다 스레드를 새로 만들므로 **시험 하나를 프로세스 하나로** 실행한다:
 
 ```
 xvfb-run -a --server-args="-screen 0 1920x1080x24 -noreset" env -u WAYLAND_DISPLAY cargo test -p tasty-platform --lib --features gui -- --ignored --exact native_menu::linux::submenu_tests::submenu_child_click_returns_the_child_id

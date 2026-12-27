@@ -4480,7 +4480,7 @@ about = "Issue a session token for a child agent, naming exactly the permissions
 long = "Issue a session token for a child agent, naming exactly the permissions it may use.\n\nThe token is what the child puts in TASTY_SESSION_TOKEN. Pass --permission once per permission; a token with none can still call the methods that need no permission at all."
 
 [cli.help._root.session.issue.arg.agent_id]
-help = "Agent identity the token is issued to (required)"
+help = "Agent identity the token is issued to, up to 64 characters (required)"
 
 [cli.help._root.session.issue.arg.permissions]
 help = "Permission token to grant, repeatable (e.g. surface.read)"

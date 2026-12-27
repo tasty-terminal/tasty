@@ -36,7 +36,7 @@ fn caller_may_grant(caller: &CallerContext, p: &Permission) -> bool {
 /// `session.issue` — 자식 agent 에게 새 SessionToken 발급.
 ///
 /// params:
-/// - `agent_id` (str, 필수) — 자식의 호스트-부여 식별자. 비어 있으면 거부.
+/// - `agent_id` (str, 필수) — 자식의 호스트-부여 식별자. 비어 있거나 64자를 넘으면 거부. 콜론 허용.
 /// - `permissions` (array<str>, 옵션) — 자식에게 부여할 권한 토큰. caller 의
 ///   권한 셋에 포함되지 않은 토큰이 있으면 거부 (escalation 방지). Local·Plugin
 ///   caller 는 모든 토큰 허용.

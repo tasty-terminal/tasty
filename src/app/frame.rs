@@ -6,6 +6,8 @@ pub(crate) mod edit_key_replay;
 pub(crate) mod frame_effect;
 #[cfg(feature = "gui")]
 pub(super) mod halt_frame;
+#[cfg(all(feature = "gui", target_os = "linux"))]
+mod menu_replay;
 #[cfg(feature = "gui")]
 pub(super) mod text_selection;
 #[cfg(feature = "gui")]

@@ -233,6 +233,14 @@ fn session_cli_entry_points_reach_their_handlers() {
         "토큰 발급은 성공해야 한다: {:?}",
         resp.error
     );
+    let named = |agent_id: String| {
+        let params = json!({ "agent_id": agent_id });
+        super::terminals::session::handle_issue(&core, &caller, json!(1), &params)
+    };
+    let colon = named("claude:child-1".into());
+    assert!(colon.result.is_some(), "{:?}", colon.error);
+    let long = named("a".repeat(65)).error.expect("65자는 거절한다");
+    assert_eq!(long.code, -32602, "{}", long.message);
 
     let revoke = command_to_request(&Commands::Session {
         command: SessionCommands::Revoke {

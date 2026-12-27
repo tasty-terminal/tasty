@@ -56,6 +56,17 @@ pub enum MenuOutcome {
     Pending(MenuHandle),
 }
 
+/// 메뉴를 연 창 위를 우클릭해 메뉴를 닫은 누름. 메뉴가 포인터를 잡고 있어 winit에는 오지 않았다.
+/// 좌표는 물리 픽셀의 화면 좌표다.
+#[cfg(target_os = "linux")]
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OutsideSecondaryPress {
+    pub x: f64,
+    pub y: f64,
+    /// 버튼이 아직 눌려 있다. 그 뗌은 winit이 받는다.
+    pub held: bool,
+}
+
 /// 아직 결과를 받지 않은 메뉴 핸들. poll로 대기 중 이벤트를 처리하며 사용자 선택을 기다리지 않는다.
 /// 플랫폼 이벤트 처리 자체의 실행 시간까지 제한하는 API는 아니다.
 pub struct MenuHandle(HandleImpl);
@@ -65,10 +76,12 @@ enum HandleImpl {
     Gtk(linux::GtkMenuHandle),
     /// 테스트 전용 시뮬레이션 — 디스플레이/GTK 없이 비동기 계약(폴링이 즉시
     /// 반환하고 N 프레임 뒤에 해소된다)을 헤드리스로 검증하기 위한 경로.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     Simulated {
         remaining_polls: u32,
         result: Option<u32>,
+        #[cfg(target_os = "linux")]
+        outside_press: Option<OutsideSecondaryPress>,
     },
     /// 위 variant 가 모두 `cfg` 로 빠지는 빌드 조합(비-Linux release)에서도
     /// 타입이 성립하도록 두는 자리표시자 — 구성 불가능하다.
@@ -84,12 +97,35 @@ impl MenuHandle {
 
     /// 헤드리스 테스트용 시뮬레이션 핸들 — `polls` 회까지는 `None`(미완)을,
     /// 그 다음 폴링에서 `result` 를 돌려준다. 테스트 빌드 외 미노출.
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub fn debug_simulated(polls: u32, result: Option<u32>) -> Self {
         Self(HandleImpl::Simulated {
             remaining_polls: polls,
             result,
+            #[cfg(target_os = "linux")]
+            outside_press: None,
         })
+    }
+
+    /// 바깥 우클릭 `press`가 닫은 메뉴의 시뮬레이션 핸들. 다음 폴링에서 취소로 끝난다.
+    #[cfg(all(target_os = "linux", any(test, feature = "test-support")))]
+    pub fn debug_closed_by(press: OutsideSecondaryPress) -> Self {
+        Self(HandleImpl::Simulated {
+            remaining_polls: 0,
+            result: None,
+            outside_press: Some(press),
+        })
+    }
+
+    /// 메뉴를 닫은 바깥 우클릭을 꺼낸다. [`MenuHandle::poll`]이 결과를 낸 뒤에 부른다.
+    #[cfg(target_os = "linux")]
+    pub fn take_outside_secondary_press(&mut self) -> Option<OutsideSecondaryPress> {
+        match &mut self.0 {
+            HandleImpl::Gtk(h) => h.take_outside_secondary_press(),
+            #[cfg(any(test, feature = "test-support"))]
+            HandleImpl::Simulated { outside_press, .. } => outside_press.take(),
+            HandleImpl::Never(_) => unreachable!("HandleImpl::Never is unconstructible"),
+        }
     }
 
     /// Service the menu once. `None` = still open (keep rendering frames),
@@ -98,10 +134,11 @@ impl MenuHandle {
         match &mut self.0 {
             #[cfg(target_os = "linux")]
             HandleImpl::Gtk(h) => h.poll(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             HandleImpl::Simulated {
                 remaining_polls,
                 result,
+                ..
             } => {
                 if *remaining_polls > 0 {
                     *remaining_polls -= 1;
@@ -120,10 +157,11 @@ impl MenuHandle {
         match &mut self.0 {
             #[cfg(target_os = "linux")]
             HandleImpl::Gtk(h) => h.dismiss(),
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-support"))]
             HandleImpl::Simulated {
                 remaining_polls,
                 result,
+                ..
             } => {
                 *remaining_polls = 0;
                 *result = None;
@@ -277,6 +315,23 @@ mod tests {
         assert_eq!(handle.poll(), None);
         handle.dismiss();
         assert_eq!(handle.poll(), Some(None));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_outside_press_that_closed_the_menu_is_taken_once() {
+        let press = OutsideSecondaryPress {
+            x: 40.0,
+            y: 30.0,
+            held: true,
+        };
+        let mut handle = MenuHandle::debug_closed_by(press);
+        assert_eq!(handle.poll(), Some(None));
+        assert_eq!(handle.take_outside_secondary_press(), Some(press));
+        assert_eq!(handle.take_outside_secondary_press(), None);
+        let mut other = MenuHandle::debug_simulated(0, Some(1));
+        assert_eq!(other.poll(), Some(Some(1)));
+        assert_eq!(other.take_outside_secondary_press(), None);
     }
 
     #[test]

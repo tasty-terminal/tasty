@@ -372,7 +372,7 @@ impl ApplicationHandler<AppEvent> for App {
         // 창 키 경로에 처음 도착한 키 사건을 WebView 누름 장부에 귀속한다(포커스 합성은 장부 밖, 재생은 다시 귀속하지
         // 않는다). 보내지 못해 버린 누름의 사건은 여기서 소비해 어느 모드·보류에도 넘기지 않는다.
         #[cfg(target_os = "linux")]
-        if self.window_key_arrived(id, &event) {
+        if self.window_key_arrived(id, &event) || self.settle_menu_replay(event_loop, id, &event) {
             return;
         }
         // 포커스를 얻거나 잃을 때 winit이 합성한 키는 사용자가 이 창에서 누른 입력이 아니다.
@@ -724,6 +724,8 @@ impl ApplicationHandler<AppEvent> for App {
         self.redraw_settled_webview_reveals();
 
         self.poll_pending_native_menus();
+        #[cfg(target_os = "linux")]
+        self.replay_menu_reopens(event_loop);
 
         // 긴 회차 뒤에도 미래 시각을 예약하도록 현재 시각을 다시 읽는다.
         let has_pending_menu = self.any_pending_native_menu();
@@ -2528,7 +2530,7 @@ impl App {
     }
 
     /// 메뉴 결과가 마지막 workspace를 닫을 수 있어 처리 직후 빈 창의 닫기 요청도 소비한다.
-    fn poll_pending_native_menus(&mut self) {
+    pub(crate) fn poll_pending_native_menus(&mut self) {
         for (_, main, engine) in self.engines_mut().window_pairs() {
             let bound = main.current_bindings(&engine.as_ref());
             main.poll_pending_native_menu(&engine.read(), &bound);

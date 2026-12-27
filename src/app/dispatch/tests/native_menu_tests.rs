@@ -23,6 +23,11 @@ macro_rules! alone {
 
 /// 창 하나와 workspace 셋이 있는 App에서 `body`를 돌린다.
 fn with_window(body: impl FnOnce(&mut App, WindowId)) {
+    with_event_loop(|app, _, window| body(app, window));
+}
+
+/// [`with_window`]와 같고, 창 사건을 App의 입구로 보낼 수 있게 이벤트 루프도 넘긴다.
+fn with_event_loop(body: impl FnOnce(&mut App, &winit::event_loop::ActiveEventLoop, WindowId)) {
     use winit::platform::pump_events::EventLoopExtPumpEvents;
     let mut events = crate::x11_test_loop::x11_event_loop();
     let mut app = app(&events);
@@ -38,7 +43,7 @@ fn with_window(body: impl FnOnce(&mut App, WindowId)) {
         for _ in 0..2 {
             run_while_lent(&mut app, "workspace.create", json!({}));
         }
-        body(&mut app, window);
+        body(&mut app, active, window);
     });
     assert!(body.is_none(), "the window never opened");
 }
@@ -638,3 +643,6 @@ fn a_tab_drag_keeps_its_target_when_another_closes() {
         assert_eq!(shown_tabs(app).1, [tabs[1]]);
     });
 }
+
+#[path = "menu_reopen_tests.rs"]
+mod menu_reopen_tests;

@@ -65,12 +65,15 @@ impl Driver {
         self.sync();
     }
 
-    fn click(&self) {
-        for pressed in [xlib::True, xlib::False] {
-            // SAFETY: 모듈 공통 조건.
-            unsafe { (self.xtest.XTestFakeButtonEvent)(self.display, 1, pressed, 0) };
-        }
+    fn button(&self, button: std::os::raw::c_uint, pressed: std::os::raw::c_int) {
+        // SAFETY: 모듈 공통 조건.
+        unsafe { (self.xtest.XTestFakeButtonEvent)(self.display, button, pressed, 0) };
         self.sync();
+    }
+
+    fn click(&self) {
+        self.button(1, xlib::True);
+        self.button(1, xlib::False);
     }
 
     fn key(&self, keysym: std::os::raw::c_uint) {
@@ -319,6 +322,38 @@ fn submenu_outside_click_closes_every_menu() {
         driver.move_to(800, 450);
         driver.click();
         assert_eq!(open.finish(), None, "nested={nested}");
+    }
+}
+
+/// 메뉴를 연 창 위의 우클릭은 누른 자리와 버튼이 아직 눌려 있는지를 남긴다. 좌클릭과 다른 창 위의 우클릭은 남기지 않는다.
+#[test]
+#[ignore]
+fn an_outside_right_press_leaves_its_place() {
+    use crate::native_menu::OutsideSecondaryPress;
+    let driver = Driver::new();
+    let press = |held| {
+        let (x, y) = (800.0, 450.0);
+        Some(OutsideSecondaryPress { x, y, held })
+    };
+    for (button, at, held, expected) in [
+        (3, (800, 450), false, press(false)),
+        (3, (800, 450), true, press(true)),
+        (1, (800, 450), false, None),
+        (3, (950, 550), false, None),
+    ] {
+        let mut open = Open::new(&driver, 30.0, &items());
+        driver.move_to(at.0, at.1);
+        driver.button(button, xlib::True);
+        if !held {
+            driver.button(button, xlib::False);
+        }
+        open.until("메뉴가 닫힌다", |o| o.result.is_some());
+        let left = open.handle.as_mut().unwrap().take_outside_secondary_press();
+        if held {
+            driver.button(button, xlib::False);
+        }
+        assert_eq!(left, expected, "button={button} at={at:?} held={held}");
+        assert_eq!(open.finish(), None);
     }
 }
 

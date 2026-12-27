@@ -370,7 +370,7 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | fullscreen_stage_exit | escape | escape | escape | escape |
 | code_area_apply | ctrl+enter, alt+enter | alt+enter | ctrl+enter | ctrl+enter |
 | code_area_cancel | escape | escape | escape | escape |
-| quit | | alt+q | | ctrl+q |
+| quit | alt+q (macOS만) | alt+q | | ctrl+q |
 | quit_minimize | | alt+m | | |
 | convert_surface | alt+' | alt+' | alt+' | alt+' |
 | rename_tab / rename_workspace / rename_workspace_subtitle | f2 / f3 / f4 | f2 / f3 / f4 | f2 / f3 / f4 | f2 / f3 / f4 |
@@ -394,6 +394,8 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 > `code_area_apply` 의 Tasty 프리셋 두 조합은 어느 OS 에서나 이전 고정 키(egui Mod+Enter — macOS Command, 그 밖 Ctrl)를 포함하려는 것이다. `alt+enter` 는 macOS 에서 Command+Enter 이고 Windows·Linux 에서는 Alt+Enter 로 하나 더 늘어난다. 이 필드가 없는 기존 설정 파일은 다른 누락 필드처럼 Tasty 프리셋 값을 받는다.
 
 > `quit_immediate` 는 실수 방지로 전 프리셋 기본값 없음. `apply_*_preset`(레이아웃 프리셋 적용)도 사용자가 직접 배정하도록 기본값 없음. Windows 는 Alt+F4 가 OS 종료라 `quit` 불요.
+
+> Tasty 프리셋의 `quit` 은 macOS 에서만 `alt+q`(Cmd+Q)이고 다른 OS 에서는 비어 있다. 앱 메뉴의 종료 항목에도 이 키가 보인다. `general.mac_alt_key` 가 `option` 이면 같은 문자열이 Option+Q 가 된다. 설정 파일에 `quit` 이 이미 있으면(빈 값 포함) 그 값을 쓴다.
 
 > 이 표는 호스트 `KeybindingSettings` 프리셋 필드만 다룬다. 클립보드 뷰어(`toggle_clipboard_viewer`)·git
 > viewer 등 플러그인 커맨드의 단축키는 각 플러그인 매니페스트의 `[[contributes.commands]]`

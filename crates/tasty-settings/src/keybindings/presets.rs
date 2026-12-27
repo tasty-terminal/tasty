@@ -2,6 +2,15 @@
 
 use super::KeybindingSettings;
 
+/// Tasty 프리셋의 `quit`. macOS만 Cmd+Q를 가진다(`alt` 토큰은 macOS에서 Command다).
+pub(super) fn tasty_preset_quit(is_macos: bool) -> Vec<String> {
+    if is_macos {
+        vec!["alt+q".into()]
+    } else {
+        Vec::new()
+    }
+}
+
 impl KeybindingSettings {
     /// Tasty preset (default). All platform copy/paste/zoom bindings combined.
     pub fn preset_tasty() -> Self {
@@ -65,7 +74,7 @@ impl KeybindingSettings {
             screenshot_queue_start: Vec::new(),
             screenshot_queue_paste_one: Vec::new(),
             screenshot_queue_paste_all: Vec::new(),
-            quit: Vec::new(),
+            quit: tasty_preset_quit(cfg!(target_os = "macos")),
             quit_immediate: Vec::new(),
             quit_minimize: Vec::new(),
             open_explorer: Vec::new(),

@@ -13,6 +13,9 @@ use tasty_plugin_manifest::Permission;
 
 pub const SESSION_KEY_PREFIX: &str = "tasty.session.";
 
+/// 새로 발급하는 세션의 agent_id 최대 길이(유니코드 글자 수).
+pub const AGENT_ID_MAX_CHARS: usize = 64;
+
 fn session_key(token: &SessionToken) -> String {
     format!("{SESSION_KEY_PREFIX}{}", token.as_str())
 }
@@ -168,7 +171,8 @@ impl<'a> SessionStore<'a> {
         }
     }
 
-    /// 새 토큰과 세션을 발급한다. 호출자가 토큰을 자식에게 전달하며 agent_id는 비어 있을 수 없다.
+    /// 새 토큰과 세션을 발급한다. 호출자가 토큰을 자식에게 전달하며 agent_id는 비어 있을 수 없고
+    /// [`AGENT_ID_MAX_CHARS`]자를 넘을 수 없다. 글자 종류는 가리지 않는다.
     pub fn issue(
         &mut self,
         agent_id: impl Into<String>,
@@ -182,6 +186,11 @@ impl<'a> SessionStore<'a> {
             return Err(SessionError::InvalidArgument(
                 "agent_id must be non-empty".into(),
             ));
+        }
+        if agent_id.chars().count() > AGENT_ID_MAX_CHARS {
+            return Err(SessionError::InvalidArgument(format!(
+                "agent_id must be at most {AGENT_ID_MAX_CHARS} characters"
+            )));
         }
         let permissions: Vec<String> = permissions.into_iter().map(|p| p.as_token()).collect();
         let expires_at_ms = ttl_ms.map(|t| now_ms.saturating_add(t));

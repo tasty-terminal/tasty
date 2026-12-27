@@ -213,6 +213,7 @@ impl MainView {
         // OS 메뉴는 무대 위에도 표시되므로 닫고, 아직 열지 않은 요청도 버린다.
         self.dismiss_pending_native_menu();
         self.state.dialogs.pending_native_menu = None;
+        self.plugin_menu.forget_queued();
 
         self.mark_dirty();
     }
@@ -530,10 +531,16 @@ impl MainView {
         let Some(result) = polled else {
             return;
         };
-        let Some((_, cont)) = self.pending_menu.take() else {
+        // 이유: 재생할 누름은 Linux의 GTK 메뉴만 남기므로 다른 OS에서는 핸들을 읽지도 바꾸지도 않는다.
+        #[cfg_attr(not(target_os = "linux"), allow(unused_mut, unused_variables))]
+        let Some((mut handle, cont)) = self.pending_menu.take() else {
             return;
         };
+        #[cfg(target_os = "linux")]
+        let press = handle.take_outside_secondary_press();
         cont(self, engine, result);
+        #[cfg(target_os = "linux")]
+        self.queue_menu_reopen(press);
         self.mark_dirty();
     }
 
@@ -572,15 +579,13 @@ impl MainView {
         // OS 메뉴는 무대 위에 뜨므로 요청을 버린다. 무대 종료 뒤에는 좌표도 유효하지 않다.
         if self.state.fullscreen_stage_active() {
             self.state.dialogs.pending_native_menu = None;
+            self.plugin_menu.forget_queued();
             return;
         }
 
         // 이미 메뉴가 떠 있으면 새로 띄우지 않는다 — 요청은 슬롯에 남겨 두고
         // (take 하지 않는다) 현재 메뉴가 닫힌 뒤 프레임에 처리한다.
-        if self.fallback_cont.is_some() {
-            return;
-        }
-        if self.pending_menu.is_some() {
+        if self.pending_menu.is_some() || self.open_queued_plugin_menu(engine) {
             return;
         }
 

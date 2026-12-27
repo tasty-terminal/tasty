@@ -180,6 +180,7 @@ Agent는 `session.issue`로 받은 토큰을 `TASTY_SESSION_TOKEN`과 IPC 봉투
 agent_id 문자열이 plugin ID와 같아도 면제하지 않는다.
 `session.issue`에서 Local과 plugin caller는 어떤 토큰이든 자식 세션에 넘길 수 있다.
 agent의 재발급은 받은 권한의 부분집합이다.
+`session.issue`의 `agent_id`는 1~64자(유니코드 글자 수)다. 빈 이름과 64자를 넘는 이름은 -32602로 거절한다. 글자 종류는 가리지 않으므로 `claude:child-1`처럼 콜론이 든 이름도 받는다.
 표에 정확한 이름이 있는 image.reload 같은 host 메서드는 표의 기존 권한을 따른다.
 거절된 호출은 plugin 기동 전에 끝나야 한다.
 세션 발급 실패 뒤에는 토큰 없이 자식을 띄우며, 그 자식은 Local 로 취급된다. 실수 방지 장치가 빠지는 경로이고 보안 결함은 아니다.

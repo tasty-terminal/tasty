@@ -4525,7 +4525,7 @@ long = """
 子智能体将此令牌填入 TASTY_SESSION_TOKEN。每项权限传入一次 --permission；不含权限的令牌仍可调用完全不需要权限的方法。"""
 
 [cli.help._root.session.issue.arg.agent_id]
-help = "令牌接收方的智能体身份标识（必填）"
+help = "令牌接收方的智能体身份标识（必填，最多 64 个字符）"
 
 [cli.help._root.session.issue.arg.permissions]
 help = "要授予的权限令牌，可重复指定（例如 surface.read）"

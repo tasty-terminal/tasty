@@ -101,6 +101,26 @@ fn empty_agent_id_rejected() {
 }
 
 #[test]
+fn agent_id_is_limited_to_64_characters_of_any_kind() {
+    let (_td, mut mem) = fresh();
+    let mut store = SessionStore::new(&mut mem, "_host");
+    for name in [
+        "a".repeat(64),
+        "가".repeat(64),
+        "claude:child-1".to_string(),
+    ] {
+        let (_, session) = store
+            .issue(name.clone(), None, perms(&[]), None, 0)
+            .unwrap();
+        assert_eq!(session.agent_id, name);
+    }
+    for name in ["a".repeat(65), "가".repeat(65)] {
+        let err = store.issue(name, None, perms(&[]), None, 0).unwrap_err();
+        assert!(matches!(err, SessionError::InvalidArgument(_)), "{err}");
+    }
+}
+
+#[test]
 fn grant_then_revoke_removes_temp() {
     let (_td, mut mem) = fresh();
     let mut store = SessionStore::new(&mut mem, "_host");
