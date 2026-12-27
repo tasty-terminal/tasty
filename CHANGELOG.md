@@ -71,6 +71,7 @@
 - `tasty send text --wait-idle`(IPC `surface.send_wait_idle`)이 원격 attach가 점유한 터미널에 글자를 쓰던 문제를 고쳤다. 이제 다른 입력처럼 거절한다.
 - `terminal.broadcast`가 child의 셸을 차례로 띄우는 동안 탭 선택 등으로 먼저 셸이 뜬 child를 빠뜨리던 문제를 고쳤다.
 - workflow의 [`reduce` task](docs/dev-guide/agent-runner.md#reduce-task)가 custom 전략의 셸을 실행하는 동안 러너의 다른 task가 진행하지 못하던 문제를 고쳤다.
+- 화면이 멈춘 동안 플러그인이 창이 필요한 호출(`popup.show`, `window.open`, `banner.open` 등)이나 `window.undeclare`를 보내 두면, 그 뒤에 온 CLI와 외부 IPC 요청이 화면이 풀릴 때까지 답을 받지 못하던 문제를 고쳤다. 이제 외부 요청이 그 플러그인 호출보다 먼저 답을 받을 수 있어 [둘 사이의 접수 순서](docs/architecture/ipc-server.md)는 보장하지 않는다.
 
 ## [0.18.0] - 2026-12-25
 

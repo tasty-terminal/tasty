@@ -1,4 +1,4 @@
-//! 창 스레드가 멈춘 동안 세션 스레드가 끝내는 플러그인 선언과 입력 기본값 초기화.
+//! 창 스레드가 멈춘 동안 세션 스레드가 끝내는 플러그인 호출과, 창을 기다리는 호출을 앞지르는 외부 요청.
 //! App 시험의 조건은 `plugin_popup_ipc_tests.rs` 머리말과 같다.
 
 use super::app_level::{
@@ -135,6 +135,122 @@ fn a_window_declaration_replies_the_same_on_either_thread() {
         park_plugin_call(&mut app, call_id, "window.declare", params);
         assert_eq!(while_lent(&mut app, &stub), vec![window]);
     }
+}
+
+#[test]
+fn a_window_undeclaration_does_not_hold_external_ipc_while_the_window_is_stalled() {
+    alone!("a_window_undeclaration_does_not_hold_external_ipc_while_the_window_is_stalled");
+    let _home = crate::test_support::IsolatedHome::new();
+    let events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    let stub = install_viewer(&mut app);
+    let declaration = json!({
+        "id": "document", "kind": "viewer", "title_i18n_key": "viewer.document",
+    });
+    let declared = call(&mut app, &stub, 1, "window.declare", declaration);
+    assert_eq!(declared["result"], json!({}), "{declared}");
+
+    park_plugin_call(&mut app, 2, "window.undeclare", json!({"id": "document"}));
+    let replies = while_lent(&mut app, &stub);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(replies[0]["call_id"], 2);
+    assert_eq!(replies[0]["result"], json!({}), "{replies:?}");
+    assert!(app.gate_queue.is_empty());
+
+    let refused = call(&mut app, &stub, 3, "window.open", json!({"id": "document"}));
+    assert_eq!(refused["error"], "window not declared");
+}
+
+#[test]
+fn a_window_undeclaration_replies_the_same_on_either_thread() {
+    alone!("a_window_undeclaration_replies_the_same_on_either_thread");
+    let _home = crate::test_support::IsolatedHome::new();
+    let events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    let stub = install_viewer(&mut app);
+    for (call_id, params, fails) in [(1, json!({"id": "document"}), false), (2, json!({}), true)] {
+        let window = call(&mut app, &stub, call_id, "window.undeclare", params.clone());
+        assert_eq!(window["error_code"] == json!(-32602), fails, "{window}");
+        park_plugin_call(&mut app, call_id, "window.undeclare", params);
+        assert_eq!(while_lent(&mut app, &stub), vec![window]);
+    }
+}
+
+/// 대기열 맨 앞 플러그인 호출의 ID. 맨 앞이 외부 요청이거나 비었으면 실패한다.
+fn parked_plugin_front(app: &App) -> u64 {
+    match app.gate_queue.front() {
+        Some(Gated::Plugin { call, .. }) => call.call_id,
+        Some(Gated::Ipc { .. }) => panic!("an external request is still parked"),
+        None => panic!("the plugin call left the queue"),
+    }
+}
+
+/// 창을 기다리는 `popup.show`는 자리를 지키고, 뒤의 외부 요청은 창이 돌아오기 전에 답을 받는다.
+#[test]
+fn an_external_request_passes_a_plugin_call_that_waits_for_the_window() {
+    alone!("an_external_request_passes_a_plugin_call_that_waits_for_the_window");
+    let _home = crate::test_support::IsolatedHome::new();
+    let events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    let stub = install_viewer(&mut app);
+
+    park_plugin_call(&mut app, 1, "popup.show", json!({}));
+    assert_eq!(while_lent(&mut app, &stub), Vec::<Value>::new());
+    assert_eq!(parked_plugin_front(&app), 1);
+
+    finish_gates(&mut app, "popup.show");
+    let replies = drain_results(&stub);
+    assert_eq!(replies.len(), 1, "{replies:?}");
+    assert_eq!(replies[0]["call_id"], 1);
+}
+
+#[test]
+fn external_requests_keep_their_order_and_plugin_calls_keep_theirs_behind_a_window_call() {
+    alone!("external_requests_keep_their_order_and_plugin_calls_keep_theirs_behind_a_window_call");
+    let _home = crate::test_support::IsolatedHome::new();
+    let events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    let stub = install_viewer(&mut app);
+
+    park_plugin_call(&mut app, 1, "popup.show", json!({}));
+    park_plugin_call(&mut app, 2, "surface.list", json!({}));
+    let first = park_external(&mut app, "surface.list");
+    let second = park_external(&mut app, "system.info");
+    app.with_native_resources(|_, _| {
+        // 뒤의 답이 왔을 때 앞의 답은 이미 와 있어야 한다.
+        let later = second
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the second external request stayed behind the plugin calls");
+        assert!(later.error.is_none(), "{later:?}");
+        let earlier = first.try_recv().expect("answered in arrival order");
+        assert!(earlier.error.is_none(), "{earlier:?}");
+        assert_eq!(drain_results(&stub), Vec::<Value>::new());
+    });
+    assert_eq!(parked_plugin_front(&app), 1);
+
+    finish_gates(&mut app, "plugin calls");
+    let order: Vec<_> = drain_results(&stub)
+        .iter()
+        .map(|reply| reply["call_id"].clone())
+        .collect();
+    assert_eq!(order, [json!(1), json!(2)]);
+}
+
+/// 창을 기다리는 호출만 있으면 세션 스레드는 쉬고, 앞지를 외부 요청이 있으면 다시 확인한다.
+#[test]
+fn the_session_thread_rechecks_only_while_an_external_request_can_pass() {
+    alone!("the_session_thread_rechecks_only_while_an_external_request_can_pass");
+    let _home = crate::test_support::IsolatedHome::new();
+    let events = crate::x11_test_loop::x11_event_loop();
+    let mut app = app(&events);
+    let _stub = install_viewer(&mut app);
+    assert!(app.journal.cleanup_poll_deadline().is_none());
+
+    park_plugin_call(&mut app, 1, "popup.show", json!({}));
+    assert_eq!(app.session_deadline_for_test(), None);
+    let _answer = park_external(&mut app, "surface.list");
+    let deadline = app.session_deadline_for_test().expect("a recheck");
+    assert!(deadline <= std::time::Instant::now() + Duration::from_millis(10));
 }
 
 /// 창 스레드가 멈춘 동안 세션 스레드가 `claude`의 입력 기본값을 접수하고 회신한다.

@@ -1,5 +1,6 @@
 //! Resume plugin calls that need only the published session or the plugin manager.
-//! Calls that need a native window keep their place until the window owner returns.
+//! Calls that need a native window keep their place until the window owner returns. External
+//! requests pass them meanwhile, and the plugin calls behind them wait.
 use super::Domain;
 use crate::app::dispatch::{
     list_global::SessionList,
@@ -45,6 +46,7 @@ impl Domain {
                         || request.method == "popup.declare"
                         || request.method == "banner.declare"
                         || request.method == "window.declare"
+                        || request.method == "window.undeclare"
                         || initializes_without_target(request)
                         || (matches!(
                             request.method.as_str(),
@@ -53,6 +55,12 @@ impl Domain {
             }
             None => false,
         }
+    }
+
+    /// Whether this thread can advance some queued request: the front one, or an external request
+    /// that passes a plugin call waiting for the window.
+    pub(super) fn can_advance_gate(&self) -> bool {
+        self.can_resume_gate() || self.gates.has_ipc()
     }
 
     pub(super) fn resume_plugin_call(
@@ -143,6 +151,12 @@ impl Domain {
                     .window_declarations
                     .declare(self.plugins.as_ref(), &call);
                 Handled::Now(match result {
+                    Ok(()) => JsonRpcResponse::success(id, serde_json::json!({})),
+                    Err(e) => JsonRpcResponse::error(id, -32602, e),
+                })
+            }
+            gate::Step::Ready(Ok(_)) if call.method == "window.undeclare" => {
+                Handled::Now(match self.window_declarations.undeclare(&call) {
                     Ok(()) => JsonRpcResponse::success(id, serde_json::json!({})),
                     Err(e) => JsonRpcResponse::error(id, -32602, e),
                 })

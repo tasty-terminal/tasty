@@ -12,7 +12,7 @@ use winit::{
 
 type Key = (String, String);
 
-/// 플러그인이 선언한 창. 창 스레드가 멈춘 동안에는 세션 스레드가 넘겨받아 선언을 적는다.
+/// 플러그인이 선언한 창. 창 스레드가 멈춘 동안에는 세션 스레드가 넘겨받아 선언을 적고 지운다.
 #[derive(Default)]
 pub(in super::super) struct Declarations(HashMap<Key, (Declaration, PendingPluginCall)>);
 
@@ -38,6 +38,12 @@ impl Declarations {
         let mut binding = call.clone();
         binding.params = Value::Null;
         self.0.insert(key, (decl, binding));
+        Ok(())
+    }
+
+    /// `window.undeclare` 하나를 처리한다. 이미 열린 창은 닫지 않는다.
+    pub(in super::super) fn undeclare(&mut self, call: &PendingPluginCall) -> Result<(), String> {
+        self.0.remove(&declared_key(call)?);
         Ok(())
     }
 }
@@ -223,9 +229,7 @@ impl App {
                 .plugin_windows
                 .declarations
                 .declare(self.plugin_manager.as_ref(), call)?,
-            "window.undeclare" => {
-                self.plugin_windows.declarations.0.remove(&key);
-            }
+            "window.undeclare" => self.plugin_windows.declarations.undeclare(call)?,
             "window.open" => {
                 let origin = call.params.get("origin_request_id").and_then(Value::as_u64);
                 let user = self

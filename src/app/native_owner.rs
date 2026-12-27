@@ -140,7 +140,7 @@ impl Domain {
         // Not `observing`: after a halt a queued request still waits for its record, then is refused.
         let gate = (!self.journal.holds_requests()
             && !self.blocked
-            && (self.waiting.is_some() || self.can_resume_gate()))
+            && (self.waiting.is_some() || self.can_advance_gate()))
         .then(|| std::time::Instant::now() + std::time::Duration::from_millis(10));
         // A halt leaves the waiting submits unsent, so their deadline would stay in the past.
         let input = (observing && !self.journal.is_halted())

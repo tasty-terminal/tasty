@@ -3,6 +3,9 @@
 //! 메인 루프는 writer 결과를 기다리지 않고 회차마다 맨 앞 요청만 확인한다. 맨 앞 요청이 끝나기 전에는
 //! 뒤 요청을 시작하지 않으므로 IPC 명령과 plugin 호출이 접수 순서대로 실행된다. 앞 요청이 바꾼 상태를
 //! 뒤 요청의 게이트가 본다(예: 세션 철회 뒤의 같은 토큰 요청).
+//!
+//! 예외: GUI 세션 스레드는 맨 앞 플러그인 호출이 창 스레드를 기다리는 동안 외부 요청을 먼저 처리한다.
+//! 외부 요청끼리, 플러그인 호출끼리의 순서는 그대로다.
 
 use std::collections::VecDeque;
 
@@ -118,6 +121,26 @@ impl GateQueue {
     #[cfg(feature = "gui")]
     pub(in crate::app) fn front(&self) -> Option<&Gated> {
         self.waiting.front()
+    }
+
+    #[cfg(feature = "gui")]
+    pub(in crate::app) fn has_ipc(&self) -> bool {
+        self.waiting
+            .iter()
+            .any(|gated| matches!(gated, Gated::Ipc { .. }))
+    }
+
+    /// 가장 먼저 접수된 외부 요청을 꺼낸다. 그 앞의 플러그인 호출은 자리를 지킨다.
+    #[cfg(feature = "gui")]
+    pub(in crate::app) fn take_first_ipc(&mut self) -> Option<(IpcCommand, GateProgress)> {
+        let at = self
+            .waiting
+            .iter()
+            .position(|gated| matches!(gated, Gated::Ipc { .. }))?;
+        match self.waiting.remove(at)? {
+            Gated::Ipc { cmd, progress } => Some((cmd, progress)),
+            Gated::Plugin { .. } => unreachable!("position matched an external request"),
+        }
     }
 
     /// 새 요청은 뒤에 둔다. 맨 앞에서 꺼내 진행하다 다시 기다리게 된 요청은 앞자리로 돌려놓는다.

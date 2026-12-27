@@ -456,10 +456,7 @@ impl Domain {
             && self.waiting.is_none()
             && !self.journal.holds_requests()
         {
-            if !self.gates.is_empty() {
-                if !self.can_resume_gate() {
-                    break;
-                }
+            if self.can_resume_gate() {
                 let Some(gated) = self.gates.pop_ready(&self.services) else {
                     break;
                 };
@@ -473,6 +470,17 @@ impl Domain {
                         self.resume_plugin_call(call, request, progress);
                     }
                 }
+                self.services.expect_no_parked_reply();
+                continue;
+            }
+            // A plugin call at the front waits for the window. External requests pass it, the
+            // queued ones first and then new ones, in the order they arrived.
+            if let Some((cmd, mut progress)) = self.gates.take_first_ipc() {
+                if !progress.poll(&self.services) {
+                    self.waiting = Some((cmd, progress));
+                    break;
+                }
+                self.poll_command(cmd, progress);
                 self.services.expect_no_parked_reply();
                 continue;
             }
