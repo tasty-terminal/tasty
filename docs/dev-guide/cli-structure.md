@@ -365,7 +365,14 @@ dynamic plugin 명령을 터미널에서 실행하면(표준 입력과 표준 �
 
 `tasty port`(`local/port.rs`)는 포트 파일의 포트를 출력한다. 포트 파일과 같은 폴더의 `tasty.instance` 가 같은 포트를 적었고 그 PID 가 끝났거나 다른 프로세스면 포트를 출력하지 않고 종료 코드 3으로 끝낸다. 1은 일반 실패, 2는 인자 오류이므로 원격 포트 발견(`tasty_remote::ssh::discover_remote_port`)이 이 값으로 "원격 tasty 미실행"을 확정한다. 값은 `tasty_remote::ssh::PORT_COMMAND_EXITED_INSTANCE_CODE` 하나에서 정한다. 인스턴스 파일로 판별할 수 없으면 포트를 출력한다.
 
-단발 RPC(`run.rs`)는 연결 시도를 바꾸지 않는다. 연결이 실패한 뒤 `ConnectFailure::judged` 가 같은 판별을 해 안내를 `cli.request.connect_failed` 와 `cli.request.connect_failed_instance_exited` 중에서 고른다. 훅 기록의 영어 진단도 같은 문장이다. 판별 함수는 `tasty_ipc::instance_file::port_owner` 이고 사용자 문서는 [원격 attach 기능 문서](../features/remote-attach/index.md#남은-포트-파일)다.
+요청을 보내는 경로는 포트 파일을 읽기 전에 `boot_wait::wait_while_booting`(`crates/tasty-cli/src/boot_wait.rs`)을 거친다. GUI는 복원 셸을 IPC 서버보다 먼저 만들므로, 그 셸의 첫 명령이 읽는 포트 파일은 없거나 앞 프로세스가 남긴 것일 수 있다.
+
+- 포트 파일과 같은 폴더의 `tasty.instance`가 살아 있는 프로세스를 가리키는데 포트가 없을 때만 50ms 간격으로 다시 읽으며 기다린다. 포트가 적히면 포트 파일을 읽는다.
+- 상한은 그 기록을 쓴 때부터 10초다. 서버를 열지 못했거나 첫 실행 화면에 머무는 인스턴스는 10초가 지나면 호출을 막지 않는다.
+- Tasty가 없거나 기록이 낡았으면 기다리지 않는다. 이때와 상한이 지난 뒤의 오류는 아래의 기존 안내다.
+- `tasty port`와 `tasty port --record`는 기다리지 않는다. 원격 포트 발견의 단계별 상한 안에서 돌기 때문이다.
+
+단발 RPC(`run.rs`)는 읽은 포트에 한 번 연결한다. 연결이 실패한 뒤 `ConnectFailure::judged` 가 같은 판별을 해 안내를 `cli.request.connect_failed` 와 `cli.request.connect_failed_instance_exited` 중에서 고른다. 훅 기록의 영어 진단도 같은 문장이다. 판별 함수는 `tasty_ipc::instance_file::port_owner` 이고 사용자 문서는 [원격 attach 기능 문서](../features/remote-attach/index.md#남은-포트-파일)다.
 
 ## 에이전트 훅 전달 실패 기록
 

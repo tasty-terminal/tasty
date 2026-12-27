@@ -97,6 +97,7 @@ impl BootWork {
                             tracing::warn!(target:"tasty::boot", ms, "debug delay before building initial engine");
                             tasty_utils::time::sleep(std::time::Duration::from_millis(ms.min(60_000)));
                         }
+                        crate::boot::single_instance::instance_file::refresh_started();
                         let built =
                             crate::app::startup::window_lifecycle::build_engine_and_plugins(spec, gauges);
                         if tx.send(built).is_err() {

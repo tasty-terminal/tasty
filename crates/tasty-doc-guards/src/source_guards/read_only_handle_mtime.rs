@@ -49,6 +49,10 @@ const EXPECTED_MTIME_SITES: &[(&str, usize)] = &[
     ("src/hook_runtime/tests/global_pending_tests.rs", 1),
     // git 조회 시험이 내용은 같고 stat 정보만 오래된 index를 만들려고 쓰기 핸들(write(true))로 수정 시각을 정한다.
     ("crates/tasty-git-core/src/lib.rs", 1),
+    // 부팅 대기 시험이 상한을 넘긴 부팅 기록을 만들려고 쓰기 핸들(write(true))로 수정 시각을 정한다.
+    ("crates/tasty-cli/src/boot_wait.rs", 1),
+    // 인스턴스 기록 시험이 다시 쓰기 전의 오래된 기록을 만들려고 쓰기 핸들(write(true))로 수정 시각을 정한다.
+    ("src/boot/single_instance/instance_file.rs", 1),
 ];
 
 fn scan_site_population() -> BTreeMap<String, usize> {

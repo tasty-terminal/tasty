@@ -4,6 +4,7 @@
 #![cfg_attr(test, allow(clippy::let_underscore_must_use))]
 
 mod argv;
+mod boot_wait;
 pub mod caller_context;
 mod cli_prompt;
 pub mod commands;

@@ -65,7 +65,11 @@ GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 �
   내부 깨우기 요청만 거절되면 입력 손실 알림은 표시하지 않는다. 자리가 없어 보류하지 못한 새 창·디스플레이·
   플러그인 창 요청은 `-32065`로 답한다. 플러그인 창 요청은 자기 대기열의 자리도 돌려준다.
 - **IPC** 는 복원이 끝나 첫 엔진이 준비된 뒤 `BootWork::advance`가 서버를 시작하므로 그 전에는
-  유입이 없다. 서버는 `finish_boot`의 창 등록보다 먼저 열린다. `about_to_wait` 의 steady-state 파이프라인(plugin pump / intent drain 등)도
+  유입이 없다. 서버는 `finish_boot`의 창 등록보다 먼저 열린다.
+  복원 셸은 서버보다 먼저 뜬다. 그 사이의 `tasty` CLI 요청은 홈의 `tasty.instance`에 포트가 없는 것을 보고
+  기록을 쓴 때부터 최대 10초까지 서버를 기다린다([CLI 구조](../dev-guide/cli-structure.md#포트-파일과-남은-인스턴스)).
+  포트 없는 기록은 홈 잠금 직후에 쓰고, 첫 엔진을 만들기 직전에 `tasty-boot-engine` 스레드가 다시 써 시각을
+  갱신한다. 헤드리스는 서버를 엔진보다 먼저 열어 이 구간이 없다. `about_to_wait` 의 steady-state 파이프라인(plugin pump / intent drain 등)도
   부팅 미완 동안 타지 않는다.
 - **새 창 요청**은 로딩 중이면 다른 AppEvent와 같이 부팅 완료 후로 보류한다. 셸 경로 설정, 첫 실행 마법사,
   App 안의 부팅 오류 화면에서는 보류하지 않고 거절한다(`create_workspace_window`). 응답을 기다리는 요청에는

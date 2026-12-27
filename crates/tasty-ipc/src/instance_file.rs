@@ -6,6 +6,8 @@
 //! 잠금 직후에는 포트가 없고, IPC 서버가 열린 뒤 포트를 넣어 다시 쓴다. Windows는 잠긴 파일을 다른
 //! 프로세스가 읽을 수 없으므로 잠금 파일과 따로 둔다.
 //!
+//! CLI는 [`booting_since`]로 부팅 중인 인스턴스를 알아보고 IPC 서버가 열리기를 기다린다.
+//!
 //! 본체의 부팅 경로와 CLI가 같은 형식과 판별을 쓰도록 이 크레이트에 둔다. 기록을 소유하고 갱신하는
 //! 수명 관리는 본체(`boot::single_instance::instance_file`)에 있다.
 
@@ -76,6 +78,17 @@ pub fn read_state(home: &Path) -> InstanceState {
     match serde_json::from_slice::<InstanceRecord>(&bytes) {
         Ok(record) => classify(record, process_start_time(record.pid)),
         Err(e) => InstanceState::Booting(BootingReason::Unreadable(e.to_string())),
+    }
+}
+
+/// 살아 있는 인스턴스가 아직 IPC 서버를 열지 않았으면 그 기록을 쓴 시각(파일 수정 시각). 다른 상태이거나
+/// 시각을 읽지 못하면 None.
+pub fn booting_since(home: &Path) -> Option<std::time::SystemTime> {
+    match read_state(home) {
+        InstanceState::Booting(BootingReason::NoPort(_)) => {
+            std::fs::metadata(path(home)).ok()?.modified().ok()
+        }
+        _ => None,
     }
 }
 
@@ -205,6 +218,37 @@ mod tests {
         };
         write(home.path(), &live).unwrap();
         assert_eq!(port_owner_in(home.path(), 4000), PortOwner::Live);
+    }
+
+    #[test]
+    fn only_a_live_record_without_a_port_is_booting_since_its_write() {
+        let home = tempfile::tempdir().unwrap();
+        assert_eq!(booting_since(home.path()), None);
+        let pid = std::process::id();
+        let booting = InstanceRecord {
+            pid,
+            start_time: process_start_time(pid).expect("own start time"),
+            port: None,
+        };
+        write(home.path(), &booting).unwrap();
+        let written = std::fs::metadata(path(home.path()))
+            .unwrap()
+            .modified()
+            .unwrap();
+        assert_eq!(booting_since(home.path()), Some(written));
+        for other in [
+            InstanceRecord {
+                port: Some(4000),
+                ..booting
+            },
+            InstanceRecord {
+                start_time: booting.start_time.wrapping_add(1),
+                ..booting
+            },
+        ] {
+            write(home.path(), &other).unwrap();
+            assert_eq!(booting_since(home.path()), None);
+        }
     }
 
     #[test]

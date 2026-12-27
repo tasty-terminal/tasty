@@ -4,12 +4,19 @@ use anyhow::Result;
 use tasty_i18n::{t, t_fmt};
 use tasty_ipc::port_file::{self as pf, PortFileError};
 
-/// 포트 파일에서 IPC 포트를 읽는다. 실패 문구는 `general.language` 를 따른다.
+/// 포트 파일에서 IPC 포트를 읽는다. 실패 문구는 `general.language` 를 따른다. 부팅 중인 Tasty가
+/// 있으면 IPC 서버가 열리기를 기다린 뒤 읽는다(`boot_wait`).
 ///
 /// 반환은 단일 메시지 `anyhow::Error` 다 — `context` 로 원인을 체인하면 최상위
 /// 출력이 `Caused by:` 블록까지 붙어 기존 한 줄 출력과 달라진다.
 pub fn read_port(port_file: Option<&str>) -> Result<u16> {
     read_port_diagnosed(port_file).map_err(|e| anyhow::anyhow!("{}", localize(&e)))
+}
+
+/// 부팅 중인 Tasty를 기다리지 않고 포트 파일을 지금 읽는다. 원격 포트 발견의 단계별 상한 안에서 도는
+/// `tasty port`가 쓴다. 실패 문구는 [`read_port`]와 같다.
+pub(crate) fn read_port_now(port_file: Option<&str>) -> Result<u16> {
+    pf::read_port_file_from(port_file).map_err(|e| anyhow::anyhow!("{}", localize(&e)))
 }
 
 /// 포트 파일 옆 연결 레코드를 읽는다. 실패 문구는 포트 파일과 같은 키를 쓴다: 없으면
@@ -49,8 +56,9 @@ pub fn read_matching_record(
     Ok(record)
 }
 
-/// 로그에 쓸 번역 전 오류를 반환한다. PortFileError의 Display는 영어 카탈로그와 일치해야 한다.
+/// [`read_port`]와 같이 읽고 로그에 쓸 번역 전 오류를 반환한다. PortFileError의 Display는 영어 카탈로그와 일치해야 한다.
 pub fn read_port_diagnosed(port_file: Option<&str>) -> std::result::Result<u16, PortFileError> {
+    crate::boot_wait::wait_while_booting(port_file);
     pf::read_port_file_from(port_file)
 }
 

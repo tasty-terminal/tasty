@@ -29,7 +29,7 @@ pub(crate) struct ConnectFailure {
 
 impl ConnectFailure {
     /// 사용자 표시용 — 현재 로케일.
-    fn localized(&self) -> String {
+    pub(crate) fn localized(&self) -> String {
         let key = if self.exited {
             "cli.request.connect_failed_instance_exited"
         } else {
@@ -82,7 +82,10 @@ fn connect_ipc_within(port: u16, left: Duration) -> std::result::Result<TcpStrea
 }
 
 /// 포트 파일에서 읽은 포트에 연결한다. 실패 안내는 그 포트 파일의 인스턴스가 끝났는지 구분한다.
-fn connect_ipc_from(port: u16, port_file: Option<&str>) -> Result<TcpStream, ConnectFailure> {
+pub(crate) fn connect_ipc_from(
+    port: u16,
+    port_file: Option<&str>,
+) -> Result<TcpStream, ConnectFailure> {
     connect_ipc(port).map_err(|e| e.judged(port_file))
 }
 
