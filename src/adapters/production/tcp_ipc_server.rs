@@ -1925,6 +1925,8 @@ mod notify_cleanup_tests {
     // 다른 포트 경로의 인스턴스가 원래 데이터 루트의 알림 로그를 지우지 않아야 한다.
     #[test]
     fn a_port_file_outside_the_data_root_leaves_the_notify_dir_alone() {
+        // 게시는 tasty_home()도 읽으므로, 병렬 시험이 TASTY_HOME으로 바꾼 임시 폴더를 보지 않게 이 스레드의 홈을 고정한다.
+        let _home = crate::test_support::IsolatedHome::new();
         let home = tempfile::tempdir().unwrap();
         let elsewhere = super::record_tests::private_dir();
         let live = home.path().join_local("notify").join_local("9.log");
@@ -1991,6 +1993,7 @@ mod notify_cleanup_tests {
     // 정리와 포트 파일 발행이 모두 끝난 뒤의 상태를 확인한다. 순서는 아래 시험이 별도로 검사한다.
     #[test]
     fn the_notify_dir_is_cleared_before_the_port_file_is_published() {
+        let _home = crate::test_support::IsolatedHome::new();
         let tmp = super::record_tests::private_dir();
         let notify = tmp.path().join_local("notify");
         std::fs::create_dir_all(&notify).unwrap();
@@ -2040,6 +2043,7 @@ mod notify_cleanup_tests {
 
     #[test]
     fn failed_publication_keeps_the_original_and_does_not_report_startup_success() {
+        let _home = crate::test_support::IsolatedHome::new();
         let tmp = tempfile::tempdir().unwrap();
         let notify = tmp.path().join_local("notify");
         std::fs::create_dir(&notify).unwrap();
@@ -2067,6 +2071,7 @@ mod notify_cleanup_tests {
     #[test]
     fn no_startup_path_pairs_the_record_with_another_instance_s_port() {
         use tasty_ipc::connection_record::{RecordReadError, read_record};
+        let _home = crate::test_support::IsolatedHome::new();
         let tmp = tempfile::tempdir().unwrap();
         // 남에게 열린 사용자 지정 폴더에는 레코드를 게시하지 않으므로 소유자 전용으로 둔다.
         #[cfg(unix)]
@@ -2133,6 +2138,7 @@ mod notify_cleanup_tests {
     #[test]
     fn a_custom_port_file_folder_keeps_its_mode_and_an_open_one_gets_no_record() {
         use std::os::unix::fs::PermissionsExt;
+        let _home = crate::test_support::IsolatedHome::new();
         let tmp = tempfile::tempdir().unwrap();
         // 소유자 읽기가 없는 폴더(0300)도 단언이 실패한 뒤 임시 폴더 정리가 지울 수 있게 한다.
         let mut restore = tasty_test_support::DirModeRestore::new();
@@ -2184,6 +2190,7 @@ mod notify_cleanup_tests {
     #[test]
     fn an_open_custom_folder_whose_record_lock_cannot_open_refuses_publication() {
         use std::os::unix::fs::PermissionsExt;
+        let _home = crate::test_support::IsolatedHome::new();
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join_local("open");
         std::fs::create_dir(&dir).unwrap();
@@ -2228,6 +2235,7 @@ mod notify_cleanup_tests {
     #[test]
     fn an_open_custom_folder_whose_record_is_a_broken_link_refuses_publication() {
         use std::os::unix::fs::PermissionsExt;
+        let _home = crate::test_support::IsolatedHome::new();
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join_local("open");
         std::fs::create_dir(&dir).unwrap();
@@ -2251,6 +2259,7 @@ mod notify_cleanup_tests {
     #[test]
     fn an_open_custom_folder_whose_record_links_to_itself_refuses_publication() {
         use std::os::unix::fs::PermissionsExt;
+        let _home = crate::test_support::IsolatedHome::new();
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join_local("open");
         std::fs::create_dir(&dir).unwrap();
@@ -2302,6 +2311,7 @@ mod notify_cleanup_tests {
 
     #[test]
     fn an_unresolved_home_skips_the_cleanup_and_still_publishes_the_port() {
+        let _home = crate::test_support::IsolatedHome::new();
         let tmp = super::record_tests::private_dir();
         let port_file = tmp.path().join_local("tasty.port");
 

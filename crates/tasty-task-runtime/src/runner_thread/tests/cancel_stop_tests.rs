@@ -817,7 +817,7 @@ fn a_run_still_confirming_its_exit_is_neither_settled_nor_deleted() {
             ),
             "그룹이 빈 뒤 정리하지 않았다: {takes_gpu}"
         );
-        assert!(gpu_holders(&pools).is_empty());
+        assert!(crate::pool::fixture::holders_after_cleanup(&pools, "gpu", 1, &task.id).is_empty());
         assert_eq!(desk.processes_ended(&task.id), Ok(true));
         desk.delete(&task.id).unwrap();
         assert!(desk.status(&task.id).is_err());

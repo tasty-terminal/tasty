@@ -15,19 +15,20 @@ use crate::runner_host::HostExecutor;
 use crate::test_runs::{run_of, stored_in};
 use crate::{TaskScope, TaskService};
 
-/// Append `word` as one line to `executions` in the task's working directory with the platform shell.
+/// Append `word` as one line to `executions-<word>` in the task's working directory with the platform shell.
+/// Each run has its own file because two Windows `cmd` processes appending to one file at once fail with a
+/// sharing violation.
 fn append_line(word: &str) -> serde_json::Value {
     #[cfg(windows)]
-    let argv = serde_json::json!(["cmd", "/C", "echo", format!("{word}>>executions")]);
+    let argv = serde_json::json!(["cmd", "/C", "echo", format!("{word}>>executions-{word}")]);
     #[cfg(not(windows))]
-    let argv = serde_json::json!(["sh", "-c", format!("echo {word} >> executions")]);
+    let argv = serde_json::json!(["sh", "-c", format!("echo {word} >> executions-{word}")]);
     argv
 }
 
 #[test]
 fn unknown_completion_does_not_execute_either_shell_twice() {
     let dir = tempfile::tempdir().unwrap();
-    let marker = dir.path().join_local("executions");
     let faults = Arc::new(Faults::default().writing("tasty.task_run.tr-"));
     let memory: Arc<Mutex<dyn MemoryStorage>> =
         Arc::new(Mutex::new(FaultyStore::new(faults.clone())));
@@ -104,9 +105,11 @@ fn unknown_completion_does_not_execute_either_shell_twice() {
         tasks.iter().all(|t| t.state == TaskState::Succeeded),
         "{tasks:?}"
     );
-    let lines = std::fs::read_to_string(marker).unwrap();
-    assert_eq!(lines.lines().filter(|line| *line == "first").count(), 1);
-    assert_eq!(lines.lines().filter(|line| *line == "second").count(), 1);
+    for word in ["first", "second"] {
+        let marker = dir.path().join_local(format!("executions-{word}"));
+        let text = std::fs::read_to_string(marker).unwrap();
+        assert_eq!(text.lines().collect::<Vec<_>>(), [word]);
+    }
     let events = scope.event_queue().take_pending().0;
     let mut finished = events
         .into_iter()

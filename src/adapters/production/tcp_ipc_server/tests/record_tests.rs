@@ -132,6 +132,7 @@ fn a_record_that_cannot_be_written_prevents_publication() {
 #[test]
 fn a_failed_host_start_undoes_its_record_under_the_port_publication_lock() {
     use std::os::unix::fs::PermissionsExt;
+    let _home = crate::test_support::IsolatedHome::new();
     let dir = private_dir();
     let readonly = dir.path().join_local("readonly");
     std::fs::create_dir(&readonly).unwrap();

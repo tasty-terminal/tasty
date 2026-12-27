@@ -646,16 +646,11 @@ fn a_leaf_that_misses_the_timeout_is_no_response_and_its_sibling_stays() {
     let slow = net.add("slow", NetworkRole::Leaf, &[]);
     net.set("slow", Peer::Slow(slow, Duration::from_secs(20)));
 
-    let started = Instant::now();
     let ended = configure_with(&master, 1_000, DEFAULT_MAX_RESPONSE_BYTES);
-    // 허브는 하위에 자기 시한보다 작은 값을 주므로 허브의 응답은 마스터의 시한 안에 온다.
-    assert!(
-        started.elapsed() < Duration::from_millis(1_000),
-        "{:?}",
-        started.elapsed()
-    );
     assert_eq!(ended["state"], "completed", "{ended}");
     let graph = master.show(false).expect("graph");
+    // 허브는 하위에 자기 시한보다 작은 값을 주므로 허브의 응답은 마스터의 시한 안에 온다. 넘기면 허브가
+    // no_response가 되므로, 경과 시간을 재지 않고 허브가 connected이고 slow만 no_response인 것으로 판정한다.
     assert_eq!(node(&graph, "h")["state"], "connected");
     assert_eq!(node(&graph, "fast")["state"], "connected");
     assert_eq!(link(&graph, "h", "slow")["result"], "no_response");

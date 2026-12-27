@@ -267,12 +267,13 @@ fn an_item_above_the_frame_is_refused_where_it_is_made() {
 #[test]
 fn the_poll_thread_runs_only_on_a_master_or_a_node_with_a_membership() {
     let net = Net::new();
-    let master = net.add_with("m", NetworkRole::Master, &["l"], fast());
+    // 마스터도 벗은 하위를 통지 기간만큼 더 당기므로 leaf와 마스터 모두 기간을 짧게 준다.
     let short = NetworkSettings {
         leave_notice_secs: 1,
         ..fast()
     };
-    let leaf = net.add_with("l", NetworkRole::Leaf, &[], short);
+    let master = net.add_with("m", NetworkRole::Master, &["l"], short.clone());
+    let leaf = net.add_with("l", NetworkRole::Leaf, &[], short.clone());
     master.start_polling();
     leaf.start_polling();
     // 네트워크를 쓰지 않는 노드에는 스레드가 없다.
@@ -292,11 +293,11 @@ fn the_poll_thread_runs_only_on_a_master_or_a_node_with_a_membership() {
     eventually("the released leaf stops polling", || !leaf.polling());
 
     // 역할이 바뀌면 끄고 켠다.
-    master.apply(&fast());
+    master.apply(&short);
     eventually("a master turned leaf stops polling", || !master.polling());
     master.apply(&NetworkSettings {
         role: NetworkRole::Master,
-        ..fast()
+        ..short.clone()
     });
     assert!(master.polling());
 }
