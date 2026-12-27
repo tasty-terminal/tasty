@@ -59,6 +59,7 @@
   | `convert_input_popup = "file-open"` | host가 convert 팝업, context menu에서 `open_popup_instance`로 연다. |
   | 명령 `open_markdown` | `file-open`을 열어 새 탭으로 연다. |
   | 명령 `convert_to_markdown` | `file-convert`를 열어 context의 `origin_surface_id` surface를 제자리 변환한다. 이 값이 없으면 파일 열기 화면을 만들지 않고 warn 로그만 남긴다. |
+  | 명령 `open_in_new_window` | 지금 문서의 파일을 새 윈도우의 첫 탭으로 연다. 파일로 연 로컬 문서에서만 동작한다. 파일 없이 만든 문서에서는 실행해도 반응이 없다. 기본 단축키는 없고 [문서 우클릭](#문서-우클릭) 메뉴에 나온다. |
 
   **찾아보기**는 `file_picker.trigger {filters,owner_popup_instance?,start_dir?,origin_surface_id?} → {request_id}`로 host의 파일 피커를 연다. 선택 결과는 `file_picker.result` 이벤트로 비동기 도착한다. host는 고른 경로로 파일을 열거나 클립보드에 쓰지 않는다. markdown이 받은 경로를 경로 입력칸에 채우고, 열기는 사용자가 팝업에서 확정할 때 한다. 주소창 폴더 버튼은 같은 피커를 팝업 없이 열고 고른 파일로 지금 surface 를 바로 바꾼다(아래 주소창 절).
 
@@ -167,3 +168,5 @@
 ### 문서 우클릭
 
 문서 위에서 우클릭하면 Tasty가 복사와 [플러그인이 선언한 명령](../../dev-guide/plugin-development.md#surface-문맥-메뉴)을 보여 준다. 메뉴 밖을 클릭하거나 Esc를 누르면 닫힌다.
+
+markdown 문서의 메뉴에는 "새 윈도우로 열기"(명령 `open_in_new_window`)가 나온다. 고르면 같은 문서가 새 윈도우에서 열린다. 파일로 연 로컬 문서에서만 동작하고, 파일 없이 만든 문서에서는 눌러도 반응이 없다.
