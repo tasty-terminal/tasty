@@ -70,6 +70,10 @@ pub struct TaskWakerHub {
     waiters: Mutex<Waiters>,
     /// 끝난 실행을 알릴 곳. 정하지 않은 구성은 알림을 바로 지운다.
     pub(crate) run_watcher: std::sync::OnceLock<Arc<dyn crate::RunWatcher>>,
+    /// 메인 루프에 알린 열린 질문. 러너를 다시 켜도 같은 질문을 두 번 알리지 않게 허브가 든다.
+    pub(crate) questions: crate::question_watch::QuestionWatch,
+    /// 질문에 실을 workflow 자리를 읽는 쪽. 정하지 않은 구성은 자리 없이 알린다.
+    pub(crate) question_place: std::sync::OnceLock<Arc<dyn crate::QuestionPlace>>,
     delivered: Mutex<DeliveryRegistry>,
     /// 조회 후 즉시 반환하거나 시간 초과한 대기자만 골라 지우는 데 쓴다.
     next_waiter: std::sync::atomic::AtomicU64,
@@ -110,6 +114,11 @@ impl Drop for PlacementHold {
 }
 
 impl TaskWakerHub {
+    /// 사건을 메인 루프가 읽는 큐에 적는다.
+    pub(crate) fn announce(&self, event: crate::event_feed::AgentEvent) {
+        self.feed.push(event);
+    }
+
     /// 네트워크의 머신에 맡긴 실행이 나아갔다고 알린다. 기다리지 않는다.
     pub(crate) fn progressed(&self, task_run: &str) {
         if let Some(watcher) = self.run_watcher.get() {
@@ -233,6 +242,8 @@ impl TaskWakerHub {
             next_waiter: std::sync::atomic::AtomicU64::new(0),
             feed,
             run_watcher: Default::default(),
+            questions: Default::default(),
+            question_place: Default::default(),
         }
     }
 

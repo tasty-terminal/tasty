@@ -2036,6 +2036,10 @@ vi_copy_macro_recording_stopped = "マクロの記録を停止しました"
 vi_copy_macro_replay_failed = "マクロ再生に失敗しました (空のレジスタ または再帰回数超過)"
 vi_copy_needs_terminal = "コピーモードはターミナルでのみ使用できます"
 
+[task_question_notice]
+title = "タスクが回答を待っています"
+provider_body = "{}: セッションが自分の画面で質問しています。セッションを開いて回答してください。"
+
 [hook_notice]
 hook_failed = "フックが失敗しました"
 hook_partial = "フックの一部が失敗しました"
@@ -3847,7 +3851,7 @@ about = "サーフェスに関係なく、スケジュールに従って実行�
 long = "サーフェスに関係なく、スケジュールに従って実行するグローバルフックを設定。\n\n出力: JSON オブジェクト。フック ID は `hook_id` にあります。"
 
 [cli.help._root.set.global-hook.arg.condition]
-help = "条件: interval:SECS, once:SECS"
+help = "条件: interval:SECS, once:SECS, file:PATH, task-question"
 
 [cli.help._root.set.global-hook.arg.command]
 help = "条件を満たしたときに実行するシェルコマンド"
@@ -7567,6 +7571,16 @@ long = "このホストのタスク実行を一覧します。\n\n出力: 既定
 help = "この状態だけを表示する（カンマ区切り）。複数の状態を与えると、そのいずれかであるタスク実行をすべて表示する（`--state ready,running,unknown` = まだ終わっていないタスク実行）"
 
 [cli.help._root.agent.task-list.arg.json]
+help = "テキストの代わりに IPC 応答を JSON で出力する"
+
+[cli.help._root.agent.task-questions]
+about = "このホストのタスクが回答を待っている質問を一覧します"
+long = "このホストのタスクが回答を待っている質問を一覧します。\n\n出力: 既定はテキストで、質問ごとにタスク実行 ID を含む 1 行、続けて質問、選択肢、回答方法。`--json` では JSON オブジェクトで、一覧は `questions`、各項目のタスク実行 ID は `run_id` にあります。"
+
+[cli.help._root.agent.task-questions.arg.workspace]
+help = "このワークスペースにあるタスクの質問だけを表示する"
+
+[cli.help._root.agent.task-questions.arg.json]
 help = "テキストの代わりに IPC 応答を JSON で出力する"
 
 [cli.help._root.agent.task-get]

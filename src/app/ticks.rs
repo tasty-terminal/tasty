@@ -19,5 +19,7 @@ pub(crate) mod stream_round;
 pub(super) mod surface_poll;
 #[cfg(feature = "gui")]
 pub(crate) mod sweeps;
+/// GUI와 헤드리스에서 공통으로 질문의 알림과 훅을 처리한다.
+pub(crate) mod task_questions;
 pub(crate) mod timer_report;
 pub(crate) mod timers;

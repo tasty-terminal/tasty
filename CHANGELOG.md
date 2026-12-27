@@ -33,6 +33,7 @@
 - `tasty agent workflow-cancel <실행 id>`가 자리를 적지 않으면 [실행 전체를 취소한다](docs/design/systems/workflow.md#취소). `agent.workflow_cancel`의 `slot`도 생략할 수 있다.
 - 단축키로 메인 윈도우 사이를 [오갈 수 있다](docs/architecture/multi-window.md#윈도우-전환). `Ctrl+Alt+]`와 `Ctrl+Alt+[`는 만든 순서대로 돌고, 탭 우클릭 메뉴의 "윈도우 번호"에서 1~9를 지정한 윈도우는 `Ctrl+Alt`와 그 숫자로 고른다. 키는 설정 › 단축키 › General에서 바꾸거나 지운다. 윈도우 번호는 앱을 다시 시작하면 미지정으로 돌아간다.
 - `tasty pty send-key --id <PTY ID> <키>`(IPC `pty.send_key`)로 화면 없는 PTY에 [키를 이름으로 보낼 수 있다](docs/features/headless-pty/index.md#인터페이스). 키 이름은 `tasty send key`와 같다.
+- task 가 답을 기다리기 시작하면 [알림](docs/features/notifications/index.md#task-질문-알림)이 하나 나오고 답하면 읽음이 된다. `tasty agent task-questions`(IPC `agent.task_questions`)는 지금 답을 기다리는 질문만 답할 명령과 함께 보여 주고, 전역 훅 조건 [`task-question`](docs/features/hooks/index.md#global-hook-조건)으로 질문마다 명령을 실행할 수 있다.
 
 ### Changed
 

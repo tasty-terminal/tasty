@@ -15,5 +15,7 @@ pub(crate) mod preset_plan;
 
 pub(crate) mod file_catalog;
 
+pub(crate) mod task_questions;
+
 #[cfg(feature = "gui")]
 pub(crate) mod workflow_query;

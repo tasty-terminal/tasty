@@ -1288,6 +1288,17 @@ mod tests {
         assert!(crate::Cli::try_parse_from(wrong).is_err());
     }
 
+    #[test]
+    fn agent_task_questions_sends_the_workspace_only_when_given() {
+        let questions = ["tasty", "agent", "task-questions"];
+        let request = command_to_request(&cmd_from(&questions));
+        assert_eq!(request.method, "agent.task_questions");
+        assert_eq!(request.params, serde_json::json!({}));
+        let of = [&questions[..], &["--workspace", "3", "--json"]].concat();
+        let request = command_to_request(&cmd_from(&of));
+        assert_eq!(request.params, serde_json::json!({"workspace_id": 3}));
+    }
+
     fn cmd_from(args: &[&str]) -> Commands {
         use clap::Parser;
         crate::Cli::try_parse_from(args)

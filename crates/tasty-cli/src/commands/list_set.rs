@@ -266,7 +266,7 @@ pub enum SetCommands {
     ///
     /// Output: JSON object; the hook ID is in `hook_id`.
     GlobalHook {
-        /// Condition: interval:SECS, once:SECS
+        /// Condition: interval:SECS, once:SECS, file:PATH, task-question
         #[arg(long)]
         condition: String,
         /// Shell command to execute when the condition fires

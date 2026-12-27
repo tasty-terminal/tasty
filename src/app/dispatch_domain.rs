@@ -914,12 +914,12 @@ impl App {
         }
     }
 
-    /// 서로 다른 호스트 사건은 `merge: Separate`로 넣어 앞 알림과 합치지 않는다.
+    /// 서로 다른 호스트 사건은 `merge: Separate`로 넣어 앞 알림과 합치지 않는다. 새로 만든 알림의 id를 돌려준다.
     pub(crate) fn cascade_notification_pushed(
         &mut self,
         destination: crate::runtime::engine::engine_session::EngineId,
         push: crate::app::command::NotificationPush,
-    ) {
+    ) -> Option<u64> {
         let crate::app::command::NotificationPush {
             level,
             ws_id,
@@ -945,7 +945,7 @@ impl App {
         };
         let Some(mut engine) = target else {
             tracing::warn!(ws_id, ?destination, "notification destination missing");
-            return;
+            return None;
         };
         let origin = belonging.origin(ws_id, surface_id, &source);
         let attention = origin.surface();
@@ -981,10 +981,11 @@ impl App {
                 source,
             });
         }
+        created_id
     }
 
     /// Shared IDs find the owning store; its existing attention policy applies.
-    fn cascade_notification_read(&mut self, id: u64) {
+    pub(crate) fn cascade_notification_read(&mut self, id: u64) {
         for (_, main, mut engine) in self.engines_mut().window_pairs() {
             engine.mark_notification_read(id);
             main.mark_dirty();

@@ -2087,6 +2087,10 @@ vi_copy_macro_recording_stopped = "Macro recording stopped"
 vi_copy_macro_replay_failed = "Macro replay failed (empty register or recursion limit)"
 vi_copy_needs_terminal = "Copy mode works only in a terminal"
 
+[task_question_notice]
+title = "A task is waiting for an answer"
+provider_body = "{}: the session is asking on its own screen. Open it to answer."
+
 [hook_notice]
 hook_failed = "Hook failed"
 hook_partial = "Hook partly failed"
@@ -3927,7 +3931,7 @@ about = "Set a global hook — fires on a schedule, not bound to any surface"
 long = "Set a global hook — fires on a schedule, not bound to any surface\n\nOutput: JSON object; the hook ID is in `hook_id`."
 
 [cli.help._root.set.global-hook.arg.condition]
-help = "Condition: interval:SECS, once:SECS"
+help = "Condition: interval:SECS, once:SECS, file:PATH, task-question"
 
 [cli.help._root.set.global-hook.arg.command]
 help = "Shell command to execute when the condition fires"
@@ -7660,6 +7664,16 @@ long = "List the task runs on this host.\n\nOutput: text by default, one line pe
 help = "Show only these states (comma-separated). With several states, every task run in any of them is shown (`--state ready,running,unknown` = task runs that have not finished yet)"
 
 [cli.help._root.agent.task-list.arg.json]
+help = "Print the IPC response as JSON instead of text"
+
+[cli.help._root.agent.task-questions]
+about = "List the questions that tasks on this host are waiting to have answered"
+long = "List the questions that tasks on this host are waiting to have answered.\n\nOutput: text by default; for each question, one line with its task run ID, then the question, its choices and how to answer it. With `--json`, JSON object; the list is in `questions` and each item has its task run ID in `run_id`."
+
+[cli.help._root.agent.task-questions.arg.workspace]
+help = "Show only the questions of tasks in this workspace"
+
+[cli.help._root.agent.task-questions.arg.json]
 help = "Print the IPC response as JSON instead of text"
 
 [cli.help._root.agent.task-get]

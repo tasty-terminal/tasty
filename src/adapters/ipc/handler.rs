@@ -973,6 +973,7 @@ fn route_engine_handler(
         }
         "agent.task_create" => agent::handle_task_create(core, caller, id, request),
         "agent.task_list" => agent::handle_task_list(core, caller, id, &request.params),
+        "agent.task_questions" => agent::handle_task_questions(core, caller, id, &request.params),
         "agent.task_get" => agent::handle_task_get(core, engine, caller, id, &request.params),
         // agent.task_await는 GUI·헤드리스 모두 상위 라우터가 별도 워커로 처리한다.
         "agent.task_cancel" => agent::handle_task_cancel(core, caller, id, &request.params),

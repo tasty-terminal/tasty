@@ -53,7 +53,8 @@ task 는 한 가지 일을 하는 정의이고, workflow 는 task 를 자리에 
 - 머신 한 대만 쓸 때는 역할을 `master` 로 정하면(`tasty tool network role master`) `local` 없이도 그 머신에서 돈다([권장 설정](../../design/systems/workflow.md#머신-한-대로-쓸-때의-권장-설정)).
 - task 에도 `"local": true` 를 적을 수 있고 `local` workflow 에만 들어간다. 다른 머신에 맡길 수 없는 task(`custom`, `wait_barrier`, `human_input`, 새 세션이 아니거나 `parent_surface` 를 적은 `agent`, object 가 아닌 `input_schema`)는 `local` workflow 에서만 쓴다. 네트워크 workflow 에 들어 있으면 위치와 함께 거절한다.
 
-- **task 의 종류**: `run`, `custom`(선택적 `poll`), `reduce`, `wait_barrier`, `agent`, `human_input`(사람의 답을 기다린다. 답은 `tasty agent task-answer`, 기다리는 내용과 답할 명령은 `task-get` 의 출력에 있다)
+- **task 의 종류**: `run`, `custom`(선택적 `poll`), `reduce`, `wait_barrier`, `agent`, `human_input`(사람의 답을 기다린다. 답은 `tasty agent task-answer`, 기다리는 내용과 답할 명령은 `task-get` 과 `task-questions` 의 출력에 있다)
+- **열린 질문**: `tasty agent task-questions` 는 이 호스트에서 지금 답을 기다리는 질문만 모아 보여 준다. `human_input` task, 실행 중인 task 가 연 대기, agent 세션이 자기 화면에서 묻는 질문이 모두 나온다. 질문이 열리면 [알림](../notifications/index.md#task-질문-알림)이 하나 남고, 전역 훅 조건 [`task-question`](../hooks/index.md#global-hook-조건)으로 명령을 실행할 수 있다. 규칙은 [agent-runner — 입력 대기](../../dev-guide/agent-runner.md#입력-대기)에 있다.
 - **task 실행의 상태**: `ready`, `running`, `succeeded`, `failed`, `cancelled`, `unknown`. 앞 자리를 기다리거나 건너뛴 자리는 아직 task 실행이 없다. 그 상태는 workflow 실행의 자리가 갖는다.
 - `run`은 Surface 없는 자식 프로세스다. stdout·stderr 각각 마지막 64KiB를 보관한다. 실패하면 종료 코드와 줄기마다 마지막 2KiB 꼬리를 담은 오류 메시지를 남긴다. TTY는 지원하지 않으며 필요하면 `pty.*`를 사용한다.
 - `custom`은 폴링이나 외부 훅으로 완료를 판단한다. 예를 들어 `host/command-completed`는 OSC 133 셸 통합의 완료 훅과 종료 코드를 사용한다.
@@ -259,7 +260,7 @@ plugin 이 아닌 쪽은 `events.fetch` 로 같은 사건을 **위치로** 읽�
 
 ## 인터페이스
 
-- **AI Agent / CLI**: `tasty agent {task-create,task-list,task-get,task-await,task-cancel,task-retry,task-run,task-set-result,task-submit,task-answer,task-await-input,task-reduce,task-def-save,task-def-list,task-def-get,task-def-delete,workflow-submit,workflow-run,workflow-def-save,workflow-def-list,workflow-def-delete,workflow-list,workflow-get,workflow-report,workflow-cancel,workflow-retry,workflow-delete,report append,barrier-*,pool-def-save,pool-def-list,pool-def-delete,pool-list,pool-acquire,pool-release,pool-clear-fault,budget-*,rate-limit-*}`. `--command`/`--metadata` 는 인라인 JSON 또는 `@path`. 전체 표 → [reference/api](../../reference/api.md#에이전트-협업-agent).
+- **AI Agent / CLI**: `tasty agent {task-create,task-list,task-questions,task-get,task-await,task-cancel,task-retry,task-run,task-set-result,task-submit,task-answer,task-await-input,task-reduce,task-def-save,task-def-list,task-def-get,task-def-delete,workflow-submit,workflow-run,workflow-def-save,workflow-def-list,workflow-def-delete,workflow-list,workflow-get,workflow-report,workflow-cancel,workflow-retry,workflow-delete,report append,barrier-*,pool-def-save,pool-def-list,pool-def-delete,pool-list,pool-acquire,pool-release,pool-clear-fault,budget-*,rate-limit-*}`. `--command`/`--metadata` 는 인라인 JSON 또는 `@path`. 전체 표 → [reference/api](../../reference/api.md#에이전트-협업-agent).
 - **state 필터는 콤마 다중값** — `task-list --state ready,running,unknown` 처럼 여러 state 를 OR 로 매칭하고, 단일값도 그대로 동작한다. "아직 안 끝난 task 실행이 남았는가" 를 한 번의 조회로 본다. workflow 가 끝났는지는 `workflow-get` 의 실행 상태(`open`·`finished`)로 본다. 예시 → [dev-guide/agent-runner §CLI 예](../../dev-guide/agent-runner.md#cli-예).
 
 ## 재시작 동작

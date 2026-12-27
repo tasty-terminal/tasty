@@ -89,6 +89,7 @@ pub const AGENT_GROUPS: &[&str] = &[
 const HOST_AGENT: &[(&str, &str)] = &[
     ("task-create", "agent_tasks"),
     ("task-list", "agent_tasks"),
+    ("task-questions", "agent_tasks"),
     ("task-get", "agent_tasks"),
     ("task-await", "agent_tasks"),
     ("task-cancel", "agent_tasks"),

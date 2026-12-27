@@ -197,8 +197,15 @@ surface 무관 — `condition` 으로 트리거:
   자동 삭제되지 않고, 다시 생기면 재감지한다. 이전 실행이 남아 있는 동안의 변경은 바로 실행하지 않고
   모아 두었다가 이전 실행이 끝난 뒤의 틱에서 함께 감지한다(판정은 `GlobalHookManager::tick`). 파일 하나만 지원 — 디렉토리 경로도
   `metadata`가 mtime을 반환하므로 동작은 하지만 공식 지원 범위 밖이다.
+- `task-question` — task 가 답을 기다리기 시작할 때마다 실행한다. 틱이 아니라 그 사건이 실행하고, 질문마다
+  따로 제출하므로 이전 실행이 남아 있어도 건너뛰지 않는다. 명령은 `TASTY_HOOK_EVENT=task-question` 과
+  `TASTY_HOOK_SOURCE=hook`, 그리고 질문의 값을 환경 변수로 받는다: `TASTY_HOOK_RUN_ID`·
+  `TASTY_HOOK_WORKSPACE_ID`·`TASTY_HOOK_NAME`·`TASTY_HOOK_AWAITING_INPUT`(JSON)과, 있을 때만
+  `TASTY_HOOK_SURFACE_ID`·`TASTY_HOOK_WORKFLOW_RUN_ID`·`TASTY_HOOK_JOB`. 값의 뜻은
+  [열린 질문](../../reference/api.md#열린-질문)과 같고, 정리·길이 제한은 surface 훅의 환경 변수와 같다.
+  질문이 닫힐 때는 실행하지 않는다
 
-전역 훅 명령은 조건을 만족했고 같은 훅의 이전 실행이 끝난 Busy 틱(1초)에 [셸 명령 실행 상한](#셸-명령-실행-상한)의 공유 실행기에 제출된다. 이전 실행 때문에 건너뛴 회차는 알림 없이 debug 로그만 남긴다. 접수되면 실행기가 셸이 끝날 때까지 기다린다. 전역 훅 명령(`sh -c` / `cmd /C`)도 surface 훅과 같은 판정으로 상속한 `CMUX_*` 와 활성 플러그인이 선언한 제품 세션 변수, 바깥 인스턴스의 신원 변수(`TASTY_SESSION_TOKEN`·`TASTY_SURFACE_ID`·`TASTY_PARENT_HOME`·`TASTY_AGENT_ID`)를 지운다([터미널 자식 셸 환경변수](../../surfaces/terminal/index.md#pty-셸)).
+`interval`·`once`·`file` 훅의 명령은 조건을 만족했고 같은 훅의 이전 실행이 끝난 Busy 틱(1초)에 [셸 명령 실행 상한](#셸-명령-실행-상한)의 공유 실행기에 제출된다. 이전 실행 때문에 건너뛴 회차는 알림 없이 debug 로그만 남긴다. 접수되면 실행기가 셸이 끝날 때까지 기다린다. 전역 훅 명령(`sh -c` / `cmd /C`)도 surface 훅과 같은 판정으로 상속한 `CMUX_*` 와 활성 플러그인이 선언한 제품 세션 변수, 바깥 인스턴스의 신원 변수(`TASTY_SESSION_TOKEN`·`TASTY_SURFACE_ID`·`TASTY_PARENT_HOME`·`TASTY_AGENT_ID`)를 지운다([터미널 자식 셸 환경변수](../../surfaces/terminal/index.md#pty-셸)).
 
 ## 인터페이스
 

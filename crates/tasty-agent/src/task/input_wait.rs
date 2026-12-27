@@ -236,6 +236,35 @@ pub fn awaiting_view(task: &super::Task, now_ms: u64) -> Option<Value> {
     Some(json!({"source": "provider", "since": since}))
 }
 
+/// 이 task 가 지금 묻고 있는 질문의 이름. 같은 실행 안에서 질문마다 다르고, 묻는 동안 바뀌지 않는다.
+/// Running 이 아니거나 기다리는 것이 없으면 없다. [`awaiting_view`] 와 같은 때에 있다.
+pub fn question_key(task: &super::Task) -> Option<String> {
+    if !matches!(task.state, super::TaskState::Running) {
+        return None;
+    }
+    let attempt = task.attempt.as_ref()?;
+    if let Some(wait) = &attempt.input_wait {
+        return Some(wait.wait_id.clone());
+    }
+    let since = attempt.agent.as_ref()?.awaiting_input_since?;
+    Some(format!("provider:{}:{since}", attempt.number))
+}
+
+/// 열린 질문 하나의 보기. `awaiting_input` 은 [`awaiting_view`] 그대로다. `surface_id` 는 회차가 agent
+/// 세션에 묶여 있을 때만 싣는다. 기다리는 것이 없으면 없다.
+pub fn question_view(task: &super::Task, now_ms: u64) -> Option<Value> {
+    let mut view = json!({
+        "run_id": task.id,
+        "workspace_id": task.workspace_id,
+        "name": task.name,
+        "awaiting_input": awaiting_view(task, now_ms)?,
+    });
+    if let Some(session) = task.attempt.as_ref().and_then(|a| a.agent.as_ref()) {
+        view["surface_id"] = json!(session.surface_id);
+    }
+    Some(view)
+}
+
 /// 대기에 답하는 CLI 한 줄. 답 자리는 선택지 key 목록이나 `<answer>` 로 남긴다.
 pub fn answer_command(task: &super::Task, wait: &InputWait) -> String {
     let answer = match &wait.choices {

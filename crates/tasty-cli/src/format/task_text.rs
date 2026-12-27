@@ -1,4 +1,4 @@
-//! `task-list`·`task-get` 의 텍스트 출력. 응답의 task 실행 보기를 사람이 읽는 줄로 바꾼다.
+//! `task-list`·`task-questions`·`task-get` 의 텍스트 출력. 응답의 task 실행 보기를 사람이 읽는 줄로 바꾼다.
 
 use serde_json::Value;
 use tasty_agent::task::input_wait::InputWait;
@@ -54,11 +54,83 @@ fn row(card: &Value) -> String {
     }
 }
 
+fn now_ms() -> u64 {
+    let now = tasty_utils::time::since_epoch(tasty_utils::time::now_system());
+    now.map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+/// `task-questions` 응답. 질문마다 어느 task 가 얼마나 기다렸는지 한 줄, 그 아래에 질문·선택지·답할 명령이다.
+pub(super) fn questions(result: &Value) -> Vec<String> {
+    questions_at(result, now_ms())
+}
+
+fn questions_at(result: &Value, now_ms: u64) -> Vec<String> {
+    let questions = result.get("questions").and_then(Value::as_array);
+    let lines: Vec<String> = (questions.into_iter().flatten())
+        .flat_map(|question| question_lines(question, now_ms))
+        .collect();
+    if lines.is_empty() {
+        return vec!["No open questions".into()];
+    }
+    lines
+}
+
+fn question_lines(question: &Value, now_ms: u64) -> Vec<String> {
+    let asked = &question["awaiting_input"];
+    let since = asked["since"].as_u64().unwrap_or(now_ms);
+    let place = match (text(question, "workflow_run_id"), text(question, "job")) {
+        (Some(run), Some(job)) => format!("  [{run}/{job}]"),
+        (Some(run), None) => format!("  [{run}]"),
+        (None, _) => String::new(),
+    };
+    let mut lines = vec![format!(
+        "{}  {}{place}  waiting {}",
+        text(question, "run_id").unwrap_or("?"),
+        text(question, "name").unwrap_or("?"),
+        waited(now_ms.saturating_sub(since))
+    )];
+    let prompt = text(asked, "prompt").unwrap_or_default();
+    lines.extend(prompt.lines().map(|line| format!("  {line}")));
+    for choice in asked["choices"].as_array().into_iter().flatten() {
+        let key = text(choice, "key").unwrap_or("?");
+        lines.push(match text(choice, "label") {
+            Some(label) => format!("  - {key} — {label}"),
+            None => format!("  - {key}"),
+        });
+    }
+    if let Some(deadline) = asked["deadline_ms"].as_u64() {
+        lines.push(if deadline <= now_ms {
+            "  deadline passed".to_string()
+        } else {
+            format!("  deadline in {}", waited(deadline - now_ms))
+        });
+    }
+    lines.push(match text(asked, "answer_command") {
+        Some(command) => format!("  answer with: {command}"),
+        // 세션이 자기 화면에서 묻는 질문은 그 세션에 직접 답한다.
+        None => match question["surface_id"].as_u64() {
+            Some(surface) => format!("  answer in the session (surface {surface})"),
+            None => "  answer in the session".to_string(),
+        },
+    });
+    lines
+}
+
+/// 가장 큰 두 단위로 쓴 기간.
+fn waited(ms: u64) -> String {
+    let secs = ms / 1000;
+    let (days, hours, minutes) = (secs / 86_400, secs / 3600 % 24, secs / 60 % 60);
+    match (days, hours, minutes) {
+        (0, 0, 0) => format!("{secs}s"),
+        (0, 0, _) => format!("{minutes}m {}s", secs % 60),
+        (0, _, _) => format!("{hours}h {minutes}m"),
+        _ => format!("{days}d {hours}h"),
+    }
+}
+
 /// `task-get` 응답 하나를 여러 줄로 쓴다.
 pub fn detail(result: &Value) -> Vec<String> {
-    let now = tasty_utils::time::since_epoch(tasty_utils::time::now_system());
-    let now_ms = now.map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
-    detail_at(result, now_ms)
+    detail_at(result, now_ms())
 }
 
 fn detail_at(result: &Value, now_ms: u64) -> Vec<String> {
@@ -247,6 +319,51 @@ mod tests {
             "state": state, "command_kind": "run", "command_text": "true",
             "activity": {"phase": phase, "start": 10, "end": null, "running": 30,
                          "executed": 5, "unknown_from": null}})
+    }
+
+    #[test]
+    fn open_questions_show_what_is_asked_and_how_to_answer() {
+        let run = json!({"run_id": "tr-1", "name": "review", "workflow_run_id": "wr-1",
+            "job": "ship", "awaiting_input": {"source": "node", "prompt": "Ship it?\nThe diff is small.",
+                "since": 1_000, "choices": [{"key": "pass", "label": "Ship"}, {"key": "revise"}],
+                "answer_command": "tasty agent task-answer --id tr-1"}});
+        let free = json!({"run_id": "tr-2", "name": "build", "awaiting_input": {"source": "declared",
+            "prompt": "Which one?", "since": 1_000, "deadline_ms": 191_000,
+            "answer_command": "tasty agent task-answer --id tr-2"}});
+        let provider = json!({"run_id": "tr-3", "name": "fix", "surface_id": 7,
+            "awaiting_input": {"source": "provider", "since": 100_000}});
+        let shown = super::questions_at(&json!({"questions": [run, free, provider]}), 131_000);
+        assert_eq!(
+            shown,
+            [
+                "tr-1  review  [wr-1/ship]  waiting 2m 10s",
+                "  Ship it?",
+                "  The diff is small.",
+                "  - pass — Ship",
+                "  - revise",
+                "  answer with: tasty agent task-answer --id tr-1",
+                "tr-2  build  waiting 2m 10s",
+                "  Which one?",
+                "  deadline in 1m 0s",
+                "  answer with: tasty agent task-answer --id tr-2",
+                "tr-3  fix  waiting 31s",
+                "  answer in the session (surface 7)",
+            ]
+        );
+        let none = super::questions_at(&json!({"total": 0, "questions": []}), 1);
+        assert_eq!(none, ["No open questions"]);
+    }
+
+    #[test]
+    fn a_wait_is_written_in_its_two_largest_units() {
+        for (secs, shown) in [
+            (0, "0s"),
+            (3_599, "59m 59s"),
+            (3_600, "1h 0m"),
+            (90_000, "1d 1h"),
+        ] {
+            assert_eq!(super::waited(secs * 1000), shown);
+        }
     }
 
     #[test]

@@ -123,6 +123,20 @@ pub enum AgentCommands {
         #[arg(long)]
         json: bool,
     },
+    /// List the questions that tasks on this host are waiting to have answered.
+    ///
+    /// Output: text by default; for each question, one line with its task run ID,
+    /// then the question, its choices and how to answer it. With `--json`, JSON
+    /// object; the list is in `questions` and each item has its task run ID in
+    /// `run_id`.
+    TaskQuestions {
+        /// Show only the questions of tasks in this workspace.
+        #[arg(long)]
+        workspace: Option<u32>,
+        /// Print the IPC response as JSON instead of text.
+        #[arg(long)]
+        json: bool,
+    },
     /// Fetch a single task run.
     ///
     /// Output: text by default, one line per field. With `--json`, JSON object.

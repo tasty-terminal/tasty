@@ -58,6 +58,8 @@ pub(crate) fn emit(mgr: Option<&mut PluginManager>, events: Vec<AgentEvent>, dro
                 };
                 mgr.emit_host_event("agent.barrier_closed", &payload, EventScope::System);
             }
+            // 질문은 플러그인에 방송하지 않는다. QuestionNotices가 먼저 꺼낸다.
+            AgentEvent::QuestionOpened { .. } | AgentEvent::QuestionClosed { .. } => {}
         }
     }
 }

@@ -899,6 +899,10 @@ fn run_headless(
                 &mut agent_events,
                 &mut dropped,
             );
+            let agent_events = app.task_questions.handle(
+                &mut crate::intent::headless::QuestionEngine(&mut engine),
+                agent_events,
+            );
             crate::app::ticks::agent_events::emit(
                 app.plugin_manager.as_mut(),
                 agent_events,

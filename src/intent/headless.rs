@@ -278,7 +278,9 @@ fn handle_core_event(core: &mut AppServices, engine: &mut EngineMut<'_>, event: 
                 body,
                 level,
                 merge,
-            ) && sound
+            )
+            .is_some()
+                && sound
             {
                 engine.hand_notification_sound_to_attach_client(ws_id, surface_id, belonging);
             }
@@ -423,7 +425,7 @@ fn system_notice_placement(
 }
 
 // 헤드리스는 알림을 저장하지만 알림음과 NotificationCreated 이벤트 전송은 생략한다.
-// 새 항목을 만들었으면 true다.
+// 새 항목을 만들었으면 그 id다.
 fn push_notification(
     engine: &mut EngineMut<'_>,
     ws_id: u32,
@@ -432,20 +434,67 @@ fn push_notification(
     body: String,
     level: crate::notification::NotificationLevel,
     merge: crate::app::command::NotificationMerge,
-) -> bool {
+) -> Option<u64> {
     if origin.workspace().is_some() && !engine.has_workspace(ws_id) {
         tracing::warn!(ws_id, "NotificationPushRequested: workspace not found");
-        return false;
+        return None;
     }
     let attention = origin.surface();
-    let created = merge
-        .add(&mut engine.live.notifications, origin, title, body, level)
-        .is_some();
-    if created && let Some(surface_id) = attention {
+    let created = merge.add(&mut engine.live.notifications, origin, title, body, level);
+    if created.is_some()
+        && let Some(surface_id) = attention
+    {
         // 기존 알림에 합친 경우에는 attention을 다시 올리지 않는다.
         engine.raise_attention(surface_id, AttentionKind::Completion);
     }
     created
+}
+
+/// 헤드리스에서 task 질문의 알림과 훅을 받는 엔진.
+#[cfg(any(not(feature = "gui"), test))]
+pub(crate) struct QuestionEngine<'a, 'e>(pub(crate) &'a mut EngineMut<'e>);
+
+#[cfg(any(not(feature = "gui"), test))]
+impl crate::app::ticks::task_questions::QuestionHost for QuestionEngine<'_, '_> {
+    fn ready(&self) -> bool {
+        true
+    }
+
+    fn workspace_of_surface(&self, surface_id: u32) -> Option<u32> {
+        let (index, _) = self.0.core.find_workspace_index_for_surface(surface_id)?;
+        Some(self.0.workspace_at(index)?.id)
+    }
+
+    fn has_workspace(&self, workspace_id: u32) -> bool {
+        self.0.has_workspace(workspace_id)
+    }
+
+    fn post(&mut self, notice: crate::app::command::NotificationPush) -> Option<u64> {
+        let (ws_id, surface_id, belonging) = (notice.ws_id, notice.surface_id, notice.belonging);
+        let origin = belonging.origin(ws_id, surface_id, &notice.source);
+        let created = push_notification(
+            self.0,
+            ws_id,
+            origin,
+            notice.title,
+            notice.body,
+            notice.level,
+            notice.merge,
+        )?;
+        if notice.sound {
+            self.0
+                .hand_notification_sound_to_attach_client(ws_id, surface_id, belonging);
+        }
+        Some(created)
+    }
+
+    fn mark_read(&mut self, notification: u64) {
+        self.0.mark_notification_read(notification);
+    }
+
+    fn fire_hooks(&mut self, question: &serde_json::Value) {
+        self.0.hooks.fire_task_question(question);
+    }
 }
 
 #[cfg(test)]

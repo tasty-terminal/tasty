@@ -1358,6 +1358,12 @@ Tasty 는 옵션을 `<provider>.spawn` 의 `params.options` 안에 그대로 넣
 - 닫는 쓰기: task 가 Running 을 떠나는 쓰기(`set_state`·`complete`)가 열린 대기를 닫는다. 취소는 `cancelled`, 그 밖의 종결은 기한이 지났으면 `input_timeout`, 아니면 `attempt_ended` 다. 답·취소·기한 초과는 같은 대기 필드를 닫는 쓰기라 writer 순서로 하나만 이긴다.
 - 재시작: 대기는 task 레코드에 있어 재시작을 넘는다. 저장 handle `AwaitAnswer` 는 Running 인 task 면 그대로 복원하고, 러너의 첫 tick 이 레코드의 기한으로 판정한다.
 - 표시: `task_get`·`task_list` 의 task 는 기다리는 동안 `awaiting_input` 을 싣는다. 대기 필드에서 읽은 것은 `{source, prompt, since, wait_id, choices?, deadline_ms?, deadline_passed?, answer_command}` 이고, `answer_command` 는 바로 붙여 쓸 `tasty agent task-answer …` 한 줄이다(답 자리는 `--choice <key1|key2>` 나 `--text <answer>` 로 남긴다). agent 세션이 입력을 기다리는 경우(§agent task)는 `{source: "provider", since}` 이고 답은 사람이 그 세션에 직접 넣는다. 두 경우 모두 `phase` 는 `awaiting_input` 이다. CLI `task-get` 은 내용·선택지·기한·답할 명령을 줄로 풀어 쓴다.
+- 목록: `agent.task_questions {workspace_id?}`(CLI `tasty agent task-questions`)가 지금 열린 질문만 낸다. 세 출처(`node`·`declared`·`provider`)를 모두 싣는다. 요약 레코드로 Running 인 실행을 고른 뒤 그 실행의 기록만 읽으므로(`TaskStore::open_questions`) 끝난 실행의 기록은 읽지 않는다. 원소의 모양은 [api — 열린 질문](../reference/api.md#열린-질문)에 있다.
+- 알림과 훅: 질문이 열리면 호스트가 정보 알림 하나를 남기고 전역 훅 조건 `task-question` 을 실행한다. 닫히면(답·취소·기한 초과·회차 종결) 그 알림을 읽음으로 돌린다.
+  - 대기를 여닫는 쓰기마다 알리지 않고, 러너가 tick 마다 읽는 실행 목록을 앞 tick 과 견준다(`question_watch::reconcile`). 사건은 `AgentEventQueue` 로 메인 루프에 가고 `QuestionNotices` 가 알림과 훅으로 옮긴다. 플러그인에는 방송하지 않는다.
+  - 알린 질문은 호스트에 하나인 `TaskWakerHub` 가 기억한다. 같은 선언을 다시 보내거나 러너를 껐다 켜도 같은 질문을 두 번 알리지 않는다.
+  - 알림은 최대 한 tick 늦고, 한 tick 안에 열리고 닫힌 질문은 알리지 않는다. 러너가 멈춰 있는 동안 열리거나 닫힌 질문은 러너가 다시 돌 때 알린다. 목록(`task_questions`)은 러너와 관계없이 바로 맞다.
+  - 호스트를 다시 켜면 아직 열린 질문을 러너가 돌기 시작할 때 한 번 다시 알린다. 앞 프로세스의 알림은 남아 있지 않기 때문이다.
 - 화면: workflow 그래프 화면은 대기 필드의 대기(`node`·`declared`)를 needs-input 카드로 그리고, 상세에 질문·선택지·기한·답 명령을 보인다([화면](../surfaces/workflow-graph/screens/graph.md#답을-기다리는-task)).
 
 실행 중인 `run`·`agent` task 는 자기 회차에 대기를 선언할 수 있다(`source: declared`). 같은 task·같은 회차가 답을 받아 이어 간다. 아래는 `run`, 그 뒤가 `agent` 다.

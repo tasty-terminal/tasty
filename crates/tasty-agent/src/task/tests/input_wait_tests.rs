@@ -1,6 +1,7 @@
 //! 입력 대기 — human_input task 의 대기 열기, 답 받기와 거절, 기한, 닫는 쓰기.
 
 use serde_json::{Value, json};
+use tasty_memory::{MemoryStorage, MemoryValue, PutOpts, Scope};
 
 use super::input_wait::{Responder, WaitClosed, WaitSource};
 use super::runs::{create, echo, fresh_store, ping, run_of};
@@ -647,4 +648,139 @@ fn an_input_address_round_trips_and_is_not_a_report_address() {
     assert!(report::ReportAddress::parse(report).is_ok());
     assert!(input_wait::InputAddress::parse(report).is_err());
     assert!(report::ReportAddress::parse(&value).is_err());
+}
+
+fn question_ids(mem: &dyn MemoryStorage, workspace: Option<u32>) -> Vec<String> {
+    let found = TaskStore::open_questions(mem, workspace).expect("open questions");
+    found.into_iter().map(|task| task.id).collect()
+}
+
+/// 열린 세션 7 에서 도는 agent task.
+fn session_task(store: &mut TaskStore, id: &str) {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let agent = json!({"kind": "agent", "provider": "claude", "instruction": "go",
+        "session": {"kind": "existing", "surface_id": 7}});
+    create(store, id, agent, Value::Null);
+}
+
+fn declaration(prompt: &str) -> DeclareRequest {
+    DeclareRequest {
+        attempt: 1,
+        token: None,
+        prompt: prompt.into(),
+        choices: None,
+        timeout_ms: None,
+    }
+}
+
+/// agent task 의 세션이 `since` 부터 자기 화면에서 묻고 있다고 적는다.
+fn provider_asks(store: &mut TaskStore, id: &str, since: u64) {
+    let link = AgentLink {
+        provider: "claude".into(),
+        surface_id: 7,
+        awaiting_input_since: Some(since),
+    };
+    let attempt = format!("{id}#1");
+    let set = store.set_agent_link(1, &id.to_string(), &attempt, link);
+    assert!(set.expect("link"));
+}
+
+#[test]
+fn open_questions_are_the_running_tasks_that_wait_and_an_answered_one_leaves() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    ask(&mut store, None);
+    create(&mut store, "busy", echo(), Value::Null);
+    create(&mut store, "declared", echo(), Value::Null);
+    session_task(&mut store, "session");
+    for id in ["busy", "declared", "session"] {
+        start(&mut store, id, 10);
+    }
+    // 시작하지 않은 human_input 은 아직 묻지 않는다.
+    assert!(question_ids(&mem, None).is_empty());
+
+    let mut store = TaskStore::new(&mut mem, "_host");
+    start(&mut store, "ask", 10);
+    let request = declaration("Which one?");
+    let declared = store.declare_input(1, &"declared".to_string(), request, 20);
+    assert!(matches!(
+        declared.expect("declare"),
+        DeclareOutcome::Open { opened: true, .. }
+    ));
+    provider_asks(&mut store, "session", 30);
+
+    assert_eq!(question_ids(&mem, None), ["ask", "declared", "session"]);
+    assert_eq!(question_ids(&mem, Some(1)).len(), 3);
+    assert!(question_ids(&mem, Some(2)).is_empty());
+
+    let mut store = TaskStore::new(&mut mem, "_host");
+    assert!(matches!(
+        answer(&mut store, "ask", choice("1.1", "pass"), 40),
+        AnswerOutcome::Accepted { .. }
+    ));
+    assert_eq!(question_ids(&mem, None), ["declared", "session"]);
+}
+
+#[test]
+fn listing_open_questions_reads_no_record_of_an_ended_run() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    create(&mut store, "ended", echo(), Value::Null);
+    start(&mut store, "ended", 1);
+    store
+        .set_state(1, &"ended".to_string(), TaskState::Cancelled, 2)
+        .expect("cancel");
+    ask(&mut store, None);
+    start(&mut store, "ask", 3);
+    let broken = MemoryValue::Json(json!({"not": "a task"}));
+    let key = task_run::run_key(&"ended".to_string()).expect("key");
+    mem.put("_host", &Scope::Global, &key, &broken, &PutOpts::default())
+        .expect("break the record");
+    assert!(TaskStore::locate(&mem, &"ended".to_string()).is_err());
+
+    assert_eq!(question_ids(&mem, None), ["ask"]);
+}
+
+#[test]
+fn a_question_keeps_its_key_while_it_is_open_and_the_next_one_has_another() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    session_task(&mut store, "session");
+    start(&mut store, "session", 1);
+    let key = |store: &TaskStore| input_wait::question_key(&get(store, "session"));
+    assert_eq!(key(&store), None);
+
+    let mut seen = Vec::new();
+    for since in [10, 20] {
+        provider_asks(&mut store, "session", since);
+        seen.extend(key(&store));
+    }
+    let view = input_wait::question_view(&get(&store, "session"), 50).expect("a question");
+    assert_eq!(
+        view,
+        json!({"run_id": "session", "workspace_id": 1, "name": view["name"], "surface_id": 7,
+            "awaiting_input": {"source": "provider", "since": 20}})
+    );
+    for prompt in ["first", "second"] {
+        let request = declaration(prompt);
+        let id = "session".to_string();
+        let opened = store.declare_input(1, &id, request.clone(), 30);
+        assert!(matches!(
+            opened,
+            Ok(DeclareOutcome::Open { opened: true, .. })
+        ));
+        let open = key(&store).expect("open");
+        // 같은 선언을 다시 보내도 같은 질문이다.
+        let again = store.declare_input(1, &id, request, 31);
+        assert!(matches!(
+            again,
+            Ok(DeclareOutcome::Open { opened: false, .. })
+        ));
+        assert_eq!(key(&store), Some(open.clone()));
+        let answered = answer(&mut store, "session", free(&open, json!("x")), 32);
+        assert!(matches!(answered, AnswerOutcome::Accepted { .. }));
+        seen.push(open);
+    }
+    let distinct: std::collections::BTreeSet<_> = seen.iter().collect();
+    assert_eq!(distinct.len(), 4, "{seen:?}");
 }

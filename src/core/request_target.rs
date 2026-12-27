@@ -242,6 +242,10 @@ pub(crate) fn request_resource_id(method: &str, params: &serde_json::Value) -> O
     if matches!(method, "notification.counts" | "notification.read") {
         return None;
     }
+    // 질문은 호스트에 하나인 저장소에 있고 workspace_id 는 거르는 값이다.
+    if method == "agent.task_questions" {
+        return None;
+    }
     // 다른 부가 키가 파일 열기의 origin 대상을 바꾸지 않게 한다.
     if method == "file_handler.dispatch" {
         return method_scoped_resource_id(method, params);
@@ -278,6 +282,13 @@ mod tests {
             );
         }
         assert!(request_resource_id("notification.create", &json!({"workspace_id":999})).is_some());
+    }
+
+    #[test]
+    fn the_task_questions_filter_does_not_require_a_live_workspace() {
+        let params = json!({"workspace_id": 999});
+        assert!(request_resource_id("agent.task_questions", &params).is_none());
+        assert!(request_resource_id("agent.task_list", &params).is_some());
     }
 
     /// 원격 자식 call 은 mirror 를 가진 창으로 가야 한다. 대상 자식 번호는 창을 정하지 않는다.

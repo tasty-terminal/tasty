@@ -203,7 +203,9 @@ mod workflow_view;
 
 pub use agent_turn::*;
 pub use barrier::*;
-pub use input_wait::{handle_task_answer, handle_task_await_input, handle_task_input_state};
+pub use input_wait::{
+    handle_task_answer, handle_task_await_input, handle_task_input_state, handle_task_questions,
+};
 pub use ratelimit::*;
 pub use report::*;
 pub use task::*;

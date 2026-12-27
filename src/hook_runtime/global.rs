@@ -11,10 +11,15 @@ pub enum HookCondition {
     Once(Duration),
     /// tick에서 파일 mtime 변경을 확인한다.
     File(PathBuf),
+    /// task가 답을 기다리기 시작할 때 실행한다. tick이 아니라 그 사건이 실행한다([`run_task_question`]).
+    TaskQuestion,
 }
 
+/// [`HookCondition::TaskQuestion`]의 조건 문자열이자 그 명령이 받는 `TASTY_HOOK_EVENT`.
+const TASK_QUESTION: &str = "task-question";
+
 impl HookCondition {
-    /// interval:SECS, once:SECS, file:PATH를 해석한다. file: 뒤의 추가 콜론은 경로에 남긴다.
+    /// interval:SECS, once:SECS, file:PATH, task-question을 해석한다. file: 뒤의 추가 콜론은 경로에 남긴다.
     pub fn parse(s: &str) -> Option<Self> {
         if let Some(rest) = s.strip_prefix("interval:") {
             let secs: f64 = rest.parse().ok()?;
@@ -29,7 +34,7 @@ impl HookCondition {
                 Some(HookCondition::File(PathBuf::from(rest)))
             }
         } else {
-            None
+            (s == TASK_QUESTION).then_some(HookCondition::TaskQuestion)
         }
     }
 
@@ -38,6 +43,7 @@ impl HookCondition {
             HookCondition::Interval(d) => format!("interval:{}", d.as_secs_f64()),
             HookCondition::Once(d) => format!("once:{}", d.as_secs_f64()),
             HookCondition::File(p) => format!("file:{}", p.display()),
+            HookCondition::TaskQuestion => TASK_QUESTION.to_string(),
         }
     }
 }
@@ -102,6 +108,8 @@ impl GlobalHookManager {
                 }
                 self.run_tokens.insert(id, Arc::new(()));
             }
+            // 사건마다 실행하므로 시각도 실행 토큰도 두지 않는다.
+            HookCondition::TaskQuestion => {}
         }
 
         self.hooks.insert(
@@ -125,14 +133,14 @@ impl GlobalHookManager {
     }
 
     /// 이 훅이 제출한 작업이 실행기에 남아 있는지(아직 drop되지 않았는지). 슬롯·대기열에 있는 동안과
-    /// 그 작업의 마지막 보고가 끝날 때까지 참이다. once 훅과 없는 id는 거짓이다.
+    /// 그 작업의 마지막 보고가 끝날 때까지 참이다. once·task-question 훅과 없는 id는 거짓이다.
     pub(super) fn has_pending_run(&self, id: u32) -> bool {
         self.run_tokens
             .get(&id)
             .is_some_and(|token| Arc::strong_count(token) > 1)
     }
 
-    /// 제출할 작업에 복제해 넣을 실행 토큰. once 훅과 없는 id는 None이다.
+    /// 제출할 작업에 복제해 넣을 실행 토큰. once·task-question 훅과 없는 id는 None이다.
     fn run_token(&self, id: u32) -> Option<&Arc<()>> {
         self.run_tokens.get(&id)
     }
@@ -185,6 +193,7 @@ impl GlobalHookManager {
                         self.fired_once.push(*id);
                     }
                 }
+                HookCondition::TaskQuestion => {}
                 HookCondition::File(path) => {
                     // 이전 실행이 끝났는지를 mtime보다 먼저 본다. 반대 순서면 mtime을 읽은 뒤 이전 실행이
                     // 파일을 다시 고치고 끝났을 때 옛 mtime을 기준으로 삼아 그 변경을 한 번 더 제출한다.
@@ -238,7 +247,26 @@ fn log_skipped(id: u32, command: &str) {
 /// 조건을 만족한 전역 훅을 `pool`에 제출한다. 제품은 공유 실행기를 넘긴다.
 pub(super) fn run_due(mgr: &mut GlobalHookManager, pool: &Arc<super::shell_pool::ShellPool>) {
     for (id, command) in mgr.tick() {
-        submit_command_in(pool, &command, mgr.run_token(id));
+        submit_command_in(pool, &command, mgr.run_token(id), Vec::new());
+    }
+}
+
+/// task가 연 질문 하나에 [`HookCondition::TaskQuestion`] 훅의 명령을 모두 제출한다. 질문마다 따로 실행하므로
+/// 이전 실행이 남아 있어도 건너뛰지 않는다. `question`의 최상위 키는 surface 훅처럼 `TASTY_HOOK_*`로 준다.
+pub(super) fn run_task_question(
+    mgr: &GlobalHookManager,
+    pool: &Arc<super::shell_pool::ShellPool>,
+    question: &serde_json::Value,
+) {
+    let env = crate::hook_handler::env::build_env(&crate::hook_handler::env::HookShellEnv {
+        event: TASK_QUESTION.to_string(),
+        source: "hook",
+        surface_id: None,
+        payload: question.clone(),
+    });
+    let waiting = |hook: &&&GlobalHook| matches!(hook.condition, HookCondition::TaskQuestion);
+    for hook in mgr.list().iter().filter(waiting) {
+        submit_command_in(pool, &hook.command, None, env.clone());
     }
 }
 
@@ -249,9 +277,10 @@ pub(super) fn submit_command_in(
     pool: &Arc<super::shell_pool::ShellPool>,
     command: &str,
     token: Option<&Arc<()>>,
+    env: Vec<(String, String)>,
 ) {
     use super::notice::{self, AutoOrigin};
-    if let Err(reason) = pool.submit(|| global_job(command, token.cloned())) {
+    if let Err(reason) = pool.submit(|| global_job(command, token.cloned(), env)) {
         tracing::warn!("global hook command not run: {reason}; cmd: {command}");
         notice::shell_not_queued(AutoOrigin::GlobalHook, command, &reason);
     }
@@ -259,13 +288,22 @@ pub(super) fn submit_command_in(
 
 /// 전역 훅 명령의 실행기 작업. `pending` 토큰은 보고 클로저가 쥔다. build 클로저는 실행 직전에 소비되므로
 /// 담지 않는다. 작업이 어느 경로로 끝나든(정상·시작 실패·패닉·고아 보고·전달 실패) drop될 때 토큰이 풀린다.
-pub(super) fn global_job(command: &str, pending: Option<Arc<()>>) -> super::shell_pool::ShellJob {
+pub(super) fn global_job(
+    command: &str,
+    pending: Option<Arc<()>>,
+    env: Vec<(String, String)>,
+) -> super::shell_pool::ShellJob {
     use super::notice::{self, AutoOrigin};
     let built = command.to_string();
     let reported = command.to_string();
     super::shell_pool::ShellJob::new(
         command,
-        move || global_hook_command(&built, tasty_utils::process::process_env_keys_to_strip()),
+        move || {
+            let strip = tasty_utils::process::process_env_keys_to_strip();
+            let mut command = global_hook_command(&built, strip);
+            command.envs(env);
+            command
+        },
         move |event| {
             // 이 클로저가 토큰을 쥐게 한다(클로저는 본문에서 쓰는 값만 잡는다).
             let _pending = &pending;
@@ -365,6 +403,57 @@ mod tests {
             Some(HookCondition::Once(d)) if d == Duration::from_secs_f64(1.5)
         ));
         assert!(HookCondition::parse("garbage:1").is_none());
+    }
+
+    #[test]
+    fn a_task_question_hook_waits_for_the_event_and_not_for_the_tick() {
+        let condition = HookCondition::parse("task-question").expect("a condition");
+        assert_eq!(condition.to_display_string(), "task-question");
+        assert!(HookCondition::parse("task-question:1").is_none());
+        let mut mgr = GlobalHookManager::new();
+        let id = mgr.add(condition, "echo x".to_string(), None);
+        assert!(mgr.tick().is_empty());
+        assert_eq!(mgr.list().len(), 1);
+        assert!(mgr.remove(id));
+    }
+
+    /// 질문 하나에 이 조건의 훅만 실행되고 명령은 질문의 값을 환경 변수로 받는다.
+    #[cfg(unix)]
+    #[test]
+    fn a_task_question_runs_only_its_hooks_with_the_question_in_the_environment() {
+        let dir = tempfile::tempdir().unwrap();
+        let out = |name: &str| dir.path().join_local(name);
+        let write = |name: &str| {
+            let (to, tmp) = (out(name), out(&format!("{name}.tmp")));
+            format!(
+                "printf '%s|%s|%s' \"$TASTY_HOOK_EVENT\" \"$TASTY_HOOK_RUN_ID\" \
+                 \"$TASTY_HOOK_AWAITING_INPUT\" > '{}' && mv '{}' '{}'",
+                tmp.display(),
+                tmp.display(),
+                to.display()
+            )
+        };
+        let mut mgr = GlobalHookManager::new();
+        mgr.add(HookCondition::TaskQuestion, write("asked"), None);
+        mgr.add(
+            HookCondition::Interval(Duration::from_secs(60)),
+            write("other"),
+            None,
+        );
+        let question = serde_json::json!({"run_id": "tr-1", "awaiting_input": {"prompt": "Ship?"}});
+        run_task_question(&mgr, crate::hook_runtime::shell_pool::shared(), &question);
+
+        let deadline = Instant::now() + Duration::from_secs(30);
+        assert!(tasty_utils::test_wait::holds_by_every(
+            deadline,
+            Duration::from_millis(5),
+            |_| out("asked").exists()
+        ));
+        assert_eq!(
+            std::fs::read_to_string(out("asked")).unwrap(),
+            r#"task-question|tr-1|{"prompt":"Ship?"}"#
+        );
+        assert!(!out("other").exists());
     }
 
     #[test]

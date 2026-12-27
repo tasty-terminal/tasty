@@ -106,6 +106,7 @@ regular(`put/get/delete/list/exists/count/scopes/stats/query/export/import`) · 
 |---|---|
 | `workflow_validate` | `workflow_submit`과 같은 검사만 한다(`workflow`·`inputs?`). 실행도 task 정의도 저장하지 않고 자원을 예약하지 않는다. 응답은 `valid`·`warnings`·`jobs`(`id`·`slots`). 정의 오류는 `-32602`이고 `error.data.location`에 정의 안의 위치가 실린다. 값을 주지 않은 필수 입력은 `warnings`로 알린다 |
 | `task_list` | 이 호스트의 task 실행 전부(`total`·`tasks[]`)를 만든 순서로 낸다. 원소는 아래 [task 실행의 보기](#task-실행의-보기)다 |
+| `task_questions` | 이 호스트에서 지금 답을 기다리는 질문(`total`·`questions[]`)을 먼저 열린 것부터 낸다. 답하거나 닫힌 질문은 없다. `workspace_id?` 를 주면 그 workspace 의 task 만 남고, 없는 workspace 면 비어 있다. 원소는 아래 [열린 질문](#열린-질문)이다. CLI 는 `tasty agent task-questions [--workspace <id>] [--json]` 이다 |
 | `task_get` | task 실행 하나(`id`). 응답은 `task`(보기)·`workflow`(그 실행이 든 `run_id`·`slot`, 없으면 `null`)·`revision`·`output`(성공한 실행의 확정 출력. int64 는 10진 문자열이다)·`session`(이어 쓸 수 있는 agent 세션) |
 | `task_cancel`, `task_retry` | task 실행이 든 자리를 취소하거나, 그 자리와 뒤의 자리를 모두 다시 돌린다(`id`). `workflow_cancel`·`workflow_retry` 에 그 자리만 준 것과 같고 거절도 같다. 응답은 `task`(보기)·`run_id`·`slot`. `task_retry` 의 `task` 는 명령 뒤 그 자리의 지금 task 실행의 보기다. 자리가 새로 요청했으면 준 `id` 와 다른 실행이고, 아직 요청하지 않았으면 `null` 이다 |
 | `task_references` | 그 task 정의를 쓰는 실행의 id(`task_id` → `runs`) |
@@ -222,6 +223,17 @@ regular(`put/get/delete/list/exists/count/scopes/stats/query/export/import`) · 
 네트워크의 머신에 맡긴 실행을 확인하지 못했거나 그 머신이 멈춰 새 회차를 열었으면, 앞 회차를 `task_get` 의 `task.unconfirmed[]` 에 `{attempt_id, number, started_at, finished_at, reason, cause, device_id, machine}` 으로 남긴다. `reason` 이 `run_stopped` 면 맡은 머신이 실행을 멈추고 정리까지 확인한 것이고 `cause` 는 `stopped` 다. `run_unconfirmed` 면 앞 실행이 끝났는지 모르는 것이고 `cause` 는 `no_record`(기록이 없다)·`start_unknown`(시작했는지 모른다)·`result_lost`(끝났지만 결과를 모른다. run 의 감독 프로세스가 결과를 남기지 못하고 끝난 경우다)·`stop_unconfirmed`(멈추라고 했지만 멈춘 것을 확인하지 못했다)다.
 
 `task_get` 의 `revision` 은 기록을 쓸 때마다 커지는 값이다. `task_await` 의 종결 응답은 `state`·`result` 와 함께 `attempt_id`·`revision` 을 싣는다. 이 둘은 종결 사건 `agent.task_finished` 의 같은 이름 필드와 같은 값이다([사건 목록](event-catalog.md#agent-scopesystem-experimental)).
+
+#### 열린 질문
+
+`task_questions` 의 원소는 `run_id`(task 실행 id)·`workspace_id`·`name`(task 이름)·`awaiting_input` 과, 있을 때만 `workflow_run_id`·`job`(그 task 가 든 workflow 실행과 job 의 id)·`surface_id`(묻는 agent 세션)다.
+
+`awaiting_input` 은 `source`·`since`(열린 시각)와 다음 필드다.
+
+- `source` 가 `node`(`human_input` task)나 `declared`(실행 중인 `run`·`agent` task 의 선언)면 `prompt`·`wait_id`·`answer_command`(답하는 CLI 한 줄)를 싣고, 있을 때만 `choices`·`deadline_ms`·`deadline_passed` 를 싣는다.
+- `source` 가 `provider` 면 agent 세션이 자기 화면에서 묻는 것이다. 질문 내용과 `answer_command` 가 없고, `surface_id` 의 세션에 직접 답한다.
+
+전역 훅 조건 [`task-question`](../features/hooks/index.md#global-hook-조건)의 명령도 같은 원소를 받는다.
 
 #### 풀 메서드의 결과
 

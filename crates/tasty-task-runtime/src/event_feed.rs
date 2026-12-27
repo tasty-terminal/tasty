@@ -1,6 +1,7 @@
-//! engine의 작업 종료·barrier 이벤트를 메인 루프에 전달한다.
+//! engine의 작업 종료·barrier·질문 이벤트를 메인 루프에 전달한다.
 //! 러너도 기록할 수 있어 큐를 공유하고 PluginManager가 나중에 방송한다.
-//! 실패 사유·작업 결과·명령 출력은 payload에 싣지 않는다.
+//! 방송하는 사건에는 실패 사유·작업 결과·명령 출력을 싣지 않는다. 질문 사건은 질문 내용을 싣고 방송하지
+//! 않는다. 호스트가 알림과 훅으로만 옮긴다.
 
 use std::sync::Mutex;
 
@@ -22,6 +23,19 @@ pub enum AgentEvent {
     BarrierClosed {
         name: String,
         count_required: u32,
+    },
+    /// task 가 답을 기다리기 시작했다. `key` 는 그 실행 안에서 질문의 이름이고
+    /// ([`tasty_agent::task::input_wait::question_key`]), `question` 은 `agent.task_questions` 의 원소와
+    /// 같은 모양이다.
+    QuestionOpened {
+        run_id: String,
+        key: String,
+        question: serde_json::Value,
+    },
+    /// [`Self::QuestionOpened`] 로 알린 질문이 닫혔다.
+    QuestionClosed {
+        run_id: String,
+        key: String,
     },
 }
 

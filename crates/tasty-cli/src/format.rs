@@ -47,6 +47,9 @@ fn format_agent_output(command: &AgentCommands, result: &serde_json::Value) -> R
                 outln!("{}", task_text::list(&shown).join("\n"))
             }
         }
+        AgentCommands::TaskQuestions { json: false, .. } => {
+            outln!("{}", task_text::questions(result).join("\n"))
+        }
         AgentCommands::TaskGet { json: false, .. } => {
             outln!("{}", task_text::detail(result).join("\n"))
         }

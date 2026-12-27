@@ -339,6 +339,14 @@ impl TaskService {
         }
     }
 
+    /// 열린 질문에 실을 workflow 자리를 읽는 쪽. 러너보다 먼저 한 번 정한다.
+    pub fn set_question_place(&self, place: Arc<dyn crate::QuestionPlace>) {
+        let hub = &self.runner_registry.host().waker_hub;
+        if hub.question_place.set(place).is_err() {
+            tracing::error!("the question place is already set; the new one is ignored");
+        }
+    }
+
     /// 오래된 실행 기록과 쓰지 않는 실행 폴더를 지워도 된다. 부르기 전에는 부팅 정리도 러너도 실행 기록을 지우지 않는다. 결과를
     /// 옮겨 적는 쪽이 꺼진 동안 끝난 실행을 다 읽은 뒤에 부른다. 기다리지 않는다.
     pub fn allow_run_cleanup(&self) {

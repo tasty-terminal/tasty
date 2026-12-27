@@ -1,4 +1,5 @@
-//! `agent.task_answer` — 입력 대기에 답한다.
+//! 입력 대기를 열고(`agent.task_await_input`) 읽고(`agent.task_questions`·`agent.task_input_state`)
+//! 답한다(`agent.task_answer`).
 
 use serde_json::{Value, json};
 use tasty_agent::task::input_wait::Responder;
@@ -278,6 +279,35 @@ pub fn handle_task_await_input(
                 };
                 JsonRpcResponse::error_with_data(id, AGENT_ANSWER_REFUSED, message, data)
             }
+        },
+    )
+}
+
+/// `agent.task_questions` — `{workspace_id?}`. 이 호스트에서 지금 답을 기다리는 질문을 먼저 열린 것부터 낸다.
+pub fn handle_task_questions(
+    core: &AppServices,
+    _caller: &CallerContext,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
+    let workspace =
+        match super::super::pipeline::params::opt_int::<u32>(params, "workspace_id", &id) {
+            Ok(w) => w,
+            Err(e) => return e,
+        };
+    super::engine_call::reply_read(
+        core,
+        id,
+        params,
+        move |mem| {
+            let open = crate::runtime::task_questions::read_open(&*mem, workspace, now_ms())?;
+            Ok(open)
+        },
+        |_, id, questions| {
+            JsonRpcResponse::success(
+                id,
+                json!({"total": questions.len(), "questions": questions}),
+            )
         },
     )
 }

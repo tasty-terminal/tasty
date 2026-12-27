@@ -168,6 +168,8 @@ pub(crate) struct App {
     pub(crate) stream_inbound_rx: std::sync::mpsc::Receiver<tasty_ipc::stream_hub::StreamInbound>,
     /// 처리 전인 StreamReady를 하나로 합친다. 메인 루프가 스트림 회차를 열 때 표시를 내린다.
     pub(crate) stream_wake: tasty_ipc::stream_hub::StreamWakeGate,
+    /// task가 연 질문마다 남긴 알림.
+    pub(crate) task_questions: ticks::task_questions::QuestionNotices,
     /// attach holder 가 요청한 원격 explorer 파일 작업. 연결마다 하나씩 실행한다.
     pub(crate) remote_file_jobs: files::file_jobs::remote::RemoteJobs,
     /// attach client의 조회와 파일 전송을 메인 루프 밖에서 실행하는 줄.
@@ -448,6 +450,7 @@ impl App {
             stream_inbound_tx,
             stream_inbound_rx,
             stream_wake: Default::default(),
+            task_questions: Default::default(),
             remote_file_jobs: Default::default(),
             host_jobs: Default::default(),
             view: ViewRegistry::new(proxy.clone()),
@@ -578,6 +581,7 @@ impl App {
             stream_inbound_tx,
             stream_inbound_rx,
             stream_wake: Default::default(),
+            task_questions: Default::default(),
             remote_file_jobs: Default::default(),
             host_jobs: Default::default(),
             plugin_manager: None,

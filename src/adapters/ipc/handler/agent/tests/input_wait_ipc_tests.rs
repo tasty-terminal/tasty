@@ -336,3 +336,52 @@ fn an_agent_task_opens_a_wait_with_its_attempt_token_and_cannot_submit_while_it_
     let answered = host.ok("agent.task_answer", params);
     assert_eq!(answered["task"]["state"]["kind"], "running");
 }
+
+#[test]
+fn the_open_questions_name_the_workflow_place_and_leave_when_answered() {
+    let (mut host, task_run) = waiting(choices());
+    let run = host.ok("agent.workflow_list", json!({}))["workflows"][0]["run_id"].clone();
+
+    let listed = host.ok("agent.task_questions", json!({}));
+    assert_eq!(listed["total"], 1);
+    let question = &listed["questions"][0];
+    assert_eq!(question["run_id"], json!(task_run));
+    assert_eq!(question["workspace_id"], WS);
+    assert_eq!(question["workflow_run_id"], run);
+    let run_id = run.as_str().expect("run id");
+    let slots_of = |job: &str| {
+        let jobs = host.run(run_id).jobs;
+        let job = jobs.into_iter().find(|j| j.id == job).expect("the job");
+        job.slots.into_iter().filter_map(|s| s.task_run)
+    };
+    let job = question["job"].as_str().expect("job");
+    assert!(slots_of(job).any(|run| run == task_run));
+    let asked = &question["awaiting_input"];
+    assert_eq!(asked["prompt"], "Ship it?");
+    assert_eq!(asked["choices"], choices()["choices"]);
+    assert_eq!(
+        asked["answer_command"],
+        json!(format!(
+            "tasty agent task-answer --id {task_run} --wait-id 1.1 --choice <pass|revise>"
+        ))
+    );
+
+    let of = |host: &mut Host, workspace: Value| {
+        host.ok("agent.task_questions", json!({ "workspace_id": workspace }))["total"].clone()
+    };
+    assert_eq!(of(&mut host, json!(WS)), 1);
+    assert_eq!(of(&mut host, json!(999)), 0);
+    let wrong = host.refused("agent.task_questions", json!({"workspace_id": "one"}));
+    assert_eq!(wrong.0, -32602);
+
+    ok(answer(
+        &mut host,
+        &task_run,
+        "1.1",
+        json!({"choice": "pass"}),
+    ));
+    assert_eq!(
+        host.ok("agent.task_questions", json!({})),
+        json!({"total": 0, "questions": []})
+    );
+}

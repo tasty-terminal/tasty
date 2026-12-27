@@ -669,7 +669,8 @@ mod tests {
         ];
         for build in builders {
             let token = Arc::new(());
-            let mut job = super::super::global::global_job("test", Some(Arc::clone(&token)));
+            let mut job =
+                super::super::global::global_job("test", Some(Arc::clone(&token)), Vec::new());
             job.build = build;
             pool.submit(|| job).expect("accepted");
             let deadline = Instant::now() + Duration::from_secs(20);
@@ -932,7 +933,7 @@ mod tests {
             .expect("accepted");
         wait_lines(&dir.join_local("order"), 1);
         let mark = |name: &str| format!("touch {}", dir.join_local(name).display());
-        super::super::global::submit_command_in(&pool, &mark("global"), None);
+        super::super::global::submit_command_in(&pool, &mark("global"), None, Vec::new());
         assert_eq!(pool.waiting(), 1, "the global hook takes the queue place");
         super::super::trigger::submit_hook_shell(
             &pool,

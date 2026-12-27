@@ -2043,6 +2043,10 @@ vi_copy_macro_recording_stopped = "已停止录制宏"
 vi_copy_macro_replay_failed = "宏回放失败（寄存器为空或达到递归上限）"
 vi_copy_needs_terminal = "复制模式仅可在终端中使用"
 
+[task_question_notice]
+title = "任务正在等待回答"
+provider_body = "{}：会话正在自己的界面中提问。请打开会话回答。"
+
 [hook_notice]
 hook_failed = "钩子失败"
 hook_partial = "钩子部分失败"
@@ -3913,7 +3917,7 @@ about = "设置全局钩子——按计划触发，不绑定任何 Surface"
 long = "设置全局钩子——按计划触发，不绑定任何 Surface。\n\n输出: JSON 对象。钩子 ID 在 `hook_id` 中。"
 
 [cli.help._root.set.global-hook.arg.condition]
-help = "条件：interval:SECS, once:SECS"
+help = "条件：interval:SECS, once:SECS, file:PATH, task-question"
 
 [cli.help._root.set.global-hook.arg.command]
 help = "条件触发时执行的 Shell 命令"
@@ -7855,6 +7859,16 @@ long = "列出此宿主上的任务运行。\n\n输出: 默认为文本，每个
 help = "只显示这些状态（逗号分隔）。指定多个状态时，显示处于其中任意一个状态的所有任务运行（`--state ready,running,unknown` = 尚未结束的任务运行）"
 
 [cli.help._root.agent.task-list.arg.json]
+help = "以 JSON 而非文本输出 IPC 响应"
+
+[cli.help._root.agent.task-questions]
+about = "列出此宿主上的任务正在等待回答的问题"
+long = "列出此宿主上的任务正在等待回答的问题。\n\n输出: 默认为文本，每个问题先是一行任务运行 ID，然后是问题、选项和回答方式。使用 `--json` 时为 JSON 对象，列表在 `questions` 中，每项的任务运行 ID 在 `run_id` 中。"
+
+[cli.help._root.agent.task-questions.arg.workspace]
+help = "只显示此工作区中任务的问题"
+
+[cli.help._root.agent.task-questions.arg.json]
 help = "以 JSON 而非文本输出 IPC 响应"
 
 [cli.help._root.agent.task-get]

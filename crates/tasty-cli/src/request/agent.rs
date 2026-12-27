@@ -41,6 +41,13 @@ pub(super) fn agent_command_to_method_params(
         }
         // 상태는 출력할 때 고른다. 호스트는 task 실행을 모두 준다.
         TaskList { .. } => ("agent.task_list", serde_json::json!({})),
+        TaskQuestions { workspace, .. } => {
+            let mut p = serde_json::json!({});
+            if let Some(workspace) = workspace {
+                p["workspace_id"] = serde_json::Value::from(*workspace);
+            }
+            ("agent.task_questions", p)
+        }
         TaskGet { id, .. } => ("agent.task_get", serde_json::json!({ "id": id })),
         TaskAwait { id, timeout_ms } => {
             let mut p = serde_json::json!({ "id": id });

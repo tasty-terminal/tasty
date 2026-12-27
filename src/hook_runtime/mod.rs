@@ -225,6 +225,12 @@ impl HookRuntimeState {
     pub(crate) fn run_due_global_hooks(&mut self) {
         global::run_due(&mut self.global, shell_pool::shared());
     }
+
+    /// task가 연 질문 하나를 `task-question` 조건의 전역 훅에 넘긴다. 호출 스레드는 기다리지 않는다.
+    /// `question`은 `agent.task_questions`의 원소와 같은 모양이다.
+    pub(crate) fn fire_task_question(&self, question: &serde_json::Value) {
+        global::run_task_question(&self.global, shell_pool::shared(), question);
+    }
 }
 
 #[cfg(test)]

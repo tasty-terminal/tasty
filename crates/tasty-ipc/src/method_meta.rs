@@ -540,6 +540,8 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         // ── agent (협업 primitive) ────────────────────────────────────
         ("agent.task_create", plugin(Mutate, &[AgentManage])),
         ("agent.task_list", plugin(Read, &[AgentManage])),
+        // 지금 답을 기다리는 질문만 낸다.
+        ("agent.task_questions", plugin(Read, &[AgentManage])),
         ("agent.task_get", plugin(Read, &[AgentManage])),
         // SDK 단일 워커를 막는 대기는 Local 전용이다. 플러그인은 완료 전략이나 task_get 폴링을 쓴다.
         ("agent.task_await", local_only(Read)),

@@ -1071,6 +1071,10 @@ fn run_loop(
             .cloned()
             .collect();
         let snapshot = tick_snapshot(&ctx, workspace_id, held, list_failures);
+        // 목록을 읽지 못하면 snapshot 이 비어 열린 질문이 모두 닫힌 것으로 보인다.
+        if list_failures.load(Ordering::Relaxed) == 0 {
+            crate::question_watch::reconcile(&ctx, workspace_id, &snapshot, now);
+        }
         restart_holders::prune_budget_due(&ctx, workspace_id, now, &mut budget_prune_at, &runner);
 
         let ctx_for_set = ctx.clone();

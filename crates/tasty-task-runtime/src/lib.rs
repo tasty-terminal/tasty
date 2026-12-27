@@ -11,6 +11,7 @@ pub mod hook_wait;
 pub mod pool;
 #[cfg(all(test, unix))]
 mod process_gone_tests_support;
+pub mod question_watch;
 pub mod reason;
 mod report;
 pub mod run_card;
@@ -35,6 +36,7 @@ mod terminal_recovery_tests;
 #[path = "tests/runs.rs"]
 pub(crate) mod test_runs;
 pub mod workflow_workspace;
+pub use question_watch::{Place, QuestionPlace};
 pub use run_watch::RunWatcher;
 pub use runner_host::network::PlacedKey;
 /// 다른 크레이트의 시험 바이너리가 자기를 `run` 의 감독으로 다시 띄울 때 쓴다.

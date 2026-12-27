@@ -119,7 +119,7 @@ fn an_interval_hook_is_skipped_while_its_previous_run_holds_a_slot() {
 fn an_interval_hook_is_skipped_while_its_previous_run_waits_in_the_queue() {
     let (_tmp, dir) = setup();
     let pool = ShellPool::new(1, 4);
-    submit_command_in(&pool, &held(&dir, "blocker"), None);
+    submit_command_in(&pool, &held(&dir, "blocker"), None, Vec::new());
     wait_order(&dir, &["blocker"]);
     let mut mgr = GlobalHookManager::new();
     let id = mgr.add(HookCondition::Interval(PERIOD), held(&dir, "a"), None);
@@ -142,7 +142,7 @@ fn an_interval_hook_is_skipped_while_its_previous_run_waits_in_the_queue() {
 fn a_refused_interval_run_leaves_no_mark_and_is_submitted_next_period() {
     let (_tmp, dir) = setup();
     let pool = ShellPool::new(1, 0);
-    submit_command_in(&pool, &held(&dir, "blocker"), None);
+    submit_command_in(&pool, &held(&dir, "blocker"), None, Vec::new());
     wait_order(&dir, &["blocker"]);
     let mut mgr = GlobalHookManager::new();
     let id = mgr.add(HookCondition::Interval(PERIOD), held(&dir, "a"), None);

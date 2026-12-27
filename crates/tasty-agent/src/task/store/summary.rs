@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use serde::{Deserialize, Serialize};
 use tasty_memory::{ListOpts, MemoryStorage, MemoryValue, PutOpts, Scope, WriteOp};
 
+use super::super::input_wait::question_key;
 use super::super::task_run::{SUMMARY_KEY_PREFIX, summary_key};
 use super::super::{Task, TaskId, TaskState};
 use super::TaskStore;
@@ -104,6 +105,22 @@ impl TaskStore<'_> {
             {
                 found.extend(self.get(workspace_id, &id)?);
             }
+        }
+        Ok(found)
+    }
+
+    /// The runs that wait for an answer now, on the whole host or in one workspace, in id order.
+    /// Reads the summaries and then only the records of running runs.
+    pub fn open_questions(mem: &dyn MemoryStorage, workspace: Option<u32>) -> Result<Vec<Task>> {
+        let mut found = Vec::new();
+        for (id, summary) in Self::read_summaries(mem)? {
+            if summary.state != TaskState::Running.name()
+                || workspace.is_some_and(|wanted| summary.workspace_id != wanted)
+            {
+                continue;
+            }
+            let run = Self::locate(mem, &id)?.map(|(task, _)| task);
+            found.extend(run.filter(|task| question_key(task).is_some()));
         }
         Ok(found)
     }

@@ -172,6 +172,7 @@ impl Workflows {
             ],
         );
         tasks.set_run_watcher(Arc::new(ToEngine(engine.clone())));
+        tasks.set_question_place(Arc::new(crate::runtime::task_questions::WorkflowPlaces));
         Self {
             engine,
             tasks: runs,
