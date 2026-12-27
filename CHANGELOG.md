@@ -56,7 +56,8 @@
 - 플러그인 팝업이 픽셀 사이에 놓여 글자가 흐려지던 문제를 고쳤다. markdown 대용량 확인 팝업처럼 좁은 영역 가운데에 뜨는 팝업에서 보였다.
 - Linux에서 창 하나가 [화면을 받지 못하는 상태](docs/dev-guide/gpu-rendering.md#시간-초과가-난-표면의-획득은-다른-스레드에서-한다-linux)로 남으면 다른 창의 입력과 그리기, 원격으로 연결한 화면이 2초마다 1초씩 멈추던 문제를 고쳤다. 처음 한 번은 1초 멈출 수 있다.
 - 터미널 검색 막대를 연 채 화면 내용이 바뀌면 찾은 위치와 개수를 다시 맞춘다. 전에는 이전 화면의 위치로 이동했다.
-- macOS·Linux의 bash 탭이 사용자의 로캘을 `en_US.UTF-8`로 덮고 `PATH` 맨 앞에 `/usr/local/bin:/usr/bin:/bin`을 넣던 문제를 고쳤다. `en_US.UTF-8`이 없는 Linux에서 셸을 열 때마다 나오던 `setlocale` 경고도 사라진다. 이제 [로캘이 UTF-8이 아닐 때만 `LANG`을 정하고](docs/surfaces/terminal/index.md#bash-의-로캘과-path) `PATH`는 바꾸지 않는다.
+- macOS·Linux의 bash 탭이 사용자의 로캘을 `en_US.UTF-8`로 덮고 `PATH` 맨 앞에 `/usr/local/bin:/usr/bin:/bin`을 넣던 문제를 고쳤다. `en_US.UTF-8`이 없는 Linux에서 셸을 열 때마다 나오던 `setlocale` 경고도 사라진다. 이제 [로캘이 UTF-8이 아닐 때만 `LANG`을 정하고](docs/surfaces/terminal/index.md#bash-의-로캘과-path) `PATH` 앞에 그 경로를 넣지 않는다.
+- macOS에서 Finder·Dock으로 띄운 Tasty의 bash 탭이 `/usr/local/bin`과 Homebrew처럼 `/etc/paths`·`/etc/paths.d`에 적힌 폴더의 도구를 찾지 못하던 문제를 고쳤다. 이제 [로그인 셸이 더하는 `PATH` 항목](docs/surfaces/terminal/index.md#bash-의-로캘과-path)을 넣는다.
 - 서브 이벤트의 [키 보내기](docs/features/keybindings/index.md#sub-events-서브탭)가 디스플레이 윈도우의 Markdown·HTML 화면에 닿지 않던 문제를 고쳤다. 예를 들어 메인 윈도우에서 누른 조합으로 옆 윈도우의 문서를 넘길 수 있다.
 - 레이아웃 복원을 끈 채 [손상된 슬롯](docs/features/layout-persistence/index.md#손상된-journal-기록의-적재)을 피해 새 슬롯으로 시작하면, 아직 가져오지 않은 이전 형식 레이아웃 파일(`layouts/NN.json`)이 나중에 복원을 켜도 열리지 않던 문제를 고쳤다. 손상된 슬롯이 있는 동안 그런 파일을 가져오면 레이아웃 저장소가 멈추던 문제도 고쳤다.
 - 실패한 workflow 자리를 다시 실행할 때 7일이 지난 task 실행 기록이 함께 정리되면 그 자리가 끝나지 않고 남던 문제를 고쳤다. 이제 까닭을 적고 [자리를 실패로 끝낸다](docs/design/systems/workflow.md#실패와-재시도).

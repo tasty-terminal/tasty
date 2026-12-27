@@ -52,10 +52,13 @@ ConPTY(Windows) / Unix PTY 로 네이티브 셸 실행(`TERM=xterm-256color`).
 bash 를 합성 rcfile 로 띄우면 사용자 rc 보다 먼저 로캘과 `PATH` 를 다음과 같이 정한다.
 
 - Windows(Git Bash): `LANG`·`LC_ALL` 을 `en_US.UTF-8` 로, `PATH` 앞에 `/usr/local/bin:/usr/bin:/bin` 을 넣는다.
-- macOS·Linux: 적용 중인 로캘(`LC_ALL`, `LC_CTYPE`, `LANG` 순으로 처음 값이 있는 것)이 UTF-8 이면 그대로 둔다. 아니면 `LANG` 만 macOS 는 `en_US.UTF-8`, Linux 는 `C.UTF-8` 로 정한다. `LC_ALL` 과 `PATH` 는 바꾸지 않는다.
+- macOS·Linux: 적용 중인 로캘(`LC_ALL`, `LC_CTYPE`, `LANG` 순으로 처음 값이 있는 것)이 UTF-8 이면 그대로 둔다. 아니면 `LANG` 만 macOS 는 `en_US.UTF-8`, Linux 는 `C.UTF-8` 로 정한다. `LC_ALL` 은 바꾸지 않는다.
+- Linux: `PATH` 는 바꾸지 않는다.
+- macOS: `/usr/libexec/path_helper -s` 의 결과를 `PATH` 에 적용한다. 로그인 셸처럼 `/etc/paths` 와 `/etc/paths.d` 의 항목이 들어간다. Tasty 실행 파일 디렉터리는 맨 앞에 남고 같은 항목은 한 번만 들어간다. `--rcfile` 로 띄운 bash 는 로그인 셸이 아니어서 `/etc/profile` 을 읽지 않고, Finder·Dock 으로 띄운 앱의 `PATH` 는 `/usr/bin:/bin:/usr/sbin:/sbin` 뿐이기 때문이다(2026-12-28, macOS 27.2.1 arm64 측정).
 
 - Given Linux 에서 `LANG=ko_KR.UTF-8` 이고 `LC_ALL` 이 없다 When bash 탭을 연다 Then 셸의 `LANG` 은 `ko_KR.UTF-8` 이고 `LC_ALL` 은 없으며, 사용자 프로필이 `PATH` 를 바꾸지 않으면 맨 앞은 Tasty 실행 파일 디렉터리다.
 - Given macOS·Linux 에서 로캘 변수가 하나도 없다 When bash 탭을 연다 Then 사용자 프로필을 읽기 전에 `LANG` 이 위의 UTF-8 로캘로 정해진다.
+- Given macOS 에서 Finder 로 Tasty 를 띄웠고 사용자 프로필이 `PATH` 를 정하지 않는다 When bash 탭을 연다 Then `PATH` 맨 앞은 Tasty 실행 파일 디렉터리이고 `/usr/local/bin` 이 들어 있다.
 
 macOS·Linux 에서 `SHELL` 은 Tasty 프로세스가 받은 값을 그대로 넘긴다. Tasty 를 띄운 환경에 `SHELL` 이 없을 때만 portable-pty 가 사용자 계정의 로그인 셸(passwd 항목)을 넣는다. 두 경우 모두 실제로 실행한 셸 경로와 다를 수 있다. 셸 설정의 환경변수에 `SHELL` 을 넣으면 그 값이 이긴다.
 

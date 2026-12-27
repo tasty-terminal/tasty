@@ -33,8 +33,8 @@ export PATH="/usr/local/bin:/usr/bin:/bin:${ORIGINAL_PATH}"
 "#;
 
 /// UTF-8 로캘이 이미 정해져 있으면 그대로 두고, 아닐 때만 `LANG`을 정한다. `LC_ALL`은 사용자가 rc에서 정한
-/// `LANG`까지 덮으므로 넣지 않는다. PATH는 Tasty가 넘긴 값(자기 실행 파일 폴더가 맨 앞)을 바꾸지 않는다.
-/// Finder·Dock으로 띄운 macOS 앱은 보통 `LANG`을 받지 않는다.
+/// `LANG`까지 덮으므로 넣지 않는다. Finder·Dock으로 띄운 macOS 앱은 보통 `LANG`을 받지 않는다.
+/// PATH는 [`BUILTIN_BASHRC_MACOS_PATH`]가 맡는다.
 #[cfg(target_os = "macos")]
 const BUILTIN_BASHRC_ENV: &str = r#"# Use a UTF-8 locale unless one is already in effect.
 case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
@@ -44,7 +44,8 @@ esac
 
 "#;
 
-/// macOS와 같은 규칙이다. `en_US.UTF-8`이 없는 배포판이 있어 glibc에 들어 있는 `C.UTF-8`을 쓴다.
+/// 로캘은 macOS와 같은 규칙이다. `en_US.UTF-8`이 없는 배포판이 있어 glibc에 들어 있는 `C.UTF-8`을 쓴다.
+/// PATH는 Tasty가 넘긴 값(자기 실행 파일 폴더가 맨 앞)을 바꾸지 않는다.
 #[cfg(not(any(windows, target_os = "macos")))]
 const BUILTIN_BASHRC_ENV: &str = r#"# Use a UTF-8 locale unless one is already in effect.
 case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
@@ -53,6 +54,40 @@ case "${LC_ALL:-${LC_CTYPE:-${LANG:-}}}" in
 esac
 
 "#;
+
+/// `--rcfile`로 띄운 bash는 로그인 셸이 아니어서 `/etc/profile`을 읽지 않는다. Finder·Dock으로 띄운 앱의
+/// PATH에는 시스템 폴더만 있으므로 `/etc/profile`이 쓰는 `path_helper`를 직접 적용한다. `/etc/profile`은
+/// `PS1` 등 PATH 밖의 값도 바꾸므로 읽지 않는다. `path_helper`는 기존 항목을 뒤로 보내므로 Tasty가 맨 앞에
+/// 둔 자기 실행 파일 폴더를 되돌린다. macOS 기본 bash 3.2에서 돌아야 한다.
+#[cfg(any(target_os = "macos", all(test, unix)))]
+const BUILTIN_BASHRC_MACOS_PATH: &str = r##"# Add what a login shell adds from /etc/paths and /etc/paths.d. Keep the leading entry first.
+if [ -x /usr/libexec/path_helper ]; then
+    __tasty_head="${PATH%%:*}"
+    eval "$(/usr/libexec/path_helper -s)"
+    if [ -n "$__tasty_head" ] && [ "${PATH%%:*}" != "$__tasty_head" ]; then
+        __tasty_rest=":$PATH:"
+        # Unquoted on purpose: an assignment does not split, and the inner quotes keep the entry literal.
+        __tasty_rest=${__tasty_rest//":$__tasty_head:"/:}
+        __tasty_rest="${__tasty_rest#:}"
+        __tasty_rest="${__tasty_rest%:}"
+        PATH="$__tasty_head${__tasty_rest:+:$__tasty_rest}"
+    fi
+    unset __tasty_head __tasty_rest
+fi
+
+"##;
+
+/// 사용자 rc보다 먼저 PATH에 더하는 조각. macOS에만 있다.
+fn builtin_bashrc_login_path() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        BUILTIN_BASHRC_MACOS_PATH
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        ""
+    }
+}
 
 /// 빌트인 bashrc 의 *전반부* — `__tasty_osc7` 등 프롬프트 함수 정의. 모든 OS가 공유한다.
 /// 합성 rc 에서 머리말과 [`BUILTIN_BASHRC_ENV`] 뒤에 온다. 사용자 rc 가 이후에 source 된다.
@@ -139,7 +174,7 @@ PS0='$(__tasty_osc133_preexec)'
 
 /// 생성 bashrc의 동작 버전. 파일의 스탬프가 다르거나 없으면 다시 만든다.
 /// 내장 스크립트의 실행 동작을 바꿀 때 증가시킨다. 설명 주석만 바꿀 때는 기존 파일을 재생성하지 않는다.
-pub const BUILTIN_BASHRC_STAMP: &str = "# tasty-bashrc-v6";
+pub const BUILTIN_BASHRC_STAMP: &str = "# tasty-bashrc-v7";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -698,10 +733,11 @@ fn default_mode_user_source() -> &'static str {
 /// PROMPT. 사용자 rc 가 PROMPT_COMMAND/PS0 를 덮어써도 마지막에 빌트인 훅이 이긴다.
 pub fn compose_default_mode_bashrc() -> String {
     format!(
-        "{}\n{}{}{}\n{}{}",
+        "{}\n{}{}{}{}\n{}{}",
         BUILTIN_BASHRC_STAMP,
         BUILTIN_BASHRC_HEADER,
         BUILTIN_BASHRC_ENV,
+        builtin_bashrc_login_path(),
         BUILTIN_BASHRC_PRE,
         default_mode_user_source(),
         BUILTIN_BASHRC_PROMPT,
@@ -956,6 +992,10 @@ impl ShellIntegrationFiles {
 #[cfg(all(test, unix))]
 #[path = "general/tests/shell_extension_tests.rs"]
 mod shell_extension_tests;
+
+#[cfg(all(test, unix))]
+#[path = "general/tests/login_path_tests.rs"]
+mod login_path_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1449,6 +1489,7 @@ mod tests {
     }
 
     /// 합성 rc 전체를 실제 bash로 읽어, 프로필이 보는 값과 끝난 뒤의 값을 확인한다.
+    /// macOS의 PATH는 `login_path_tests`가 확인한다.
     #[cfg(not(windows))]
     #[test]
     fn unix_bashrc_keeps_the_users_locale_and_path() {
@@ -1501,12 +1542,17 @@ mod tests {
                 .envs(vars.iter().copied())
                 .output()
                 .expect("bash");
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            let stderr = String::from_utf8_lossy(&out.stderr);
+            let (locale, seen_path) = stdout.trim_end().rsplit_once('|').expect("five fields");
             assert_eq!(
-                String::from_utf8_lossy(&out.stdout).trim_end(),
-                format!("{lang}|{lang}|{ctype}|{all}|{path}"),
-                "{vars:?}: {}",
-                String::from_utf8_lossy(&out.stderr)
+                locale,
+                format!("{lang}|{lang}|{ctype}|{all}"),
+                "{vars:?}: {stderr}"
             );
+            if !cfg!(target_os = "macos") {
+                assert_eq!(seen_path, path, "{vars:?}: {stderr}");
+            }
         }
     }
 
