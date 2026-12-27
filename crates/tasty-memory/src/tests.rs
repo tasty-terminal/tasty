@@ -228,6 +228,32 @@ fn ownership_does_not_reserve_a_key_namespace() {
     );
 }
 
+/// A prefix is matched literally: `_` is not a wildcard.
+#[test]
+fn a_prefix_lists_only_the_keys_that_start_with_it() {
+    let mut s = store();
+    let scope = Scope::Global;
+    for key in [
+        "run.a_1", "run.a_2", "run.ab1", "run.b_1", "rum.a_1", "runx.a_1",
+    ] {
+        s.put(HOST_OWNER, &scope, key, &text("v"), &PutOpts::default())
+            .unwrap();
+    }
+    let keys = |prefix: &str| -> Vec<String> {
+        let opts = ListOpts {
+            prefix: Some(prefix.into()),
+            ..Default::default()
+        };
+        let rows = s.list(&scope, &opts).unwrap();
+        rows.into_iter().map(|e| e.key).collect()
+    };
+    assert_eq!(keys("run.a_"), ["run.a_1", "run.a_2"]);
+    assert_eq!(keys("run."), ["run.a_1", "run.a_2", "run.ab1", "run.b_1"]);
+    assert!(keys("run.c").is_empty());
+    assert_eq!(s.count(&scope, Some("run.a_")).unwrap(), 2);
+    assert_eq!(s.count(&scope, None).unwrap(), 6);
+}
+
 #[test]
 fn expired_keys_treated_as_missing() {
     let mut s = store();

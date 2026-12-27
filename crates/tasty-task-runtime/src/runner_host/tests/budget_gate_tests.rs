@@ -581,8 +581,10 @@ fn a_restart_keeps_a_reservation_whose_task_cannot_be_read() {
             .unwrap()
             .into_iter()
             .find(|e| {
-                // 요청 키의 색인은 실행 id 만 담는다.
-                e.key.ends_with(task.id.as_str()) && !e.key.contains(".key.")
+                // 요청 키의 색인은 실행 id 만 담는다. The run summary ends with the id as well.
+                e.key.ends_with(task.id.as_str())
+                    && !e.key.contains(".key.")
+                    && !e.key.contains(".summary.")
             })
             .expect("task key");
         mem.put(

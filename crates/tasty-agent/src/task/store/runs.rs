@@ -40,6 +40,7 @@ impl TaskStore<'_> {
         let ops = [
             put(run_key(&task.id)?, encode(task)?),
             put(request_key(&origin.key)?, Value::String(task.id.clone())),
+            super::summary::put_op(&self.owner, task)?,
         ];
         self.apply_all(&ops)?;
         Ok((task.id.clone(), true))
@@ -53,14 +54,15 @@ impl TaskStore<'_> {
             key,
             cas: None,
         };
-        let ops = [
+        let mut ops = vec![
             delete(run_key(&task.id)?),
             delete(request_key(&task.run.key)?),
         ];
+        ops.extend(self.summary_delete_op(task)?);
         self.apply_all(&ops)
     }
 
-    fn apply_all(&mut self, ops: &[WriteOp]) -> Result<()> {
+    pub(super) fn apply_all(&mut self, ops: &[WriteOp]) -> Result<()> {
         let outcomes = self
             .mem
             .write_batch(BatchMode::Atomic, ops)

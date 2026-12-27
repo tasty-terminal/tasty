@@ -180,9 +180,16 @@ pub fn keep_finished(
             "{key} takes {size} bytes to record; one record holds at most {limit}"
         ));
     }
+    let mut keys = crate::key_index::Changes::default();
+    if let Some(request_key) = &view.run.request_key {
+        keys.add(&*store, request_key, &view.run.run_id)?;
+    }
     let writes = entries.into_iter();
-    let writes = writes.map(|(key, value)| Write::Put { key, value });
-    store.commit(writes.collect()).map_err(Error::Store)
+    let mut writes: Vec<Write> = writes
+        .map(|(key, value)| Write::Put { key, value })
+        .collect();
+    writes.extend(keys.writes()?);
+    store.commit(writes).map_err(Error::Store)
 }
 
 /// 옮겨 온 실행 가운데 `cutoff_ms` 뒤에 받은 것의 요청 키. 끝난 지 오래됐어도 받은 지 얼마 안 됐으면 지우지 않는 데

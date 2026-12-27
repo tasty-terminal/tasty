@@ -280,6 +280,7 @@ impl TaskService {
             let spawned = std::thread::Builder::new()
                 .name("agent-boot-purge".into())
                 .spawn_scoped(s, || {
+                    crate::runner_thread::rebuild_run_summaries(&ctx);
                     let designated =
                         crate::runner_thread::designated_workspaces(&ctx, workspace_ids);
                     crate::runner_thread::purge_stale_agent_state_on_boot(&ctx, &designated)

@@ -13,7 +13,11 @@ impl Engine<'_> {
     pub fn delete_run(&mut self, run_id: &str) -> Result<Vec<String>> {
         let views = self.deletable(run_id)?;
         let mut writes = Vec::new();
+        let mut keys = crate::key_index::Changes::default();
         for view in &views {
+            if let Some(request_key) = &view.run.request_key {
+                keys.remove(&*self.store, request_key, &view.run.run_id)?;
+            }
             let indexes = view
                 .slots
                 .values()
@@ -22,6 +26,7 @@ impl Engine<'_> {
             let keys: BTreeSet<String> = view.entries()?.into_keys().chain(indexes).collect();
             writes.extend(keys.into_iter().map(|key| Write::Delete { key }));
         }
+        writes.extend(keys.writes()?);
         self.store.commit(writes).map_err(Error::Store)?;
         Ok(views.into_iter().map(|v| v.run.run_id).collect())
     }

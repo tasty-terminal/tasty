@@ -259,8 +259,15 @@ impl<'b> Batch<'b> {
 
     pub fn finish(mut self) -> Result<Done> {
         let mut writes = Vec::new();
+        let mut keys = crate::key_index::Changes::default();
         for loaded in self.runs.into_values() {
             let run = &loaded.view.run;
+            let created = !loaded
+                .before
+                .contains_key(&crate::record::run_key(&run.run_id));
+            if let Some(request_key) = run.request_key.as_deref().filter(|_| created) {
+                keys.add(self.store, request_key, &run.run_id)?;
+            }
             let told = run.parent.is_none() && run.request_key.is_some();
             for (key, value) in loaded.view.entries()? {
                 if loaded.before.get(&key) != Some(&value) {
@@ -275,6 +282,7 @@ impl<'b> Batch<'b> {
             Some(value) => Write::Put { key, value },
             None => Write::Delete { key },
         }));
+        writes.extend(keys.writes()?);
         Ok(Done {
             writes,
             todo: self.todo,

@@ -25,8 +25,8 @@ pub use reducer::{
 };
 pub use runner::{DispatchHandle, DispatchOutcome, PollOutcome, RunnerLoop, TaskExecutor};
 pub use task::{
-    PollSpec, PollSpecRef, ReducerStrategy, Task, TaskCommand, TaskId, TaskResult, TaskState,
-    TaskStore,
+    PollSpec, PollSpecRef, ReducerStrategy, RunSummary, Task, TaskCommand, TaskId, TaskResult,
+    TaskState, TaskStore,
 };
 
 /// 본 크레이트의 공용 에러.

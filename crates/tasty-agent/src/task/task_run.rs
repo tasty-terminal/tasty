@@ -24,6 +24,7 @@ pub const RUN_ID_PREFIX: &str = "tr-";
 const RUN_KEY_PREFIX: &str = "tasty.task_run.";
 pub(super) const RUN_LIST_PREFIX: &str = "tasty.task_run.tr-";
 const REQUEST_KEY_PREFIX: &str = "tasty.task_run.key.";
+pub(super) const SUMMARY_KEY_PREFIX: &str = "tasty.task_run.summary.";
 /// 실행 기록 envelope 의 형식 표지.
 const RUN_RECORD_FORMAT: &str = "tasty.task_run/v1";
 /// reduce 정의의 입력 필드. 합칠 레코드의 목록이다.
@@ -70,6 +71,10 @@ pub fn new_run_id() -> TaskId {
 
 pub(super) fn run_key(id: &TaskId) -> Result<String> {
     crate::component_key(RUN_KEY_PREFIX, "task run id", id)
+}
+
+pub(super) fn summary_key(id: &TaskId) -> Result<String> {
+    crate::component_key(SUMMARY_KEY_PREFIX, "task run id", id)
 }
 
 pub(super) fn request_key(key: &str) -> Result<String> {

@@ -6,7 +6,7 @@
 //!
 //! 빌려 쓰는 형태다. 호스트가 memory 를 쥔 상태에서 잠시 감싸 부른다.
 
-use tasty_memory::{MemoryStorage, MemoryValue, PutOpts, Scope};
+use tasty_memory::{MemoryStorage, MemoryValue, PutOpts, Scope, WriteOp};
 use tasty_utils::id::WorkspaceId;
 
 use super::contract::{FailureStage, Provenance, TaskFailure, TypedResult};
@@ -53,14 +53,14 @@ impl<'a> TaskStore<'a> {
                 revision,
             );
         }
-        self.mem.put(
-            &self.owner,
-            &scope,
-            &key,
-            &MemoryValue::Json(value),
-            &PutOpts::default(),
-        )?;
-        Ok(())
+        let record = WriteOp::Put {
+            owner: self.owner.clone(),
+            scope,
+            key,
+            value: MemoryValue::Json(value),
+            opts: PutOpts::default(),
+        };
+        self.apply_all(&[record, summary::put_op(&self.owner, task)?])
     }
 
     /// 단건 조회.
@@ -169,6 +169,8 @@ mod postprocess;
 mod report;
 mod retry;
 mod runs;
+pub(super) mod summary;
+pub use summary::RunSummary;
 mod transition;
 
 /// 보고된 결과를 계약으로 확정해 기록한다.

@@ -1,6 +1,6 @@
 //! 엔진 시험. 가짜 task 쪽과, 쓰기 사이에 멈추는 가짜 저장소 위에서 돈다.
 
-mod support;
+pub(crate) mod support;
 
 mod again_tests;
 mod bundle_tests;

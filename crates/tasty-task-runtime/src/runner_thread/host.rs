@@ -85,14 +85,31 @@ pub(crate) fn designated_workspaces(ctx: &RunnerContext, live: &[u32]) -> Vec<u3
 }
 
 /// 호스트 전체의 Ready·Running task 수.
+///
+/// Counts the run summaries, not the run records. Status requests call this for every reply, and
+/// reading the records parses every finished run as well.
 pub(crate) fn count_host_ready_running_in(
     mem: &mut dyn tasty_memory::MemoryStorage,
 ) -> Result<(u32, u32), String> {
-    let tasks = TaskStore::new(mem, HOST_OWNER)
-        .list_runs()
-        .map_err(|e| e.to_string())?;
-    let count = |state: TaskState| tasks.iter().filter(|t| t.state == state).count() as u32;
+    let summaries = TaskStore::read_summaries(&*mem).map_err(|e| e.to_string())?;
+    let count = |state: TaskState| {
+        let name = state.name();
+        summaries.values().filter(|s| s.state == name).count() as u32
+    };
     Ok((count(TaskState::Ready), count(TaskState::Running)))
+}
+
+/// Writes the run summaries that a store from before summaries lacks. Until this has run, the
+/// counts above miss those runs. A failure is logged and the next start tries again.
+pub(crate) fn rebuild_run_summaries(ctx: &RunnerContext) {
+    let rebuilt = ctx.with_memory(move |mem| {
+        TaskStore::new(&mut *mem, HOST_OWNER)
+            .rebuild_summaries()
+            .map_err(|e| e.to_string())
+    });
+    if let Err(error) = rebuilt {
+        tracing::warn!(%error, "task run summaries not rebuilt; run counts may miss older runs");
+    }
 }
 
 /// 저장된 실행이 지정한 workspace 전체(오름차순).

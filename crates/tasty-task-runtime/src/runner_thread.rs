@@ -14,7 +14,9 @@ pub(crate) mod settle;
 mod task_gc;
 mod unread;
 use completion_reports::CompletionReports;
-pub(crate) use host::{count_host_ready_running_in, designated_workspaces, run_workspaces};
+pub(crate) use host::{
+    count_host_ready_running_in, designated_workspaces, rebuild_run_summaries, run_workspaces,
+};
 pub(crate) use lifetime::end_runner;
 use lifetime::{restored_runner, retry_unread};
 use reload_report::finalize_precise_tasks;

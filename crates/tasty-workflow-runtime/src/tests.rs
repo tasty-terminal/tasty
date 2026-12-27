@@ -29,7 +29,11 @@ struct Tasks {
     cancel: Mutex<Option<Receiver<Answer<()>>>>,
     /// 취소하는 스레드가 물었다.
     cancelling: Mutex<Option<Sender<(String, String)>>>,
+    /// Called on the engine thread each time the engine asks for the status of a task run.
+    on_status: Mutex<Option<StatusHook>>,
 }
+
+type StatusHook = Box<dyn FnMut(&str) + Send>;
 
 fn report(state: TaskRunState, output: Option<Value>) -> TaskRunReport {
     TaskRunReport {
@@ -143,6 +147,9 @@ impl TaskRuns for Tasks {
 
     fn status(&self, task_run: &str) -> Answer<TaskRunReport> {
         self.up()?;
+        if let Some(hook) = self.on_status.lock().unwrap().as_mut() {
+            hook(task_run);
+        }
         Ok(self.runs.lock().unwrap()[task_run].1.clone())
     }
 
@@ -323,6 +330,46 @@ fn a_run_is_submitted_finished_and_announced_in_order() {
     let view = w.view(&run);
     assert_eq!(view.created_by_surface, Some(3));
     assert_eq!(w.read(read::list).unwrap().runs, [view]);
+    stop(&service);
+}
+
+/// A pass over the open runs lets a waiting submission in after each run. The submission here
+/// arrives while the engine checks the first of three runs and is answered before the engine has
+/// checked all three.
+#[test]
+fn a_submission_does_not_wait_for_the_whole_pass_over_the_open_runs() {
+    let w = World::new();
+    let (service, _changes) = w.started();
+    let one_task = workflow(json!([{"id": "a", "task": {}}]));
+    for key in ["k1", "k2", "k3"] {
+        let submission = w.submission(&one_task, Some(key));
+        answer(|done| service.submit(submission, done)).unwrap();
+    }
+    let asked = Arc::new(Mutex::new(BTreeSet::new()));
+    let (answered, seen) = channel();
+    let mut late = Some((
+        w.submission(&one_task, Some("k4")),
+        service.clone(),
+        answered,
+    ));
+    let hook_asked = asked.clone();
+    let hook: StatusHook = Box::new(move |task_run| {
+        hook_asked.lock().unwrap().insert(task_run.to_string());
+        let Some((submission, service, answered)) = late.take() else {
+            return;
+        };
+        let asked = hook_asked.clone();
+        let done: Done<Submitted> = Box::new(move |result| {
+            let checked = asked.lock().unwrap().len();
+            answered.send((result.is_ok(), checked)).unwrap();
+        });
+        service.submit(submission, done);
+    });
+    *w.tasks.on_status.lock().unwrap() = Some(hook);
+    let (submitted, checked) = seen.recv_timeout(WAIT).unwrap();
+    assert!(submitted);
+    assert!(checked < 3, "{checked} of 3 runs were checked first");
+    *w.tasks.on_status.lock().unwrap() = None;
     stop(&service);
 }
 

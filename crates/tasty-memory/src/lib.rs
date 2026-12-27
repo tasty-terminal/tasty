@@ -17,6 +17,7 @@
 mod batch;
 mod failure;
 mod fallback;
+mod key_range;
 mod latency;
 mod migrations;
 mod port;
@@ -469,24 +470,12 @@ impl MemoryStore {
     fn count_unrecorded(&self, scope: &Scope, prefix: Option<&str>) -> Result<u64> {
         let scope_token = scope.as_token();
         let now = unix_ms_now();
-        let n: i64 = if let Some(p) = prefix {
-            let like = format!("{}%", escape_like(p));
-            self.conn.query_row(
-                "SELECT COUNT(*) FROM memory
-                 WHERE scope=?1 AND (expires_at IS NULL OR expires_at > ?2)
-                   AND key LIKE ?3 ESCAPE '\\'",
-                params![&scope_token, now, like],
-                |r| r.get(0),
-            )?
-        } else {
-            self.conn.query_row(
-                "SELECT COUNT(*) FROM memory
-                 WHERE scope=?1 AND (expires_at IS NULL OR expires_at > ?2)",
-                params![&scope_token, now],
-                |r| r.get(0),
-            )?
-        };
-        Ok(n as u64)
+        let mut sql = String::from(
+            "SELECT COUNT(*) FROM memory WHERE scope=? AND (expires_at IS NULL OR expires_at > ?)",
+        );
+        let mut binds: Vec<Box<dyn rusqlite::ToSql>> = vec![Box::new(scope_token), Box::new(now)];
+        key_range::push(&mut sql, &mut binds, prefix.unwrap_or_default());
+        self.count_rows(&sql, &binds)
     }
 
     fn scopes_unrecorded(&self) -> Result<Vec<String>> {
@@ -776,23 +765,22 @@ impl MemoryStore {
         validate_owner(owner)?;
         let scope_token = scope.as_token();
         let now = unix_ms_now();
-        let n: i64 = if let Some(p) = prefix {
-            let like = format!("{}%", escape_like(p));
-            self.conn.query_row(
-                "SELECT COUNT(*) FROM memory_secret
-                 WHERE owner=?1 AND scope=?2 AND (expires_at IS NULL OR expires_at > ?3)
-                   AND key LIKE ?4 ESCAPE '\\'",
-                params![owner, &scope_token, now, like],
-                |r| r.get(0),
-            )?
-        } else {
-            self.conn.query_row(
-                "SELECT COUNT(*) FROM memory_secret
-                 WHERE owner=?1 AND scope=?2 AND (expires_at IS NULL OR expires_at > ?3)",
-                params![owner, &scope_token, now],
-                |r| r.get(0),
-            )?
-        };
+        let mut sql = String::from(
+            "SELECT COUNT(*) FROM memory_secret
+             WHERE owner=? AND scope=? AND (expires_at IS NULL OR expires_at > ?)",
+        );
+        let mut binds: Vec<Box<dyn rusqlite::ToSql>> = vec![
+            Box::new(owner.to_string()),
+            Box::new(scope_token),
+            Box::new(now),
+        ];
+        key_range::push(&mut sql, &mut binds, prefix.unwrap_or_default());
+        self.count_rows(&sql, &binds)
+    }
+
+    fn count_rows(&self, sql: &str, binds: &[Box<dyn rusqlite::ToSql>]) -> Result<u64> {
+        let params: Vec<&dyn rusqlite::ToSql> = binds.iter().map(|b| b.as_ref()).collect();
+        let n: i64 = self.conn.query_row(sql, params.as_slice(), |r| r.get(0))?;
         Ok(n as u64)
     }
 
@@ -1030,8 +1018,7 @@ pub(crate) fn unix_ms_now() -> i64 {
 /// 목록 조회의 prefix·since·until 조건과 `key ASC` 정렬·limit·offset 을 SQL과 바인드에 붙인다.
 fn push_list_filters(sql: &mut String, binds: &mut Vec<Box<dyn rusqlite::ToSql>>, opts: &ListOpts) {
     if let Some(prefix) = &opts.prefix {
-        sql.push_str(" AND key LIKE ? ESCAPE '\\'");
-        binds.push(Box::new(format!("{}%", escape_like(prefix))));
+        key_range::push(sql, binds, prefix);
     }
     if let Some(since) = opts.since {
         sql.push_str(" AND updated_at >= ?");
@@ -1044,21 +1031,6 @@ fn push_list_filters(sql: &mut String, binds: &mut Vec<Box<dyn rusqlite::ToSql>>
     sql.push_str(" ORDER BY key ASC LIMIT ? OFFSET ?");
     binds.push(Box::new(opts.limit.unwrap_or(usize::MAX) as i64));
     binds.push(Box::new(opts.offset.unwrap_or(0) as i64));
-}
-
-fn escape_like(input: &str) -> String {
-    // SQLite LIKE 와일드카드: `%` `_`. 백슬래시로 escape (`ESCAPE '\\'` 지시).
-    let mut out = String::with_capacity(input.len());
-    for c in input.chars() {
-        match c {
-            '%' | '_' | '\\' => {
-                out.push('\\');
-                out.push(c);
-            }
-            _ => out.push(c),
-        }
-    }
-    out
 }
 
 fn validate_owner(owner: &str) -> Result<()> {

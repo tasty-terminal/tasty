@@ -79,6 +79,7 @@ pub(super) fn put_terminal(
             format!("{PREFIX}{}", notice.id),
             serde_json::to_value(notice)?,
         ),
+        super::store::summary::put_op(owner, task)?,
     ];
     // A rejected outbox write must also undo the terminal state, even inside a KeepApplied unit.
     let outcomes = mem
@@ -181,8 +182,12 @@ mod tests {
         let mut task = task();
         task.state = TaskState::Succeeded;
         let limit = serde_json::to_vec(&task).unwrap().len() as u64 + 8;
+        // Room for the record and its summary, and not for the notice as well.
+        let summary = serde_json::to_vec(&crate::RunSummary::of(&task))
+            .unwrap()
+            .len() as u64;
         let config = MemoryConfig {
-            regular_quota_total_bytes: limit + 64,
+            regular_quota_total_bytes: limit + summary + 64,
             ..MemoryConfig::default()
         };
         let mut mem = MemoryStore::open_in_memory_with_config(config).unwrap();

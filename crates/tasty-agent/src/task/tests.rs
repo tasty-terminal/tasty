@@ -132,3 +132,59 @@ fn revision_grows_with_each_write_of_the_record() {
     assert!(running > created, "{created} -> {running}");
     assert_eq!(store.revision(1, &"missing".to_string()).unwrap(), None);
 }
+
+fn summary_states(mem: &dyn tasty_memory::MemoryStorage) -> Vec<(String, String)> {
+    let found = TaskStore::read_summaries(mem).unwrap();
+    found.into_iter().map(|(id, s)| (id, s.state)).collect()
+}
+
+fn pair(id: &str, state: &str) -> (String, String) {
+    (id.to_string(), state.to_string())
+}
+
+/// A count by state reads the summaries, so every write of a record has to move its summary.
+#[test]
+fn the_summary_follows_each_write_of_the_record() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    let a = create(&mut store, "tr-a", echo(), Value::Null);
+    let b = create(&mut store, "tr-b", echo(), Value::Null);
+    store.set_state(1, &a.id, TaskState::Running, 2000).unwrap();
+    assert_eq!(
+        summary_states(&mem),
+        [pair(&a.id, "running"), pair(&b.id, "ready")]
+    );
+    let mut store = TaskStore::new(&mut mem, "_host");
+    store.cancel(1, &a.id, 3000).unwrap();
+    store.delete(1, &b.id).unwrap();
+    assert_eq!(summary_states(&mem), [pair(&a.id, "cancelled")]);
+}
+
+/// A store from before summaries has records without one, and may hold a summary whose record
+/// is gone. Deleting such a record must not fail on the missing summary.
+#[test]
+fn rebuilding_writes_missing_summaries_and_drops_orphans() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    let a = create(&mut store, "tr-a", echo(), Value::Null);
+    let b = create(&mut store, "tr-b", echo(), Value::Null);
+    for key in [
+        format!("tasty.task_run.summary.{}", a.id),
+        format!("tasty.task_run.summary.{}", b.id),
+    ] {
+        mem.delete("_host", &Scope::Global, &key, None).unwrap();
+    }
+    let orphan = json!({"workspace_id": 1, "state": "running"});
+    mem.put(
+        "_host",
+        &Scope::Global,
+        "tasty.task_run.summary.tr-gone",
+        &MemoryValue::Json(orphan),
+        &PutOpts::default(),
+    )
+    .unwrap();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    store.delete(1, &b.id).unwrap();
+    store.rebuild_summaries().unwrap();
+    assert_eq!(summary_states(&mem), [pair(&a.id, "ready")]);
+}

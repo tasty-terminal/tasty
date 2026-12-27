@@ -325,7 +325,7 @@ tick 머리의 `TaskStore::list` 가 실패하면 **빈 목록으로 흡수하�
 - `TaskService::allow_run_cleanup` 을 부르기 전에는 실행 기록을 지우지 않는다. 결과를 옮겨 적는 쪽(workflow 엔진)이 호스트가 꺼진 동안 끝난 실행을 다 읽은 뒤에 부른다. 부른 때에 저장된 실행이 지정한 workspace 전체를 별도 스레드에서 한 번 본다.
 - 끝난 실행만 지운다. 끝나지 않은 실행은 오래돼도 남는다.
 - 풀 요소를 쥔 실행과 handle 이 남은 실행(종료 확인 중)은 남긴다. 배정 표를 읽지 못하는 동안에는 누가 요소를 쥐었는지 모르므로 아무것도 지우지 않는다.
-- 실행 기록과 요청 키 색인을 한 묶음으로 지우고, `tasty.agent.handle.<id>`·`tasty.agent.run_result.<id>`·`tasty.agent.slots.<id>` 같은 딸린 키도 정리한다(`evict_task_side_keys`).
+- 실행 기록과 요청 키 색인, 실행 요약을 한 묶음으로 지우고, `tasty.agent.handle.<id>`·`tasty.agent.run_result.<id>`·`tasty.agent.slots.<id>` 같은 딸린 키도 정리한다(`evict_task_side_keys`).
 - memory 의 TTL(`PutOpts.expires_at`)은 쓰지 않는다. 만료는 위의 확인을 거치지 않고 지운다.
 
 workflow 실행의 기록을 언제 지우는지는 [저장과 정리](../design/systems/workflow.md#저장과-정리)에 있다.
@@ -1206,7 +1206,7 @@ workflow 정의의 형식, 제출, 자리와 job 의 판정, 하위 workflow 호
 저장된 [task 정의](../design/systems/workflow.md#정의-형식) 하나를 입력 값과 함께 실행해 달라고 요청하는 창구다(`crates/tasty-task-runtime/src/task_runs.rs` 의 `TaskRunDesk`). workflow 엔진(`tasty-workflow`)이 바라는 `TaskRuns` 를 루트의 `src/adapters/workflow_task_runs.rs` 가 이 창구로 잇는다. 러너가 도는 task 실행은 모두 이 창구로 만들어진다.
 
 - 요청: 키, task id 와 판, 입력 값, 요소 입력 필드마다의 출처(풀에서 받기 · 터미널이 받아 둔 요소 · 끝난 실행의 요소 넘겨받기), 성공해도 돌려주지 않을 요소 필드. 누가 왜 요청했는지는 받지 않고 적지 않는다.
-- 같은 키의 요청은 실행 하나다. 실행 기록(`tasty.task_run.<실행 id>`, `tasty.task_run/v1`)과 요청 키 색인(`tasty.task_run.key.<키>`)을 한 묶음으로 쓴다. 답을 받지 못한 쪽은 같은 키로 다시 요청한다.
+- 같은 키의 요청은 실행 하나다. 실행 기록(`tasty.task_run.<실행 id>`, `tasty.task_run/v1`)과 요청 키 색인(`tasty.task_run.key.<키>`), 실행 요약(`tasty.task_run.summary.<실행 id>`)을 한 묶음으로 쓴다. 답을 받지 못한 쪽은 같은 키로 다시 요청한다.
 - 실행 기록은 관계가 없는 task 레코드다. 정의의 command 와 규칙을 요청 때 베끼고, `ready` 에서 시작한다. 상태는 `ready`·`running`·`unknown`·`succeeded`·`failed`·`cancelled` 뿐이다. 다른 실행을 기다리거나 건너뛰는 상태는 없다.
 - 오류는 지금 답하지 못한다는 뜻뿐이다(저장소나 정의 폴더를 읽지 못함, workflow workspace 가 아직 없음). 정의가 없거나 바뀌었거나 형식이 틀렸으면 실행을 만들고 회차를 시작하기 전에 `input` 단계의 실패로 끝낸다. 이때 자원은 차지하지 않는다.
 - reduce 정의의 입력은 `{"records": [...]}` 이다. 레코드는 [reduce](#reduce-task) 의 `all` 과 같은 모양이고 int64 는 JSON 숫자다. 그래서 정의에 `inputs` 와 `input_schema` 를 적으면 저장할 때 거절한다.
@@ -1432,6 +1432,8 @@ custom 기록은 회차마다 memory 키 하나(`tasty.agent.task_report.<실행
 ### 저장 형식
 
 실행 기록은 전역 scope 의 `tasty.task_run.<실행 id>` 키에 `{"record_format": "tasty.task_run/v1", "task": {...}}` envelope 로 저장한다. 요청 키로 실행을 찾는 색인은 `tasty.task_run.key.<키>` 다. 저장소는 모르는 `record_format` 을 오류로 보고한다.
+
+실행마다 요약 `tasty.task_run.summary.<실행 id>`(`{"workspace_id", "state"}`)를 둔다. 실행 기록은 정의·입력·결과를 담아 클 수 있어서, 호스트 전체의 `ready`·`running` 수는 기록이 아니라 요약을 읽어 센다. 요약은 실행 기록을 쓰는 묶음에 함께 쓰고 기록과 함께 지운다. 요약이 없던 때에 쓴 기록은 부팅 정리(`purge_stale_agent_state_on_boot`)가 먼저 요약을 맞춘다(`TaskStore::rebuild_summaries`).
 
 ## 한계
 

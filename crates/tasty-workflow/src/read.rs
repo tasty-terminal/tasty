@@ -11,7 +11,7 @@ use crate::ports::RunStore;
 use crate::record::{
     BUNDLE_FORMAT, BUNDLE_KEY_PREFIX, JOB_FORMAT, JOB_KEY_PREFIX, RUN_FORMAT, RUN_KEY_PREFIX,
     RunRecord, RunState, RunView, SLOT_FORMAT, SLOT_KEY_PREFIX, TaskRunOwner, decode, get,
-    index_key,
+    index_key, run_key,
 };
 
 /// 저장된 실행 전부.
@@ -107,9 +107,25 @@ pub struct KeyMatches {
 }
 
 /// 제출 요청의 키로 실행을 찾는다. 해석하지 못한 기록이라도 다른 키를 적은 것이 분명하면 알리지 않는다.
+///
+/// Reads only the records the request key index names when the store has an index
+/// ([`crate::index_request_keys`]), and every run record otherwise.
 pub fn find_by_request_key(store: &dyn RunStore, request_key: &str) -> Result<KeyMatches> {
+    let records = match crate::key_index::lookup(store, request_key)? {
+        Some(run_ids) => {
+            let mut records = Vec::new();
+            for run_id in run_ids {
+                let key = run_key(&run_id);
+                if let Some(value) = store.get(&key).map_err(Error::Store)? {
+                    records.push((key, value));
+                }
+            }
+            records
+        }
+        None => store.list(RUN_KEY_PREFIX).map_err(Error::Store)?,
+    };
     let mut out = KeyMatches::default();
-    for (key, value) in store.list(RUN_KEY_PREFIX).map_err(Error::Store)? {
+    for (key, value) in records {
         let run_id = key.strip_prefix(RUN_KEY_PREFIX).unwrap_or(&key).to_string();
         let other_key = value
             .get("request_key")

@@ -28,6 +28,7 @@ mod extract;
 mod finished;
 mod given;
 mod graph;
+mod key_index;
 mod network;
 mod plan;
 mod ports;
@@ -51,6 +52,7 @@ pub use error::{DefinitionError, Error, Failure, Refusal, Result};
 pub use extract::{extract, single, standalone};
 pub use finished::{FinishedRun, KeepOptions, RanOn, keep_finished, received_since};
 pub use given::{Given, Outcome};
+pub use key_index::index_request_keys;
 pub use network::Shared;
 pub use plan::{Call, Job, Plan, Slot, Template, Work, plan};
 pub use ports::{

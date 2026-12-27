@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -19,6 +19,11 @@ use crate::store::MemoryRuns;
 
 /// 저장된 기록을 task 쪽과 다시 맞춰 보는 간격.
 const RECONCILE_EVERY: Duration = Duration::from_secs(5);
+/// Commands run between two runs of one reconcile pass. A pass visits every open run and each
+/// visit waits on the store several times, so a pass over many runs takes seconds. Without the
+/// break a submission waits for the whole pass. The limit keeps a steady stream of commands from
+/// holding the pass back.
+const COMMANDS_BETWEEN_RUNS: usize = 64;
 /// 오래된 실행을 찾아 지우는 간격.
 const CLEANUP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// 끝난 최상위 실행을 남겨 두는 시간.
@@ -182,6 +187,7 @@ impl WorkflowService {
             stopping: stopping.clone(),
             caught_up: None,
             behind: true,
+            keys_indexed: false,
         };
         Self {
             commands,
@@ -374,6 +380,8 @@ struct Worker {
     caught_up: Option<CaughtUp>,
     /// 꺼진 동안 끝난 실행을 아직 다 읽지 못했다.
     behind: bool,
+    /// The request key index covers every run ([`tasty_workflow::index_request_keys`]).
+    keys_indexed: bool,
 }
 
 impl Worker {
@@ -381,7 +389,9 @@ impl Worker {
         let (mut reconcile_at, mut cleanup_at) = (Instant::now(), Instant::now());
         while !self.stopping.load(Ordering::Acquire) {
             if Instant::now() >= reconcile_at {
-                self.reconcile();
+                if !self.reconcile(queue) {
+                    return;
+                }
                 reconcile_at = Instant::now() + RECONCILE_EVERY;
                 // 다 읽고 허락을 받기 전에는 지우지 않는다.
                 let may_clean_up = !self.behind && self.kept_keys.is_some();
@@ -451,31 +461,81 @@ impl Worker {
         tasty_workflow::keep_finished(&mut self.store, arrived.prepared, arrived.finished, options)
     }
 
-    fn reconcile(&mut self) {
-        let report = match self.check_open_runs() {
-            Ok(report) => report,
-            Err(error) => {
-                tracing::warn!(%error, "workflow runs could not be checked");
-                return;
+    /// Runs the commands that are waiting, at most [`COMMANDS_BETWEEN_RUNS`]. False when the
+    /// queue is gone and the thread should end.
+    fn run_waiting_commands(&mut self, queue: &Receiver<Message>) -> bool {
+        for _ in 0..COMMANDS_BETWEEN_RUNS {
+            if self.stopping.load(Ordering::Acquire) {
+                break;
             }
-        };
-        self.tell(&report);
+            match queue.try_recv() {
+                Ok(Message::Run(command)) => command(self),
+                Ok(Message::Wake) => {}
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => return false,
+            }
+        }
+        true
+    }
+
+    /// One reconcile pass. False when the queue is gone and the thread should end.
+    fn reconcile(&mut self, queue: &Receiver<Message>) -> bool {
+        if !self.keys_indexed {
+            match tasty_workflow::index_request_keys(&mut self.store) {
+                Ok(()) => self.keys_indexed = true,
+                Err(error) => {
+                    tracing::warn!(%error, "workflow request keys not indexed; lookups read every run")
+                }
+            }
+        }
         // 해석하지 못하는 기록은 다시 읽어도 같으므로 기다리지 않는다.
         let unanswered = |e: &Error| matches!(e, Error::Store(_) | Error::Tasks(_));
-        if self.behind && !report.errors.iter().any(|e| unanswered(&e.error)) {
+        let mut answered = true;
+        let mut alive = true;
+        match self.store.open_runs().cloned() {
+            // The open runs are known: check them one at a time and let commands in between.
+            Some(open) => {
+                for run_id in open {
+                    let one = BTreeSet::from([run_id]);
+                    match self.with_engine(|e| e.reconcile_runs(&one)) {
+                        Ok(report) => {
+                            self.tell(&report);
+                            answered &= !report.errors.iter().any(|e| unanswered(&e.error));
+                        }
+                        Err(error) => {
+                            tracing::warn!(%error, "workflow runs could not be checked");
+                            answered = false;
+                        }
+                    }
+                    alive = self.run_waiting_commands(queue);
+                    if !alive || self.stopping.load(Ordering::Acquire) {
+                        return alive;
+                    }
+                }
+            }
+            None => match self.find_and_check_open_runs() {
+                Ok(report) => {
+                    self.tell(&report);
+                    answered = !report.errors.iter().any(|e| unanswered(&e.error));
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "workflow runs could not be checked");
+                    return alive;
+                }
+            },
+        }
+        if self.behind && answered {
             self.behind = false;
             if let Some(caught_up) = self.caught_up.take() {
                 caught_up();
             }
         }
+        alive
     }
 
-    /// 열린 실행을 task 쪽과 맞춘다. 저장소는 처음과 쓰기가 실패한 뒤에만 훑는다. 훑는 동안 다른 memory
-    /// 요청이 기다리기 때문이다.
-    fn check_open_runs(&mut self) -> Result<Report, Error> {
-        if let Some(open) = self.store.open_runs().cloned() {
-            return self.with_engine(|e| e.reconcile_runs(&open));
-        }
+    /// 저장소를 훑어 열린 실행을 찾고 task 쪽과 맞춘다. 처음과 쓰기가 실패한 뒤에만 부른다. 훑는 동안 다른
+    /// memory 요청이 기다리기 때문이다.
+    fn find_and_check_open_runs(&mut self) -> Result<Report, Error> {
         let found = tasty_workflow::open_runs(&self.store)?;
         self.store.follow_open_runs(found.ids.clone());
         self.with_engine(|e| e.reconcile_found(found))

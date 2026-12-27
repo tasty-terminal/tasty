@@ -23,9 +23,40 @@ use crate::adapters::workflow_task_runs::{EndHolds, EngineTasks, ToEngine};
 
 static UNDECIDED_POISONED: AtomicBool = AtomicBool::new(false);
 
+/// Callers waiting in [`wait_engine`] at once. Each one holds a thread. When the engine falls
+/// behind, callers that retry would otherwise add threads without bound, and their requests
+/// lengthen the queue that made the engine late.
+const MAX_ENGINE_WAITERS: usize = 256;
+static ENGINE_WAITERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+struct EngineWaiter;
+
+impl EngineWaiter {
+    /// `None` when [`MAX_ENGINE_WAITERS`] callers are waiting already.
+    fn enter() -> Option<Self> {
+        let waiting = ENGINE_WAITERS.fetch_add(1, Ordering::AcqRel);
+        let entered = Self;
+        (waiting < MAX_ENGINE_WAITERS).then_some(entered)
+    }
+}
+
+impl Drop for EngineWaiter {
+    fn drop(&mut self) {
+        ENGINE_WAITERS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// 엔진의 답을 기다린다. 메인 루프에서 부르지 않는다.
+///
+/// Refuses without queueing the command when too many callers are waiting, so a refused request
+/// has changed nothing and can be sent again.
 pub(crate) fn wait_engine<T: Send + 'static>(command: impl FnOnce(Done<T>)) -> Result<T, Error> {
     tasty_utils::loop_thread::assert_may_wait("the workflow engine");
+    let Some(_waiting) = EngineWaiter::enter() else {
+        return Err(Error::Tasks(
+            "the workflow engine has too many requests waiting; send the request again".into(),
+        ));
+    };
     let (tx, rx) = std::sync::mpsc::channel();
     command(Box::new(move |result| {
         // 기다리는 쪽은 답을 받을 때까지 떠나지 않는다.
