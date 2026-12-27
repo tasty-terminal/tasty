@@ -527,3 +527,18 @@ fn the_last_task_of_a_session_closes_it() {
         ""
     );
 }
+
+#[test]
+fn a_submission_key_names_the_task_run_that_placed_it() {
+    let attempt = crate::task::attempt::attempt_id(&"tr-1".to_string(), 2);
+    let key = submission_key(&attempt, 7);
+    assert_eq!(key, format!("placed:tr-1#2:{:032x}", 7));
+    assert_eq!(placed_task_run(&key), Some("tr-1"));
+    assert_eq!(
+        placed_task_run(&format!("{key}:1766900000000")),
+        Some("tr-1")
+    );
+    for other in ["placed:later", "placed:tr-1:7", "mine:tr-1#2:7", ""] {
+        assert_eq!(placed_task_run(other), None, "{other}");
+    }
+}

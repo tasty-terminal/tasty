@@ -8,6 +8,7 @@ pub(crate) use crate::remote::graph_hop::host_workflows::{HostWorkflows, TaskDef
 use std::cell::RefCell;
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Weak, mpsc};
+pub(crate) use tasty_ipc::graph_hop::WorkflowScope;
 
 const MAX_QUEUED: usize = 16;
 
@@ -129,8 +130,14 @@ impl WorkflowSource<'_> {
         query.source.ptr_eq(&Arc::downgrade(&self.queue.identity))
             && query.binding == BindingKey::capture(self.binding)
     }
-    /// 이 호스트(`local`)와 `mirrors` 가 보여 주는 원격 호스트의 실행을 읽는다.
-    pub(crate) fn request(&self, local: bool, mirrors: Vec<u32>) -> WorkflowQuery {
+    /// 이 호스트(`local`)와 `mirrors` 가 보여 주는 원격 호스트의 실행을 읽는다. `scope` 는 원격 호스트에만 적용한다.
+    /// 이 호스트의 답에는 늘 행과 실행이 모두 있다.
+    pub(crate) fn request(
+        &self,
+        local: bool,
+        mirrors: Vec<u32>,
+        scope: WorkflowScope,
+    ) -> WorkflowQuery {
         let (reply, receiver) = mpsc::sync_channel(1);
         let lifetime = Arc::new(());
         let source = Arc::downgrade(&self.queue.identity);
@@ -149,6 +156,7 @@ impl WorkflowSource<'_> {
             lifetime: Some(lifetime),
             receiver: local.then_some(receiver),
             mirrors,
+            scope,
             collected: Vec::new(),
             remote_failures: Vec::new(),
             local_requested: local,
@@ -166,6 +174,7 @@ pub(crate) struct WorkflowQuery {
     /// 이 호스트의 답을 기다리는 동안만 있다.
     receiver: Option<mpsc::Receiver<LocalResult>>,
     mirrors: Vec<u32>,
+    scope: WorkflowScope,
     collected: Snapshot,
     remote_failures: Vec<(u32, tasty_ipc::graph_hop::Gap)>,
     local_requested: bool,
@@ -225,8 +234,8 @@ impl WorkflowQuery {
         }
         let hosts = &mut self.collected;
         use tasty_ipc::graph_hop::Gap;
-        self.mirrors
-            .retain(|ws| match crate::remote::graph_hop::workflows::host(*ws) {
+        self.mirrors.retain(|ws| {
+            match crate::remote::graph_hop::workflows::host(*ws, &self.scope) {
                 Some(Ok(host)) => {
                     hosts.push((HostRef::Mirror(*ws), host));
                     false
@@ -241,7 +250,8 @@ impl WorkflowQuery {
                     self.remote_failures.push((*ws, reason));
                     false
                 }
-            });
+            }
+        });
         if !self.mirrors.is_empty() {
             return None;
         }
@@ -253,9 +263,10 @@ impl WorkflowQuery {
         {
             return Some(Err(ReadError::Remote(error)));
         }
-        let mut seen = HashSet::new();
+        let (mut runs, mut rows) = (HashSet::new(), HashSet::new());
         for (_, host) in hosts.iter_mut() {
-            host.runs.retain(|run| seen.insert(run.run_id.clone()));
+            host.runs.retain(|run| runs.insert(run.run_id.clone()));
+            host.rows.retain(|row| rows.insert(row.run_id.clone()));
         }
         Some(Ok(std::mem::take(hosts)))
     }
@@ -320,7 +331,9 @@ mod tests {
         let queue = WorkflowReadQueue::default();
         let old = binding(1);
         let current = binding(2);
-        let mut query = queue.source(Some(&old)).request(true, Vec::new());
+        let mut query = queue
+            .source(Some(&old))
+            .request(true, Vec::new(), WorkflowScope::Rows);
         let work = queue.take(Some(&old)).unwrap();
         assert!(work.is_live());
         assert!(query.poll(queue.source(Some(&current))).unwrap().is_err());
@@ -333,7 +346,9 @@ mod tests {
         let old = WorkflowReadQueue::default();
         let new = WorkflowReadQueue::default();
         let binding = binding(1);
-        let mut query = old.source(Some(&binding)).request(true, Vec::new());
+        let mut query = old
+            .source(Some(&binding))
+            .request(true, Vec::new(), WorkflowScope::Rows);
         let work = old.take(Some(&binding)).unwrap();
         assert!(!new.source(Some(&binding)).matches(&query));
         drop(old);
@@ -347,14 +362,14 @@ mod tests {
         let queue = WorkflowReadQueue::default();
         let source = queue.source(None);
         let unlinked = u32::MAX;
-        let mut query = source.request(true, vec![unlinked]);
+        let mut query = source.request(true, vec![unlinked], WorkflowScope::Rows);
         queue
             .take(None)
             .unwrap()
             .complete(Ok(HostWorkflows::default()));
         assert!(query.poll(source).unwrap().is_ok());
         assert_eq!(query.remote_failures(), [(unlinked, Gap::Disconnected)]);
-        let mut remote_only = source.request(false, vec![unlinked]);
+        let mut remote_only = source.request(false, vec![unlinked], WorkflowScope::Rows);
         assert!(matches!(
             remote_only.poll(source),
             Some(Err(ReadError::Remote(Gap::Disconnected)))
@@ -365,9 +380,9 @@ mod tests {
         let queue = WorkflowReadQueue::default();
         let source = queue.source(None);
         let mut queries: Vec<_> = (0..MAX_QUEUED)
-            .map(|_| source.request(true, Vec::new()))
+            .map(|_| source.request(true, Vec::new(), WorkflowScope::Rows))
             .collect();
-        let mut extra = source.request(true, Vec::new());
+        let mut extra = source.request(true, Vec::new(), WorkflowScope::Rows);
         assert!(extra.pending.is_some());
         assert_eq!(queue.pending.borrow().len(), MAX_QUEUED);
         queries.clear();

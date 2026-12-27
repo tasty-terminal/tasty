@@ -163,7 +163,11 @@ fn read(
     };
     // 정의는 파일이라 writer 요청이 끝난 뒤 이 worker 가 읽는다.
     let definitions = tasty_agent::task_def::files::tasks_dir();
-    let host = host.map(|host| host.with_task_defs(definitions.as_deref()));
+    let now_ms = crate::remote::graph_hop::host_workflows::now_ms();
+    let host = host.map(|host| {
+        host.with_task_defs(definitions.as_deref())
+            .with_rows(now_ms)
+    });
     live().then_some(host.map_err(Into::into))
 }
 impl super::App {
@@ -210,7 +214,7 @@ impl super::App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::workflow_query::{HostRef, WorkflowReadQueue};
+    use crate::runtime::workflow_query::{HostRef, WorkflowReadQueue, WorkflowScope};
     use std::sync::Mutex;
     use tasty_utils::test_wait::{holds_by, holds_by_every};
     type Store = Arc<Mutex<dyn tasty_memory::MemoryStorage>>;
@@ -261,7 +265,7 @@ mod tests {
         let held = store.lock().unwrap();
         let queue = WorkflowReadQueue::default();
         let source = queue.source(None);
-        let mut query = source.request(true, Vec::new());
+        let mut query = source.request(true, Vec::new(), WorkflowScope::Rows);
         let mut owner = WorkflowReads::new(Arc::new(|| {}));
         let request = queue.take(None).unwrap();
         let waiting = request.waiting.clone();
@@ -283,7 +287,9 @@ mod tests {
         let (writer, memory) = queued(&store);
         let held = store.lock().unwrap();
         let queue = WorkflowReadQueue::default();
-        let query = queue.source(None).request(true, Vec::new());
+        let query = queue
+            .source(None)
+            .request(true, Vec::new(), WorkflowScope::Rows);
         let mut owner = WorkflowReads::new(Arc::new(|| {}));
         let request = queue.take(None).unwrap();
         let waiting = request.waiting.clone();
@@ -307,7 +313,9 @@ mod tests {
         }));
         assert!(!owner.stopping.load(Ordering::Acquire));
         drop(held);
-        let mut next = queue.source(None).request(true, Vec::new());
+        let mut next = queue
+            .source(None)
+            .request(true, Vec::new(), WorkflowScope::Rows);
         owner.start(engine.id, queue.take(None).unwrap(), memory, |_| {
             Ok(HostWorkflows::default())
         });
@@ -332,7 +340,11 @@ mod tests {
         let mut queries = Vec::new();
         for _ in 0..MAX_RUNNING + 1 {
             let (_, engine) = crate::state::tests::test_state();
-            queries.push(queue.source(None).request(true, Vec::new()));
+            queries.push(
+                queue
+                    .source(None)
+                    .request(true, Vec::new(), WorkflowScope::Rows),
+            );
             owner.start(engine.id, queue.take(None).unwrap(), memory.clone(), |_| {
                 Ok(HostWorkflows::default())
             });
@@ -356,7 +368,9 @@ mod tests {
         let (_, engine) = crate::state::tests::test_state();
         let queue = WorkflowReadQueue::default();
         let mut owner = WorkflowReads::new(Arc::new(|| {}));
-        let mut query = queue.source(None).request(true, Vec::new());
+        let mut query = queue
+            .source(None)
+            .request(true, Vec::new(), WorkflowScope::Rows);
         owner.start(
             engine.id,
             queue.take(None).unwrap(),

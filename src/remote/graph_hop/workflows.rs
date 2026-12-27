@@ -5,7 +5,7 @@ use super::*;
 use crate::runtime::engine::engine_access::EngineMut;
 use std::sync::mpsc;
 use std::time::Duration;
-use tasty_ipc::graph_hop::RemoteWorkflows;
+use tasty_ipc::graph_hop::{RemoteWorkflows, WorkflowScope};
 use tasty_ipc::server::IpcWaker;
 use tasty_memory::MemoryStorage;
 use tasty_memory::writer::{MemoryAccess, MemoryRequest, MemoryTicket};
@@ -13,14 +13,19 @@ use tasty_task_runtime::run_card::CardReader;
 
 /// How long a read of the host may take before its request is answered with [`Gap::Timeout`].
 const READ_LIMIT: Duration = Duration::from_secs(5);
+/// How long the mirror keeps an answer nobody asks for again. Each run a viewer opens is a read of its own.
+#[cfg(feature = "gui")]
+const UNUSED_LIMIT: Duration = Duration::from_secs(10);
 type Answer = Result<HostWorkflows, Gap>;
+/// One admitted request: who asked, its id, the workspace it names and what it reads.
+pub(crate) type Request = (Peer, u64, u32, Option<WorkflowScope>);
 
 #[derive(Default)]
 pub(super) struct Workflows {
-    incoming: VecDeque<(Peer, u64, u32)>,
+    incoming: VecDeque<Request>,
     jobs: HashMap<(Peer, u64), (Instant, u32, mpsc::Receiver<Answer>)>,
     #[cfg(feature = "gui")]
-    client: HashMap<(Peer, u32), Read>,
+    client: HashMap<(Peer, u32, WorkflowScope), Read>,
 }
 #[cfg(feature = "gui")]
 struct Read {
@@ -35,6 +40,7 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
             request_id,
             instance,
             workspace,
+            scope,
         } if matches!(peer, Peer::Holder(..))
             && st.router.peers.contains_key(&peer)
             && st.workflows.incoming.len() < 32
@@ -43,7 +49,7 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
         {
             st.workflows
                 .incoming
-                .push_back((peer, request_id, workspace));
+                .push_back((peer, request_id, workspace, scope));
         }
         #[cfg(feature = "gui")]
         GraphHopMsg::GraphWorkflowResult {
@@ -58,7 +64,7 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
                 .workflows
                 .client
                 .iter_mut()
-                .find(|((p, _), r)| *p == peer && r.id == request_id)
+                .find(|((p, ..), r)| *p == peer && r.id == request_id)
             {
                 r.at = Instant::now();
                 r.delivered = false;
@@ -68,7 +74,7 @@ pub(super) fn receive(st: &mut State, peer: Peer, msg: GraphHopMsg) {
         _ => {}
     }
 }
-pub(crate) fn requests() -> Vec<(Peer, u64, u32)> {
+pub(crate) fn requests() -> Vec<Request> {
     let mut st = state();
     st.workflows.incoming.drain(..).collect()
 }
@@ -97,9 +103,9 @@ pub(crate) fn poll(
     cards: &CardReader,
     hub: &StreamHub,
     wake: &IpcWaker,
-    request: (Peer, u64, u32),
+    request: Request,
 ) -> bool {
-    let (.., workspace) = request;
+    let (_, _, workspace, _) = request;
     if engine.find_workspace_index_for_id(workspace).is_none() {
         return false;
     }
@@ -123,7 +129,7 @@ fn poll_in(
     mut read: impl FnMut(&mut dyn MemoryStorage) -> Result<HostWorkflows, String> + Send + 'static,
     hub: &StreamHub,
     wake: &IpcWaker,
-    (peer, id, workspace): (Peer, u64, u32),
+    (peer, id, workspace, scope): Request,
 ) -> bool {
     let Peer::Holder(client, _) = peer else {
         return false;
@@ -159,7 +165,7 @@ fn poll_in(
         let Some(answer) = memory
             .submit(request)
             .ok()
-            .and_then(|records| finish_read(records, wake.clone()))
+            .and_then(|records| finish_read(records, scope.clone(), wake.clone()))
         else {
             reply(st, peer, id, Err(Gap::Limit));
             return true;
@@ -176,7 +182,9 @@ fn poll_in(
             Ok(host) => host
                 .and_then(|host| wire(host, workspace, engine.task_scope.host_runner_liveness())),
             Err(mpsc::TryRecvError::Empty) => {
-                st.workflows.incoming.push_back((peer, id, workspace));
+                st.workflows
+                    .incoming
+                    .push_back((peer, id, workspace, scope));
                 return true;
             }
             Err(mpsc::TryRecvError::Disconnected) => Err(Gap::Gone),
@@ -186,15 +194,20 @@ fn poll_in(
     reply(st, peer, id, result);
     true
 }
-/// Waits for the read of the records and adds the task definitions, which are files, on a thread of its
+/// Waits for the read of the records, keeps what `scope` reads and adds the task definitions, which are files, on a thread of its
 /// own, then calls `wake`. `None` when the thread did not start.
-fn finish_read(mut records: MemoryTicket, wake: IpcWaker) -> Option<mpsc::Receiver<Answer>> {
+fn finish_read(
+    mut records: MemoryTicket,
+    scope: Option<WorkflowScope>,
+    wake: IpcWaker,
+) -> Option<mpsc::Receiver<Answer>> {
     let (sender, answer) = mpsc::sync_channel(1);
     let mut read = move || {
         let done = records.wait_timeout(READ_LIMIT).ok_or(Gap::Timeout)?;
         let output = tasty_memory::writer::settle(done).map_err(|_| Gap::Gone)?;
         let host = output.into_value::<Answer>().ok_or(Gap::Malformed)??;
-        host.with_task_defs(tasty_agent::task_def::files::tasks_dir().as_deref())
+        host.narrowed(scope.as_ref(), super::host_workflows::now_ms())
+            .with_task_defs(tasty_agent::task_def::files::tasks_dir().as_deref())
             .for_remote()
     };
     let started = std::thread::Builder::new()
@@ -213,6 +226,7 @@ fn finish_read(mut records: MemoryTicket, wake: IpcWaker) -> Option<mpsc::Receiv
         }
     }
 }
+/// The rows are left out when none were counted: an answer without them lets the mirror count its own.
 fn wire(host: HostWorkflows, workspace: u32, runner: (bool, bool)) -> Result<RemoteWorkflows, Gap> {
     let value = |v: serde_json::Result<serde_json::Value>| v.map_err(|_| Gap::Malformed);
     Ok(RemoteWorkflows {
@@ -222,10 +236,16 @@ fn wire(host: HostWorkflows, workspace: u32, runner: (bool, bool)) -> Result<Rem
         task_runs: value(serde_json::to_value(&host.task_runs))?,
         task_defs: value(serde_json::to_value(&host.task_defs))?,
         runner,
+        rows: if host.rows.is_empty() {
+            serde_json::Value::Null
+        } else {
+            value(serde_json::to_value(&host.rows))?
+        },
+        rows_dropped: u32::try_from(host.rows_dropped).unwrap_or(u32::MAX),
     })
 }
 /// The host shown by a mirror workspace. Its surfaces get the ids they have here, and a surface no
-/// mirror shows loses its id.
+/// mirror shows loses its id. A holder too old to send rows sent every run, so they are counted here.
 #[cfg(feature = "gui")]
 fn localize(
     data: &RemoteWorkflows,
@@ -237,6 +257,8 @@ fn localize(
         task_runs: serde_json::from_value(data.task_runs.clone()).map_err(|_| Gap::Malformed)?,
         task_defs: serde_json::from_value(data.task_defs.clone()).map_err(|_| Gap::Malformed)?,
         runner: data.runner,
+        rows: Vec::new(),
+        rows_dropped: data.rows_dropped as usize,
     };
     for run in &mut host.runs {
         run.created_by_surface = run.created_by_surface.and_then(&local_id);
@@ -244,14 +266,25 @@ fn localize(
     for card in host.task_runs.values_mut() {
         card.surface_id = card.surface_id.and_then(&local_id);
     }
+    if data.rows.is_null() {
+        return Ok(host.with_rows(super::host_workflows::now_ms()));
+    }
+    host.rows = serde_json::from_value(data.rows.clone()).map_err(|_| Gap::Malformed)?;
+    for row in &mut host.rows {
+        row.created_by_surface = row.created_by_surface.and_then(&local_id);
+    }
     Ok(host)
 }
 #[cfg(feature = "gui")]
-pub(crate) fn host(local_ws: u32) -> Option<Result<HostWorkflows, Gap>> {
-    host_in(&mut state(), local_ws)
+pub(crate) fn host(local_ws: u32, scope: &WorkflowScope) -> Option<Result<HostWorkflows, Gap>> {
+    host_in(&mut state(), local_ws, scope)
 }
 #[cfg(feature = "gui")]
-fn host_in(st: &mut State, local_ws: u32) -> Option<Result<HostWorkflows, Gap>> {
+fn host_in(
+    st: &mut State,
+    local_ws: u32,
+    scope: &WorkflowScope,
+) -> Option<Result<HostWorkflows, Gap>> {
     let (peer, ws, capable, connected) = st.mirrors.workspace(local_ws)?;
     if !connected {
         return Some(Err(Gap::Disconnected));
@@ -262,7 +295,7 @@ fn host_in(st: &mut State, local_ws: u32) -> Option<Result<HostWorkflows, Gap>> 
     let Some(instance) = st.router.peers.get(&peer).cloned() else {
         return Some(Err(Gap::Pending));
     };
-    let key = (peer, ws);
+    let key = (peer, ws, scope.clone());
     let now = Instant::now();
     let State {
         workflows, mirrors, ..
@@ -288,7 +321,9 @@ fn host_in(st: &mut State, local_ws: u32) -> Option<Result<HostWorkflows, Gap>> 
         }
     }
     let active: std::collections::HashSet<_> = st.router.peers.keys().copied().collect();
-    st.workflows.client.retain(|(p, _), _| active.contains(p));
+    st.workflows
+        .client
+        .retain(|(p, ..), read| active.contains(p) && now.duration_since(read.at) < UNUSED_LIMIT);
     if st.workflows.client.len() >= 64 && !st.workflows.client.contains_key(&key) {
         return Some(Err(Gap::Limit));
     }
@@ -308,6 +343,7 @@ fn host_in(st: &mut State, local_ws: u32) -> Option<Result<HostWorkflows, Gap>> 
             request_id: id,
             instance,
             workspace: ws,
+            scope: Some(scope.clone()),
         },
     ));
     Some(Err(Gap::Pending))
@@ -336,7 +372,10 @@ mod mixed_version_tests {
     }
 
     fn answered(st: &mut State, peer: Peer, ws: u32, data: RemoteWorkflows) {
-        assert!(matches!(host_in(st, ws), Some(Err(Gap::Pending))));
+        assert!(matches!(
+            host_in(st, ws, &WorkflowScope::Rows),
+            Some(Err(Gap::Pending))
+        ));
         let Some((_, GraphHopMsg::GraphWorkflowRequest { request_id, .. })) =
             st.router.outgoing.pop_back()
         else {
@@ -372,7 +411,7 @@ mod mixed_version_tests {
         )
         .unwrap();
         answered(&mut st, peer, 43, sent);
-        let Some(Ok(read)) = host_in(&mut st, 43) else {
+        let Some(Ok(read)) = host_in(&mut st, 43, &WorkflowScope::Rows) else {
             panic!("remote host");
         };
         assert_eq!(read.runner, (true, false));
@@ -396,6 +435,62 @@ mod mixed_version_tests {
         let read = localize(&sent, |remote| (remote == 7).then_some(70)).unwrap();
         assert_eq!(read.task_runs["tr-1"].surface_id, Some(70));
         assert_eq!(read.runs[0].created_by_surface, None);
+        assert_eq!(read.rows[0].created_by_surface, None);
+        let read = localize(&sent, |remote| (remote == 9).then_some(90)).unwrap();
+        assert_eq!(read.rows[0].created_by_surface, Some(90));
+    }
+
+    /// 옛 holder 는 요청의 범위를 모르고 실행을 모두 보낸다. 행은 이쪽에서 센다.
+    #[test]
+    fn the_runs_of_a_holder_without_rows_are_counted_here() {
+        use crate::runtime::workflow_query::fixtures::{host, run, slot};
+        let sent = HostWorkflows {
+            rows: Vec::new(),
+            ..host(
+                vec![run("r1", vec![("build", vec![slot("a", None)])])],
+                Vec::new(),
+            )
+        };
+        let sent = wire(sent, 1, (false, false)).unwrap();
+        assert!(sent.rows.is_null());
+        let read = localize(&sent, |_| None).unwrap();
+        assert_eq!(read.rows.len(), 1);
+        assert_eq!(
+            (&*read.rows[0].run_id, read.rows[0].slots.waiting),
+            ("r1", 1)
+        );
+    }
+
+    /// 요청은 읽을 범위를 싣고, 범위마다 답을 따로 둔다. 오래 묻지 않은 답은 지운다.
+    #[test]
+    fn each_scope_is_asked_for_by_itself_and_unused_answers_are_dropped() {
+        let mut st = State::default();
+        let peer = mirror(&mut st, 44, true);
+        let one = |id: &str| WorkflowScope::Run {
+            run_id: Some(id.into()),
+        };
+        let scopes = [WorkflowScope::Rows, one("r1"), one("r2")];
+        for scope in &scopes {
+            assert!(matches!(
+                host_in(&mut st, 44, scope),
+                Some(Err(Gap::Pending))
+            ));
+            let Some((to, GraphHopMsg::GraphWorkflowRequest { scope: sent, .. })) =
+                st.router.outgoing.back()
+            else {
+                panic!("workflow request");
+            };
+            assert_eq!((*to, sent.as_ref()), (peer, Some(scope)));
+        }
+        assert_eq!(st.workflows.client.len(), scopes.len());
+        let past = Instant::now()
+            .checked_sub(UNUSED_LIMIT)
+            .expect("monotonic clock is past the limit");
+        for read in st.workflows.client.values_mut() {
+            read.at = past;
+        }
+        host_in(&mut st, 44, &one("r3"));
+        assert_eq!(st.workflows.client.len(), 1);
     }
 
     fn sent_workflow_requests(st: &State) -> usize {
@@ -414,7 +509,10 @@ mod mixed_version_tests {
         let mut st = State::default();
         let peer = mirror(&mut st, 41, false);
         for _ in 0..2 {
-            assert!(matches!(host_in(&mut st, 41), Some(Err(Gap::Unsupported))));
+            assert!(matches!(
+                host_in(&mut st, 41, &WorkflowScope::Rows),
+                Some(Err(Gap::Unsupported))
+            ));
         }
         assert_eq!(sent_workflow_requests(&st), 0);
         assert!(
@@ -429,9 +527,15 @@ mod mixed_version_tests {
     fn a_workflow_read_waits_for_its_answer_and_times_out_without_one() {
         let mut st = State::default();
         let peer = mirror(&mut st, 42, true);
-        assert!(matches!(host_in(&mut st, 42), Some(Err(Gap::Pending))));
+        assert!(matches!(
+            host_in(&mut st, 42, &WorkflowScope::Rows),
+            Some(Err(Gap::Pending))
+        ));
         assert_eq!(sent_workflow_requests(&st), 1);
-        assert!(matches!(host_in(&mut st, 42), Some(Err(Gap::Pending))));
+        assert!(matches!(
+            host_in(&mut st, 42, &WorkflowScope::Rows),
+            Some(Err(Gap::Pending))
+        ));
         assert_eq!(sent_workflow_requests(&st), 1, "one request per read");
         let past = Instant::now()
             .checked_sub(Duration::from_secs(6))
@@ -439,7 +543,10 @@ mod mixed_version_tests {
         for read in st.workflows.client.values_mut() {
             read.at = past;
         }
-        assert!(matches!(host_in(&mut st, 42), Some(Err(Gap::Timeout))));
+        assert!(matches!(
+            host_in(&mut st, 42, &WorkflowScope::Rows),
+            Some(Err(Gap::Timeout))
+        ));
         assert!(
             st.router.peers.contains_key(&peer),
             "the graph-hop peer stays"
@@ -480,6 +587,7 @@ mod holder_tests {
                     request_id,
                     instance: tasty_ipc::instance::instance_id().into(),
                     workspace: ws,
+                    scope: Some(WorkflowScope::Rows),
                 },
             );
             let request = st.workflows.incoming.pop_front().expect("admitted request");

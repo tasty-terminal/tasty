@@ -745,6 +745,28 @@ pub fn format_clock(epoch_ms: u64) -> String {
         .unwrap_or_else(|| t("workflow.detail.none").to_string())
 }
 
+/// [`format_clock`] 에, `now_ms` 와 로컬 날짜가 다르면 날짜를, 해도 다르면 연도까지 붙인다.
+pub fn format_clock_dated(epoch_ms: u64, now_ms: u64) -> String {
+    clock_dated_in(epoch_ms, now_ms, &crate::clock::local_zone())
+        .unwrap_or_else(|| t("workflow.detail.none").to_string())
+}
+
+fn clock_dated_in(epoch_ms: u64, now_ms: u64, zone: &jiff::tz::TimeZone) -> Option<String> {
+    let at = |ms| jiff::Timestamp::from_millisecond(i64::try_from(ms).ok()?).ok();
+    let (then, now) = (at(epoch_ms)?, at(now_ms)?);
+    let same = |part| {
+        crate::clock::format_in(then, zone, part) == crate::clock::format_in(now, zone, part)
+    };
+    let pattern = if same("%Y-%m-%d") {
+        "%H:%M:%S"
+    } else if same("%Y") {
+        "%m-%d %H:%M:%S"
+    } else {
+        "%Y-%m-%d %H:%M:%S"
+    };
+    Some(crate::clock::format_in(then, zone, pattern))
+}
+
 /// 시간 값의 단위와 자릿수 표기는 번역 키에서 정한다.
 pub fn format_duration_ms(ms: u64) -> String {
     if ms < 1000 {
@@ -810,6 +832,25 @@ mod tests {
         assert_eq!(format_clock(ms as u64), local);
         assert_eq!(local.len(), 8, "{local}");
         assert_eq!(format_clock(u64::MAX), t("workflow.detail.none"));
+    }
+
+    /// 오늘이 아니면 날짜가, 해가 다르면 연도도 붙는다. 날짜는 UTC 가 아니라 보는 곳의 시간대로 가른다.
+    #[test]
+    fn a_clock_of_another_day_carries_its_date() {
+        let zone = jiff::tz::TimeZone::fixed(jiff::tz::offset(9));
+        let ms = |text: &str| {
+            let at: jiff::Timestamp = text.parse().unwrap();
+            at.as_millisecond() as u64
+        };
+        let now = ms("2026-12-28T01:00:00Z");
+        for (at, shown) in [
+            ("2026-12-27T15:00:00Z", "00:00:00"),
+            ("2026-12-27T14:59:59Z", "12-27 23:59:59"),
+            ("2025-12-28T01:36:11Z", "2025-12-28 10:36:11"),
+        ] {
+            assert_eq!(clock_dated_in(ms(at), now, &zone).as_deref(), Some(shown));
+        }
+        assert_eq!(clock_dated_in(u64::MAX, now, &zone), None);
     }
 
     /// 자리와 task 실행의 id 가 같은 한 job 짜리 그래프.

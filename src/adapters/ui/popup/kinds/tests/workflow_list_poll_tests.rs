@@ -38,7 +38,7 @@ fn read(
 }
 
 fn names(list: &WorkflowListState) -> Vec<&str> {
-    let mut names: Vec<_> = list.rows.iter().map(|r| r.id.as_str()).collect();
+    let mut names: Vec<_> = list.rows.iter().map(|r| r.run.run_id.as_str()).collect();
     names.sort_unstable();
     names
 }
@@ -104,6 +104,44 @@ fn a_failed_remote_only_read_keeps_only_the_timed_out_rows() {
     );
     assert!(list.rows.is_empty());
     assert!(list.list_error.is_some());
+}
+
+/// 이 호스트의 행이 남아 있어도 읽지 못한 mirror 의 이름과 까닭, 오래된 실행을 뺀 호스트와 그 수를 보인다. 다음
+/// 조회가 모두 읽으면 안내는 없어진다.
+#[test]
+fn hosts_not_shown_in_full_are_named_above_the_remaining_rows() {
+    crate::i18n::init("en");
+    let (_, engine) = crate::state::tests::test_state();
+    let mut list = WorkflowListState::default();
+    let cut = HostWorkflows {
+        rows_dropped: 7,
+        ..host("recent")
+    };
+    read(
+        &mut list,
+        &engine,
+        vec![(1001, Err(Gap::Limit)), (1002, Ok(cut))],
+        Ok(host("local")),
+    );
+    assert_eq!(names(&list), ["local", "recent"]);
+    let limit = read_error_text(&ReadError::Remote(Gap::Limit));
+    assert_eq!(limit, t("workflow_list.read_limit"));
+    assert_eq!(
+        list.notices,
+        [
+            t_fmt2("workflow_list.unread_host", "1001", &limit),
+            t_count("workflow_list.rows_dropped", 7, &["1002", "7"]),
+        ]
+    );
+
+    read(
+        &mut list,
+        &engine,
+        vec![(1001, Ok(host("back"))), (1002, Ok(host("recent")))],
+        Ok(host("local")),
+    );
+    assert_eq!(names(&list), ["back", "local", "recent"]);
+    assert!(list.notices.is_empty());
 }
 
 /// 다른 워크스페이스로 가려진 팝업은 열려 있어도 조회를 예약하지 않고, 다시 보이면 곧바로 읽는다.

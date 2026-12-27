@@ -153,9 +153,8 @@ pub(crate) fn cards(cards: Vec<TaskRunCard>) -> super::summary::Cards {
 pub(crate) fn host(runs: Vec<WorkflowRun>, runs_of_tasks: Vec<TaskRunCard>) -> HostWorkflows {
     HostWorkflows {
         runs,
-        unreadable: Vec::new(),
         task_runs: cards(runs_of_tasks),
-        task_defs: super::TaskDefs::new(),
-        runner: (false, false),
+        ..Default::default()
     }
+    .with_rows(0)
 }

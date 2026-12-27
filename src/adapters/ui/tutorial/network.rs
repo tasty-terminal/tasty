@@ -12,14 +12,15 @@ use tasty_tutorial::{
     RunnerObservation, TutorialRuntime,
 };
 use tasty_ui_widgets::WorkflowStatus;
-use tasty_workflow_runtime::view::WorkflowRun;
 
 use crate::adapters::ui::file_view::FileView;
 use crate::adapters::ui::popup::kinds::remote_attach::tutorial_profiles;
 use crate::adapters::ui::surface::workflow_graph::view::{POLL_INTERVAL, read_error_text};
 use crate::runtime::engine::engine_read::EngineRead;
-use crate::runtime::workflow_query::summary::{Cards, card_of, run_name, slot_counts};
-use crate::runtime::workflow_query::{HostRef, HostWorkflows, ReadResult, WorkflowQuery};
+use crate::runtime::workflow_query::summary::SlotCounts;
+use crate::runtime::workflow_query::{
+    HostRef, HostWorkflows, ReadResult, WorkflowQuery, WorkflowScope,
+};
 
 /// 같은 단계에 머무는 동안 다시 읽는 간격.
 const REREAD: Duration = Duration::from_secs(1);
@@ -168,12 +169,12 @@ impl NetworkReader {
             Source::Workflows(host) => {
                 if due && self.query.is_none() {
                     self.read_at = Some(now);
-                    self.query = Some(match host {
-                        HostRef::Local => engine.workflow_source().request(true, Vec::new()),
-                        HostRef::Mirror(workspace) => {
-                            engine.workflow_source().request(false, vec![workspace])
-                        }
-                    });
+                    let (local, mirrors) = match host {
+                        HostRef::Local => (true, Vec::new()),
+                        HostRef::Mirror(workspace) => (false, vec![workspace]),
+                    };
+                    let source = engine.workflow_source();
+                    self.query = Some(source.request(local, mirrors, WorkflowScope::Rows));
                 }
                 if let Some(answer) = self.poll_query(engine) {
                     let master = match host {
@@ -373,17 +374,13 @@ fn store<T>(slot: &mut Reading<T>, read: Result<T, &String>, keeps_last: bool) {
 }
 
 fn runner(host: &HostWorkflows) -> RunnerObservation {
-    let open = |run: &&WorkflowRun| run.state == tasty_workflow::RunState::Open;
     RunnerObservation {
         on: host.runner.0,
         waiting: host
-            .runs
+            .rows
             .iter()
-            .filter(open)
-            .map(|run| {
-                let slots = slot_counts(run, &host.task_runs);
-                slots.ready + slots.waiting.saturating_sub(slots.blocked)
-            })
+            .filter(|row| row.jobs.open)
+            .map(|row| row.slots.ready + row.slots.waiting.saturating_sub(row.slots.blocked))
             .sum(),
     }
 }
@@ -391,17 +388,15 @@ fn runner(host: &HostWorkflows) -> RunnerObservation {
 /// 조회가 만든 시각의 순서로 준다. `master`는 마스터의 기기 ID이고, 그 기기가 맡은 실행에는 머신 이름을 넣지 않는다.
 /// 머신에 배치된 실행인데 그 ID를 모르면 맡은 곳도 모르는 것으로 둔다.
 fn runs(host: &HostWorkflows, master: &Reading<String>) -> Vec<RunObservation> {
-    host.runs
+    host.rows
         .iter()
-        .map(|run| RunObservation {
-            id: run.run_id.clone(),
-            name: run_name(run).to_owned(),
-            state: run_state(run, &host.task_runs),
-            placed_on: run
-                .jobs
-                .iter()
-                .flat_map(|job| &job.slots)
-                .find_map(|slot| card_of(slot, &host.task_runs)?.placed_on.as_ref())
+        .map(|row| RunObservation {
+            id: row.run_id.clone(),
+            name: row.name().to_owned(),
+            state: run_state(&row.slots),
+            placed_on: row
+                .placed_on
+                .as_ref()
                 .map_or(Reading::Ready(None), |placed| match master {
                     Reading::Ready(master) => Reading::Ready(
                         (placed.device_id != *master).then(|| placed.machine.clone()),
@@ -413,8 +408,7 @@ fn runs(host: &HostWorkflows, master: &Reading<String>) -> Vec<RunObservation> {
         .collect()
 }
 
-fn run_state(run: &WorkflowRun, cards: &Cards) -> RunState {
-    let slots = slot_counts(run, cards);
+fn run_state(slots: &SlotCounts) -> RunState {
     match slots.rollup() {
         WorkflowStatus::Waiting if slots.unknown > 0 => RunState::Unknown,
         WorkflowStatus::Waiting | WorkflowStatus::Ready => RunState::Waiting,

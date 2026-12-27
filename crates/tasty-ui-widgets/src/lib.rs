@@ -321,6 +321,7 @@ pub use popups::script_confirm::{
 pub use popups::workflow_empty::{
     WORKFLOW_EMPTY_ICON_SIZE, WorkflowEmptyView, paint_workflow_empty,
 };
+pub use popups::workflow_notices::workflow_notices;
 pub use remote::attach_loading::{LoadingPlacement, PendingIndicator, paint_loading_overlay};
 pub use remote::attach_refusal::{
     attach_refusal_mark, attach_refusal_mark_size, paint_attach_refusal_mark,

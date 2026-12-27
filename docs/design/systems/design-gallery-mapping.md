@@ -1560,6 +1560,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | `CycleBanner` | 없음. 순환이 있는 정의는 제출할 때 거절한다 | 없음 |
 | LOD 힌트 칩 | 공통 `graph_paint_lod_chip` (캔버스 안) | 같은 함수 (공통 캔버스 안) |
 | `WorkflowEmpty` | surface `chrome::draw_empty`, 목록 popup `popup/workflow_list.rs::draw_empty` → 공용 `tasty_ui_widgets::paint_workflow_empty` | `workflow/chrome.rs::paint_empty` → 같은 `paint_workflow_empty` (`workflow-states` spec — surface는 포커스·비포커스 바탕 두 장, 사라진 workflow 한 장, popup·search·filter 변형은 `bg-panel` 위 세 장. 글리프는 모두 `glyph-dim`. 모두 본체 문구 키) |
+| 없음(시안에 없는 안내 줄) | 목록 popup `popup/workflow_list.rs::draw_list` → 공용 `tasty_ui_widgets::workflow_notices` | `workflow/window.rs::list_view` → 같은 함수 (`workflow-window` spec 의 둘째 장) |
 | `WorkflowDetail` / `DetailRow` / `LogBlock` | 틀은 공통 `graph_with_drawer` + `drawer_body`, 내용은 `detail::draw_detail` (`drawer_row` / `drawer_text_block`) | 틀은 같은 `drawer_body` + `paint_drawer_divider`, 내용은 `workflow/detail.rs::draw_body` (`workflow-detail` spec) |
 | `WorkflowSurface` | `render::draw_workflow_graph` + `WorkflowChrome::Surface` (헤더는 `chrome::draw_header`) | `workflow/surface.rs::paint` (`workflow-surface` spec). `focused`를 넘기면 캔버스가 `surface_bed`를 쓰고, 워크스페이스 팝업은 `workflow-canvas-bg`를 유지한다 |
 | `WorkflowWindow` 디테일 back bar actions | `chrome::draw_detail_backbar_actions` (줌 클러스터 + 러너 배지) | `workflow/window.rs::detail_view` (`workflow-window-detail` spec) |
@@ -1568,7 +1569,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | job 선(needs · `from_job`) | `WorkflowPainter::frame_edge_ink` + `model::run::RunData::needs_blocked`, `WorkflowRelation::FromJob` | `SamplePainter::frame_edge_ink` + `Run::needs_blocked`, `run::FROM_JOB_DASH` (`job-result-edge-from-job` spec) |
 | `JobDetailBody` | `detail/job.rs::draw_job_detail` | `workflow/run.rs::draw_job_body` (`job-drawer-start-condition-and-why` · `tasks-of-a-pending-job-and-of-a-job-that-did-not-start` spec) |
 | `InputWaitBlock` (질문 · 선택지 · 기한 · 답 명령) · 닫힌 대기 | `detail/input.rs::input_wait_block`, 데이터는 `model::wait::{InputWaitData, WaitClosedWhy}` | `workflow/input.rs::wait_block` (`input-wait-three-sources` · `input-wait-deadline-and-closed` · `input-wait-hover-lines` spec) |
-| 실행의 헤더 집계 · 목록 행 job 집계 | `chrome::draw_header`(`RunData::header_count`) · `popup::workflow_list`(`RunSummary::jobs`) | `workflow/surface.rs` · `workflow/rows.rs` (`run-row-and-header` spec) |
+| 실행의 헤더 집계 · 목록 행 job 집계 | `chrome::draw_header`(`RunData::header_count`) · `popup::workflow_list`(`RunRow::jobs`) | `workflow/surface.rs` · `workflow/rows.rs` (`run-row-and-header` spec) |
 | `budgetWaiting` / `BudgetWhy` (예산 대기 라벨 · 이유 · 몫이 잡힌 요청) | `model::budget::{BudgetWaitData, apply_budget_waits}` + `detail/budget.rs::budget_why`. 데이터는 `tasty_agent::budget::task_waits` 가 장부 조회에서 줄인다 | `workflow/budget.rs::{Budget, why_block}` (`budget-wait-card-and-reasons` · `budget-wait-drawer` spec) |
 | `WorkflowRowSummary` (목록 행 오른쪽 요약과 빠지는 순서) | `popup::workflow_list::draw_row_trailing` → 공통 `tasty_ui_widgets::draw_workflow_row_summary` | `workflow/rows.rs::trailing` → 같은 `draw_workflow_row_summary` (`workflow-rows` · `row-narrow-the-name-keeps-120` spec) |
 | `WorkflowList` (이름 열 최소 폭이 있는 목록) | `popup::workflow_list::draw_list` 의 `ListCtrl::text_min_width(workflow_row_name_min_width())` | `workflow/rows.rs::list` 의 같은 설정 |

@@ -735,6 +735,7 @@ src/catalog/layouts_bars_commands.rs	Ctrl	settings.terminal.link_modifier_ctrl
 src/catalog/layouts_bars_commands.rs	Keybindings	settings.keybindings.heading,settings.share.group_keybindings,settings.tab.keybindings,setup.step_keybindings
 src/catalog/layouts_bars_commands.rs	Shift	settings.general.shift_display_style_shift
 src/catalog/layouts_bars_commands.rs	copy	explorer.remote.op_copy
+src/catalog/layouts_bars_commands.rs	{}: {}	workflow_list.unread_host
 src/catalog/layouts_bars_widgets.rs	open	workflow.run_state.open
 src/catalog/layouts_bars_window.rs	default	file_handler.picker.default_tag
 src/catalog/layouts_remote_row.rs	close	command_palette.hint_close

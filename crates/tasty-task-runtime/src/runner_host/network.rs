@@ -1142,7 +1142,7 @@ pub(crate) fn whereabouts(handle: &Value) -> Whereabouts {
 /// 이 회차의 제출에 쓸 멱등 키. workspace·task·회차의 id 는 같은 머신에 맡기는 다른 Tasty 에서도 같을 수
 /// 있으므로 무작위 값을 붙인다. 키는 제출보다 먼저 handle 에 저장되고, 다시 시작하면 저장된 것을 쓴다.
 fn ticket_key(attempt: &str) -> String {
-    format!("placed:{attempt}:{:032x}", rand::random::<u128>())
+    placed::submission_key(attempt, rand::random())
 }
 
 /// [`ticket_key`] 로 만든 키에서, 맡긴 task 실행의 id. 다시 고르며 뒤에 붙인 것([`Pilot::next_key`])이 있어도 읽는다.

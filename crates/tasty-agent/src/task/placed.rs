@@ -31,6 +31,20 @@ pub const REMOTE_TASK_OUTPUT: &str = "output";
 /// 바로 받을 수 있을 때만 받으라는 metadata 표지와 그 값.
 pub const ADMISSION_KEY: &str = "workflow_admission";
 pub const ADMISSION_TRY: &str = "try";
+const KEY_PREFIX: &str = "placed:";
+
+/// 회차 `attempt` 를 맡기는 제출의 멱등 키. `nonce` 는 다른 Tasty 의 같은 회차 id 와 구분하는 값이다. 다시 고를
+/// 때는 부르는 쪽이 뒤에 `:` 과 시각을 붙인다.
+pub fn submission_key(attempt: &str, nonce: u128) -> String {
+    format!("{KEY_PREFIX}{attempt}:{nonce:032x}")
+}
+
+/// [`submission_key`] 로 낸 제출이면 그것을 맡긴 task 실행의 id.
+pub fn placed_task_run(request_key: &str) -> Option<&str> {
+    let (attempt, _) = request_key.strip_prefix(KEY_PREFIX)?.split_once(':')?;
+    let (task_run, _) = attempt.rsplit_once('#')?;
+    Some(task_run)
+}
 
 fn refused(message: impl Into<String>, location: impl Into<String>) -> TaskFailure {
     TaskFailure {

@@ -53,6 +53,92 @@ fn a_slot_without_a_task_run_gets_the_pinned_definition() {
     assert_eq!(sent.task_defs[&key].command_text, "deploy");
 }
 
+fn ids(rows: &[RunRow]) -> Vec<&str> {
+    rows.iter().map(|row| row.run_id.as_str()).collect()
+}
+
+/// 실행이 많고 자리 합계가 한 답의 상한을 넘는 호스트도 행은 모두 보낸다.
+#[test]
+fn a_busy_host_sends_the_rows_of_all_its_runs() {
+    let runs: Vec<_> = (0..700)
+        .map(|at| {
+            let id = format!("tr-{at}");
+            let slots = (0..4).map(|s| slot(&format!("s{s}"), Some(&id))).collect();
+            let mut run = run(&format!("{at:032x}"), vec![("build", slots)]);
+            run.name = Some("check the worktree on a build machine".into());
+            run
+        })
+        .collect();
+    let cards = (0..700).map(|at| failed(&format!("tr-{at}"), "out"));
+    let read = host(runs, cards.collect());
+    let whole = read.clone().narrowed(None, 0);
+    assert_eq!(whole.for_remote(), Err(Gap::Limit), "an older mirror");
+    let copy = read
+        .narrowed(Some(&WorkflowScope::Rows), 0)
+        .for_remote()
+        .expect("rows");
+    assert_eq!((copy.rows.len(), copy.rows_dropped), (700, 0));
+    assert!(copy.runs.is_empty() && copy.task_runs.is_empty());
+    received(&copy).expect("an answer within the limit");
+}
+
+/// 행도 넘치면 끝난 실행을 오래된 것부터 뺀다. 열린 실행은 오래됐어도 남고, 남은 행의 차례는 그대로다.
+#[test]
+fn the_oldest_finished_rows_are_dropped_first() {
+    const RUNS: u64 = 40;
+    let long = "n".repeat(MAX_BYTES / 20);
+    let runs = (0..RUNS).map(|at| {
+        let mut run = run(&format!("r{at:02}"), Vec::new());
+        run.name = Some(long.clone());
+        run.created_at = at;
+        if at > 0 {
+            run.state = tasty_workflow::RunState::Finished;
+        }
+        run
+    });
+    let read = host(runs.collect(), Vec::new());
+    let copy = read.narrowed(Some(&WorkflowScope::Rows), 0);
+    received(&copy).expect("an answer within the limit");
+    let kept = copy.rows.len() as u64;
+    assert_eq!(copy.rows_dropped as u64, RUNS - kept);
+    assert!(kept >= 18, "{kept}");
+    let newest = (RUNS + 1 - kept..RUNS).map(|at| format!("r{at:02}"));
+    let expected: Vec<_> = std::iter::once("r00".to_string()).chain(newest).collect();
+    assert_eq!(ids(&copy.rows), expected);
+}
+
+/// 실행 하나를 읽으면 그 실행과 카드만 싣고 행은 모두 싣는다. 자리 상한은 그 실행에만 적용한다.
+#[test]
+fn one_run_is_sent_with_every_row() {
+    let slots = |n: usize| (0..n).map(|i| slot(&format!("s{i}"), None)).collect();
+    let mut idle = run("idle", vec![("build", slots(MAX_NODES))]);
+    idle.created_at = 9;
+    let busy = run("busy", vec![("build", vec![slot("a", Some("tr-1"))])]);
+    let huge = run("huge", vec![("build", slots(MAX_NODES + 1))]);
+    let cards = vec![
+        card("tr-1", TaskState::Running),
+        card("tr-other", TaskState::Running),
+    ];
+    let read = host(vec![idle, busy, huge], cards);
+    let one = |run_id: Option<&str>| {
+        let scope = WorkflowScope::Run {
+            run_id: run_id.map(str::to_owned),
+        };
+        read.clone().narrowed(Some(&scope), 0).for_remote()
+    };
+    // 정하지 않으면 도는 실행을 고른다.
+    for asked in [Some("busy"), None] {
+        let copy = one(asked).expect("a run");
+        assert_eq!(copy.runs.len(), 1);
+        assert_eq!(copy.runs[0].run_id, "busy");
+        assert_eq!(copy.task_runs.keys().collect::<Vec<_>>(), ["tr-1"]);
+        assert_eq!(ids(&copy.rows), ["idle", "busy", "huge"]);
+    }
+    assert!(one(Some("idle")).is_ok());
+    assert_eq!(one(Some("huge")), Err(Gap::Limit));
+    assert!(one(Some("gone")).expect("rows").runs.is_empty());
+}
+
 /// 사본을 답으로 보냈을 때 mirror 가 읽는 task 실행.
 fn received(copy: &HostWorkflows) -> Result<BTreeMap<String, TaskRunCard>, Gap> {
     let value = |v: serde_json::Result<serde_json::Value>| v.expect("a value");
@@ -66,6 +152,8 @@ fn received(copy: &HostWorkflows) -> Result<BTreeMap<String, TaskRunCard>, Gap> 
             task_runs: value(serde_json::to_value(&copy.task_runs)),
             task_defs: value(serde_json::to_value(&copy.task_defs)),
             runner: copy.runner,
+            rows: value(serde_json::to_value(&copy.rows)),
+            rows_dropped: copy.rows_dropped as u32,
         }),
     };
     let Some(GraphHopMsg::GraphWorkflowResult {

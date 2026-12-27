@@ -12,10 +12,9 @@ use crate::adapters::ui::surface::{
 };
 use crate::i18n::{t, t_fmt};
 use crate::runtime::engine::engine_read::EngineRead;
-use crate::runtime::workflow_query::HostRef;
-use crate::runtime::workflow_query::summary::run_name;
+use crate::runtime::workflow_query::summary::RunRow;
+use crate::runtime::workflow_query::{HostRef, WorkflowScope};
 use tasty_model::WorkflowDirection;
-use tasty_workflow_runtime::view::WorkflowRun;
 
 use std::time::{Duration, Instant};
 use tasty_ui_widgets::{GraphChromeAction, GraphData, GraphView};
@@ -42,7 +41,7 @@ pub struct ChildView {
     graph: GraphView,
     plot: Option<(u32, bool, Instant, tasty_ui_widgets::ChildGraphPlot)>,
     page: Page,
-    workflow_rows: Vec<(HostRef, WorkflowRun)>,
+    workflow_rows: Vec<(HostRef, RunRow)>,
     query: Option<crate::runtime::workflow_query::WorkflowQuery>,
     pub(crate) visible_until: Option<Instant>,
     next_read: Option<Instant>,
@@ -104,7 +103,7 @@ impl ChildView {
                 Ok(hosts) => {
                     self.workflow_rows = hosts
                         .into_iter()
-                        .flat_map(|(host, read)| read.runs.into_iter().map(move |run| (host, run)))
+                        .flat_map(|(host, read)| read.rows.into_iter().map(move |run| (host, run)))
                         .collect()
                 }
                 Err(err) => {
@@ -115,7 +114,8 @@ impl ChildView {
         }
         let now = Instant::now();
         if self.query.is_none() && self.next_read.is_none_or(|until| now >= until) {
-            self.query = Some(source.request(true, engine.mirror_workspaces()));
+            self.query =
+                Some(source.request(true, engine.mirror_workspaces(), WorkflowScope::Rows));
             self.next_read = Some(now + Duration::from_millis(500));
         }
     }
@@ -227,7 +227,7 @@ impl ChildView {
                     .iter()
                     .filter(|(_, run)| run.created_by_surface == Some(creator))
                 {
-                    if ui.button(run_name(run)).clicked() {
+                    if ui.button(run.name()).clicked() {
                         self.page = Page::Workflow {
                             creator,
                             host: *host,

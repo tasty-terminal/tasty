@@ -24,10 +24,10 @@ impl App {
         let memory = self.services.memory_access().clone();
         let cards = self.services.tasks.cards();
         let wake = self.stream_wake.waker();
-        for (peer, id, workspace) in hops::workflows::requests() {
-            let request = (peer, id, workspace);
+        for request in hops::workflows::requests() {
+            let (peer, id, ..) = request;
             if !self.any_engine(|engine| {
-                hops::workflows::poll(engine, &memory, &cards, &hub, &wake, request)
+                hops::workflows::poll(engine, &memory, &cards, &hub, &wake, request.clone())
             }) {
                 hops::workflows::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
             }

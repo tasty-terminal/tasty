@@ -93,6 +93,23 @@ pub struct Piece {
     pub aliases: Vec<Alias>,
 }
 
+/// What a workflow read asks for. A request without one comes from an older mirror and gets every run.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum WorkflowScope {
+    /// One summary row per run.
+    Rows,
+    /// The rows and one run with its task cards. Without an id the holder picks the run.
+    Run {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<String>,
+    },
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
+}
+
 /// The workflow runs of the holder's host. `workspace` repeats the held workspace the request named.
 /// Runs belong to the host, not to that workspace.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -106,6 +123,12 @@ pub struct RemoteWorkflows {
     /// `task id@version` to the definition of a task that has no run.
     pub task_defs: serde_json::Value,
     pub runner: (bool, bool),
+    /// Summary rows of the runs. Null when the request had no scope or the holder is too old to know it.
+    #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
+    pub rows: serde_json::Value,
+    /// How many of the oldest rows were left out to fit the frame.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub rows_dropped: u32,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -115,6 +138,8 @@ pub enum GraphHopMsg {
         request_id: u64,
         instance: String,
         workspace: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<WorkflowScope>,
     },
     GraphWorkflowResult {
         request_id: u64,
@@ -207,6 +232,7 @@ mod tests {
             request_id: 4,
             instance: "host-b".into(),
             workspace: 2,
+            scope: None,
         };
         let bytes = msg.encode().unwrap();
         let wire: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
@@ -228,5 +254,44 @@ mod tests {
             assert!(GraphHopMsg::decode(old).is_none());
         }
         assert_ne!(WORKFLOW_CAPABILITY, CAPABILITY);
+    }
+
+    /// A mirror and a holder of different versions read each other: the fields added for the scope are
+    /// left out when unused and default when missing.
+    #[test]
+    fn the_scope_and_rows_round_trip_and_may_be_missing() {
+        let request = |scope| GraphHopMsg::GraphWorkflowRequest {
+            request_id: 4,
+            instance: "host-b".into(),
+            workspace: 2,
+            scope,
+        };
+        let old = br#"{"event":"graph_workflow_request","request_id":4,"instance":"host-b","workspace":2}"#;
+        assert_eq!(GraphHopMsg::decode(old), Some(request(None)));
+        assert_eq!(request(None).encode().unwrap(), old);
+        for scope in [
+            WorkflowScope::Rows,
+            WorkflowScope::Run { run_id: None },
+            WorkflowScope::Run {
+                run_id: Some("r1".into()),
+            },
+        ] {
+            let sent = request(Some(scope));
+            assert_eq!(GraphHopMsg::decode(&sent.encode().unwrap()), Some(sent));
+        }
+
+        let old = serde_json::json!({"workspace": 2, "runs": [], "unreadable": [],
+            "task_runs": {}, "task_defs": {}, "runner": [true, false]});
+        let mut answer: RemoteWorkflows = serde_json::from_value(old.clone()).unwrap();
+        assert!(answer.rows.is_null());
+        assert_eq!(answer.rows_dropped, 0);
+        assert_eq!(serde_json::to_value(&answer).unwrap(), old);
+        answer.rows = serde_json::json!([{"run_id": "r1"}]);
+        answer.rows_dropped = 3;
+        let wire = serde_json::to_value(&answer).unwrap();
+        assert_eq!(
+            serde_json::from_value::<RemoteWorkflows>(wire).unwrap(),
+            answer
+        );
     }
 }

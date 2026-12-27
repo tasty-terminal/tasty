@@ -13,7 +13,7 @@ pub struct Clock {
     folded_ms: u64,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Timing {
     pub elapsed_ms: u64,
     pub waiting_ms: u64,

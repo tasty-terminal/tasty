@@ -302,14 +302,15 @@ fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut 
                 }
             }
         }
-        for (peer, id, workspace) in hops::workflows::requests() {
+        for request in hops::workflows::requests() {
+            let (peer, id, ..) = request;
             if !hops::workflows::poll(
                 engine,
                 app.services.memory_access(),
                 &app.services.tasks.cards(),
                 &app.stream_hub,
                 &app.stream_wake.waker(),
-                (peer, id, workspace),
+                request,
             ) {
                 hops::workflows::fail(peer, id, tasty_ipc::graph_hop::Gap::Gone);
             }

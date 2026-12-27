@@ -7,6 +7,7 @@ pub(crate) mod mirrors;
 #[cfg(feature = "gui")]
 pub(crate) mod projection;
 mod routing;
+pub(crate) mod run_rows;
 mod snapshot;
 pub(crate) mod workflows;
 pub(crate) mod world;

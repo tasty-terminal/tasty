@@ -2,9 +2,9 @@
 //! 보이는 surface만 다음 조회 시각을 내보내고 호스트가 나머지 타이머를 취소한다.
 //! 이동·배율·선택·레이아웃 캐시는 공통 [`GraphView`]가 가진다.
 
+use crate::remote::graph_hop::run_rows::pick_target;
 use crate::runtime::engine::engine_read::EngineRead;
-use crate::runtime::workflow_query::summary::{RunSummary, run_name, summarize};
-use crate::runtime::workflow_query::{HostRef, HostWorkflows};
+use crate::runtime::workflow_query::{HostRef, HostWorkflows, WorkflowScope};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -131,7 +131,13 @@ impl GraphSource for WorkflowGraphSource {
                 HostRef::Local => Vec::new(),
                 HostRef::Mirror(workspace) => vec![workspace],
             };
-            self.query = Some(source.request(host == HostRef::Local, mirrors));
+            self.query = Some(source.request(
+                host == HostRef::Local,
+                mirrors,
+                WorkflowScope::Run {
+                    run_id: workflow_id.map(str::to_owned),
+                },
+            ));
             self.last_poll = Some(now);
         }
     }
@@ -154,7 +160,7 @@ pub(crate) fn read_error_text(error: &crate::runtime::workflow_query::ReadError)
         Gap::Unsupported => "graph.remote_unsupported_hint_no_host",
         Gap::Disconnected => "child_graph.gap.disconnected_note",
         Gap::Timeout => "child_graph.gap.timeout_note",
-        Gap::Limit => "child_graph.gap.limit_note",
+        Gap::Limit => "workflow_list.read_limit",
         Gap::Pending => "child_graph.gap.pending_note",
         Gap::Gone => "child_graph.gap.gone_note",
         Gap::Refused => "child_graph.gap.refused_note",
@@ -262,22 +268,18 @@ impl WorkflowGraphViewStore {
 /// Build presentation from a completed App read; no storage access occurs here.
 fn present(host: &HostWorkflows, workflow_id: Option<&str>) -> WorkflowData {
     let (running, crashed) = host.runner;
-    let listed: Vec<(&WorkflowRun, RunSummary)> = host
-        .runs
+    let workflows: Vec<WorkflowListEntry> = host
+        .rows
         .iter()
-        .map(|run| (run, summarize(run, &host.task_runs)))
-        .collect();
-    let workflows: Vec<WorkflowListEntry> = listed
-        .iter()
-        .map(|(run, summary)| WorkflowListEntry {
-            id: run.run_id.clone(),
-            name: run_name(run).to_string(),
-            rollup: summary.rollup,
-            task_count: run.jobs.iter().map(|job| job.slots.len()).sum(),
+        .map(|row| WorkflowListEntry {
+            id: row.run_id.clone(),
+            name: row.name().to_string(),
+            rollup: row.slots.rollup(),
+            task_count: row.slots.total(),
         })
         .collect();
 
-    let chosen = pick_target(&listed, workflow_id);
+    let chosen = shown_run(host, workflow_id);
     let target_missing = workflow_id.is_some() && chosen.is_none();
     let current = chosen.map(|run| build_graph(run, &host.task_runs, &host.task_defs));
 
@@ -316,19 +318,16 @@ fn present(host: &HostWorkflows, workflow_id: Option<&str>) -> WorkflowData {
     }
 }
 
-/// 지정한 workflow가 없으면 대체하지 않는다. 미지정이면 실행 중인 것, 그다음 최근 갱신한 것을 고른다.
-fn pick_target<'a>(
-    runs: &[(&'a WorkflowRun, RunSummary)],
-    workflow_id: Option<&str>,
-) -> Option<&'a WorkflowRun> {
-    if let Some(id) = workflow_id {
-        return runs
-            .iter()
-            .find_map(|(run, _)| (run.run_id == id).then_some(*run));
+/// 지정한 workflow가 없으면 대체하지 않는다. 미지정이면 실행 중인 것, 그다음 최근 갱신한 것을 고른다. 원격 호스트는
+/// 스스로 고른 실행 하나만 보내므로, 고른 행의 실행이 없으면 받은 것을 쓴다.
+fn shown_run<'a>(host: &'a HostWorkflows, workflow_id: Option<&str>) -> Option<&'a WorkflowRun> {
+    let run_of = |id: &str| host.runs.iter().find(|run| run.run_id == id);
+    match workflow_id {
+        Some(id) => run_of(id),
+        None => pick_target(&host.rows)
+            .and_then(|row| run_of(&row.run_id))
+            .or(host.runs.first()),
     }
-    runs.iter()
-        .max_by_key(|(_, s)| (s.rollup == WorkflowStatus::Running, s.updated_at))
-        .map(|(run, _)| *run)
 }
 
 /// 테마 토큰 → 레이아웃 설정. 이 crate 는 `Theme` 를 모르므로 여기서 주입한다.
@@ -350,7 +349,7 @@ pub fn layout_config(theme: &Theme, direction: WorkflowDirection) -> LayoutConfi
 mod tests {
     use super::super::model::fixtures::chain;
     use super::*;
-    use crate::runtime::workflow_query::fixtures::{card, cards, run, slot};
+    use crate::runtime::workflow_query::fixtures::{card, host, run, slot};
     use tasty_agent::TaskState;
 
     fn target(workflow_id: Option<&str>) -> WorkflowSourceTarget<'_> {
@@ -538,21 +537,24 @@ mod tests {
         busy.created_at = 10;
         let mut idle = run("two", vec![("job", vec![slot("a", None)])]);
         idle.created_at = 20;
-        let cards = cards(vec![card("tr-1", TaskState::Running)]);
-        let listed = |runs: &'static [WorkflowRun]| -> Vec<(&'static WorkflowRun, RunSummary)> {
-            runs.iter().map(|r| (r, summarize(r, &cards))).collect()
-        };
-        let both = listed(vec![busy, idle.clone()].leak());
-        let id = |run: Option<&WorkflowRun>| run.map(|r| r.run_id.clone());
-        assert_eq!(id(pick_target(&both, Some("two"))).as_deref(), Some("two"));
-        assert!(pick_target(&both, Some("gone")).is_none());
-        assert_eq!(id(pick_target(&both, None)).as_deref(), Some("one"));
+        let running = || vec![card("tr-1", TaskState::Running)];
+        let id = |host: &HostWorkflows, target| shown_run(host, target).map(|r| r.run_id.clone());
+        let both = host(vec![busy, idle.clone()], running());
+        assert_eq!(id(&both, Some("two")).as_deref(), Some("two"));
+        assert_eq!(id(&both, Some("gone")), None);
+        assert_eq!(id(&both, None).as_deref(), Some("one"));
         let mut older = idle.clone();
         older.run_id = "older".into();
         older.created_at = 5;
-        let waiting = listed(vec![older, idle].leak());
-        assert_eq!(id(pick_target(&waiting, None)).as_deref(), Some("two"));
-        assert!(pick_target(&[], None).is_none());
+        let waiting = host(vec![older, idle], Vec::new());
+        assert_eq!(id(&waiting, None).as_deref(), Some("two"));
+        assert_eq!(id(&HostWorkflows::default(), None), None);
+        // 원격 호스트가 고른 실행의 행이 목록에 없어도 받은 실행을 보인다.
+        let sent = HostWorkflows {
+            rows: Vec::new(),
+            ..waiting
+        };
+        assert_eq!(id(&sent, None).as_deref(), Some("older"));
     }
 
     /// 상태만 바뀌면 레이아웃 캐시 키는 유지한다.

@@ -90,8 +90,15 @@ fn chrome(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, title: &str) -> eg
     egui::Rect::from_min_max(egui::pos2(rect.min.x, bar.max.y), rect.max)
 }
 
-/// 목록 뷰 — 검색+상태 · 토글 · 목록 · 푸터.
-fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entry], salt: &str) {
+/// 목록 뷰 — 검색+상태 · 토글 · 안내(있을 때) · 목록 · 푸터.
+fn list_view(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    body: egui::Rect,
+    entries: &[Entry],
+    notices: &[String],
+    salt: &str,
+) {
     // 이미 premultiply된 구분선 색에 알파를 다시 곱하지 않는다.
     let sep = egui::Stroke::new(
         theme.border_width.value(),
@@ -178,8 +185,21 @@ fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entr
         });
     ui.painter().hline(body.x_range(), toggle.max.y, sep);
 
+    let mut nu = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(egui::Rect::from_min_max(toggle.left_bottom(), body.max))
+            .layout(egui::Layout::top_down(egui::Align::Min)),
+    );
+    let list_top = match tasty_ui_widgets::workflow_notices(&mut nu, theme, notices) {
+        Some(bottom) => {
+            ui.painter().hline(body.x_range(), bottom, sep);
+            bottom
+        }
+        None => toggle.max.y,
+    };
+
     let list = egui::Rect::from_min_max(
-        egui::pos2(body.min.x, toggle.max.y),
+        egui::pos2(body.min.x, list_top),
         egui::pos2(body.max.x, body.max.y - footer_h),
     );
     let mut lu = ui.new_child(
@@ -300,6 +320,7 @@ fn paint(
     rect: egui::Rect,
     entries: &[Entry],
     open: Option<&Entry>,
+    notices: &[String],
     salt: &str,
 ) {
     let body = chrome(ui, theme, rect, "Workflows");
@@ -311,17 +332,45 @@ fn paint(
     child.set_clip_rect(body);
     child.push_id(salt, |ui| match open {
         Some(entry) => detail_view(ui, theme, body, entry, salt),
-        None => list_view(ui, theme, body, entries, salt),
+        None => list_view(ui, theme, body, entries, notices, salt),
     });
 }
 
-/// 시안 "Workspace popup — list ⇄ single workflow" — 목록 뷰 popup 한 장.
+/// 본체가 못 읽은 원격 호스트와 오래된 실행을 뺀 호스트에 붙이는 안내.
+fn notices() -> Vec<String> {
+    use crate::i18n::{t, t_count, t_fmt2};
+    vec![
+        t_fmt2(
+            "workflow_list.unread_host",
+            "build-box",
+            t("child_graph.gap.timeout_note"),
+        ),
+        t_count("workflow_list.rows_dropped", 42, &["master", "42"]),
+    ]
+}
+
+/// 시안 "Workspace popup — list ⇄ single workflow" — 목록 뷰 popup. 시안에 없는 안내 줄이 있는 모습도 함께 보인다.
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     let entries = rows::entries();
     let size = popup_size(theme);
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
-        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-        paint(ui, theme, rect, &entries, None, "list");
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing =
+                egui::vec2(theme.spacing_lg.value(), theme.spacing_lg.value());
+            for (label, salt, notices) in [
+                ("every host read in full", "list", Vec::new()),
+                (
+                    "a host that was not read, and one that left out old runs",
+                    "list-notices",
+                    notices(),
+                ),
+            ] {
+                spec::cluster(ui, theme, label, |ui| {
+                    let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    paint(ui, theme, rect, &entries, None, &notices, salt);
+                });
+            }
+        });
     });
     spec::meta(
         ui,
@@ -376,7 +425,7 @@ pub fn draw_detail(ui: &mut egui::Ui, theme: &Theme) {
             ] {
                 spec::cluster(ui, theme, label, |ui| {
                     let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
-                    paint(ui, theme, rect, &entries, open, salt);
+                    paint(ui, theme, rect, &entries, open, &[], salt);
                 });
             }
         });
