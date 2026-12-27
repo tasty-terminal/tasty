@@ -50,7 +50,7 @@
 
 | 부모 | 분리한 모듈 | 책임 |
 |---|---|---|
-| `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/run_result.rs` | 출력 캡처·실행 결과 저장과 조회 |
+| `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/run_result.rs` | 실행 결과의 직렬화·저장·조회(출력 캡처는 `tasty-run-supervisor`의 `capture`) |
 | `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/elements.rs` | 실행 전 풀 요소 배정 |
 | `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/acquire.rs` | 종결 뒤 풀 요소·예산 예약·handle 반환 |
 | `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/dispatch.rs` | 실행 인자 준비와 command 종류별 dispatch |

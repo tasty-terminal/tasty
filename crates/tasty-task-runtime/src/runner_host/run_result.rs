@@ -1,35 +1,14 @@
-//! 작업 출력 캡처와 실행 결과의 직렬화·저장·조회.
+//! 실행 결과의 직렬화·저장·조회.
 
 use super::run_stop::HANDLE_STARTED_AT_FIELD;
 use super::store_keys::{delete_if_present, delete_slots};
 use super::*;
 use crate::reason::RUN_STREAMS;
 
-/// 출력 뒤쪽의 실패 요약을 보존한다. 앞부분의 오류는 빠질 수 있으며 ANSI escape는 유지한다.
-/// 두 tail의 JSON 이스케이프를 고려해 기본 저장소 항목 상한보다 작게 잡았다. 더 낮은 설정에서는 저장이 실패할 수 있다.
-pub(super) const CAPTURE_TAIL_CAP: usize = 64 * 1024;
-
-/// 스트림 뒤쪽의 제한된 바이트와 잘린 양. 읽기 오류도 종료로 처리해 출력이 불완전할 수 있다.
-#[derive(Debug, Default)]
-pub(crate) struct DrainedStream {
-    pub(super) data: Vec<u8>,
-    pub(super) truncated: bool,
-    pub(super) dropped_bytes: u64,
-}
-
-impl DrainedStream {
-    pub(super) fn text(&self) -> String {
-        String::from_utf8_lossy(&self.data).into_owned()
-    }
-
-    pub(super) fn to_json(&self) -> serde_json::Value {
-        json!({
-            "text": self.text(),
-            "truncated": self.truncated,
-            "dropped_bytes": self.dropped_bytes,
-        })
-    }
-}
+#[cfg(test)]
+pub(super) use tasty_run_supervisor::capture::CAPTURE_TAIL_CAP;
+pub(crate) use tasty_run_supervisor::capture::DrainedStream;
+pub(super) use tasty_run_supervisor::capture::{drain_capped, drain_capped_observed};
 
 /// task 오류에 저장할 poll 응답 요약의 바이트 상한.
 pub(super) const POLL_FAILURE_SUMMARY_CAP: usize = 2 * 1024;
@@ -49,47 +28,13 @@ pub(super) fn summarize_poll_response(resp: &serde_json::Value) -> String {
     text
 }
 
-/// EOF나 읽기 오류까지 읽고 마지막 CAPTURE_TAIL_CAP 바이트만 남긴다.
-/// 파이프가 찬 자식의 종료를 기다리는 교착을 피하려고 child.wait와 별도 스레드에서 실행한다.
-pub(super) fn drain_capped<R: std::io::Read>(reader: R) -> DrainedStream {
-    drain_capped_observed(reader, |_| {})
-}
-
-/// [`drain_capped`] 와 같되 읽은 바이트를 잘라내기 전에 `observe` 에 보인다.
-pub(super) fn drain_capped_observed<R: std::io::Read>(
-    mut reader: R,
-    mut observe: impl FnMut(&[u8]),
-) -> DrainedStream {
-    let mut data = Vec::with_capacity(CAPTURE_TAIL_CAP);
-    let mut dropped_bytes: u64 = 0;
-    let mut chunk = [0u8; 8192];
-    loop {
-        match reader.read(&mut chunk) {
-            Ok(0) => break,
-            Ok(n) => {
-                observe(&chunk[..n]);
-                data.extend_from_slice(&chunk[..n]);
-                if data.len() > CAPTURE_TAIL_CAP {
-                    let excess = data.len() - CAPTURE_TAIL_CAP;
-                    data.drain(0..excess);
-                    dropped_bytes += excess as u64;
-                }
-            }
-            Err(_) => break,
-        }
-    }
-    if dropped_bytes > 0 {
-        // 글자 중간에서 잘렸으면 그 글자의 남은 바이트도 버린다.
-        let rest = data.iter().take(3).take_while(|b| **b & 0xC0 == 0x80);
-        let rest = rest.count();
-        data.drain(..rest);
-        dropped_bytes += rest as u64;
-    }
-    DrainedStream {
-        truncated: dropped_bytes > 0,
-        dropped_bytes,
-        data,
-    }
+/// 실행 결과에 싣는 출력 한 줄기.
+fn stream_json(stream: &DrainedStream) -> serde_json::Value {
+    json!({
+        "text": stream.text(),
+        "truncated": stream.truncated,
+        "dropped_bytes": stream.dropped_bytes,
+    })
 }
 
 /// 성공은 구조화된 출력으로 반환한다. 실패도 같은 출력과 종료 코드를 싣고, 종료 코드와 출력
@@ -103,8 +48,8 @@ pub(crate) fn shell_outcome_from_status(
 ) -> PollOutcome {
     let output = json!({
         "pid": pid,
-        "stdout": stdout.to_json(),
-        "stderr": stderr.to_json(),
+        "stdout": stream_json(&stdout),
+        "stderr": stream_json(&stderr),
     });
     if success {
         PollOutcome::Done(TaskResult {
@@ -126,7 +71,7 @@ pub(crate) fn shell_outcome_from_status(
     }
 }
 
-/// 실패 메시지에 넣는 줄기별 출력 꼬리의 바이트 상한. 전체 꼬리(최대 [`CAPTURE_TAIL_CAP`])는
+/// 실패 메시지에 넣는 줄기별 출력 꼬리의 바이트 상한. 전체 꼬리(최대 [`tasty_run_supervisor::capture::CAPTURE_TAIL_CAP`])는
 /// 결과의 출력에 있다. 메시지는 task 레코드의 상태·실패·v1 결과 세 곳에 복사되므로 짧게 둔다.
 /// 길게 두면 출력 사본이 넷이 되어 이스케이프가 많은 출력(빈 줄·ANSI·NUL)에서 레코드가 memory
 /// 값 상한을 넘고 완료를 기록하지 못한다.

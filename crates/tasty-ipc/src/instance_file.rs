@@ -134,7 +134,7 @@ pub fn write(home: &Path, record: &InstanceRecord) -> std::io::Result<()> {
 }
 
 /// PID의 프로세스 시작 시각. 프로세스가 없거나 읽을 수 없으면 None.
-/// 플랫폼별 조회는 `tasty_agent::platform::process_start`에 있다.
+/// 플랫폼별 조회는 `tasty_utils::process_start`에 있다.
 pub fn process_start_time(pid: u32) -> Option<u64> {
     tasty_agent::platform::process_start::start_time(pid)
 }

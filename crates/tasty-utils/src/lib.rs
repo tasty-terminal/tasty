@@ -4,6 +4,7 @@
 //! notify는 완료 로그의 경로와 쓰기를, target은 호스트·plugin이 공유하는 프로토콜 문구를 제공한다.
 //! batch_writer는 저장소별 전담 writer가 공유하는 접수·묶음·완료·종료 실행기다.
 //! file_replace는 설정 파일의 원자 교체·쓰기 잠금·내용 관측값이다.
+//! process_start는 PID가 다시 쓰였는지 가르는 프로세스 시작 시각 조회다.
 //! 테마·설정·DB 등 기능별 경로는 각 크레이트가 path::tasty_home 위에 정의한다.
 //! path_resolve는 한 Tasty 프로세스 안에서 같은 입력을 같은 경로로 푸는 규칙이다.
 //! loop_thread는 메인 루프 스레드에서 끝나는 시간을 정할 수 없는 일을 하지 못하게 하는 단언이다.
@@ -27,6 +28,15 @@ pub mod plugin_id;
 pub mod plugin_namespaces;
 pub mod poison;
 pub mod process;
+// reason: std에는 다른 프로세스의 시작 시각을 읽는 API가 없다. OS 조회를 이 모듈 안에 가둔다
+#[cfg_attr(
+    any(windows, target_os = "macos"),
+    allow(
+        unsafe_code,
+        reason = "std has no query for another process start time; this module bounds the native process queries"
+    )
+)]
+pub mod process_start;
 pub mod save_error;
 
 /// Strip one executable suffix, preserving names made up of the suffix alone.

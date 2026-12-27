@@ -217,6 +217,7 @@ tasty-i18n = { path = "crates/tasty-i18n" }
 tasty-shm = { path = "crates/tasty-shm" }
 tasty-terminal = { path = "crates/tasty-terminal" }
 tasty-reaper = { path = "crates/tasty-reaper" }
+tasty-run-supervisor = { path = "crates/tasty-run-supervisor" }
 tasty-portscan = { path = "crates/tasty-portscan" }
 tasty-timer = { path = "crates/tasty-timer" }
 # 원격 attach의 Git 조회도 Git 플러그인과 같은 구현을 사용한다.

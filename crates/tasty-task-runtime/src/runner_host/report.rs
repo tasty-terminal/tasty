@@ -11,6 +11,9 @@ use tasty_agent::task::report::{
 use tasty_agent::{AgentError, Task, TaskStore};
 use tasty_memory::writer::MemoryAccess;
 use tasty_memory::{HOST_OWNER, MemoryStorage};
+#[cfg(test)]
+use tasty_run_supervisor::markers::MARKER_LINE_CAP;
+use tasty_run_supervisor::markers::MarkerScanner;
 
 use super::{HostExecutor, now_ms};
 
@@ -119,58 +122,9 @@ pub(crate) fn append(
     )
 }
 
-/// 표지 줄 하나로 받는 최대 바이트. 더 긴 줄은 앞부분만 쓰고, 버린 바이트 수는 append 상한이
-/// 자른 수와 합쳐 `omit_by_limit` 에 남긴다.
-const MARKER_LINE_CAP: usize = 64 * 1024;
-
-/// stderr 바이트에서 [`STDERR_MARKER`] 로 시작하는 줄을 골라낸다. 바이트는 그대로 두고 읽기만 한다.
-/// 표지 줄마다 텍스트와 줄 상한을 넘어 버린 바이트 수(줄 끝 `\r` 제외)를 넘긴다.
-#[derive(Default)]
-pub(crate) struct MarkerScanner {
-    line: Vec<u8>,
-    /// 지금 줄이 상한을 넘어 버린 바이트 수.
-    dropped: u64,
-    /// 마지막으로 버린 바이트가 `\r` 이다. 줄 끝이면 텍스트가 아니므로 버린 수에서 뺀다.
-    dropped_cr: bool,
-}
-
-impl MarkerScanner {
-    pub(crate) fn feed(&mut self, chunk: &[u8], mut on_marker: impl FnMut(&str, u64)) {
-        for &b in chunk {
-            if b == b'\n' {
-                self.emit(&mut on_marker);
-                continue;
-            }
-            if self.line.len() < MARKER_LINE_CAP {
-                self.line.push(b);
-            } else {
-                self.dropped += 1;
-                self.dropped_cr = b == b'\r';
-            }
-        }
-    }
-
-    /// 마지막 줄바꿈 뒤에 남은 줄도 표지면 낸다.
-    pub(crate) fn finish(&mut self, mut on_marker: impl FnMut(&str, u64)) {
-        if !self.line.is_empty() {
-            self.emit(&mut on_marker);
-        }
-    }
-
-    fn emit(&mut self, on_marker: &mut impl FnMut(&str, u64)) {
-        let line = std::mem::take(&mut self.line);
-        let raw_dropped = std::mem::take(&mut self.dropped);
-        let cr_dropped = std::mem::take(&mut self.dropped_cr);
-        // 줄을 넘겨 버렸다면 줄 끝 `\r` 은 버린 쪽에 있다. 아니면 담아 둔 줄에서 뗀다.
-        let (line, dropped) = if raw_dropped == 0 {
-            (line.strip_suffix(b"\r").unwrap_or(&line), 0)
-        } else {
-            (&line[..], raw_dropped - u64::from(cr_dropped))
-        };
-        if let Some(rest) = line.strip_prefix(STDERR_MARKER.as_bytes()) {
-            on_marker(&String::from_utf8_lossy(rest), dropped);
-        }
-    }
+/// run stderr 에서 [`STDERR_MARKER`] 로 시작하는 줄을 찾는 scanner.
+fn stderr_scanner() -> MarkerScanner {
+    MarkerScanner::new(STDERR_MARKER.as_bytes())
 }
 
 /// 저장소를 거치지 않고 건너뛴 append 수를 블록에 한 번에 더한다.
@@ -190,10 +144,15 @@ pub(crate) fn count_omitted(
 /// (회차가 닫히기 전) 그 수를 `omitted_appends` 에 한 번에 더한다. 그 사이 설정에서 블록 상한을
 /// 올려도 이 회차의 나머지 줄은 세기만 한다.
 pub(crate) struct MarkerSink {
+    scanner: MarkerScanner,
+    store: MarkerStore,
+}
+
+/// 찾은 표지 줄의 저장 상태. scanner 가 줄을 넘기는 동안 바뀌므로 따로 빌린다.
+struct MarkerStore {
     memory: MemoryAccess,
     limits: Arc<SharedReportLimits>,
     addr: ReportAddress,
-    scanner: MarkerScanner,
     full: bool,
     skipped: u64,
 }
@@ -205,25 +164,31 @@ impl MarkerSink {
         addr: ReportAddress,
     ) -> Self {
         Self {
-            memory,
-            limits,
-            addr,
-            scanner: MarkerScanner::default(),
-            full: false,
-            skipped: 0,
+            scanner: stderr_scanner(),
+            store: MarkerStore {
+                memory,
+                limits,
+                addr,
+                full: false,
+                skipped: 0,
+            },
         }
     }
 
     pub(crate) fn observe(&mut self, chunk: &[u8]) {
-        // 스캐너가 줄을 넘기는 동안 저장 상태(`full`·`skipped`)를 바꾸므로 잠시 꺼내 둔다.
-        let mut scanner = std::mem::take(&mut self.scanner);
-        scanner.feed(chunk, |text, cut| self.store(text, cut));
-        self.scanner = scanner;
+        self.scanner
+            .feed(chunk, |text, cut| self.store.append(text, cut));
     }
 
     pub(crate) fn finish(&mut self) {
-        let mut scanner = std::mem::take(&mut self.scanner);
-        scanner.finish(|text, cut| self.store(text, cut));
+        self.scanner
+            .finish(|text, cut| self.store.append(text, cut));
+        self.store.count_skipped();
+    }
+}
+
+impl MarkerStore {
+    fn count_skipped(&self) {
         if self.skipped > 0
             && let Err(e) = count_omitted(&self.memory, &self.addr, self.skipped)
         {
@@ -235,7 +200,7 @@ impl MarkerSink {
         }
     }
 
-    fn store(&mut self, text: &str, cut_before: u64) {
+    fn append(&mut self, text: &str, cut_before: u64) {
         if self.full {
             self.skipped += 1;
             return;

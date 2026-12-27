@@ -2,6 +2,8 @@
 
 첫 윈도우는 `src/app/startup/boot_machine.rs`의 `BootPhase` 상태 머신으로 부팅한다. 숨긴 창에서 첫 로딩 프레임을 그린 뒤 창을 표시한다. 대기는 sleep 대신 프레임마다 진행 상태를 확인하는 방식으로 처리한다.
 
+`src/main.rs`는 가장 먼저 첫 인자가 `__run-supervise`인지 본다. 맞으면 `tasty-run-supervisor`에 넘기고, 로그·설정·CLI 파싱·창을 만들지 않은 채 끝난다. `run` 명령 하나를 감독하는 프로세스로 Tasty 자신을 다시 띄울 때 쓰는 내부 진입점이라 도움말에는 나오지 않는다. 호출 형식과 파일은 `crates/tasty-run-supervisor/src/lib.rs`의 크레이트 문서에 있다.
+
 ## 시퀀스
 
 ```text

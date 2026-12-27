@@ -1,6 +1,6 @@
 # 아키텍처 개요
 
-Tasty는 본 바이너리(`src/`)와 72 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
+Tasty는 본 바이너리(`src/`)와 73 개 크레이트(`crates/*`)로 구성된 Cargo workspace다. 도메인 로직은 GUI 없이 동작하고, GUI·IPC·OS 연동은 port와 adapter로 연결한다.
 
 ## 기술 스택
 
@@ -66,7 +66,7 @@ OS 호출은 `tasty-platform` 크레이트에 둬 본체 타입에 직접 의존
 
 셀 렌더링에서 반복 호출하는 tasty-cell-width, tasty-terminal-link, tasty-selection은 dev에서도 opt-level 3으로 빌드한다. workspace 멤버는 외부 의존용 별표 설정에 포함되지 않아 개별 등록이 필요하다. 선택 기준은 실행 시간 감소와 수정 후 재컴파일 시간 증가를 각각 비교하는 것이다. 폭 계산·링크 검출의 반복 비용 감소가 작은 추가 컴파일 비용보다 커 채택했다. 새 크레이트를 무조건 같은 수준으로 최적화하지는 않는다. 호출이 캐시되거나 해당 크레이트 수정 빈도가 늘면 번갈아 빌드·실행해 다시 비교한다.
 
-## 워크스페이스 크레이트 (72)
+## 워크스페이스 크레이트 (73)
 
 아래 목록은 낮은 계층부터 나열한다. 의존은 상위에서 하위로 향하며 순환을 허용하지 않는다. 크레이트 소속은 각 절 첫 문단에서 백틱 이름으로 시작하는 항목을 읽는다. 순서와 다른 의존을 발견하면 실제 의존과 문서의 계층 순서를 함께 확인한다.
 
@@ -164,7 +164,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 `tasty-tutorial`(인앱 튜토리얼 주제·실습 판정·화면. 본체와 갤러리가 단계 목록을 공유한다.) · `tasty-sidebar`(앱 상태 없이 사이드바를 그리는 뷰와 위젯 목록. → ui-widgets/egui-theme/icons/bay-layout/settings/i18n/type-appearance/type-geometry/utils)
 
 ### OS 경계
-`tasty-platform`(panic·hang 진단, 호스트 로그, 네이티브 메뉴, 트레이, jump list, 전원 재개, 창 크롬, OS 화면 캡처, macOS 권한·Dock·메뉴바, 이벤트 루프 watchdog. App 해석은 호출자가 callback으로 전달. 창·GTK·AppKit·트레이는 gui feature 뒤이며 headless에는 crash 진단이 포함됨, → i18n/settings/type-geometry/utils, Linux에서는 type-appearance도, 이 문서)
+`tasty-platform`(panic·hang 진단, 호스트 로그, 네이티브 메뉴, 트레이, jump list, 전원 재개, 창 크롬, OS 화면 캡처, macOS 권한·Dock·메뉴바, 이벤트 루프 watchdog. App 해석은 호출자가 callback으로 전달. 창·GTK·AppKit·트레이는 gui feature 뒤이며 headless에는 crash 진단이 포함됨, → i18n/settings/type-geometry/utils, Linux에서는 type-appearance도, 이 문서) · `tasty-run-supervisor`(`run` 명령을 Tasty보다 오래 사는 감독 프로세스로 띄우는 진입점과 파일 프로토콜, 출력 꼬리 캡처와 표지 줄 scanner. task 모델·저장소·GUI를 모른다, → utils)
 
 `tasty-platform`은 본 바이너리가 사용하고 도메인-IO와 primitive 계층에만 의존한다. 네이티브 메뉴·트레이는 egui 위젯이 아니므로 본체·갤러리 공용 UI 계층과 구분한다.
 
@@ -179,7 +179,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 ### 실행 runtime
 `tasty-network-nodes`(네트워크 노드의 순수 규칙: 구성 요청·응답 모양, 허브가 요청을 넘기는 규칙, 응답 크기 제한, 그래프 취합, 가능 여부 판정과 가중치 식, workflow를 맡기는 trait `WorkflowNodes`. 접속·스레드·파일을 모른다, → serde만) · `tasty-network-runtime`(네트워크 노드의 실행: 구성 요청에 답하기, 마스터의 구성, 허브의 전달, 머신 고르기와 맡기기, 그래프와 기기 ID 기록 파일. 기기 ID·데이터 폴더·버전은 `Host`로, 머신 목록과 요청 채널은 `Below`로 받아 root가 구현한다, → agent/network-nodes/settings/ipc/utils. `tasty-task-runtime`과 서로 의존하지 않는다)
 
-`tasty-task-runtime`(TaskService/TaskScope·runner thread·작업 실행·완료 대기 hub/feed와 hook wait. task 원본은 tasty-agent/MemoryStorage이며 App/Core/View 의존 없음, → agent/memory/ipc/machines/network-nodes/utils, Windows·Linux에서는 reaper도). App은 실제 completion registry resolver와 명시 workflow 대상 값을 주입한다. runner stop, task 취소, OS child 종료는 별개 계약이다.
+`tasty-task-runtime`(TaskService/TaskScope·runner thread·작업 실행·완료 대기 hub/feed와 hook wait. task 원본은 tasty-agent/MemoryStorage이며 App/Core/View 의존 없음, → agent/memory/ipc/machines/network-nodes/run-supervisor/utils, Windows·Linux에서는 reaper도). App은 실제 completion registry resolver와 명시 workflow 대상 값을 주입한다. runner stop, task 취소, OS child 종료는 별개 계약이다.
 
 `tasty-workflow-runtime`(workflow 엔진을 도는 스레드 하나와 그 요청 창구, `tasty-memory` 위의 실행 저장소, 화면과 IPC가 읽는 실행 보기. 켤 때와 5초마다 열린 실행을 다시 판정하고 끝난 지 7일 된 실행을 지운다. task 쪽은 모른다, → workflow/memory/utils). App이 task 실행 창구와 종결 알림을 잇는다.
 

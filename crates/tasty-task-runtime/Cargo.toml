@@ -10,6 +10,7 @@ tasty-agent = { path = "../tasty-agent" }
 tasty-memory = { path = "../tasty-memory" }
 tasty-ipc = { path = "../tasty-ipc" }
 tasty-network-nodes = { path = "../tasty-network-nodes" }
+tasty-run-supervisor = { path = "../tasty-run-supervisor" }
 tasty-utils = { path = "../tasty-utils" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

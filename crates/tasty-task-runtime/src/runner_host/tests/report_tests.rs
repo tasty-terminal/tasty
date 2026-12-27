@@ -1,7 +1,5 @@
-use super::MarkerScanner;
-
 fn scan_cut(chunks: &[&[u8]]) -> Vec<(String, u64)> {
-    let mut s = MarkerScanner::default();
+    let mut s = super::stderr_scanner();
     let mut out = Vec::new();
     for c in chunks {
         s.feed(c, |t, cut| out.push((t.to_string(), cut)));

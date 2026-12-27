@@ -6014,6 +6014,7 @@ dependencies = [
  "tasty-reaper",
  "tasty-remote",
  "tasty-remote-profiles",
+ "tasty-run-supervisor",
  "tasty-selection",
  "tasty-settings",
  "tasty-settings-share",
@@ -6881,6 +6882,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "tasty-run-supervisor"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "serde",
+ "serde_json",
+ "tasty-utils",
+ "tempfile",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
 name = "tasty-selection"
 version = "0.1.0"
 dependencies = [
@@ -6966,6 +6980,7 @@ dependencies = [
  "tasty-memory",
  "tasty-network-nodes",
  "tasty-reaper",
+ "tasty-run-supervisor",
  "tasty-test-support",
  "tasty-utils",
  "tempfile",
