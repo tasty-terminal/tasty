@@ -354,16 +354,19 @@ present를 마친 프레임만 센다. 로딩 화면·모달의 present와 구�
 캡처 파일을 대조한다.
 
 Debug 빌드의 opt-in 결함 주입은 `src/gfx/gpu/debug_surface.rs`에 격리하고 공용 획득에서 쓴다.
-`TASTY_DEBUG_GPU_FAULT=timeout:1`(또는 occluded/lost/outdated/oom/device-lost/device-lost-drawing)과
+`TASTY_DEBUG_GPU_FAULT=timeout:1`(또는 occluded/lost/outdated/oom/device-lost/device-lost-drawing/error)과
 `TASTY_DEBUG_GPU_FAULT_AFTER_MS`는 각 창 표면의 첫 획득 이후 지정 시간이 지난 다음 획득
 시도를 합성 오류로 끝낸다. 설정 같은 보조 창도 자기 첫 획득부터 시간을 잰다. 창별 오류 횟수는
 최대 1000회, 지연은 최대 60초이며 유휴 창을 스스로 깨우지 않는다. 주입한 오류는 실제 오류와
 같은 전이를 거치므로 lost는 실제로 표면을 새로 만든다. device-lost는 오류를 돌려주는 대신 창들이
-나눠 쓰는 device를 실제로 버린다. device-lost-drawing은 이미지를 획득한 뒤 그리는 도중에 버린다. `TASTY_DEBUG_GPU_RESIZE_REPEATS`는 첫
+나눠 쓰는 device를 실제로 버린다. device-lost-drawing은 이미지를 획득한 뒤 그리는 도중에 버린다.
+error는 device에 메모리 부족 오류가 보고된 것으로 남겨 [창을 모두 닫고 다시 연다](#gpu-오류와-창-다시-열기).
+다시 연 창도 새 표면이라 주입이 되풀이되므로 `TASTY_DEBUG_GPU_FAULT_WINDOW`로 한 표면만 고른다. `TASTY_DEBUG_GPU_RESIZE_REPEATS`는 첫
 시도에 동일 크기의 실제 공용 resize를 최대 1000회 호출하는 계측 fixture다. OS의 중복 이벤트를
 발생시켰다는 뜻은 아니다. `TASTY_DEBUG_GPU_FAULT_BLOCK_MS`(최대 5000)는 주입한 오류를 돌려주기 전에
 획득하는 스레드를 그 시간만큼 붙잡아, 실제 시간 초과처럼 막히는 획득을 만든다.
-`TASTY_DEBUG_GPU_FAULT_WINDOW=<n>`은 n번째로 첫 획득을 한 표면에만 주입한다(1부터. 부팅 창이 1이다). release에는 이 모듈과 환경 변수 처리 경로가 없다.
+`TASTY_DEBUG_GPU_FAULT_WINDOW=<n>`은 n번째로 첫 획득을 한 표면에만 주입한다(1부터. 부팅 창이 1이다).
+`TASTY_DEBUG_GPU_INIT_FAIL=<n>`은 이 프로세스의 처음 n번 GPU 생성을 오류로 끝낸다. release에는 이 모듈과 환경 변수 처리 경로가 없다.
 
 ### device 분실
 
@@ -392,8 +395,36 @@ Debug 빌드의 opt-in 결함 주입은 `src/gfx/gpu/debug_surface.rs`에 격리
   때까지 그 영역은 비어 있다.
 - **WebView 오버레이**: Windows는 비트맵만 다시 만든다. 다른 OS는 host를 떼고 WebView 동기화가 다시
   붙인다.
-- **실패**: 새 device를 만들지 못하면 표면 재생성 실패와 같은 간격표로 다시 시도한다. 어댑터는 다시
-  고르지 않으므로, 어댑터 자체가 사라졌으면 앱을 다시 시작해야 한다.
+- **실패**: 새 device를 만들지 못하면 표면 재생성 실패와 같은 간격표로 다시 시도한다. 이 경로는 어댑터를
+  다시 고르지 않는다. 어댑터 자체가 사라졌으면 앱을 다시 시작해야 한다.
+
+### GPU 오류와 창 다시 열기
+
+GPU 장치를 준비하지 못하거나, 쓰던 device가 오류(메모리 부족, 검증, 내부)를 보고해도 호스트를 끝내지
+않는다. engine은 parked로 남아 터미널·IPC·workflow가 계속 돌고, 창은 모두 닫았다가 새 device로 다시
+연다(`src/app/gpu_outage.rs`). 오류 없이 device만 잃으면 [제자리에서 옮긴다](#device-분실). 분실과 오류가
+함께 오면 닫고 다시 연다.
+
+- **발견**: `SharedDevice`가 `on_uncaptured_error` 핸들러를 건다. 핸들러가 없으면 wgpu는 이 오류를 패닉으로
+  끝낸다. 핸들러는 첫 오류만 `DeviceSlot`에 남기고 로그 한 줄을 쓴다. 그때부터 그 device의 창은 잃은
+  device와 같이 그리지 않고 제자리 복구도 하지 않는다. App은 다음 `about_to_wait`에서 오류를 보고
+  처리한다.
+- **닫기**: 모달과 플러그인 창은 닫고 다시 열지 않는다. 메인 창과 디스플레이 창은 View 상태를 보관한다.
+  만들던 창은 GPU 자원만 놓고, engine이 준비되면 보관했다가 함께 연다. 창을 기다리던 IPC 요청에는 오류로
+  답한다. 그다음 어댑터와 device를 버린다. 옛 device의 늦은 오류는 새 창에 영향을 주지 않는다.
+- **다시 열기**: 닫고 0.25초 뒤 어댑터부터 다시 고른다. 실패하면 0.5초, 1초, 2초, 4초 뒤에 다시 하고, 다섯 번
+  모두 실패하면 창 없이 남아 30초마다 계속 시도한다. 창 위치와 크기는 기본값이고 포커스를 가져가지 않는다.
+- **창 요청**: 창이 없는 동안 새 창을 요청하면 시각을 기다리지 않고 바로 시도한다. 열리면 닫혔던 나머지 창도
+  이어서 연다. 실패하면 요청자에게 오류로 답한다.
+- **되풀이**: 다시 연 뒤 30초 안에 또 오류가 나는 일이 세 번 이어지면 빠른 시도를 건너뛰고 30초 간격으로만
+  시도한다.
+- **알림**: 다시 열린 창마다 경고 토스트를 한 번 띄운다. 창 없이 남게 되면 오류 로그 한 건과 시스템 알림 한
+  건을 남긴다. 시스템 알림은 창이 돌아온 뒤 보인다.
+- **부팅**: GPU가 없어도 engine 부팅을 끝까지 하고, 첫 engine을 보관한 뒤 같은 일정으로 창을 연다. 첫 실행
+  마법사는 셸을 쓸 수 있으면 건너뛰고 기본 설정으로 부팅한다.
+- **끝내는 경우**: 화면 없이는 진행할 수 없고 남길 engine도 없을 때만 진단 로그를 남기고 `exit(1)` 한다. 쓸 수
+  있는 셸이 없어 셸 설정 화면이 필요한데 다섯 번 모두 실패한 때, 부팅 오류 화면을 그릴 GPU가 없는 때다.
+- **한계**: 오류를 낸 바로 그 호출 안에서 wgpu나 egui 렌더러가 스스로 패닉하는 경우는 막지 못한다.
 
 ### 유발원과 상한 적용
 

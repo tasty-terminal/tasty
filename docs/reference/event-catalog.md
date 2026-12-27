@@ -152,7 +152,7 @@ agent
 | `workspace.activated` | `workspace_id, prev_workspace_id?` |
 | `workspace.renamed` | `workspace_id, name?, subtitle?, description?` |
 | `window.created` | `window_id, kind, modality` |
-| `window.closed` | `window_id, reason` · 직접 닫음 `user`, 소유 창 닫힘 `owner_closed`, 플러그인 종료 `plugin_stopped`. 첫 surface를 준비하는 동안 취소된 플러그인 창은 `window.created` 없이 이 이벤트만 낸다. 그 창에서 먼저 일어난 이벤트(조합의 시작과 끝, `tool.invoked`, 간격을 기다리던 `surface.resized` 등) 뒤에 나간다. 다른 창의 이벤트는 앞당기지 않지만, 다른 창에서 기다리던 `surface.closed`와 Lua `surface.delete.post`는 이 이벤트보다 먼저 나갈 수 있다. 다른 창에서 옮겨 온 surface처럼 `surface.created`가 아직 나가지 않았으면, 그 surface의 `process.started`와 `process.exited`는 생성을 기다리므로 이 이벤트 뒤에 나갈 수 있다. 또한 새로 만들거나 닫는 surface를 저장 기록에 반영하는 중에 창을 닫으면 이벤트 발행이 잠시 멈춰 있어 이 이벤트가 먼저 나가고, 저장 기록에 문제가 생겨 멈춘 상태에서 닫으면 앞선 이벤트는 나가지 않는다 |
+| `window.closed` | `window_id, reason` · 직접 닫음 `user`, 소유 창 닫힘 `owner_closed`, 플러그인 종료 `plugin_stopped`, GPU 오류로 닫힌 주인 없는 플러그인 창 `crash`. 첫 surface를 준비하는 동안 취소된 플러그인 창은 `window.created` 없이 이 이벤트만 낸다. 그 창에서 먼저 일어난 이벤트(조합의 시작과 끝, `tool.invoked`, 간격을 기다리던 `surface.resized` 등) 뒤에 나간다. 다른 창의 이벤트는 앞당기지 않지만, 다른 창에서 기다리던 `surface.closed`와 Lua `surface.delete.post`는 이 이벤트보다 먼저 나갈 수 있다. 다른 창에서 옮겨 온 surface처럼 `surface.created`가 아직 나가지 않았으면, 그 surface의 `process.started`와 `process.exited`는 생성을 기다리므로 이 이벤트 뒤에 나갈 수 있다. 또한 새로 만들거나 닫는 surface를 저장 기록에 반영하는 중에 창을 닫으면 이벤트 발행이 잠시 멈춰 있어 이 이벤트가 먼저 나가고, 저장 기록에 문제가 생겨 멈춘 상태에서 닫으면 앞선 이벤트는 나가지 않는다 |
 | `window.focused` | `window_id` |
 | `window.relayed` | `from_window_id, to_window_id, direction, event, payload` |
 

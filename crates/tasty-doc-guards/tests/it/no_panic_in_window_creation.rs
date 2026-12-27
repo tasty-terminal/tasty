@@ -7,9 +7,10 @@ use tasty_doc_guards::local_path::LocalPathExt as _;
 
 use tasty_doc_guards::cfg_predicate::cfg_gated_lines;
 
-/// event_handler.rs의 부팅 GPU 초기화는 제외한다.
-/// 어댑터 부재 외의 예상하지 못한 실패는 크래시 보고를 유지하기로 한 예외다.
+/// 부팅 GPU 준비(event_handler.rs, boot_machine.rs)도 실패를 결과로 돌려주지만, 두 파일에는 창 생성과
+/// 무관한 단언이 있어 넣지 않는다.
 const SCANNED: &[&str] = &[
+    "src/app/gpu_outage.rs",
     "src/app/startup/window_lifecycle.rs",
     "src/app/startup/window_lifecycle/pending.rs",
     "src/app/modal/settings.rs",

@@ -30,8 +30,8 @@ plugins = "플러그인"
 overflow = "99+"
 
 [boot.gpu_error]
-title = "GPU 어댑터를 찾을 수 없음"
-body = "소프트웨어 렌더링도 시도했지만 호환되는 GPU 어댑터를 찾지 못했습니다. GPU 드라이버(Vulkan/OpenGL)가 설치되어 있는지 확인하세요."
+title = "GPU를 준비할 수 없음"
+body = "GPU를 준비하지 못해 화면을 열 수 없습니다. 상세: {}"
 hint = "GPU 드라이버를 설치하거나 업데이트하세요. GPU 없이 사용하려면 --no-default-features 옵션으로 화면 없는 headless 빌드를 만드세요."
 
 [boot.app_error]
@@ -103,6 +103,10 @@ body = "플러그인 윈도우를 열지 못했습니다. 다른 윈도우의 �
 [window_error.accounts]
 title = "계정 윈도우를 열 수 없음"
 body = "계정 윈도우를 열지 못했습니다. 다른 윈도우의 작업은 유지됩니다. 원인: {}"
+
+[gpu_outage.windowless]
+title = "GPU 오류로 윈도우를 열 수 없음"
+body = "윈도우 없이 터미널을 계속 실행하며 30초마다 다시 시도합니다. 상세: {}"
 
 [window_error.quit_confirm]
 skipped = "확인 윈도우를 열 수 없어 확인 없이 종료합니다."
@@ -1962,6 +1966,7 @@ trigger_remove = "트리거 제거"
 no_image = "로드된 이미지 없음"
 
 [toast]
+gpu_reopened = "GPU 오류로 모든 윈도우를 닫았다가 다시 열었습니다. 터미널은 계속 실행 중입니다."
 workspace_cut = "교체할 워크스페이스를 우클릭하고 ‘워크스페이스를 이곳으로 이동’을 선택하세요."
 surface_turn_off_failed = "서피스를 끄지 못했습니다. 계속 실행 중입니다. 오류: {}"
 surface_turn_on_failed = "서피스를 켜지 못했습니다. 여전히 꺼져 있습니다. 오류: {}"

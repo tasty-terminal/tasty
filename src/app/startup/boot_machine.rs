@@ -30,7 +30,8 @@ use crate::app::state::{BootPhase, BootProgress};
 
 pub(crate) struct BootResources {
     pub(crate) window: Arc<Window>,
-    pub(crate) gpu: GpuState,
+    /// 준비하지 못했거나 오류로 버렸으면 없다. 부팅은 창 없이 계속하고 `gpu_outage`가 다시 시도한다.
+    pub(crate) gpu: Option<GpuState>,
     pub(crate) pending_events: Vec<crate::AppEvent>,
 }
 
@@ -211,39 +212,71 @@ impl App {
             restored_idx: None,
             journal_plugins_waited: false,
         };
+        let appearance = progress.settings.appearance.clone();
         let transport = self.bootstrap_transport();
         let hub = std::mem::replace(&mut self.hub, crate::hub::Hub::new(None));
         self.state.boot = Some(BootWork::new(progress, spec, waiting, transport, hub));
-        let mut gpu = gpu.unwrap_or_else(|| {
-            self.try_init_boot_gpu(
-                &window,
-                &self
-                    .state
-                    .boot
-                    .as_ref()
-                    .expect("startup")
-                    .progress
-                    .settings
-                    .appearance
-                    .clone(),
-                font,
-            )
-        });
-        self.with_native_resources(|_, _| {
-            Self::present_first_boot_frame(
-                &mut gpu,
-                &window,
-                &BootPhase::GpuInit,
-                boot_t0,
-                window_hidden,
-            )
-        });
+        let mut gpu = match gpu {
+            Some(gpu) => Some(gpu),
+            None => match self.init_boot_gpu(&window, &appearance, font) {
+                Ok(gpu) => Some(gpu),
+                Err(error) => {
+                    tracing::warn!("starting without a window: {error}");
+                    self.note_gpu_unavailable(&error);
+                    None
+                }
+            },
+        };
+        if let Some(gpu) = gpu.as_mut() {
+            self.with_native_resources(|_, _| {
+                Self::present_first_boot_frame(
+                    gpu,
+                    &window,
+                    &BootPhase::GpuInit,
+                    boot_t0,
+                    window_hidden,
+                )
+            });
+        }
         self.boot = Some(BootResources {
             window,
             gpu,
             pending_events: Vec::new(),
         });
         self.prepare_platform_at_boot_start();
+    }
+
+    /// GPU 없이 부팅하는 창의 GPU를 다시 준비하고 창을 보인다.
+    pub(crate) fn reopen_boot_window(&mut self) -> Result<(), String> {
+        let Some((appearance, boot_t0)) = self.state.boot.as_ref().map(|work| {
+            let progress = &work.progress;
+            (progress.settings.appearance.clone(), progress.boot_t0)
+        }) else {
+            return Ok(());
+        };
+        let Some(mut boot) = self.boot.take() else {
+            return Ok(());
+        };
+        let mut opened = Ok(());
+        if boot.gpu.is_none() {
+            match self.init_boot_gpu(&boot.window, &appearance, None) {
+                Ok(mut gpu) => {
+                    self.with_native_resources(|_, _| {
+                        Self::present_first_boot_frame(
+                            &mut gpu,
+                            &boot.window,
+                            &BootPhase::GpuInit,
+                            boot_t0,
+                            true,
+                        )
+                    });
+                    boot.gpu = Some(gpu);
+                }
+                Err(error) => opened = Err(error),
+            }
+        }
+        self.boot = Some(boot);
+        opened
     }
 
     /// 첫 로딩 프레임부터 사용자 테마를 쓰도록 적용한다. state.db도 엔진 생성 전에 준비한다.
@@ -324,10 +357,12 @@ impl App {
             return;
         };
         let mut work = self.state.boot.take().expect("native bootstrap");
-        work.grid(super::super::startup::window_lifecycle::boot_grid_size(
-            &boot.gpu,
-            &crate::adapters::ui::chrome::bay::boot_layout(&work.progress.settings),
-        ));
+        if let Some(gpu) = boot.gpu.as_ref() {
+            work.grid(super::super::startup::window_lifecycle::boot_grid_size(
+                gpu,
+                &crate::adapters::ui::chrome::bay::boot_layout(&work.progress.settings),
+            ));
+        }
         work.advance(
             &mut self.engines.sessions,
             &mut self.journal,
@@ -347,14 +382,16 @@ impl App {
         }
         let key = crate::gpu::loading::boot_phase_text_key(&work.progress.phase);
         self.state.boot = Some(work);
-        self.with_native_resources(|_, _| {
-            // 표면을 얻지 못한 까닭의 기록과 복구는 표면의 복구 상태가 맡는다. 아래 다시 그리기
-            // 요청이 매 프레임 오더라도 그 상태가 허락할 때만 획득·재생성한다.
-            if let Err(error) = boot.gpu.render_loading(&boot.window, key) {
-                tracing::debug!(target: "tasty::gpu::surface", %error, "boot loading frame not shown");
-            }
-        });
-        boot.window.request_redraw();
+        if let Some(gpu) = boot.gpu.as_mut() {
+            self.with_native_resources(|_, _| {
+                // 표면을 얻지 못한 까닭의 기록과 복구는 표면의 복구 상태가 맡는다. 아래 다시 그리기
+                // 요청이 매 프레임 오더라도 그 상태가 허락할 때만 획득·재생성한다.
+                if let Err(error) = gpu.render_loading(&boot.window, key) {
+                    tracing::debug!(target: "tasty::gpu::surface", %error, "boot loading frame not shown");
+                }
+            });
+            boot.window.request_redraw();
+        }
         self.boot = Some(boot);
     }
 
@@ -406,7 +443,7 @@ impl App {
     ) {
         let BootResources {
             window,
-            mut gpu,
+            gpu,
             pending_events,
         } = boot;
         let BootProgress {
@@ -445,14 +482,19 @@ impl App {
             .pending_id()
             .expect("pending engine must be present to register a main window");
         Self::report_missing_permissions(&mut state);
-        gpu.surface_taken_over();
-        self.register_window(
-            gpu,
-            state,
-            engine,
-            window.clone(),
-            crate::app::event::WindowRequestOrigin::User,
-        );
+        if let Some(mut gpu) = gpu {
+            gpu.surface_taken_over();
+            self.register_window(
+                gpu,
+                state,
+                engine,
+                window.clone(),
+                crate::app::event::WindowRequestOrigin::User,
+            );
+        } else if self.engines.park_pending(state).is_some() {
+            tracing::warn!("started without a window; it opens when a GPU device is ready");
+            self.open_window_when_gpu_returns(engine);
+        }
         for (engine, effects) in effects {
             if let Some(target) = self.engines_mut().resolve(engine) {
                 effects.apply(target.state, target.engine.core);
@@ -642,27 +684,32 @@ impl App {
                     if size.width != 0
                         && size.height != 0
                         && let Some(work) = self.state.boot.as_mut()
+                        && let Some(gpu) = boot.gpu.as_ref()
                     {
-                        let limit = boot.gpu.surface_size_limit();
+                        let limit = gpu.surface_size_limit();
                         let accepted = winit::dpi::PhysicalSize::new(
                             size.width.min(limit),
                             size.height.min(limit),
                         );
                         work.grid(super::super::startup::window_lifecycle::boot_grid_for_size(
-                            &boot.gpu,
+                            gpu,
                             &crate::adapters::ui::chrome::bay::boot_layout(&work.progress.settings),
                             accepted,
                         ));
                     }
-                    self.with_native_resources(|_, _| boot.gpu.resize(size));
+                    if let Some(gpu) = boot.gpu.as_mut() {
+                        self.with_native_resources(|_, _| gpu.resize(size));
+                    }
                     self.boot = Some(boot);
                 }
             }
             WindowEvent::Focused(_) => {
-                if let Some(boot) = self.boot.as_mut() {
+                if let Some(boot) = self.boot.as_mut()
+                    && let Some(gpu) = boot.gpu.as_mut()
+                {
                     // Focus may arrive while the loading frame is visible, before MainView exists.
                     // Dropping it leaves egui unfocused until the next OS focus transition.
-                    boot.gpu.handle_egui_event(&boot.window, &event);
+                    gpu.handle_egui_event(&boot.window, &event);
                 }
             }
             WindowEvent::CloseRequested => {

@@ -647,7 +647,9 @@ impl App {
         };
         let key = sd.phase.text_key();
         if let Some(boot) = self.boot.as_mut() {
-            Self::present_loading_frame(&mut boot.gpu, &boot.window, key);
+            if let Some(gpu) = boot.gpu.as_mut() {
+                Self::present_loading_frame(gpu, &boot.window, key);
+            }
             boot.window.request_redraw();
             return;
         }
@@ -685,7 +687,9 @@ impl App {
                 if let Some(boot) = self.boot.as_mut()
                     && boot.window.id() == id
                 {
-                    boot.gpu.resize(size);
+                    if let Some(gpu) = boot.gpu.as_mut() {
+                        gpu.resize(size);
+                    }
                 } else if let Some(w) = self.view.views.get_mut(&id) {
                     w.base_mut().gpu.resize(size);
                 }

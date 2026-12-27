@@ -19,16 +19,24 @@ impl GpuState {
     /// 쥔 device를 잃었으면 복구 상태에 한 번 알려 다음 시도를 예약한다. device는 창들이 나눠 쓰므로,
     /// 분실을 다른 창이 발견했고 이 창은 그릴 일이 없어도 깨어난다. 다른 스레드가 표면을 획득하는
     /// 동안에는 미룬다. 알리면 획득 중 대기가 풀려 쓰고 있는 표면을 바꾸게 된다. 획득이 끝나면 창이
-    /// 깨어나 다시 확인한다.
+    /// 깨어나 다시 확인한다. 오류가 보고된 device는 옮기지 않으므로 알리지 않는다. App이 창을 닫는다.
     pub(crate) fn note_device_loss(&mut self, now: Instant) {
-        if !self.device_loss_noted && !self.off_thread.is_running() && self.device_lost() {
+        if !self.device_loss_noted
+            && !self.off_thread.is_running()
+            && self.device_lost()
+            && !self.device_lease.0.faulted()
+        {
             self.device_loss_noted = true;
             self.surface_recovery.failed(Failure::Lost, now);
         }
     }
 
     /// 잃은 device를 새 device로 바꾸고 다시 그리게 한다. 실패하면 복구 상태가 다음 시도 시각을 정한다.
+    /// 오류가 보고된 device의 창은 그대로 둔다. App이 창을 닫고 새로 연다(`src/app/gpu_outage.rs`).
     pub(super) fn replace_lost_device(&mut self) {
+        if self.device_lease.0.faulted() {
+            return;
+        }
         crate::stall_watchdog::set_phase(crate::stall_watchdog::Phase::Configure);
         let replaced = pollster::block_on(self.devices.get_or_request(&self.adapter))
             .and_then(|shared| self.move_to_device(shared));

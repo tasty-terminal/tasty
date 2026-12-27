@@ -30,8 +30,8 @@ plugins = "プラグイン"
 overflow = "99+"
 
 [boot.gpu_error]
-title = "GPU アダプタが見つかりません"
-body = "ソフトウェアレンダリングも試しましたが、互換性のある GPU アダプタが見つかりませんでした。GPU ドライバ（Vulkan/OpenGL）がインストールされているか確認してください。"
+title = "GPU を準備できません"
+body = "GPU を準備できなかったため、画面を開けません。詳細: {}"
 hint = "GPU ドライバをインストールまたは更新してください。GPU なしで使うには、--no-default-features を指定して画面を使わない headless 版をビルドしてください。"
 
 [boot.app_error]
@@ -103,6 +103,10 @@ body = "プラグインウィンドウを開けませんでした。他のウィ
 [window_error.accounts]
 title = "アカウントウィンドウを開けません"
 body = "アカウントウィンドウを開けませんでした。他のウィンドウの作業はそのまま続行します。原因: {}"
+
+[gpu_outage.windowless]
+title = "GPU エラーでウィンドウを開けません"
+body = "ウィンドウなしでターミナルの動作を続け、30 秒ごとに再試行します。詳細: {}"
 
 [window_error.quit_confirm]
 skipped = "確認ウィンドウを開けなかったため、確認なしで終了します。"
@@ -1962,6 +1966,7 @@ trigger_remove = "トリガーを削除"
 no_image = "画像が読み込まれていません"
 
 [toast]
+gpu_reopened = "GPU エラーのため、すべてのウィンドウを閉じて開き直しました。ターミナルは引き続き動作しています。"
 workspace_cut = "置き換えるワークスペースを右クリックして「ワークスペースをここに移動」を選択します。"
 surface_turn_off_failed = "サーフェスをオフにできませんでした。引き続き動作しています。エラー：{}"
 surface_turn_on_failed = "サーフェスをオンにできませんでした。オフのままです。エラー：{}"

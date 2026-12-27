@@ -30,8 +30,8 @@ plugins = "Plugins"
 overflow = "99+"
 
 [boot.gpu_error]
-title = "No GPU adapter found"
-body = "Tasty could not find a compatible GPU adapter, even after trying software rendering. Check that a GPU driver (Vulkan/OpenGL) is installed."
+title = "Could not prepare the GPU"
+body = "Tasty could not open a window because the GPU could not be prepared. Details: {}"
 hint = "Install/update your GPU driver, or build Tasty from source with --no-default-features for headless (no GPU) operation."
 
 [boot.app_error]
@@ -103,6 +103,10 @@ body = "The plugins window could not be opened. Your other windows keep running.
 [window_error.accounts]
 title = "Could not open Accounts"
 body = "The accounts window could not be opened. Your other windows keep running. Cause: {}"
+
+[gpu_outage.windowless]
+title = "Windows closed by a GPU error"
+body = "Your terminals keep running without a window. Tasty tries again every 30 seconds. Details: {}"
 
 [window_error.quit_confirm]
 skipped = "The confirmation window could not be opened, so Tasty is quitting without asking."
@@ -2013,6 +2017,7 @@ trigger_remove = "Remove trigger"
 no_image = "No image loaded"
 
 [toast]
+gpu_reopened = "A GPU error closed every window. They are open again, and your terminals kept running."
 workspace_cut = "Right-click the destination workspace and choose Move Workspace Here to replace it."
 surface_turn_off_failed = "Couldn't turn off the surface. It's still running. Error: {}"
 surface_turn_on_failed = "Couldn't turn on the surface. It's still off. Error: {}"

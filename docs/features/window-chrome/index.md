@@ -170,9 +170,10 @@ tasty-page `vendor/ui_kits/terminal/chrome.jsx`(공통)·`titlebar/titlebar_linu
 사용자의 새 창·설정·plugin 창 요청 실패는 남아 있는 main 창에 해당 작업의 안내를 표시한다.
 에이전트 요청 실패는 IPC 오류로 요청자에게만 반환한다.
 
-부팅에서 창이나 GPU가 없으면 title/body/hint 진단을 로그에 남기고 exit(1)한다.
+부팅에서 첫 창을 만들지 못하면 title/body/hint 진단을 로그에 남기고 exit(1)한다.
 창과 GPU가 준비된 뒤 engine 생성이 실패하면 실패 화면을 유지하며 종료 버튼·Esc·Enter로 exit(1)한다.
-예상 밖 GPU 내부 오류는 crash 진단 경로를 유지한다.
+GPU를 준비하지 못하거나 실행 중 GPU 오류가 나면 호스트를 끝내지 않고 창을 모두 닫았다가 메인 창과 디스플레이 창을 다시 연다. 모달과 플러그인 창은 다시 열지 않는다.
+다시 여는 일정과 예외로 끝내는 경우는 [GPU 오류와 창 다시 열기](../../dev-guide/gpu-rendering.md#gpu-오류와-창-다시-열기)에 있다.
 종료 확인 모달 생성이 실패하면 확인을 생략하고 종료하며, 로그와 가능한 toast로 알린다.
 
 observer worker 생성 실패는 요청 오류로 반환하고 runner 생성 실패는 로그와 running:false로 알린다.

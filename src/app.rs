@@ -19,6 +19,8 @@ pub(crate) mod event_handler;
 pub(crate) mod files;
 pub(crate) mod frame;
 #[cfg(feature = "gui")]
+pub(crate) mod gpu_outage;
+#[cfg(feature = "gui")]
 pub(crate) mod hub_account;
 pub(crate) mod journal;
 pub(crate) mod notices;
@@ -76,7 +78,7 @@ use crate::view::ViewRegistry;
 #[cfg(feature = "gui")]
 use crate::{AppEvent, plugin};
 
-/// GPU 어댑터를 찾지 못한 오류. 호출자가 downcast하여 사용자에게 안내한다.
+/// GPU 어댑터를 찾지 못한 오류.
 #[cfg(feature = "gui")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct NoGpuAdapter;
@@ -317,6 +319,9 @@ pub(crate) struct App {
     /// 첫 창의 surface로 선택한 어댑터와 열린 창들의 device를 다른 창에서도 재사용한다.
     #[cfg(feature = "gui")]
     pub(crate) shared_gpu: crate::gpu::shared_device::SharedGpu,
+    /// GPU 장치를 쓸 수 없어 닫은 창과 다시 열 일정.
+    #[cfg(feature = "gui")]
+    pub(crate) gpu_outage: gpu_outage::GpuOutage,
     /// 다른 윈도우에 마지막으로 알린 공용 목록 원본 리비전(Explorer 즐겨찾기, 포트 즐겨찾기).
     #[cfg(feature = "gui")]
     pub(crate) shared_lists_announced: [u64; 2],
@@ -533,6 +538,7 @@ impl App {
             transfer_progress_rx,
             gpu_instance: Default::default(),
             shared_gpu: Default::default(),
+            gpu_outage: Default::default(),
             shared_lists_announced: [0, 0],
         };
         app.hold_marked_targets();
@@ -668,6 +674,8 @@ impl App {
         if let Some(before) = self.during_present.take() {
             before(self)();
         }
+        #[cfg(debug_assertions)]
+        crate::gpu::debug_surface::debug_fail_init()?;
         let instance = Arc::clone(&self.gpu_instance);
         // 첫 창은 CoreState보다 먼저 만들어질 수 있어 없으면 기본 휠 거리를 사용한다.
         let wheel_line_scroll = self
@@ -679,6 +687,7 @@ impl App {
         let display_owner = self.view.display_owner.clone();
         let window_for_clipboard = window.clone();
         let build = |shared: &mut crate::gpu::shared_device::SharedGpu| {
+            let devices = shared.device.clone();
             let mut gpu = pollster::block_on(async move {
                 if shared.adapter.is_none() {
                     #[cfg(debug_assertions)]
@@ -719,6 +728,8 @@ impl App {
                 )
                 .await
             })?;
+            // 만드는 동안 보고된 오류는 결과로 돌아오지 않는다. 그 device로 그리는 창은 열지 않는다.
+            devices.check()?;
             gpu.attach_text_selection(&window_for_clipboard, display_owner);
             Ok(gpu)
         };

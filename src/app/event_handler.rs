@@ -216,6 +216,13 @@ impl ApplicationHandler<AppEvent> for App {
             // Windows는 숨긴 창을 다시 보이게 한다. X11(XWayland 포함)은 트레이로 숨긴 창을 다시
             // map하고 최소화 해제는 창 관리자에 요청한다. 네이티브 Wayland에서는 winit이 세 호출을 무시한다.
             #[cfg(any(windows, target_os = "linux"))]
+            AppEvent::TrayShowWindow if self.view.views.is_empty() && self.gpu_outage.active() => {
+                let origin = crate::app::event::WindowRequestOrigin::User;
+                if let Err(error) = self.create_new_window(event_loop, origin) {
+                    tracing::warn!("tray show: no window could be opened: {error}");
+                }
+            }
+            #[cfg(any(windows, target_os = "linux"))]
             AppEvent::TrayShowWindow => {
                 for w in self.view.views.values() {
                     w.base().winit.set_visible(true);
@@ -307,9 +314,10 @@ impl ApplicationHandler<AppEvent> for App {
         );
         // resumed가 다시 호출돼도 부팅 중 아직 views가 비어 있는 창을 중복 생성하지 않는다.
         if !self.view.views.is_empty()
-            || self.shell_setup_gpu.is_some()
+            || self.shell_setup_window.is_some()
             || self.boot.is_some()
-            || self.boot_error_gpu.is_some()
+            || self.boot_error_window.is_some()
+            || self.gpu_outage.active()
         {
             return;
         }
@@ -337,17 +345,22 @@ impl ApplicationHandler<AppEvent> for App {
             ));
         }
         if start_setup || !usable {
-            let mut gpu = self.try_init_boot_gpu(&window, &init_settings.appearance, None);
-            gpu.set_edit_bindings(Some(EditBindings::from_settings(
-                &init_settings.keybindings,
-            )));
-            self.enter_shell_setup_mode(
-                window,
-                gpu,
-                init_settings.general.shell.clone(),
-                init_settings.overlay.toast_duration_ms,
-            );
-            return;
+            match self.init_boot_gpu(&window, &init_settings.appearance, None) {
+                Ok(gpu) => {
+                    self.enter_shell_setup_mode(window, Some(gpu), &init_settings);
+                    return;
+                }
+                // 마법사는 화면이 있어야 한다. 셸을 쓸 수 있으면 기본 설정으로 부팅한다.
+                Err(error) if usable => {
+                    tracing::warn!("skipping the first-run setup without a GPU: {error}");
+                    self.setup_screen = None;
+                }
+                Err(error) => {
+                    self.enter_shell_setup_mode(window, None, &init_settings);
+                    self.note_gpu_unavailable(&error);
+                    return;
+                }
+            }
         }
         window.set_ime_allowed(true);
         self.begin_boot(window, None, init_settings, boot_t0, true);
@@ -390,9 +403,14 @@ impl ApplicationHandler<AppEvent> for App {
         // 가려졌다고 기다리던 표면도 사용자가 창을 쓰면 다시 그린다. 모달·입력 보류와 관계없이 도착 때 연다.
         if let Some(view) = self.view.views.get_mut(&id) {
             view.base_mut().surface_visible_on(&event);
-        } else if let Some(boot) = self.boot.as_mut().filter(|boot| boot.window.id() == id) {
+        } else if let Some(gpu) = self
+            .boot
+            .as_mut()
+            .filter(|boot| boot.window.id() == id)
+            .and_then(|boot| boot.gpu.as_mut())
+        {
             // 부팅 창(종료 중 포함)은 View가 아니다. 사건 처리기는 포커스와 크기만 받으므로 여기서 넘긴다.
-            boot.gpu.note_surface_event(&event);
+            gpu.note_surface_event(&event);
         }
 
         if self.state.boot_error_mode {
@@ -483,6 +501,7 @@ impl ApplicationHandler<AppEvent> for App {
             self.state.shutdown.is_some(),
         );
         self.poll_retiring_engine_owners();
+        self.drive_gpu_outage(event_loop);
         // 부팅·종료 중에는 일반 타이머를 처리하지 않고 각 상태 머신이 대기를 정한다.
         // 평상시 대기 시각은 말미에서 타이머·지연 repaint를 함께 반영한다.
 
@@ -513,7 +532,8 @@ impl ApplicationHandler<AppEvent> for App {
         // redraw가 오지 않아도 다음 부팅 단계를 진행하도록 대기를 예약한다.
         if self.boot.is_some() {
             self.drive_boot_frame(event_loop);
-            event_loop.set_control_flow(if self.boot.is_some() {
+            // 창 없이 부팅을 마쳤으면 깨울 창 사건이 없다. 다음 회차가 다시 열 시각을 예약한다.
+            event_loop.set_control_flow(if self.boot.is_some() || self.gpu_outage.active() {
                 winit::event_loop::ControlFlow::WaitUntil(
                     std::time::Instant::now()
                         + crate::app::startup::boot_machine::BOOT_FRAME_INTERVAL,
@@ -769,52 +789,41 @@ impl ApplicationHandler<AppEvent> for App {
 
 impl App {
     /// GPU 초기화 전에 설정값을 정규화한다. 저장은 테마 조정 뒤 같은 writer에 제출한다.
-    fn boot_load_normalized_settings() -> crate::settings::Settings {
+    pub(super) fn boot_load_normalized_settings() -> crate::settings::Settings {
         let mut settings = crate::settings::Settings::load();
         settings.normalize();
         // begin_boot submits one final snapshot after shell/theme adjustments.
         settings
     }
 
-    /// 어댑터 부재는 진단 후 실패 종료한다. 그 밖의 오류는 panic으로 보고한다.
-    /// 엔진 초기화 실패처럼 창·GPU로 오류를 그릴 수 있는 경로와 구별한다.
-    pub(super) fn try_init_boot_gpu(
+    /// View 밖 화면(부팅, 셸 설정, 부팅 오류)의 GPU를 준비한다. 실패해도 끝내지 않고 이유를 돌려준다.
+    pub(super) fn init_boot_gpu(
         &mut self,
         window: &std::sync::Arc<winit::window::Window>,
         appearance: &crate::settings::AppearanceSettings,
         font: Option<crate::gpu::BootFont>,
-    ) -> crate::gpu::GpuState {
+    ) -> Result<crate::gpu::GpuState, String> {
         let t2 = std::time::Instant::now();
-        let gpu = match self.create_gpu_with_font(window.clone(), appearance, font) {
-            Ok(gpu) => gpu,
-            Err(e) if e.downcast_ref::<crate::app::NoGpuAdapter>().is_some() => {
-                tracing::error!(
-                    "boot gpu init failed: no compatible adapter\n{}\n{}\n{}",
-                    crate::i18n::t("boot.gpu_error.title"),
-                    crate::i18n::t("boot.gpu_error.body"),
-                    crate::i18n::t("boot.gpu_error.hint"),
-                );
-                std::process::exit(1);
-            }
-            Err(e) => panic!("failed to initialize GPU: {e}"),
-        };
+        let gpu = self
+            .create_gpu_with_font(window.clone(), appearance, font)
+            .map_err(|error| format!("{error:#}"))?;
         tracing::info!(
             target: "tasty::boot",
             ms = t2.elapsed().as_secs_f64() * 1000.0,
             "T2 gpu_init (create_gpu_state)"
         );
-        gpu
+        Ok(gpu)
     }
 
     /// 셸을 사용할 수 없고 bash도 찾지 못하면 setup 화면으로 소유권을 옮겨 None을 반환한다.
-    /// setup 첫 렌더가 실패해도 창은 표시해 숨긴 채 남지 않게 한다.
+    /// GPU가 없으면 창을 숨긴 채 `gpu_outage`의 다음 시도를 기다린다.
     fn enter_shell_setup_mode(
         &mut self,
         window: std::sync::Arc<winit::window::Window>,
-        mut gpu: crate::gpu::GpuState,
-        initial_path: String,
-        toast_ms: u64,
+        gpu: Option<crate::gpu::GpuState>,
+        settings: &crate::settings::Settings,
     ) {
+        let initial_path = settings.general.shell.clone();
         if self.setup_screen.is_none() {
             tracing::warn!(
                 shell = %initial_path,
@@ -828,9 +837,23 @@ impl App {
                 tasty_settings::GeneralSettings::detect_bash().as_deref(),
             )
         });
-        self.reset_boot_screen_feedback(Some(toast_ms));
+        self.reset_boot_screen_feedback(Some(settings.overlay.toast_duration_ms));
+        if let Some(gpu) = gpu {
+            self.show_shell_setup_screen(&window, gpu, settings);
+        }
+        self.shell_setup_window = Some(window);
+    }
+
+    /// 셸 설정 화면의 첫 프레임을 그리고 창을 보인다. 렌더가 실패해도 창은 표시해 숨긴 채 남지 않게 한다.
+    pub(super) fn show_shell_setup_screen(
+        &mut self,
+        window: &winit::window::Window,
+        mut gpu: crate::gpu::GpuState,
+        settings: &crate::settings::Settings,
+    ) {
+        gpu.set_edit_bindings(Some(EditBindings::from_settings(&settings.keybindings)));
         if let Err(e) = gpu.render_shell_setup(
-            &window,
+            window,
             self.setup_screen.as_mut(),
             &mut self.state.shell_setup_path,
             self.state.shell_setup_notice.as_deref(),
@@ -839,9 +862,8 @@ impl App {
         {
             tracing::warn!("shell setup first frame render failed: {e} — showing window anyway");
         }
-        gpu.show_first_window(&window);
+        gpu.show_first_window(window);
         self.shell_setup_gpu = Some(gpu);
-        self.shell_setup_window = Some(window);
     }
 
     /// `begin_boot` 끝에서 부른다. 셸 설정 화면을 거친 부팅도 점프 목록과 트레이를 준비한다.
@@ -1160,15 +1182,12 @@ impl App {
         settings.normalize();
         settings.general.shell = self.state.shell_setup_path.clone();
         self.state.shell_setup_mode = false;
-        let window = self.shell_setup_window.take().unwrap();
-        let gpu = self.shell_setup_gpu.take().unwrap();
-        self.begin_boot(
-            window,
-            Some(gpu),
-            settings,
-            std::time::Instant::now(),
-            false,
-        );
+        let Some(window) = self.shell_setup_window.take() else {
+            return;
+        };
+        let gpu = self.shell_setup_gpu.take();
+        let hidden = gpu.is_none();
+        self.begin_boot(window, gpu, settings, std::time::Instant::now(), hidden);
     }
 
     fn drive_setup(&mut self, event_loop: &ActiveEventLoop) {
@@ -1184,16 +1203,13 @@ impl App {
         let input = screen.action != tasty_ui_widgets::SetupAction::None;
         if let Some(settings) = screen.drive(&mut self.services) {
             self.state.shell_setup_mode = false;
-            let window = self.shell_setup_window.take().expect("setup window");
-            let gpu = self.shell_setup_gpu.take().expect("setup GPU");
-            self.begin_boot(
-                window,
-                Some(gpu),
-                *settings,
-                std::time::Instant::now(),
-                false,
-            );
             self.setup_screen = None;
+            let Some(window) = self.shell_setup_window.take() else {
+                return;
+            };
+            let gpu = self.shell_setup_gpu.take();
+            let hidden = gpu.is_none();
+            self.begin_boot(window, gpu, *settings, std::time::Instant::now(), hidden);
         } else if (input || before != screen.progress())
             && let Some(window) = &self.shell_setup_window
         {
@@ -1207,6 +1223,10 @@ impl App {
         event: WindowEvent,
     ) {
         use crate::app::startup::offview_window_events::offview_event_effect;
+        if self.shell_setup_gpu.is_none() && matches!(event, WindowEvent::CloseRequested) {
+            self.leave_shell_setup(event_loop);
+            return;
+        }
         if let WindowEvent::RedrawRequested = &event {
             // 표면이 다음 시도를 기다리면 그리지 않는다. 그 시각에 `drive_deferred_repaints`가 깨운다.
             if let (Some(gpu), Some(window)) = (&mut self.shell_setup_gpu, &self.shell_setup_window)
@@ -1261,11 +1281,18 @@ impl App {
     }
 
     /// 준비된 창과 GPU에 엔진 오류를 표시해 터미널 없이 실행한 사용자도 원인을 볼 수 있게 한다.
+    /// GPU가 없으면 보일 화면도 남길 엔진도 없으므로 로그만 남기고 끝낸다.
     pub(crate) fn enter_boot_error_mode(
         &mut self,
         window: std::sync::Arc<winit::window::Window>,
-        mut gpu: crate::gpu::GpuState,
+        gpu: Option<crate::gpu::GpuState>,
     ) {
+        let Some(gpu) = gpu else {
+            let error = self.state.boot_error_info.as_ref();
+            crate::app::gpu_outage::exit_without_gpu(
+                error.map_or("the first engine was not created", |info| &info.body),
+            );
+        };
         tracing::warn!("boot failed with a live GPU — showing the boot error screen");
         self.state.boot_error_mode = true;
         let toast_ms = self
@@ -1273,24 +1300,36 @@ impl App {
             .latest_settings()
             .map(|s| s.overlay.toast_duration_ms);
         self.reset_boot_screen_feedback(toast_ms);
+        self.show_boot_error_screen(&window, gpu);
+        self.boot_error_window = Some(window);
+    }
+
+    /// 부팅 오류 화면의 첫 프레임을 그리고 창을 보인다.
+    pub(super) fn show_boot_error_screen(
+        &mut self,
+        window: &winit::window::Window,
+        mut gpu: crate::gpu::GpuState,
+    ) {
         gpu.set_edit_bindings(self.applied_edit_bindings());
         // 렌더 실패 시에도 창은 표시한다.
         if let Some(info) = &self.state.boot_error_info
-            && let Err(e) = gpu.render_boot_error(&window, info, &mut self.boot_screen_toasts)
+            && let Err(e) = gpu.render_boot_error(window, info, &mut self.boot_screen_toasts)
             && e != crate::gpu::SurfaceError::Occluded
         {
             tracing::warn!("boot error first frame render failed: {e} — showing window anyway");
         }
         // 부팅 창이 이미 보이면 보이기는 아무 사건도 내지 않는다. 넘겨받은 가림 대기도 여기서 연다.
-        gpu.show_first_window(&window);
+        gpu.show_first_window(window);
         self.boot_error_gpu = Some(gpu);
-        self.boot_error_window = Some(window);
     }
 
     /// 부팅 오류 화면에서 종료를 요청하면 실패 코드 1로 끝낸다.
     fn handle_boot_error_window_event(&mut self, event: WindowEvent) {
         use crate::app::shutdown::preboot_quit::exit_from_boot_error;
         use crate::app::startup::offview_window_events::offview_event_effect;
+        if self.boot_error_gpu.is_none() && matches!(event, WindowEvent::CloseRequested) {
+            exit_from_boot_error();
+        }
         if let WindowEvent::RedrawRequested = &event {
             // 표면이 다음 시도를 기다리면 그리지 않는다. 그 시각에 `drive_deferred_repaints`가 깨운다.
             let quit = if let (Some(gpu), Some(window), Some(info)) = (
@@ -2335,7 +2374,10 @@ impl App {
             None
         } else {
             min_deadline(
-                min_deadline(self.timers.next_deadline(), self.queue_receipt_deadline()),
+                min_deadline(
+                    min_deadline(self.timers.next_deadline(), self.queue_receipt_deadline()),
+                    self.gpu_outage.deadline(),
+                ),
                 self.plugin_manager.as_ref().and_then(|m| m.next_deadline()),
             )
         };
@@ -2495,7 +2537,7 @@ impl App {
 
 /// 사용자가 정한 셸은 쓸 수 없어도 저장하지 않는다. 대체 셸은 실행할 때 `ShellConfig` 가 고른다.
 /// 대체하지 않는 판정(`ShellPathStatus::falls_back`)은 첫 실행 셸 설정 화면에서 원인을 보여 준다.
-fn boot_shell_usable(settings: &crate::settings::Settings) -> bool {
+pub(super) fn boot_shell_usable(settings: &crate::settings::Settings) -> bool {
     let general = &settings.general;
     match general.boot_shell_choice() {
         tasty_settings::BootShell::Configured => true,

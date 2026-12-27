@@ -3,8 +3,11 @@ mod boot_error;
 #[path = "gpu/tests/boot_surface_tests.rs"]
 mod boot_surface_tests;
 #[cfg(debug_assertions)]
-mod debug_surface;
+pub(crate) mod debug_surface;
 mod delayed_repaint;
+#[cfg(all(test, debug_assertions, target_os = "linux"))]
+#[path = "gpu/tests/device_fault_tests.rs"]
+mod device_fault_tests;
 mod device_recovery;
 #[cfg(target_os = "macos")]
 mod drawable;

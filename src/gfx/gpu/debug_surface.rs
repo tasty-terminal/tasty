@@ -11,6 +11,8 @@ pub(super) struct Probe {
     error: Option<crate::gpu::SurfaceError>,
     /// 오류 대신 창의 device를 실제로 잃게 한다.
     lose_device: Option<LoseDevice>,
+    /// 획득 대신 device에 오류를 남긴다.
+    fault_device: bool,
     /// 주입한 오류를 돌려주기 전에 획득을 붙잡는 시간.
     block: std::time::Duration,
 }
@@ -31,6 +33,29 @@ pub(super) struct InjectedFault {
 
 /// 환경 변수로 주입을 켠 표면의 순번. 첫 획득 순서대로 1부터 센다.
 static PROBED_SURFACES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// 실패시킬 남은 GPU 생성 수. 처음 쓸 때 환경 변수에서 읽는다.
+fn init_failures() -> &'static std::sync::atomic::AtomicU32 {
+    static LEFT: std::sync::OnceLock<std::sync::atomic::AtomicU32> = std::sync::OnceLock::new();
+    LEFT.get_or_init(|| {
+        let count = env_number("TASTY_DEBUG_GPU_INIT_FAIL").unwrap_or(0);
+        u32::try_from(count).unwrap_or(u32::MAX).into()
+    })
+}
+
+/// `TASTY_DEBUG_GPU_INIT_FAIL=<n>`이면 이 프로세스의 처음 n번 GPU 생성을 오류로 끝낸다.
+pub(crate) fn debug_fail_init() -> anyhow::Result<()> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let taken = init_failures().fetch_update(Relaxed, Relaxed, |left| left.checked_sub(1));
+    anyhow::ensure!(taken.is_err(), "GPU creation failure injected");
+    Ok(())
+}
+
+/// 다음 `count`번의 GPU 생성을 오류로 끝낸다. 시험만 건다.
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) fn debug_fail_next_inits(count: u32) {
+    init_failures().store(count, std::sync::atomic::Ordering::Relaxed);
+}
 
 fn env_number(name: &str) -> Option<u64> {
     std::env::var(name).ok()?.parse().ok()
@@ -72,6 +97,7 @@ impl GpuState {
                     "device-lost-drawing" => Some(LoseDevice::Drawing),
                     _ => None,
                 };
+                self.surface_probe.fault_device = kind == "error";
                 self.surface_probe.error = match kind {
                     "timeout" => Some(crate::gpu::SurfaceError::Timeout),
                     "occluded" => Some(crate::gpu::SurfaceError::Occluded),
@@ -92,6 +118,14 @@ impl GpuState {
         if self.debug_take_loss(LoseDevice::BeforeAcquire) {
             self.debug_lose_device();
             return None;
+        }
+        if self.surface_probe.fault_device && self.surface_probe.remaining > 0 {
+            self.surface_probe.remaining -= 1;
+            self.debug_fault_device();
+            return Some(InjectedFault {
+                error: crate::gpu::SurfaceError::Other,
+                block: std::time::Duration::ZERO,
+            });
         }
         if self.surface_probe.remaining > 0
             && let Some(error) = self.surface_probe.error.clone()
@@ -134,6 +168,13 @@ impl GpuState {
         if let Err(e) = self.device.poll(wgpu::PollType::wait_indefinitely()) {
             tracing::warn!("waiting for the destroyed device failed: {e}");
         }
+    }
+
+    /// 이 창이 쥔 device에 메모리 부족 오류가 보고된 것으로 남긴다.
+    pub(crate) fn debug_fault_device(&self) {
+        tracing::info!(target: "tasty::gpu::surface", phase = "injected_device_error",
+            window_id = u64::from(self.surface_window.id()));
+        self.device_lease.0.debug_record_fault();
     }
 
     /// 다음 획득 하나를 `error`로 끝낸다. 시험만 건다.

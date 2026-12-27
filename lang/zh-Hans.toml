@@ -30,8 +30,8 @@ plugins = "插件"
 overflow = "99+"
 
 [boot.gpu_error]
-title = "未找到 GPU 适配器"
-body = "Tasty 尝试软件渲染后仍未找到兼容的 GPU 适配器。请检查是否已安装 GPU 驱动程序（Vulkan/OpenGL）。"
+title = "无法准备 GPU"
+body = "无法准备 GPU，因此无法打开窗口。详情：{}"
 hint = "请安装或更新 GPU 驱动程序，或使用 --no-default-features 从源码构建 Tasty，以无界面模式（无需 GPU）运行。"
 
 [boot.app_error]
@@ -103,6 +103,10 @@ body = "无法打开插件窗口。其他窗口继续运行。原因：{}"
 [window_error.accounts]
 title = "无法打开账号"
 body = "无法打开账号窗口。其他窗口继续运行。原因：{}"
+
+[gpu_outage.windowless]
+title = "GPU 出错，无法打开窗口"
+body = "终端会在没有窗口的情况下继续运行，每 30 秒重试一次。详情：{}"
 
 [window_error.quit_confirm]
 skipped = "无法打开确认窗口，Tasty 将直接退出，不再询问。"
@@ -1969,6 +1973,7 @@ trigger_remove = "移除触发器"
 no_image = "未加载图像"
 
 [toast]
+gpu_reopened = "GPU 出错，所有窗口已关闭并重新打开。终端仍在运行。"
 workspace_cut = "右键点击要替换的工作区，选择“将工作区移至此处”。"
 surface_turn_off_failed = "Surface 关闭失败，仍在运行。错误：{}"
 surface_turn_on_failed = "Surface 开启失败，仍处于关闭状态。错误：{}"

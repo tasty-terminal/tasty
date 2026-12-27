@@ -92,12 +92,12 @@ impl App {
     }
 
     fn begin_workflow_engine(&mut self) {
-        // 첫 창이 뜬 뒤, 다른 engine 을 여는 중이 아닐 때 시작한다.
+        // 첫 창이 뜬 뒤(GPU가 없어 창 없이 부팅했으면 그 engine을 보관한 뒤), 다른 engine 을 여는 중이 아닐 때 시작한다.
         if self.shows_preboot_screen()
             || self.state.shutdown.is_some()
             || self.pending_window.is_some()
             || self.engines.pending_id().is_some()
-            || self.engines().windows().next().is_none()
+            || (self.engines().windows().next().is_none() && !self.gpu_outage.active())
         {
             return;
         }

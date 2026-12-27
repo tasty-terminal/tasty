@@ -9,12 +9,27 @@ use crate::view::ui::View as _;
 pub(crate) struct PendingWindow {
     pub(super) pop_out: bool,
     pub(crate) window: Arc<Window>,
-    pub(super) gpu: GpuState,
+    /// 여는 동안 GPU 오류가 나면 비운다. engine은 열리면 보관했다가 창과 함께 다시 연다.
+    pub(super) gpu: Option<GpuState>,
     pub(super) engine: EngineId,
     pub(super) origin: WindowRequestOrigin,
     pub(super) invalid_theme_name: Option<String>,
     pub(crate) completion: Option<crate::app::event::IpcCompletion>,
     pub(super) plugin_deadline: Option<std::time::Instant>,
+}
+
+impl PendingWindow {
+    /// GPU 자원을 놓고 창을 숨긴다. 기다리던 요청에는 오류로 답한다.
+    pub(in crate::app) fn lose_gpu(&mut self, reason: &str) {
+        self.gpu = None;
+        self.window.set_visible(false);
+        if let Some(completion) = self.completion.take() {
+            completion.reply_window_create(Err(crate::i18n::t_fmt(
+                WindowCreationTarget::NewWindow.body_key(),
+                reason,
+            )));
+        }
+    }
 }
 
 use crate::app::journal::commands::split_floor::SplitGeometry;
@@ -386,11 +401,18 @@ impl App {
                 build_theme_fallback_modal(&theme),
             );
         }
+        let Some(gpu) = pending.gpu else {
+            if self.engines.park_pending(state).is_some() {
+                self.rebind_moved_mirrors();
+                self.open_window_when_gpu_returns(id);
+            }
+            return;
+        };
         let window_id = pending.window.id();
         let behind = matches!(pending.origin, WindowRequestOrigin::Agent)
             .then(|| (pending.window.clone(), self.focused_main_winit()));
         let pop_window = pending.pop_out.then(|| pending.window.clone());
-        self.register_window(pending.gpu, state, id, pending.window, pending.origin);
+        self.register_window(gpu, state, id, pending.window, pending.origin);
         self.rebind_moved_mirrors();
         if let Some(window) = pop_window {
             window.set_visible(true);

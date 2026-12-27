@@ -502,9 +502,8 @@ impl App {
         }
     }
 
-    /// macOS 최소화: 플러그인 창을 닫고, 나머지 창을 모두 없애며 MainView 상태만 park한다. 모달 View는 park하지 않고
-    /// 버린다.
-    #[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
+    /// macOS 최소화와 GPU 오류: 플러그인 창을 닫고, 나머지 창을 모두 없애며 MainView 상태만 park한다. 모달 View는
+    /// park하지 않고 버린다.
     pub(crate) fn park_all_windows(&mut self) {
         // 플러그인 창은 복원하지 않으므로 park하지 않는다. 먼저 닫아야 등록·주인 관계가 남지 않고, 새 창이
         // 이어받을 parked engine에 플러그인 engine이 섞이지 않는다.
@@ -723,6 +722,36 @@ impl App {
         )>,
         pop: Option<tasty_core::EntityId>,
     ) -> Result<winit::window::WindowId, String> {
+        self.prepare_gpu_for_requested_window();
+        self.create_window_for(event_loop, origin, display, pop, None)
+    }
+
+    /// GPU 오류로 닫은 창을 보관한 `engine`으로 다시 연다. 포커스는 가져가지 않으며, 실패해도 안내하지 않고 이유만
+    /// 돌려준다.
+    pub(in crate::app) fn open_parked_window(
+        &mut self,
+        event_loop: &winit::event_loop::ActiveEventLoop,
+        engine: crate::runtime::engine::engine_session::EngineId,
+        display: Option<crate::runtime::journaling::layout_stream::DisplayId>,
+    ) -> Result<winit::window::WindowId, String> {
+        let display = display.map(|id| (id, true, Some(engine)));
+        let origin = WindowRequestOrigin::Agent;
+        self.create_window_for(event_loop, origin, display, None, Some(engine))
+    }
+
+    /// `reopen`이 있으면 보관한 그 engine의 창을 연다.
+    fn create_window_for(
+        &mut self,
+        event_loop: &winit::event_loop::ActiveEventLoop,
+        origin: WindowRequestOrigin,
+        display: Option<(
+            crate::runtime::journaling::layout_stream::DisplayId,
+            bool,
+            Option<crate::runtime::engine::engine_session::EngineId>,
+        )>,
+        pop: Option<tasty_core::EntityId>,
+        reopen: Option<crate::runtime::engine::engine_session::EngineId>,
+    ) -> Result<winit::window::WindowId, String> {
         if self.shows_preboot_screen() {
             tracing::info!("new window refused: a screen before boot is up");
             return Err("Tasty has not finished starting".into());
@@ -752,6 +781,7 @@ impl App {
 
         let window = match self.with_native_resources(|_, _| event_loop.create_window(attrs)) {
             Ok(w) => Arc::new(w),
+            Err(e) if reopen.is_some() => return Err(e.to_string()),
             Err(e) => {
                 return Err(self.notify_window_creation_failed(
                     WindowCreationTarget::NewWindow,
@@ -778,6 +808,7 @@ impl App {
         let (settings, invalid_theme_name) = self.new_window_settings();
         let gpu = match self.create_gpu_state(window.clone(), &settings.appearance) {
             Ok(g) => g,
+            Err(e) if reopen.is_some() => return Err(e.to_string()),
             Err(e) => {
                 return Err(self.notify_window_creation_failed(
                     WindowCreationTarget::NewWindow,
@@ -793,7 +824,14 @@ impl App {
 
         let parked = match display {
             None if plugin.is_some() => None,
-            None => self.engines_mut().unpark_first_main(),
+            None => match reopen {
+                Some(engine) => Some(
+                    self.engines
+                        .unpark_engine(engine)
+                        .ok_or("the engine is not parked")?,
+                ),
+                None => self.engines_mut().unpark_first_main(),
+            },
             Some((_, _, Some(engine))) => Some(
                 self.engines
                     .unpark_engine(engine)
@@ -854,7 +892,7 @@ impl App {
             self.pending_window = Some(PendingWindow {
                 pop_out: pop.is_some(),
                 window,
-                gpu,
+                gpu: Some(gpu),
                 engine,
                 origin,
                 invalid_theme_name,
@@ -876,6 +914,7 @@ impl App {
         let behind = matches!(origin, WindowRequestOrigin::Agent)
             .then(|| (window.clone(), self.focused_main_winit()));
         self.register_window(gpu, state, engine, window, origin);
+        self.note_window_reopened(engine);
         self.restore_parked_displays(engine);
         if let Some((window, anchor)) = behind {
             show_agent_window(&window, anchor.as_deref());

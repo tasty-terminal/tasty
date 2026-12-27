@@ -103,7 +103,7 @@ TaskScope Drop은 task 취소나 OS 자식 종료를 새로 요청하지 않는�
 | 전이 | 동작 |
 |------|------|
 | 창 등록 | 임시 engine을 창 관계로 옮긴다(`register_window`). |
-| park | 창 관계를 parked로 바꾸고 View 복원 자료(MainViewState)를 뒤에 붙인다. 마지막 창 닫기와 macOS 최소화가 쓴다. |
+| park | 창 관계를 parked로 바꾸고 View 복원 자료(MainViewState)를 뒤에 붙인다. 마지막 창 닫기, macOS 최소화, GPU 오류가 쓴다. |
 | unpark | 가장 먼저 보관한 메인 창의 parked engine이나 지정한 parked engine을 임시 관계로 옮긴다. 새 창이 이어받는다. |
 | 은퇴 | 창 관계를 retiring으로 옮긴다. 보존 checkpoint 또는 stream retirement와 수락된 작업을 정리한 뒤 Releasing에서 원 runner·물리 자원 receipt를 기다린다. 완료한 owner만 제거한다. |
 
@@ -149,6 +149,7 @@ engine의 존재 여부는 창 관계와 parked 관계를 함께 확인한다. �
   - 창을 닫으면 그 창의 버퍼와 텍스처를 놓은 뒤 빈 제출로 끝난 제출의 자원을 한 번 거둔다. 닫을 때 GPU가 아직 끝내지 않은 제출의 자원은 다음 제출이나 회수 때 돌아온다. Vulkan은 surface를 놓을 때 device가 유휴가 되기를 기다리므로 닫는 즉시 돌아온다.
   - 창의 surface를 구성하거나 크기를 바꾸거나 놓을 때 그 device의 앞선 제출이 끝나기를 기다린다. device가 하나이므로 다른 창의 제출도 기다린다.
   - device를 분실하면 그 device를 쓰던 모든 창이 새 device 하나로 옮겨 다시 그린다. 새로 여는 창도 그 device를 받는다. 절차는 [GPU 렌더링 §device 분실](../dev-guide/gpu-rendering.md#device-분실)에 있다.
+  - device가 오류를 보고하면 창을 모두 닫고 engine을 보관했다가 새 device로 다시 연다. 절차는 [GPU 렌더링 §GPU 오류와 창 다시 열기](../dev-guide/gpu-rendering.md#gpu-오류와-창-다시-열기)에 있다.
   - surface 구성은 창 스레드에서 한다. 창마다 필요하고, 크기를 바꿀 때 창 스레드에서 하는 작업과 같다.
 - 윈도우 간 직접 통신 없음 — 모두 도메인(Core)·Intent 큐를 경유.
 

@@ -129,6 +129,7 @@ impl App {
             self.halted_webview_paint_deadline(),
             self.plugin_file_poll_deadline(),
         );
+        let paint = min_deadline(paint, self.gpu_outage.deadline());
         min_deadline(
             min_deadline(
                 self.engine_release_poll_deadline(),
