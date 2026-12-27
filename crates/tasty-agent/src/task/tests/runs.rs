@@ -27,6 +27,7 @@ pub(crate) fn origin(id: &str, input: Value) -> RunOrigin {
         keep: Vec::new(),
         refused: None,
         retried: false,
+        reopened: 0,
     }
 }
 

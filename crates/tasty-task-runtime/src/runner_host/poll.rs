@@ -5,6 +5,7 @@ use tasty_agent::runner::{DispatchHandle, PollOutcome};
 use tasty_agent::{BarrierState, BarrierStore, TaskId, TaskResult};
 use tasty_memory::HOST_OWNER;
 
+use super::run_group::Liveness;
 use super::{
     HostExecutor, INJECTOR_GRACE_MS, PluginCallError, RUN_RESULT_POISON_REPORTED, now_ms,
     summarize_poll_response,
@@ -150,10 +151,11 @@ impl HostExecutor {
                 // 이 executor의 watcher가 없으면(재시작 뒤 복원한 handle) 저장한 PID·시작 시각으로
                 // 같은 프로세스가 살아 있는지 본다. 살아 있는 동안은 permit 을 쥐고 기다린다.
                 // 끝난 뒤에는 그 종료 코드를 받을 수 없으므로(부모가 아니다) 결과 불명으로 둔다.
-                if self.restored_run_alive(*pid) {
-                    return PollOutcome::Active;
+                // 읽지 못했으면 다음 조회에 다시 판정한다.
+                match self.restored_run_liveness(*pid) {
+                    Liveness::Running | Liveness::Unknown => PollOutcome::Active,
+                    Liveness::Ended => super::run_stop::run_result_lost(*pid),
                 }
-                super::run_stop::run_result_lost(*pid)
             }
             DispatchHandle::ImmediateFail(err) => PollOutcome::Failed(err.clone()),
             DispatchHandle::AwaitDispatchAnswer {

@@ -52,6 +52,7 @@ fn stored_run(memory: &Mutex<dyn MemoryStorage>, key: &str) {
         keep: Vec::new(),
         refused: None,
         retried: false,
+        reopened: 0,
     };
     let limit = store.record_limit();
     let run = new_run(1, origin, RunDefinition::read(&content), 1000, limit);

@@ -457,6 +457,41 @@ fn a_live_postprocess_keeps_its_pool_member_across_a_restart_until_it_ends() {
     });
 }
 
+/// 살아 있는 후처리의 시작 시각을 읽지 못하면 결과 불명으로 끝내지 않고, 읽힐 때 다시 판정한다.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn a_postprocess_that_cannot_be_read_after_a_restart_is_judged_again() {
+    use crate::runner_host::lookup_faults;
+    let (_td, ctx) = fresh_ctx();
+    let (pid, started_at, reaper) = spawn_postprocess_like();
+    holding_judge_in_postprocess(&ctx, pid, started_at);
+
+    lookup_faults::fail(pid, u32::MAX);
+    let mut runner = restarted_runner(&ctx);
+    let reloaded = judge(&ctx).state;
+    for _ in 0..5 {
+        tick(&ctx, &mut runner);
+    }
+    let polled = judge(&ctx).state;
+    let holders = gpu_holders(&ctx);
+
+    lookup_faults::fail(pid, 0);
+    // SAFETY: 이 시험이 띄운 프로세스 그룹이다.
+    assert_eq!(unsafe { libc::kill(-(pid as i32), libc::SIGKILL) }, 0);
+    reaper.join().unwrap().unwrap();
+    assert_eq!(reloaded, TaskState::Running);
+    assert_eq!(polled, TaskState::Running);
+    assert_eq!(holders, vec![JUDGE.to_string()]);
+    tick_until(&ctx, &mut runner, "ended once it was read", || {
+        judge(&ctx).state.is_terminal() && gpu_holders(&ctx).is_empty()
+    });
+    let state = judge(&ctx).state;
+    assert!(
+        matches!(&state, TaskState::Failed { error } if error.contains("outcome_unknown")),
+        "{state:?}"
+    );
+}
+
 /// 재시작 동안 끝난 후처리(저장된 보고 없음)는 부팅 정리가 결과 불명으로 끝내고 풀 요소를 돌려준다.
 /// 점유를 쥐었다는 이유로 `host restart` 실패가 되지 않는다.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -466,7 +501,7 @@ fn a_postprocess_that_ended_during_the_restart_ends_unknown_at_the_cleanup() {
     let (pid, started_at, reaper) = spawn_postprocess_like();
     // SAFETY: 이 시험이 띄운 프로세스 그룹이다.
     assert_eq!(unsafe { libc::kill(-(pid as i32), libc::SIGKILL) }, 0);
-    // 부팅 정리는 회수 전 종료 상태(좀비)도 살아 있다고 본다(`run_group::is_running`). 좀비가 된 것만
+    // 부팅 정리는 회수 전 종료 상태(좀비)도 살아 있다고 본다(`run_group::liveness`). 좀비가 된 것만
     // 보고 정리를 부르면 회수가 늦을 때 task 가 Running 에 남으므로 회수 스레드를 join 한다.
     reaper.join().unwrap().unwrap();
     holding_judge_in_postprocess(&ctx, pid, started_at);

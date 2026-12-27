@@ -295,6 +295,7 @@ impl TaskRunDesk {
             keep: request.keep,
             refused: None,
             retried: false,
+            reopened: 0,
         };
         let definition = content.and_then(|content| runnable(&content, &mut origin, request.here));
         self.create(workspace_id, origin, definition)
@@ -324,6 +325,7 @@ impl TaskRunDesk {
             keep: Vec::new(),
             refused: None,
             retried: request.again,
+            reopened: 0,
         };
         self.create(workspace_id, origin, definition)
     }

@@ -27,6 +27,7 @@ pub(crate) fn run_in(workspace_id: u32, id: &str, content: Value, input: Value) 
         keep: Vec::new(),
         refused: None,
         retried: false,
+        reopened: 0,
     };
     let definition = RunDefinition::read_runnable(&content);
     let limit = MAX_RECORD_BEFORE_RESULT_BYTES;

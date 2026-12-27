@@ -18,6 +18,7 @@ mod pool_ops;
 mod postprocess;
 mod preprocess;
 mod record_room;
+mod reduce_shell;
 mod report;
 mod run_group;
 mod run_result;
@@ -54,9 +55,9 @@ pub(crate) use postprocess::process as script_process;
 pub(crate) use postprocess::restored_handle as restored_postprocess_handle;
 pub(crate) use preprocess::lost_by_restart;
 pub(crate) use report::{SharedReportLimits, append as report_append};
-pub(crate) use run_group::Termination;
 #[cfg(all(test, unix))]
 pub(crate) use run_group::lookup_faults;
+pub(crate) use run_group::{Liveness, Termination};
 #[cfg(all(test, unix))]
 pub(crate) use run_stop::stored_process;
 pub(crate) use run_stop::{RunProc, is_preparing, proc_of, process_of_record};
@@ -475,6 +476,14 @@ impl HostExecutor {
                 self.return_fresh_takes(&task.id);
                 DispatchOutcome::Deferred
             }
+            Err(DispatchFailure::Ended) => {
+                tracing::debug!(
+                    "agent task {}: ended before its start; not started",
+                    task.id
+                );
+                self.return_fresh_takes(&task.id);
+                DispatchOutcome::Deferred
+            }
         };
         if matches!(
             result,
@@ -548,13 +557,21 @@ impl TaskExecutor for HostExecutor {
         self.gate_waits.remove(&task.id);
         let mut resolved = task.clone();
         self.issue_report_token(&mut resolved);
+        #[cfg(test)]
+        BEFORE_START.with(|hook| {
+            if let Some(hook) = hook.borrow().as_ref() {
+                hook();
+            }
+        });
         let dispatch_result = self
             .resolve_typed_inputs(&mut resolved)
             .map_err(DispatchFailure::from)
-            .and_then(|()| {
-                self.mark_starting(task).map_err(|error| {
-                    DispatchFailure::NothingRan(format!("the start is not recorded: {error}"))
-                })
+            .and_then(|()| match self.mark_starting(task) {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(DispatchFailure::Ended),
+                Err(error) => Err(DispatchFailure::NothingRan(format!(
+                    "the start is not recorded: {error}"
+                ))),
             })
             .and_then(|()| {
                 // 전처리가 있으면 그것부터 실행하고, 끝난 뒤 본 작업을 시작한다.
@@ -588,10 +605,12 @@ impl TaskExecutor for HostExecutor {
         if self.withdraw_placement(task_id) {
             return;
         }
-        // 실행 중인 전처리·후처리·Run 은 끝내고, 종료를 확인한 뒤(maintain)에야 자원을 놓는다.
+        // 실행 중인 전처리·후처리·Run 은 끝내고, 종료를 확인한 뒤(maintain)에야 자원을 놓는다. reduce 셸은
+        // 끝내지 못하므로 스스로 끝나기를 기다린다.
         if !self.preprocesses.cancel(task_id)
             && !self.postprocess.cancel(task_id)
             && !self.stop_run(task_id)
+            && !self.await_reduce_end(task_id)
         {
             self.release_resources(task_id);
         }
@@ -624,6 +643,9 @@ impl TaskExecutor for HostExecutor {
         for task_id in self.stopped_runs() {
             self.release_resources(&task_id);
         }
+        for task_id in self.ended_reduces() {
+            self.release_resources(&task_id);
+        }
         for task_id in self.withdrawn() {
             self.release_resources(&task_id);
         }
@@ -638,6 +660,13 @@ impl TaskExecutor for HostExecutor {
                 .as_ref()
                 .is_some_and(|signal| signal.load(Ordering::Acquire))
     }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// 시험용: 이 스레드의 dispatch 가 자원을 받은 뒤 시작한다고 적기 전에 부른다.
+    static BEFORE_START: std::cell::RefCell<Option<Box<dyn Fn()>>> =
+        const { std::cell::RefCell::new(None) };
 }
 
 #[cfg(all(test, unix))]

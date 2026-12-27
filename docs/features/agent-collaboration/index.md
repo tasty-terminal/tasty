@@ -180,6 +180,8 @@ CLI `workflow-run`·`workflow-submit`은 요소 타입 입력을 `--input-pool <
 
 여러 작업의 결과를 `first_success`·`all`·`merge_json`·`concat_text`·`custom`의 5가지 방식으로 합친다. workflow 에서는 `reduce` task 를 자리에 놓고 합칠 자리의 목록을 `"bindings": {"records": {"records_of": ["a", "b"]}}` 로 잇는다. 이 자리는 적은 자리가 모두 끝나기를 기다리며, 실패한 자리가 있어도 건너뛰지 않고 그 상태를 레코드로 받는다. `all`은 상태·출력 유무 레코드, `merge_json` 충돌은 기본 오류, `concat_text`는 문자열만, `custom`은 호스트 셸에 레코드 배열 JSON을 stdin으로 보내고 stdout을 JSON 값 하나로 받는다. `agent.task_reduce`(CLI `task-reduce`)는 끝난 task 실행 여럿을 workflow 없이 한 번 합친다.
 
+`reduce` task 의 `custom` 셸이 도는 동안 러너는 다른 task 를 계속 진행한다. 셸의 실행 시간에는 상한이 없고, 취소하거나 러너가 멈춰도 셸은 끝날 때까지 남는다. 셸이 도는 중에 호스트가 꺼지거나 러너가 멈춘 회차는 다시 실행하지 않고 `unknown` 으로 끝난다. 자세한 규칙은 [작업 러너 §reduce task](../../dev-guide/agent-runner.md#reduce-task).
+
 #### Rate-limit
 
 `(agent, metric)`별 token bucket이며 보충률은 `limit/per_ms`, 상한은 `burst`다. global scope에 저장한다. 누적 비용을 제한하는 [telemetry cap](../telemetry/index.md)과 달리 단위 시간당 사용량을 제한한다. CRUD·`try_consume`을 제공하며 IPC의 `should_rate_limit`이 호출마다 확인한다.

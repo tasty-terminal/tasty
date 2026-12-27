@@ -26,8 +26,9 @@ pub(super) enum BudgetGate {
 }
 
 impl HostExecutor {
-    /// 이 executor 가 아직 쥐거나 지켜보는 task: 예산 표지, 저장·넘겨받은 handle, 종료를 기다리는
-    /// Run. 그 회차는 끝난 것을 이 executor 가 확인한 뒤 반환하므로 tick 정리가 먼저 반환하지 않는다.
+    /// 이 executor 가 아직 쥐거나 지켜보는 task: 예산 표지, 저장·넘겨받은 handle(셸이 끝나기를 기다리는
+    /// reduce 포함), 종료를 기다리는 Run. 그 회차는 끝난 것을 이 executor 가 확인한 뒤 반환하므로 tick 정리가
+    /// 먼저 반환하지 않는다.
     pub(crate) fn owned_runs(&self) -> std::collections::HashSet<TaskId> {
         self.held_budget
             .keys()

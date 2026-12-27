@@ -42,7 +42,7 @@ pub enum ElementOrigin {
     Handover { task_run: TaskId, field: String },
 }
 
-/// 실행이 무엇을 어떤 값으로 도는가. `retried` 말고는 요청이 정하고 바뀌지 않는다.
+/// 실행이 무엇을 어떤 값으로 도는가. `retried` 와 `reopened` 말고는 요청이 정하고 바뀌지 않는다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RunOrigin {
     pub key: String,
@@ -62,6 +62,14 @@ pub struct RunOrigin {
     /// 받지 않는다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub retried: bool,
+    /// 이 실행을 `retry` 로 다시 연 횟수. 회차를 시작하지 않고 끝난 실행을 다시 열면 다음 회차의 id 가 그대로이므로,
+    /// 다시 열리기 전에 읽은 task 를 이 값으로 가린다.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub reopened: u32,
+}
+
+fn is_zero(count: &u32) -> bool {
+    *count == 0
 }
 
 /// 새 실행의 id.
@@ -227,6 +235,7 @@ fn empty_origin(task_id: &str) -> RunOrigin {
         keep: Vec::new(),
         refused: None,
         retried: false,
+        reopened: 0,
     }
 }
 

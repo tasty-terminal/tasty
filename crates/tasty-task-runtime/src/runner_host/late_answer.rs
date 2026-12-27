@@ -1,5 +1,5 @@
 //! 시작한 뒤 응답 대기 상한을 넘긴 Custom 요청의 늦은 응답을 기다린다. agent task 의 spawn·tell 응답
-//! 대기도 여기 둔다([`super::agent_spawn`], [`super::agent`]).
+//! 대기도 여기 둔다([`super::agent_spawn`], [`super::agent`]). reduce 셸의 결과 대기도 같다([`super::reduce_shell`]).
 //!
 //! 실행 요청(예: `claude.spawn`)은 다시 보내면 두 번 실행될 수 있다. 상한이 지나도 요청을 다시
 //! 보내지 않고, 보관한 응답 통로에서 늦은 응답을 받아 완료 전략의 handle 로 이어 간다.
@@ -34,6 +34,8 @@ pub(super) struct LateAnswers {
     pub(super) spawns: HashMap<TaskId, super::agent_spawn::PendingSpawn>,
     /// 시작한 뒤 상한을 넘긴 agent task 의 `<provider>.tell`. 러너는 `AgentTurn` 을 들고 있다.
     pub(super) tells: HashMap<TaskId, LateTell>,
+    /// 결과를 기다리는 reduce 셸. 러너는 `AwaitDispatchAnswer` 를 들고 있다.
+    pub(super) reduces: HashMap<TaskId, super::reduce_shell::ReduceShell>,
 }
 
 /// 응답을 기다리는 `<provider>.tell` 하나.
@@ -50,6 +52,7 @@ impl LateAnswers {
         self.continued.remove(task_id);
         self.tells.remove(task_id);
         self.spawns.remove(task_id);
+        self.reduces.remove(task_id);
     }
 }
 
@@ -99,6 +102,9 @@ impl HostExecutor {
             return outcome;
         }
         if let Some(outcome) = self.poll_agent_spawn(task_id) {
+            return outcome;
+        }
+        if let Some(outcome) = self.poll_reduce(task_id) {
             return outcome;
         }
         let Some(pending) = self.late.pending.get(task_id) else {

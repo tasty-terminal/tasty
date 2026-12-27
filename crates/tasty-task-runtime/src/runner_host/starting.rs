@@ -9,7 +9,7 @@
 use serde_json::{Value, json};
 use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::{Completion, RUN_START_UNKNOWN};
-use tasty_agent::{Task, TaskCommand, TaskState, TaskStore};
+use tasty_agent::{ReducerStrategy, Task, TaskCommand, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage};
 
 use super::holdings::{is_placed, put_handle};
@@ -30,9 +30,11 @@ fn starts_something(task: &Task) -> bool {
         || match &task.command {
             TaskCommand::Run { .. } | TaskCommand::Agent { .. } => true,
             TaskCommand::Custom { .. } => !is_placed(task),
-            TaskCommand::Reduce { .. }
-            | TaskCommand::WaitBarrier { .. }
-            | TaskCommand::HumanInput { .. } => false,
+            // 셸은 무엇이든 할 수 있다. 나머지 전략은 값만 계산한다.
+            TaskCommand::Reduce { strategy, .. } => {
+                matches!(strategy, ReducerStrategy::Custom { .. })
+            }
+            TaskCommand::WaitBarrier { .. } | TaskCommand::HumanInput { .. } => false,
         }
 }
 
@@ -75,17 +77,40 @@ pub(crate) fn unknown_handle() -> DispatchHandle {
 }
 
 impl HostExecutor {
-    /// 회차를 시작한다고 적는다. 적지 못했으면 시작하지 않아야 한다. 저장됐는지 모를 수 있으므로 그때도 지울
-    /// 것으로 둔다.
-    pub(super) fn mark_starting(&mut self, task: &Task) -> tasty_agent::Result<()> {
+    /// 회차를 시작한다고 적고 시작해도 되는지(`true`) 답한다. 적지 못했으면 시작하지 않아야 한다. 저장됐는지
+    /// 모를 수 있으므로 그때도 지울 것으로 둔다.
+    ///
+    /// 같은 저장 단위에서 task 를 다시 읽는다. 그 사이 끝났거나 다른 회차가 됐으면 적지 않고 `false` 다. 그래서
+    /// 표시보다 먼저 저장된 취소는 아무것도 띄우지 않고, 나중에 저장된 취소는 표시를 본다. 러너가 시작하는
+    /// `ready` task 가 그 사이 `running` 이 되면 다음 회차의 id 가 달라져 여기서 걸린다. 취소 뒤 재시도까지 저장돼
+    /// 다시 열린 `ready` 는 회차 id 가 같을 수 있어 다시 연 횟수로 가린다.
+    pub(super) fn mark_starting(&mut self, task: &Task) -> tasty_agent::Result<bool> {
         if !starts_something(task) {
-            return Ok(());
+            return Ok(true);
         }
         let (ws, id) = (task.workspace_id, task.id.clone());
-        let mark = handle_value(json!({ "kind": STARTING }), Some(&dispatch_attempt(task)));
+        let attempt = dispatch_attempt(task);
+        let reopened = task.run.reopened;
+        let mark = handle_value(json!({ "kind": STARTING }), Some(&attempt));
         self.held_handles.insert(id.clone(), ws);
-        self.ctx
-            .with_memory(move |mem| put_handle(mem, ws, &id, &mark))
+        let marked = self
+            .ctx
+            .with_memory(move |mem| -> tasty_agent::Result<bool> {
+                let now = TaskStore::new(mem, HOST_OWNER).get(ws, &id)?;
+                let startable = now.is_some_and(|now| {
+                    matches!(now.state, TaskState::Ready | TaskState::Running)
+                        && dispatch_attempt(&now) == attempt
+                        && now.run.reopened == reopened
+                });
+                if startable {
+                    put_handle(mem, ws, &id, &mark)?;
+                }
+                Ok(startable)
+            })?;
+        if !marked {
+            self.held_handles.remove(&task.id);
+        }
+        Ok(marked)
     }
 }
 

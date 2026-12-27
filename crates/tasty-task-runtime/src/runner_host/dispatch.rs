@@ -8,7 +8,7 @@ use serde_json::json;
 use tasty_agent::runner::{DispatchHandle, PollOutcome};
 use tasty_agent::task::report::ReportSource;
 use tasty_agent::{
-    Task, TaskCommand, TaskResult, TypedReducerInput, reduce_typed, run_custom_shell_with_env,
+    ReducerStrategy, Task, TaskCommand, TaskResult, TypedReducerInput, reduce_typed,
 };
 use tasty_ipc::host_call::InjectError;
 
@@ -25,6 +25,8 @@ pub(crate) enum DispatchFailure {
     Permanent(String),
     /// 요청이 실행되지 않았음이 확실하다. 회차를 시작하지 않은 채 Ready 로 두고 다시 시도한다.
     NothingRan(String),
+    /// 시작한다고 적기 전에 task 가 끝났거나 다른 회차가 됐다. 아무것도 실행하지 않았다.
+    Ended,
 }
 
 impl From<String> for DispatchFailure {
@@ -56,12 +58,16 @@ impl HostExecutor {
     ) -> Result<DispatchHandle, DispatchFailure> {
         match &task.command {
             TaskCommand::Reduce { strategy, .. } => {
-                let env = report::report_env(task, ReportSource::ReduceCustom);
+                let records = run_records(task)?;
+                if matches!(strategy, ReducerStrategy::Custom { .. }) {
+                    return Ok(self.start_reduce_shell(task, strategy, records)?);
+                }
+                // 남은 전략은 셸을 부르지 않는다.
                 let value = reduce_typed(
                     strategy,
-                    &run_records(task)?,
+                    &records,
                     task.contract.merge_conflict(),
-                    |command, stdin| run_custom_shell_with_env(command, stdin, &env),
+                    |_, _| Err(std::io::Error::other("this strategy runs no shell")),
                 )?;
                 Ok(DispatchHandle::ReduceImmediate(TaskResult {
                     exit_code: None,

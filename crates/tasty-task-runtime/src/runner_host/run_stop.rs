@@ -15,7 +15,7 @@ use tasty_agent::runner::{DispatchHandle, PollOutcome};
 use tasty_memory::MemoryStorage;
 use tasty_memory::MemoryValue;
 
-use super::run_group::{self, Termination};
+use super::run_group::{self, Liveness, Termination};
 use super::{HostExecutor, RUN_RESULT_LOST};
 
 /// 저장한 handle 레코드에서 프로세스 시작 시각을 담는 키. handle 의 `kind`·`data` 옆에 둔다.
@@ -32,8 +32,8 @@ pub(crate) struct RunProc {
 }
 
 impl RunProc {
-    pub(crate) fn is_running(&self) -> bool {
-        run_group::is_running(self.pid, self.started_at)
+    pub(crate) fn liveness(&self) -> Liveness {
+        run_group::liveness(self.pid, self.started_at)
     }
 
     /// 같은 프로세스가 살아 있거나 이 호스트의 Run 이 아직 끝나지 않았으면 묶음을 끝낸다.
@@ -197,20 +197,28 @@ impl HostExecutor {
     }
 
     /// 재시작 뒤 넘겨받은 Run 의 프로세스가 살아 있는가. 넘겨받은 기록이 없으면 PID 만 본다.
-    pub(super) fn restored_run_alive(&self, pid: u32) -> bool {
+    pub(super) fn restored_run_liveness(&self, pid: u32) -> Liveness {
         let started_at = self
             .run_procs
             .values()
             .find(|p| p.pid == pid)
             .and_then(|p| p.started_at);
-        run_group::is_running(pid, started_at)
+        run_group::liveness(pid, started_at)
     }
 
     /// 이 executor 가 띄우지 않은 Run(재시작 뒤 넘겨받은 것)의 진행. 같은 프로세스가 살아 있거나 앞 watcher 가
     /// 출력을 모으는 동안 기다리고, 끝났으면 그 watcher 가 저장한 결과를 쓴다. 저장된 결과가 없으면 종료 코드를
-    /// 받을 수 없으므로(부모가 아니다) 결과 불명이다. 읽지 못했으면 다음 조회에 다시 읽는다.
+    /// 받을 수 없으므로(부모가 아니다) 결과 불명이다. 시작 시각이나 결과를 읽지 못했으면 다음 조회에 다시 읽는다.
     pub(super) fn poll_restored_run(&mut self, ws: u32, task_id: &TaskId, pid: u32) -> PollOutcome {
-        if self.restored_run_alive(pid) || self.ctx.task_waker_hub.is_collecting(ws, task_id, pid) {
+        match self.restored_run_liveness(pid) {
+            Liveness::Running => return PollOutcome::Active,
+            Liveness::Unknown => {
+                let error = format!("the start time of pid {pid} could not be read");
+                return self.wait_unread(task_id, "process start time", &error);
+            }
+            Liveness::Ended => {}
+        }
+        if self.ctx.task_waker_hub.is_collecting(ws, task_id, pid) {
             return PollOutcome::Active;
         }
         let proc = proc_of(pid, self.run_procs.get(task_id).copied());

@@ -37,7 +37,7 @@ use tasty_agent::{TaskId, TaskState, TaskStore};
 use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
 
 use super::runner_host::{
-    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, handle_key,
+    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, Liveness, RUN_RESULT_LOST, RunnerContext, handle_key,
     handle_resumes, is_start_mark, load_run_result, lost_by_restart, proc_of, process_of_record,
     restored_postprocess_handle, start_unknown, unknown_handle,
 };
@@ -543,7 +543,8 @@ fn now_ms() -> u64 {
 }
 
 /// 저장된 handle을 분류해 복원하거나 정리한다.
-/// ShellProcess는 PID가 없을 때만 저장된 종료 결과를 확인한다. PID 생존은 같은 자식임을 보장하지 않는다.
+/// ShellProcess는 저장한 PID·시작 시각의 프로세스가 끝났을 때만 저장된 종료 결과를 확인한다. 시작 시각을 읽지
+/// 못하면 끝난 것으로 보지 않고 복원한다. 시작 시각이 없는 기록은 PID 생존만 보며 같은 자식임을 보장하지 않는다.
 /// PolledDispatch·BarrierPoll은 복원하며 즉시 완료 handle은 삭제 대상으로 본다.
 /// AwaitExternal은 reload 당시 만료됐으면 실패 처리하고, 미만료면 복원하면서 기한을 공유 대기에 다시 건다.
 /// 읽지 못한 회차는 handle 과 점유를 남기고 `unread` 에 적는다.
@@ -718,7 +719,14 @@ fn classify_persisted_handle(
     match &handle {
         DispatchHandle::ShellProcess { pid } => {
             // 저장한 시작 시각과 같아야 같은 프로세스다(PID 는 다시 쓰일 수 있다).
-            if proc.is_some_and(|p| p.is_running())
+            // 읽지 못했으면 끝난 것으로 보지 않고 이어받아, 러너의 조회가 다시 판정하게 한다.
+            let seen = proc.map_or(Liveness::Ended, |p| p.liveness());
+            if seen == Liveness::Unknown {
+                tracing::warn!(
+                    "reload handle {task_id}: the start time of pid {pid} could not be read; it is judged again on a later poll"
+                );
+            }
+            if seen != Liveness::Ended
                 || ctx
                     .task_waker_hub
                     .is_collecting(workspace_id, &task_id, *pid)

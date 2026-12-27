@@ -148,11 +148,32 @@ pub(crate) fn forget(pid: u32) {
     with_watched(|w| w.retain(|(p, _)| *p != pid));
 }
 
-/// 저장한 PID·시작 시각의 프로세스가 아직 살아 있는가. 회수 전 종료 상태(좀비)도 살아 있다고 본다.
-pub(crate) fn is_running(pid: u32, started_at: Option<u64>) -> bool {
-    match started_at {
-        Some(t) => lookup(pid) == StartLookup::Started(t),
+/// 저장한 PID·시작 시각의 프로세스를 본 결과.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Liveness {
+    /// 같은 프로세스가 살아 있다. 회수 전 종료 상태(좀비)도 살아 있다고 본다.
+    Running,
+    /// 그 프로세스가 없거나 그 PID 를 다른 프로세스가 쓴다.
+    Ended,
+    /// 시작 시각을 읽지 못해 판정하지 못했다. 끝난 것으로 보지 않고 다시 판정해야 한다.
+    Unknown,
+}
+
+/// 저장한 PID·시작 시각의 프로세스가 아직 살아 있는가. 조회할 권한이 없으면 [`terminate`] 처럼 다른 프로세스로
+/// 본다. 시작 시각이 없는 기록은 PID 의 생존만 본다.
+pub(crate) fn liveness(pid: u32, started_at: Option<u64>) -> Liveness {
+    let running = match started_at {
+        Some(t) => match lookup(pid) {
+            StartLookup::Started(now) => now == t,
+            StartLookup::Gone | StartLookup::Denied => false,
+            StartLookup::Unreadable => return Liveness::Unknown,
+        },
         None => process_start::is_same_process(pid, None),
+    };
+    if running {
+        Liveness::Running
+    } else {
+        Liveness::Ended
     }
 }
 
@@ -200,22 +221,22 @@ pub(crate) fn terminate(pid: u32, started_at: Option<u64>) -> Termination {
 }
 
 /// [`terminate`] 로 끝낸 묶음이 모두 끝났는가. 리더가 끝나고 그룹에 남은 구성원이 없을 때다. 리더를 읽지
-/// 못했으면 끝난 것으로 보지 않는다. 조회할 권한이 없으면 [`terminate`] 처럼 다른 프로세스로 본다.
+/// 못했으면 끝난 것으로 보지 않는다. 조회할 권한이 없으면 [`terminate`] 처럼 다른 프로세스로 본다. 리더는 한 번만
+/// 찾고 그 결과로 리더와 그룹을 함께 판정한다.
 pub(crate) fn has_ended(pid: u32, started_at: Option<u64>) -> bool {
-    let leader_ended = match started_at {
-        Some(t) => match lookup(pid) {
-            StartLookup::Started(now) => now != t,
-            StartLookup::Gone | StartLookup::Denied => true,
-            StartLookup::Unreadable => false,
-        },
-        None => !is_running(pid, None),
+    let leader = started_at.map(|t| (t, lookup(pid)));
+    let leader_ended = match leader {
+        Some((t, StartLookup::Started(now))) => now != t,
+        Some((_, StartLookup::Gone | StartLookup::Denied)) => true,
+        Some((_, StartLookup::Unreadable)) => false,
+        None => !process_start::is_same_process(pid, None),
     };
-    leader_ended && !imp::group_alive(pid, started_at)
+    leader_ended && !imp::group_alive(pid, leader)
 }
 
 #[cfg(unix)]
 mod imp {
-    use super::{StartLookup, lookup};
+    use super::StartLookup;
 
     /// 리더의 PID 를 찾은 결과로 볼 때 그 id 의 그룹이 아직 저장한 묶음의 것인가.
     pub(super) fn is_left_by_leader(leader: StartLookup) -> bool {
@@ -228,17 +249,16 @@ mod imp {
 
     /// 그룹에 구성원(좀비 포함)이 남아 있는가. 구성원이 남은 동안 그 id 는 새 프로세스에 쓰이지 않으므로,
     /// 그 PID 의 프로세스가 저장한 것과 다르면(조회할 권한이 없을 때 포함) 그룹은 이미 비었고 지금의 그룹은
-    /// 남의 것이다.
-    pub(super) fn group_alive(pid: u32, started_at: Option<u64>) -> bool {
+    /// 남의 것이다. `leader` 는 저장한 시작 시각과 그 PID 를 찾은 결과다.
+    pub(super) fn group_alive(pid: u32, leader: Option<(u64, StartLookup)>) -> bool {
         let Some(pgid) = pgid(pid) else {
             return false;
         };
-        if let Some(saved) = started_at {
-            match lookup(pid) {
-                StartLookup::Started(now) if now != saved => return false,
-                StartLookup::Denied => return false,
-                StartLookup::Started(_) | StartLookup::Gone | StartLookup::Unreadable => {}
-            }
+        match leader {
+            Some((saved, StartLookup::Started(now))) if now != saved => return false,
+            Some((_, StartLookup::Denied)) => return false,
+            Some((_, StartLookup::Started(_) | StartLookup::Gone | StartLookup::Unreadable))
+            | None => {}
         }
         // SAFETY: 신호 0 은 보내지 않고 대상만 확인한다.
         if unsafe { libc::kill(-pgid, 0) } == 0 {
@@ -307,8 +327,8 @@ mod imp {
 
     /// 재시작 뒤 다시 열어 끝낸 job 에 프로세스가 남아 있는가. 이 호스트가 만든 job 의 남은 구성원은
     /// 확인하지 않는다(job 종료가 구성원을 함께 끝낸다).
-    pub(super) fn group_alive(pid: u32, started_at: Option<u64>) -> bool {
-        started_at.is_some_and(|t| super::jobs::reopened_alive(pid, t))
+    pub(super) fn group_alive(pid: u32, leader: Option<(u64, StartLookup)>) -> bool {
+        leader.is_some_and(|(t, _)| super::jobs::reopened_alive(pid, t))
     }
 
     /// 리더가 끝난 Run 의 job 이 남아 있으면 끝낸다.
@@ -339,13 +359,13 @@ mod imp {
 
 #[cfg(not(any(unix, windows)))]
 mod imp {
-    pub(super) fn is_left_by_leader(
-        _leader: tasty_agent::platform::process_start::StartLookup,
-    ) -> bool {
+    use super::StartLookup;
+
+    pub(super) fn is_left_by_leader(_leader: StartLookup) -> bool {
         false
     }
 
-    pub(super) fn group_alive(_pid: u32, _started_at: Option<u64>) -> bool {
+    pub(super) fn group_alive(_pid: u32, _leader: Option<(u64, StartLookup)>) -> bool {
         false
     }
 
@@ -800,7 +820,7 @@ mod windows_reopen_tests {
     impl Drop for Stray {
         fn drop(&mut self) {
             if let Some(t) = self.started_at
-                && is_running(self.pid, Some(t))
+                && liveness(self.pid, Some(t)) == Liveness::Running
             {
                 imp::terminate(self.pid, t);
             }
@@ -895,7 +915,7 @@ mod windows_reopen_tests {
         let deadline = Instant::now() + Duration::from_secs(10);
         let leader_ended =
             tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
-                !is_running(pid, Some(started_at))
+                liveness(pid, Some(started_at)) == Liveness::Ended
             });
         let deadline = Instant::now() + Duration::from_secs(10);
         let ended =
@@ -928,7 +948,7 @@ mod windows_reopen_tests {
         let deadline = Instant::now() + Duration::from_secs(10);
         let leader_ended =
             tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(50), |_| {
-                !is_running(pid, Some(started_at))
+                liveness(pid, Some(started_at)) == Liveness::Ended
             });
         let held = !has_ended(pid, Some(started_at));
         drop(member);
@@ -1003,5 +1023,54 @@ mod leader_tests {
         assert_eq!(faults_left, 0);
         assert!(!unread, "읽지 못한 프로세스를 끝난 것으로 봤다");
         assert!(super::has_ended(pid, started_at));
+    }
+
+    /// 읽지 못한 것은 살아 있는 것도 끝난 것도 아니다. 거절은 다른 프로세스로 본다.
+    #[test]
+    fn a_process_that_cannot_be_read_is_neither_running_nor_ended() {
+        use super::Liveness;
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let started_at = tasty_agent::platform::process_start::start_time(pid);
+        let read = super::liveness(pid, started_at);
+        super::lookup_faults::fail(pid, 1);
+        let unread = super::liveness(pid, started_at);
+        super::lookup_faults::deny(pid, 1);
+        let refused = super::liveness(pid, started_at);
+        let reused = super::liveness(pid, started_at.map(|t| t + 1));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(started_at.is_some());
+        assert_eq!(read, Liveness::Running);
+        assert_eq!(unread, Liveness::Unknown);
+        assert_eq!(refused, Liveness::Ended);
+        assert_eq!(reused, Liveness::Ended);
+        assert_eq!(super::liveness(pid, started_at), Liveness::Ended);
+    }
+
+    /// 리더를 한 번만 조회해 판정한다. 두 번 조회하면 앞뒤 답이 달라 끝난 묶음을 끝나지 않은 것으로 볼 수 있다.
+    #[test]
+    fn the_end_of_a_group_is_judged_from_one_lookup() {
+        use std::os::unix::process::CommandExt;
+        let mut child = std::process::Command::new("sleep")
+            .arg("60")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let started_at = tasty_agent::platform::process_start::start_time(pid);
+        super::lookup_faults::deny(pid, 1);
+        let refused = super::has_ended(pid, started_at);
+        let faults_left = super::lookup_faults::left(pid);
+        let read = super::has_ended(pid, started_at);
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(started_at.is_some());
+        assert_eq!(faults_left, 0);
+        assert!(refused, "거절된 조회 뒤에 다시 조회한 답을 썼다");
+        assert!(!read);
     }
 }

@@ -23,6 +23,7 @@ impl TaskStore<'_> {
         self.settle_report_block(&task, now_ms)?;
         back_to_ready(&mut task, now_ms);
         task.run.retried = true;
+        task.run.reopened = task.run.reopened.saturating_add(1);
         self.put(&task)?;
         Ok(task)
     }

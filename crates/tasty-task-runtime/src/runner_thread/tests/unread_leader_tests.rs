@@ -407,3 +407,57 @@ fn a_wait_that_passes_its_deadline_sends_no_new_signal() {
     assert_eq!(*slept.borrow(), [left], "기한을 넘겨 잤다");
     assert_eq!(lookups, 3, "첫 판정, 첫 확인, 깬 뒤의 확인뿐이어야 한다");
 }
+
+/// 러너를 다시 켤 때 살아 있는 Run 의 시작 시각을 읽지 못하면 끝난 것으로 보지 않는다. 이어받아 다음 조회마다
+/// 다시 판정하고, 읽힌 뒤 끝난 것이 확인되면 그때 끝낸다.
+#[test]
+fn a_restored_run_that_cannot_be_read_is_judged_again_instead_of_ending() {
+    let dir = tempfile::tempdir().unwrap();
+    let mem = memory(dir.path());
+    let ctx = pooled_ctx(mem.clone(), dir.path());
+    let pid_file = dir.path().join_local("member.pid");
+    let task = run_task(&mem, &pid_file);
+    let (pid, started_at, member) = spawn_family(&pid_file);
+    hold(&mem, &ctx.pools, &task.id, pid, started_at);
+    let running = || matches!(state_of(&mem, &task.id), TaskState::Running);
+
+    lookup_faults::fail(pid, u32::MAX);
+    let restored = super::super::purge_and_reload_on_restart(&ctx, 1);
+    let kept_by_reload = running() && holds(&ctx, &mem, &task.id);
+
+    let registry = super::super::RunnerRegistry::new();
+    assert!(registry.start(ctx.clone(), 1));
+    let before = lookup_faults::left(pid);
+    let polled = tasty_utils::test_wait::holds_by_every(
+        Instant::now() + WAIT,
+        Duration::from_millis(5),
+        |_| before - lookup_faults::left(pid) >= 4,
+    );
+    let kept_by_polls = running() && holds(&ctx, &mem, &task.id);
+
+    lookup_faults::fail(pid, 0);
+    RunProc {
+        pid,
+        started_at: Some(started_at),
+    }
+    .terminate();
+    assert!(eventually_gone(pid) && eventually_gone(member));
+    let returned = tasty_utils::test_wait::holds_by_every(
+        Instant::now() + WAIT,
+        Duration::from_millis(10),
+        |_| !running() && gpu_holders(&ctx.pools).is_empty() && !handle_left(&mem, &task.id),
+    );
+    drop(registry);
+
+    assert!(kept_by_reload, "읽지 못한 Run 을 끝난 것으로 봤다");
+    assert_eq!(restored.len(), 1);
+    assert!(polled, "이어받은 Run 을 다시 판정하지 않았다");
+    assert!(kept_by_polls, "읽지 못한 조회로 Run 을 끝냈다");
+    assert!(returned);
+    let state = state_of(&mem, &task.id);
+    assert!(
+        matches!(&state, TaskState::Unknown { reason: Some(why) }
+            if why.starts_with(crate::runner_host::RUN_RESULT_LOST)),
+        "{state:?}"
+    );
+}

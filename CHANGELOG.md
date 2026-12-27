@@ -33,6 +33,7 @@
 - Tab이 팝업이나 스크롤 영역의 빈 배경에 서지 않는다. 화면에 표시가 없던 정지가 없어지고 다음 컨트롤로 바로 간다.
 - 설정을 [가져올 때](docs/features/settings/index.md#가져오기--내보내기) 파일의 섹션에 없어서 기본값으로 돌아가는 값의 수와, 다른 동작이 같은 키를 써서 기본 단축키를 받지 못하는 동작의 수를 미리보기와 결과에 보인다. `settings.import_document`의 [응답](docs/reference/api.md)에는 `changes`·`reset`·`default_taken`이 생겼다. 언어 코드가 없는 언어 섹션을 가져오면 지금 언어를 바꾸지 않는다.
 - Tasty가 꺼지는 중이라 실행하지 않은 IPC 요청의 오류(`-32000`, `host is shutting down`)에 [`data.outcome: "not_run"`](docs/architecture/shutdown-sequence.md)이 붙는다. 코드와 문구는 그대로다.
+- workflow의 [`reduce` task](docs/dev-guide/agent-runner.md#reduce-task)가 custom 전략의 셸을 실행하는 중에 Tasty가 꺼지거나 러너가 멈추면, 그 회차는 다시 켜도 자동으로 다시 실행되지 않고 결과 불명(`unknown`)으로 끝난다. 전에는 셸을 처음부터 다시 실행했다. 셸의 효과를 확인한 뒤 `tasty agent task-retry`나 `task-cancel`로 정한다.
 
 ### Fixed
 
@@ -65,6 +66,7 @@
 - 기존 agent 세션에 [지시를 보내기 전이나 보내는 순간](docs/dev-guide/agent-runner.md#호스트-응답-지연) Tasty를 끄면 그 작업이 실패로 끝나던 문제를 고쳤다. 다시 켜고 러너를 시작하면 지시를 보낸다.
 - `tasty send text --wait-idle`(IPC `surface.send_wait_idle`)이 원격 attach가 점유한 터미널에 글자를 쓰던 문제를 고쳤다. 이제 다른 입력처럼 거절한다.
 - `terminal.broadcast`가 child의 셸을 차례로 띄우는 동안 탭 선택 등으로 먼저 셸이 뜬 child를 빠뜨리던 문제를 고쳤다.
+- workflow의 [`reduce` task](docs/dev-guide/agent-runner.md#reduce-task)가 custom 전략의 셸을 실행하는 동안 러너의 다른 task가 진행하지 못하던 문제를 고쳤다.
 
 ## [0.18.0] - 2026-12-25
 

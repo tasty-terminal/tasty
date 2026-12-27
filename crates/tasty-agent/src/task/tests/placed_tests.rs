@@ -22,6 +22,7 @@ fn origin(input: Value, elements: &[(&str, ElementOrigin)]) -> RunOrigin {
         keep: Vec::new(),
         refused: None,
         retried: false,
+        reopened: 0,
     }
 }
 

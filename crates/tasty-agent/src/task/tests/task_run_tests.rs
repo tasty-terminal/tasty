@@ -22,6 +22,7 @@ fn origin(key: &str) -> RunOrigin {
         keep: Vec::new(),
         refused: None,
         retried: false,
+        reopened: 0,
     }
 }
 
@@ -177,6 +178,7 @@ fn an_ended_run_is_retried_from_ready_with_its_first_input() {
         assert_eq!(again.state, TaskState::Ready);
         assert_eq!(again.finished_at, None);
         asked.retried = true;
+        asked.reopened = 1;
         assert_eq!(*again.run, asked);
         // 돌고 있거나 성공한 실행은 다시 열지 않는다.
         assert!(store.retry(WS, &run.id, 40).is_err());
@@ -185,6 +187,24 @@ fn an_ended_run_is_retried_from_ready_with_its_first_input() {
             .unwrap();
         store.complete(WS, &run.id, exit_zero(), 60).unwrap();
         assert!(store.retry(WS, &run.id, 70).is_err());
+    });
+}
+
+/// 시작한 적 없는 실행은 다시 열어도 다음 회차의 id 가 같다. 다시 연 횟수로 가린다.
+#[test]
+fn each_retry_of_a_run_that_never_started_is_counted() {
+    let mut mem = MemoryStore::open_in_memory().unwrap();
+    with_store(&mut mem, |store| {
+        let run = run_of(echo(), origin("k1"));
+        store.create_run(&run).unwrap();
+        assert_eq!(run.run.reopened, 0);
+        for count in 1..=2 {
+            store.cancel(WS, &run.id, 20).unwrap();
+            store.retry(WS, &run.id, 30).unwrap();
+            let again = store.get(WS, &run.id).unwrap().unwrap();
+            assert_eq!(again.run.reopened, count);
+            assert_eq!(again.attempt, None);
+        }
     });
 }
 

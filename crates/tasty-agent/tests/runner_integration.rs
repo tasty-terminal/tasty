@@ -35,6 +35,7 @@ fn create(mem: &Shared, key: &str, content: Value) -> TaskId {
         keep: Vec::new(),
         refused: None,
         retried: false,
+        reopened: 0,
     };
     let run = new_run(1, origin, RunDefinition::read(&content), 1000, 700_000);
     let mut mem = mem.borrow_mut();

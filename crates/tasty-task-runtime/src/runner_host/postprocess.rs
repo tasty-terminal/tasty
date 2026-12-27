@@ -192,7 +192,7 @@ impl Drop for HostExecutor {
 
 impl HostExecutor {
     /// 후처리 실행 하나를 확인한다. 이 executor 가 띄우지 않은 실행(재시작 뒤 넘겨받은 것)은
-    /// 출력을 받을 수 없어, 같은 프로세스가 살아 있는 동안 기다리고 끝나면 결과 불명이다. 저장된 보고가 있으면
+    /// 출력을 받을 수 없어, 같은 프로세스가 살아 있거나 읽히지 않는 동안 기다리고 끝나면 결과 불명이다. 저장된 보고가 있으면
     /// 복원할 때와 같은 판정([`restored_handle`])으로 그 보고를 쓰거나 묶음이 비기를 기다린다.
     pub(super) fn poll_postprocess(&mut self, pid: u32, run: u32) -> PollOutcome {
         if let Some(outcome) = self.postprocess.poll(pid) {
@@ -200,7 +200,7 @@ impl HostExecutor {
         }
         let known = self.run_procs.iter().find(|(_, p)| p.pid == pid);
         let restored = known.map(|(_, proc)| *proc);
-        if restored.is_some_and(|p| p.started_at.is_some() && p.is_running()) {
+        if restored.is_some_and(|p| p.started_at.is_some() && p.liveness() != Liveness::Ended) {
             return PollOutcome::Active;
         }
         if let Some((task_id, _)) = known
@@ -485,7 +485,7 @@ pub(crate) fn restored_handle(
                     DispatchHandle::PostprocessResolved(report)
                 }));
             }
-            if proc.is_some_and(|p| p.is_running()) {
+            if proc.is_some_and(|p| p.liveness() != Liveness::Ended) {
                 return Ok(Some(stored.clone()));
             }
             Some(DispatchHandle::PostprocessResolved(

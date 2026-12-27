@@ -77,7 +77,8 @@ impl HostExecutor {
     }
 
     pub(super) fn release_resources(&mut self, task_id: &TaskId) {
-        // 풀 요소뿐 아니라 예산 예약·저장된 handle도 정리한다. 프로세스는 이미 끝났다(release_permit).
+        // 풀 요소뿐 아니라 예산 예약·저장된 handle도 정리한다. 프로세스와 reduce 셸은 이미
+        // 끝났다(release_permit).
         self.run_procs.remove(task_id);
         self.confirmed_ends.remove(task_id);
         self.close_finished_session(task_id);

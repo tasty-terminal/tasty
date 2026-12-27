@@ -334,6 +334,8 @@ impl HostExecutor {
             Err(DispatchFailure::Permanent(e) | DispatchFailure::NothingRan(e)) => {
                 PollOutcome::Failed(e)
             }
+            // 시작 표시를 적을 때만 나온다. 다음 tick 이 끝난 task 를 놓는다.
+            Err(DispatchFailure::Ended) => PollOutcome::Active,
             Ok(DispatchHandle::ReduceImmediate(r) | DispatchHandle::CustomImmediate(r)) => {
                 PollOutcome::Done(r)
             }
