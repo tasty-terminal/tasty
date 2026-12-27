@@ -166,7 +166,9 @@ fn withdrawn(network: &Arc<FakeNetwork>) -> withdraw::Step {
 #[test]
 fn a_withdrawal_goes_to_the_same_machine_with_the_same_key() {
     let finished = json!({"workflow": {"state": "finished", "jobs": [
-        {"id": placed::REMOTE_TASK, "result": {"state": "cancelled"}}]}});
+        {"id": placed::REMOTE_TASK, "result": {"state": "cancelled"}, "slots": [
+            {"id": placed::REMOTE_TASK, "work": {"kind": "task"},
+                "state": "cancelled", "cancel_cause": "stopped"}]}]}});
     let network = Arc::new(FakeNetwork {
         reads: answers(vec![Ok(Some(finished))]),
         finds: answers(vec![Ok(Found::Absent), Ok(Found::Absent)]),

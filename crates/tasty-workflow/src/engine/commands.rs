@@ -10,7 +10,9 @@ use crate::definition::OnFailure;
 use crate::error::{Error, Refusal, Result, STAGE_ROUTE};
 use crate::graph::{JobGraph, Judge, Readiness};
 use crate::plan::{Slot, Work};
-use crate::record::{BundleState, JobState, RunView, SkipReason, SlotRecord, SlotState};
+use crate::record::{
+    BundleState, CancelCause, JobState, RunView, SkipReason, SlotRecord, SlotState,
+};
 
 fn refuse<T>(reason: Refusal, detail: String) -> Result<T> {
     Err(Error::Refused { reason, detail })
@@ -74,9 +76,14 @@ pub enum Cancel {
 
 impl Engine<'_> {
     /// 자리를 취소한다. 도는 task 실행에는 취소를 전하고, 호출 자리면 하위 실행을 모두 닫는다. task 쪽이
-    /// 답하지 못하면 오류이고 자리는 그대로다. 다른 머신에 함께 맡긴 자리면 아무것도 바꾸지 않고
+    /// 답하지 못하면 오류이고 자리에는 까닭(`cause`)만 남는다. 다른 머신에 함께 맡긴 자리면 아무것도 바꾸지 않고
     /// [`Cancel::There`] 를 돌려준다.
-    pub fn cancel_slot(&mut self, run_id: &str, slot_id: &str) -> Result<Cancel> {
+    pub fn cancel_slot(
+        &mut self,
+        run_id: &str,
+        slot_id: &str,
+        cause: CancelCause,
+    ) -> Result<Cancel> {
         let view = self.existing(run_id)?;
         let (slot, rec, _) = target(&view, slot_id)?;
         if rec.state.is_terminal() {
@@ -88,16 +95,26 @@ impl Engine<'_> {
         let (mut report, mut todo) = (Report::default(), Todo::default());
         let entrusted = view.bundle(slot_id).filter(|(_, bundle)| bundle.is_out());
         if let Some(bundle) = entrusted {
-            let there = self.cancel_in_bundle(&view, bundle, slot_id, &mut report, &mut todo)?;
+            let there =
+                self.cancel_in_bundle(&view, bundle, slot_id, cause, &mut report, &mut todo)?;
             if let Some(task_run) = there {
                 return Ok(Cancel::There(task_run));
             }
         } else if rec.state == SlotState::Pending || matches!(slot.work, Work::Call(_)) {
             self.write(&mut report, &mut todo, |batch| {
+                batch.slot_mut(run_id, slot_id)?.cancel_cause = Some(cause);
                 batch.cancelled(run_id, slot_id)?;
                 batch.cancel_children(run_id, slot_id)
             })?;
         } else {
+            // 취소를 전한 뒤 답을 적기 전에 꺼져도 까닭이 남게 먼저 적는다. 자리의 상태는 그대로이므로 바뀐 실행으로
+            // 알리지 않는다.
+            let mut noted = Report::default();
+            self.write(&mut noted, &mut todo, |batch| {
+                batch.slot_mut(run_id, slot_id)?.cancel_cause = Some(cause);
+                Ok(())
+            })?;
+            report.written += noted.written;
             self.stop_slot(&view, slot_id, &mut report, &mut todo)?;
         }
         self.follow(todo, &mut report);

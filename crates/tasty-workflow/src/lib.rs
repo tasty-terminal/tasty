@@ -65,8 +65,9 @@ pub use read::{
     slot_of,
 };
 pub use record::{
-    Blocking, BundleRecord, BundleState, Child, HeldBy, JobRecord, JobState, NotStarted, Parent,
-    Produced, RunRecord, RunState, RunView, SkipReason, SlotRecord, SlotReport, SlotState,
+    Blocking, BundleRecord, BundleState, CancelCause, Child, HeldBy, JobRecord, JobState,
+    NotStarted, Parent, Produced, RunRecord, RunState, RunView, SkipReason, SlotRecord, SlotReport,
+    SlotState,
 };
 pub use resolve::SlotInput;
 pub use runners::Runners;

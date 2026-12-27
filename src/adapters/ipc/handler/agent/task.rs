@@ -17,7 +17,7 @@ use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use tasty_memory::MemoryStorage;
 use tasty_task_runtime::TaskTx;
 use tasty_task_runtime::run_card::TaskRunCard;
-use tasty_workflow::Error;
+use tasty_workflow::{CancelCause, Error};
 use tasty_workflow_runtime::read;
 
 use super::super::memory::mark_durability;
@@ -185,7 +185,7 @@ fn command_slot(core: &AppServices, id: Value, params: &Value, retry: bool) -> J
                 if retry {
                     engine.retry_slot(run_id, slot_id, Map::new(), done);
                 } else {
-                    engine.cancel_slot(run_id, slot_id, done);
+                    engine.cancel_slot(run_id, slot_id, CancelCause::Requested, done);
                 }
             });
             if let Err(error) = done {

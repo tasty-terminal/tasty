@@ -17,7 +17,9 @@ use crate::entrust::{self, BundlePlan};
 use crate::error::{Error, Failure, Refusal, Result};
 use crate::given::Outcome;
 use crate::ports::{TaskRunReport, TaskRunState, TaskRuns};
-use crate::record::{BundleRecord, BundleState, RunView, SlotRecord, SlotReport, SlotState};
+use crate::record::{
+    BundleRecord, BundleState, CancelCause, RunView, SlotRecord, SlotReport, SlotState,
+};
 
 /// 묶음에 대한 task 쪽의 답.
 pub(super) enum BundleAnswer {
@@ -132,6 +134,7 @@ fn copy(rec: &mut SlotRecord, seen: &SlotReport, task_run: &str, now: u64) {
     rec.route = seen.route.clone();
     rec.skip = seen.skip.clone();
     rec.error = seen.error.clone();
+    rec.cancel_cause = seen.cancel_cause;
     rec.finish(state, now);
 }
 
@@ -501,6 +504,7 @@ impl Engine<'_> {
         view: &RunView,
         (plan, rec): (&BundlePlan, &BundleRecord),
         slot_id: &str,
+        cause: CancelCause,
         report: &mut Report,
         todo: &mut super::ask::Todo,
     ) -> Result<Option<String>> {
@@ -524,6 +528,7 @@ impl Engine<'_> {
             } else {
                 batch.withdraw_bundle(run_id, plan.id())?;
             }
+            batch.slot_mut(run_id, slot_id)?.cancel_cause = Some(cause);
             batch.cancelled(run_id, slot_id)
         })?;
         Ok(None)

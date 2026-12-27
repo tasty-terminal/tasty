@@ -26,6 +26,7 @@
 - 설정 › 일반 › [Tasty Hub](docs/features/settings/index.md#tasty-hub)에서 로그인해 저장 칸 세 개에 설정을 저장하고 다른 기기에서 가져올 수 있다. Hub 암호를 켜면 저장 칸을 모두 암호화하고, 암호를 잊으면 복구 키로 새 암호를 정한다. 로그인 정보와 저장 칸의 키는 OS 키 저장소에 두며 macOS는 새 버전마다 [키체인 접근](docs/installation.md#macos-키체인-접근)을 묻는다.
 - 마스터가 소속은 있지만 [지금 닿지 않는 노드](docs/features/network-nodes/index.md#닿지-않는-노드)를 알린다. `tasty tool network show`의 노드마다 `reach`(닿는지, 마지막으로 성공한 시각, 처음 실패한 시각과 까닭)가 붙고, 노드가 답하지 않게 될 때와 다시 답할 때 알림이 한 번씩 나온다.
 - markdown 문서를 우클릭해 [새 윈도우로 열기](docs/surfaces/markdown/index.md#문서-우클릭)(명령 `open_in_new_window`)를 고르면 같은 문서가 새 윈도우에서 열린다. 파일로 연 로컬 문서에서만 동작한다.
+- 취소한 workflow 자리에 [취소한 까닭](docs/design/systems/workflow.md#같은-머신-연결) `cancel_cause`(`requested`·`stopped`)가 남는다. `agent.workflow_get`이 보이고, `agent.workflow_cancel`은 맡긴 머신이 실행을 멈출 때 쓰는 `cause: "stopped"`를 받는다.
 
 ### Changed
 
@@ -76,6 +77,8 @@
 - `terminal.broadcast`가 child의 셸을 차례로 띄우는 동안 탭 선택 등으로 먼저 셸이 뜬 child를 빠뜨리던 문제를 고쳤다.
 - workflow의 [`reduce` task](docs/dev-guide/agent-runner.md#reduce-task)가 custom 전략의 셸을 실행하는 동안 러너의 다른 task가 진행하지 못하던 문제를 고쳤다.
 - 화면이 멈춘 동안 플러그인이 창이 필요한 호출(`popup.show`, `window.open`, `banner.open` 등)이나 `window.undeclare`를 보내 두면, 그 뒤에 온 CLI와 외부 IPC 요청이 화면이 풀릴 때까지 답을 받지 못하던 문제를 고쳤다. 이제 외부 요청이 그 플러그인 호출보다 먼저 답을 받을 수 있어 [둘 사이의 접수 순서](docs/architecture/ipc-server.md)는 보장하지 않는다.
+- 한 머신에 함께 맡긴 task 가운데 하나를 취소한 뒤 마스터가 꺼진 동안 결과를 쥔 허브가 네트워크를 떠나면, 마스터를 다시 켰을 때 취소한 task와 끝난 task까지 모두 다시 돌던 문제를 고쳤다. 이제 [실행을 멈추느라 취소한 때만](docs/design/systems/workflow.md#같은-머신-연결) 다시 돌린다. 마스터와 맡은 머신이 모두 새 버전이어야 한다.
+- 입력을 표준 입력으로 받지 않는 [`run` 명령](docs/dev-guide/agent-runner.md#실행할-때)이 Tasty의 표준 입력을 물려받아 끝나지 않을 수 있던 문제를 고쳤다. 이제 빈 입력을 받는다.
 
 ## [0.18.0] - 2026-12-25
 

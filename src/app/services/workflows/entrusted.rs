@@ -1,6 +1,6 @@
 //! 네트워크로 맡은 실행을 요청 키로 찾아 멈춘다. 네트워크에서 벗은 뒤의 멈춤([`super::restart`])이 쓴다.
 
-use tasty_workflow::{Error, Refusal, RunState, SlotState};
+use tasty_workflow::{CancelCause, Error, Refusal, RunState, SlotState};
 use tasty_workflow_runtime::view::SlotView;
 use tasty_workflow_runtime::{RunChange, read};
 
@@ -58,7 +58,10 @@ impl Entrusted {
         for slot in slots.into_iter().filter(|s| !s.state.is_terminal()) {
             let engine = &self.own.engine;
             let run_id = run.run_id.clone();
-            match wait_engine(|done| engine.cancel_slot(run_id, slot.id.clone(), done)) {
+            let cancelled = wait_engine(|done| {
+                engine.cancel_slot(run_id, slot.id.clone(), CancelCause::Stopped, done)
+            });
+            match cancelled {
                 // 앞 자리의 취소로 이미 끝났거나 아직 열리지 않았다.
                 Ok(())
                 | Err(Error::Refused {

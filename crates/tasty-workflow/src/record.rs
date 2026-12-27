@@ -187,6 +187,16 @@ pub enum SkipReason {
     JobNotStarted,
 }
 
+/// 자리를 취소한 까닭.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CancelCause {
+    /// 그 자리를 가리켜 취소했다.
+    Requested,
+    /// 실행을 멈추느라 취소했다. 맡긴 쪽은 이런 자리가 있는 실행을 다시 돌린다.
+    Stopped,
+}
+
 /// 확정된 출력. 실제 null 출력과 출력 없음을 구별하려고 한 겹 싼다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -231,6 +241,10 @@ pub struct SlotRecord {
     pub skip: Option<SkipReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Failure>,
+    /// 취소를 명령한 까닭. 끝나지 않은 자리에 있으면 task 실행에 취소를 전하는 중이거나 전하지 못했다. 명령 없이 함께
+    /// 닫힌 자리에는 없다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_cause: Option<CancelCause>,
     /// 뒤 자리에 넘기려고 이 자리의 task 실행이 쥐고 있는 요소 필드. 회수하면 빠진다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elements: Vec<String>,
@@ -257,6 +271,7 @@ impl SlotRecord {
             route: None,
             skip: None,
             error: None,
+            cancel_cause: None,
             elements: Vec::new(),
             finished_at: None,
         }
@@ -286,6 +301,10 @@ impl SlotRecord {
 
     pub(crate) fn finish(&mut self, state: SlotState, now: u64) {
         self.state = state;
+        // 취소가 닿기 전에 스스로 끝난 자리다.
+        if state != SlotState::Cancelled {
+            self.cancel_cause = None;
+        }
         self.input = None;
         self.finished_at = Some(now);
     }
@@ -311,6 +330,8 @@ pub struct SlotReport {
     pub skip: Option<SkipReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Failure>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_cause: Option<CancelCause>,
 }
 
 impl SlotReport {
@@ -324,6 +345,7 @@ impl SlotReport {
             route: rec.route.clone(),
             skip: rec.skip.clone(),
             error: rec.error.clone(),
+            cancel_cause: rec.cancel_cause,
         }
     }
 }

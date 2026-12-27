@@ -4,6 +4,7 @@ use serde_json::{Map, Value, json};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use tasty_network_nodes::submit::FROM_BELOW;
+use tasty_workflow::CancelCause;
 
 use super::super::memory::mark_durability;
 use super::super::pipeline::deferred::CallerWatch;
@@ -188,7 +189,7 @@ fn text(params: &Value, key: &str, id: &Value) -> Result<String, JsonRpcResponse
 }
 
 /// 자리 하나를 가리키는 명령. `{run_id, slot}` 을 받고 그대로 돌려준다. 재시도는 앞 자리 id 마다 그 출력 대신 읽을 값을
-/// `outputs` 로 더 받는다.
+/// `outputs` 로 더 받는다. 취소는 맡긴 쪽이 실행을 멈추느라 보낸 것이면 `cause: "stopped"` 를 더 받는다.
 pub fn handle_workflow_slot(
     core: &AppServices,
     _caller: &CallerContext,
@@ -206,6 +207,11 @@ pub fn handle_workflow_slot(
         Some(Value::Object(outputs)) => outputs.clone(),
         Some(_) => return JsonRpcResponse::invalid_params(id, "'outputs' must be an object"),
     };
+    let cause = match params.get("cause").filter(|_| !retry) {
+        None => CancelCause::Requested,
+        Some(cause) if cause == "stopped" => CancelCause::Stopped,
+        Some(_) => return JsonRpcResponse::invalid_params(id, "'cause' must be \"stopped\""),
+    };
     let engine = core.workflows.engine.clone();
     let (run, at) = (run_id.clone(), slot.clone());
     reply_engine(
@@ -215,7 +221,7 @@ pub fn handle_workflow_slot(
             if retry {
                 engine.retry_slot(run, at, outputs, done);
             } else {
-                engine.cancel_slot(run, at, done);
+                engine.cancel_slot(run, at, cause, done);
             }
         },
         move |core, id, result| match result {

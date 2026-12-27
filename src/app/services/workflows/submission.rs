@@ -26,7 +26,8 @@ use tasty_network_nodes::intake::{Accepting, DECLINES_NEW};
 use tasty_network_nodes::submit::{self, HandError, HandedOver, Stand, Submissions};
 use tasty_task_runtime::task_runs::{Admission, HoldRefused};
 use tasty_workflow::{
-    DefinitionError, Error, Prepared, Refusal, SaveError, SlotState, TaskRuns, Template, Work,
+    CancelCause, DefinitionError, Error, Prepared, Refusal, SaveError, SlotState, TaskRuns,
+    Template, Work,
 };
 use tasty_workflow_runtime::read::{self, Made};
 use tasty_workflow_runtime::view::WorkflowRun;
@@ -638,8 +639,9 @@ impl Submitter {
         let open = view.jobs.into_iter().flat_map(|j| j.slots);
         for slot in open.filter(|s| !s.state.is_terminal()) {
             let engine = &self.own.engine;
+            let (run, at) = (run_id.to_string(), slot.id.clone());
             let cancelled =
-                wait_engine(|done| engine.cancel_slot(run_id.to_string(), slot.id.clone(), done));
+                wait_engine(|done| engine.cancel_slot(run, at, CancelCause::Stopped, done));
             if let Err(error) = cancelled {
                 tracing::debug!(%run_id, slot = %slot.id, %error, "a slot was not cancelled");
             }

@@ -39,7 +39,7 @@ use crate::task_waker::PlacementWork;
 pub(super) enum Step {
     /// 맡은 머신에 남은 실행이 없다.
     Over,
-    /// 남은 실행이 없는데, 취소되지 않고 스스로 끝난 것이다. 결과가 있다.
+    /// 남은 실행이 없는데, 멈춘 것이 아니라 스스로 끝난 것이다. 결과가 있다.
     Finished,
     /// 끝나기를 기다린다. 취소를 받았거나, 그 머신이 해제를 받고 스스로 멈출 것이다.
     Ending,
@@ -389,16 +389,11 @@ pub(super) fn others_may_run(view: &Value) -> bool {
     view["workflow"]["state"] != "finished" && !states_together(view).is_empty()
 }
 
-/// 끝난 실행의 조회(`view`)가 취소로 끝난 것인가. [`tasty_network_nodes::Report::was_cancelled`]와 같은 판정이다.
-pub(super) fn was_cancelled(view: &Value) -> bool {
+/// 끝난 실행의 조회(`view`)가 멈춰서 끝난 것인가. [`tasty_network_nodes::Report::was_stopped`]와 같은 판정이다.
+pub(super) fn was_stopped(view: &Value) -> bool {
     let jobs = view["workflow"]["jobs"].as_array().into_iter().flatten();
-    jobs.into_iter().any(|job| {
-        let mut own = own_slots(job).peekable();
-        match own.peek() {
-            Some(_) => own.any(|slot| slot["state"] == "cancelled"),
-            None => job["result"]["state"] == "cancelled",
-        }
-    })
+    jobs.flat_map(own_slots)
+        .any(|slot| slot["state"] == "cancelled" && slot["cancel_cause"] == "stopped")
 }
 
 /// 취소를 보낸 뒤의 상태를 물어 정한다.
@@ -407,7 +402,7 @@ fn judged(node: &Node, at: &Placed, cancelled: Result<(), Failure>) -> Step {
         // 실행이 없으면 끝난 것이다.
         (Ok(None), _) => Step::Over,
         (Ok(Some(view)), _) if view["workflow"]["state"] == "finished" => match tidied(node, at) {
-            Step::Over if !was_cancelled(&view) => Step::Finished,
+            Step::Over if !was_stopped(&view) => Step::Finished,
             tidied => tidied,
         },
         (Ok(Some(_)), Ok(())) => Step::Ending,

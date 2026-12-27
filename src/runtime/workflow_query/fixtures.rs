@@ -74,6 +74,7 @@ pub(crate) fn slot_in(id: &str, state: SlotState) -> SlotView {
         exit_code: None,
         skip: None,
         error: None,
+        cancel_cause: None,
         finished_at: None,
         output: None,
         recovered: false,

@@ -54,6 +54,68 @@ fn a_waiting_slot_is_cancelled_without_the_task_side() {
     assert_eq!(w.tasks.runs.borrow().len(), 1);
 }
 
+/// 자리의 기록과 보고에 취소한 까닭이 남는다. 다시 돌리면 지워진다.
+#[test]
+fn a_cancelled_slot_keeps_why_until_it_is_retried() {
+    for cause in [CancelCause::Requested, CancelCause::Stopped] {
+        let mut w = World::new();
+        let run = w.graph(vec![plain("a"), after("b", &["a"]), plain("other")]);
+        w.cancel_for(&run, "b", cause).expect("cancel");
+        w.cancel_for(&run, "a", cause).expect("cancel");
+        for id in ["a", "b"] {
+            let slot = w.slot(&run, id);
+            assert_eq!(slot.state, SlotState::Cancelled, "{id}");
+            assert_eq!(slot.cancel_cause, Some(cause), "{id}");
+            assert_eq!(SlotReport::of(&slot).cancel_cause, Some(cause), "{id}");
+        }
+        w.retry(&run, "a").expect("retry");
+        assert_eq!(w.slot(&run, "a").cancel_cause, None);
+    }
+}
+
+/// 호출 자리를 취소하면 그 자리에만 까닭이 남고 함께 닫힌 하위 실행에는 없다.
+#[test]
+fn a_cancelled_call_keeps_why_and_its_child_runs_do_not() {
+    let mut w = World::new();
+    let (run, children) = with_children(&mut w);
+    w.cancel_for(&run, "call", CancelCause::Stopped)
+        .expect("cancel");
+    let call = w.slot(&run, "call");
+    assert_eq!(call.state, SlotState::Cancelled);
+    assert_eq!(call.cancel_cause, Some(CancelCause::Stopped));
+    for child in children {
+        let item = w.slot(&child, "item");
+        assert_eq!(item.state, SlotState::Cancelled);
+        assert_eq!(item.cancel_cause, None);
+    }
+}
+
+/// 까닭은 취소를 전하기 전에 적고, 뒤의 명령이 바꾸고, 취소가 닿기 전에 스스로 끝난 자리에서는 지운다.
+#[test]
+fn the_cause_is_kept_only_when_the_slot_ends_as_cancelled() {
+    let cancelled = Some(CancelCause::Stopped);
+    for (end, kept) in [
+        (TaskRunState::Cancelled, cancelled),
+        (TaskRunState::Succeeded, None),
+        (TaskRunState::Failed, None),
+    ] {
+        let mut w = World::new();
+        let run = w.graph(vec![plain("a"), plain("other")]);
+        w.tasks.down.set(true);
+        w.cancel(&run, "a").expect_err("not told");
+        let slot = w.slot(&run, "a");
+        assert_eq!(slot.state, SlotState::Requested);
+        assert_eq!(slot.cancel_cause, Some(CancelCause::Requested));
+        w.tasks.down.set(false);
+        w.tasks.slow_cancel.set(true);
+        w.cancel_for(&run, "a", CancelCause::Stopped)
+            .expect("cancel");
+        w.tasks.end("r-0", end, Some(json!({})));
+        w.notify("r-0");
+        assert_eq!(w.slot(&run, "a").cancel_cause, kept, "{end:?}");
+    }
+}
+
 #[test]
 fn a_retry_opens_a_new_attempt_of_the_same_run_and_resets_what_follows() {
     let mut w = World::new();

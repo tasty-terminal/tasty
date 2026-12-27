@@ -72,6 +72,7 @@ fn slot(view: &RunView, slot: &Slot, stuck: &Stuck<'_>) -> SlotView {
         exit_code: record.exit_code,
         skip: record.skip.clone(),
         error: record.error.clone(),
+        cancel_cause: record.cancel_cause,
         finished_at: record.finished_at,
         output: view.run.ran_on.as_ref().and(record.output.clone()),
         recovered: view.recovered(&slot.id),

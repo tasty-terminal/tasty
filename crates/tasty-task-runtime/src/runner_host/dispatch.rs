@@ -98,9 +98,12 @@ impl HostExecutor {
                 cmd.stdout(std::process::Stdio::piped());
                 cmd.stderr(std::process::Stdio::piped());
                 run_group::configure(&mut cmd);
-                if stdin_payload.is_some() {
-                    cmd.stdin(std::process::Stdio::piped());
-                }
+                // 입력을 받지 않는 명령이 Tasty 의 표준 입력을 물려받아 읽으면 끝나지 않을 수 있다.
+                cmd.stdin(if stdin_payload.is_some() {
+                    std::process::Stdio::piped()
+                } else {
+                    std::process::Stdio::null()
+                });
                 let run_start = now_ms();
                 let mut child = cmd
                     .spawn()

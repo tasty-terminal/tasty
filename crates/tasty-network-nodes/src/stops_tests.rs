@@ -21,13 +21,20 @@ fn stopping() -> Inbox {
     master
 }
 
-fn cancelled(key: &str) -> Report {
+/// 자리 `a`가 `cause`로 취소되고 `b`는 스스로 끝난 보고.
+fn cancelled(key: &str, cause: Option<&str>) -> Report {
     let doc = json!({"state": "cancelled", "outputs": {}, "output_missing": []});
+    let mut a = json!({"state": "cancelled"});
+    if let Some(cause) = cause {
+        a["cancel_cause"] = json!(cause);
+    }
+    let b = json!({"state": "succeeded"});
     Report {
         key: key.into(),
         state: "finished".into(),
         ended: true,
         jobs: [("main".to_string(), doc)].into(),
+        slots: [("a".to_string(), a), ("b".to_string(), b)].into(),
         ..Report::default()
     }
 }
@@ -83,20 +90,33 @@ fn a_stop_is_heard_only_from_the_device_that_took_the_run() {
     assert!(master.stops.is_empty() && !master.let_go("k"));
 }
 
-/// 멈추면서 생긴 끝은 결과가 아니다. 멈추기 전에 스스로 끝난 것은 결과다.
+/// 멈추면서 생긴 끝은 결과가 아니다. 멈추기 전에 스스로 끝난 것은 사용자가 자리를 취소했어도 결과다.
 #[test]
 fn an_end_made_by_the_stop_is_not_a_result() {
-    let mut master = stopping();
     let kind = crate::results::WORKFLOW_KIND;
-    arrives(&mut master, "l", 1, kind, json!(cancelled("k")));
-    assert_eq!(master.progress("k"), Progress::Stopping { give_up: false });
-    let done = Report {
-        jobs: Default::default(),
-        ..cancelled("k")
+    for cause in [Some("requested"), None] {
+        let mut master = stopping();
+        let stopped = cancelled("k", Some("stopped"));
+        arrives(&mut master, "l", 1, kind, json!(stopped));
+        assert_eq!(master.progress("k"), Progress::Stopping { give_up: false });
+        let done = cancelled("k", cause);
+        arrives(&mut master, "l", 2, kind, json!(done));
+        assert_eq!(master.progress("k"), Progress::Ended(done));
+        assert!(!master.confirm_stop("l", "k"));
+    }
+}
+
+#[test]
+fn only_an_ended_run_with_a_task_cancelled_by_a_stop_was_stopped() {
+    let stopped = cancelled("k", Some("stopped"));
+    assert!(stopped.was_stopped());
+    let open = Report {
+        ended: false,
+        ..stopped.clone()
     };
-    arrives(&mut master, "l", 2, kind, json!(done));
-    assert_eq!(master.progress("k"), Progress::Ended(done));
-    assert!(!master.confirm_stop("l", "k"));
+    assert!(!open.was_stopped());
+    assert!(!cancelled("k", Some("requested")).was_stopped());
+    assert!(!cancelled("k", None).was_stopped());
 }
 
 #[test]

@@ -208,6 +208,7 @@ fn cancelling_a_requesting_slot_cancels_the_run_that_was_made() {
     let a = w.slot(&run, "a");
     assert_eq!(a.state, SlotState::Cancelled);
     assert_eq!(a.task_run.as_deref(), Some("r-0"));
+    assert_eq!(a.cancel_cause, Some(CancelCause::Requested));
     w.check_indexes();
 }
 
@@ -216,14 +217,16 @@ fn cancelling_a_requesting_slot_cancels_the_run_that_was_made() {
 fn cancelling_a_requesting_slot_without_a_run_ends_only_the_slot() {
     let (mut w, run) = before_request(chain());
     w.cancel(&run, "a").expect("cancel");
-    assert_eq!(w.state(&run, "a"), SlotState::Cancelled);
+    let a = w.slot(&run, "a");
+    assert_eq!(a.state, SlotState::Cancelled);
+    assert_eq!(a.cancel_cause, Some(CancelCause::Requested));
     assert_eq!(w.state(&run, "b"), SlotState::Skipped);
     w.reconcile();
     assert_eq!(w.tasks.requests.get(), 0);
 }
 
 #[test]
-fn a_cancel_whose_lookup_fails_changes_nothing() {
+fn a_cancel_whose_lookup_fails_leaves_the_slot_open() {
     let (mut w, run) = after_request(chain());
     w.tasks.find_down.set(true);
     w.cancel(&run, "a").expect_err("cannot look up");

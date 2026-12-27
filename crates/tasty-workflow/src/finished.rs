@@ -67,6 +67,7 @@ impl FinishedRun {
                 route: slot.route.clone(),
                 skip: slot.skip.clone(),
                 error: slot.error.clone(),
+                cancel_cause: slot.cancel_cause,
                 finished_at: slot.finished_at,
                 state: slot.state,
                 ..SlotRecord::pending(&slot.run_id, &slot.slot_id)

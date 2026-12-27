@@ -39,8 +39,13 @@ fn success() -> Value {
     json!({"state": "succeeded", "outputs": {"output": 7}, "output_missing": []})
 }
 
-fn cancelled() -> Value {
-    json!({"state": "cancelled", "outputs": {}, "output_missing": []})
+/// 멈춰서 끝난 실행의 조회 응답.
+fn stopped() -> Result<Option<Value>, Failure> {
+    let result = json!({"state": "cancelled", "outputs": {}, "output_missing": []});
+    let mut view = finished(result).unwrap().unwrap();
+    view["workflow"]["jobs"][0]["slots"] = json!([{"id": placed::REMOTE_TASK,
+        "work": {"kind": "task"}, "state": "cancelled", "cancel_cause": "stopped"}]);
+    Ok(Some(view))
 }
 
 fn running() -> Result<Option<Value>, Failure> {
@@ -53,7 +58,7 @@ fn a_run_that_has_to_stop_is_cancelled_and_confirmed_before_the_next_attempt() {
     let network = must_stop(
         false,
         FakeNetwork {
-            reads: answers(vec![running(), running(), running(), finished(cancelled())]),
+            reads: answers(vec![running(), running(), running(), stopped()]),
             on_the_way: answers(vec![Ok(true)]),
             ..Default::default()
         },
@@ -81,7 +86,7 @@ fn a_run_on_a_machine_that_is_being_released_is_not_cancelled_first() {
     let network = must_stop(
         false,
         FakeNetwork {
-            reads: answers(vec![running(), running(), finished(cancelled())]),
+            reads: answers(vec![running(), running(), stopped()]),
             leaving: true.into(),
             ..Default::default()
         },
@@ -117,7 +122,7 @@ fn a_run_whose_processes_remain_is_not_confirmed() {
     let network = must_stop(
         false,
         FakeNetwork {
-            reads: answers(vec![running(), finished(cancelled())]),
+            reads: answers(vec![running(), stopped()]),
             unsettled: true,
             ..Default::default()
         },
@@ -235,17 +240,18 @@ fn a_result_that_is_nowhere_on_the_way_is_read_on_its_machine() {
     );
 }
 
-/// 함께 맡긴 task 가운데 하나가 먼저 실패했으면 job 은 실패로 끝나지만, 취소된 것이 있으면 멈춘 실행일 수 있다.
-/// 이 실행 밖에서 취소된 task 의 결과만 받은 자리는 세지 않는다.
+/// 함께 맡긴 task 가운데 하나가 먼저 실패했으면 job 은 실패로 끝나지만, 멈추느라 취소된 것이 있으면 멈춘 실행이다.
+/// 사용자가 그 자리만 취소한 실행은 두 번 보지 않고 결과를 읽는다. 이 실행 밖에서 취소된 task 의 결과만 받은 자리는
+/// 세지 않는다.
 #[test]
-fn a_run_with_a_cancelled_task_may_have_been_stopped_even_when_another_failed() {
-    let looked = |job: &str, work: Value, state: &str| {
+fn only_a_run_with_a_task_cancelled_by_a_stop_is_placed_again() {
+    let looked = |job: &str, work: &str, state: &str, cause: Option<&str>| {
         let job = json!({"state": job, "outputs": {}, "output_missing": []});
         let seen = || {
             let mut view = finished(job.clone()).unwrap().unwrap();
             view["workflow"]["jobs"][0]["slots"] = json!([
                 {"id": "a", "work": {"kind": "task"}, "state": "failed"},
-                {"id": "b", "work": work, "state": state}]);
+                {"id": "b", "work": {"kind": work}, "state": state, "cancel_cause": cause}]);
             Ok(Some(view))
         };
         let network = Arc::new(FakeNetwork {
@@ -254,28 +260,30 @@ fn a_run_with_a_cancelled_task_may_have_been_stopped_even_when_another_failed() 
             on_the_way: answers(vec![Ok(false), Ok(false)]),
             ..Default::default()
         });
-        watched(&network, 2)
+        (watched(&network, 2), network.calls())
     };
-    let stopped = [Ok(None), unconfirmed(UnconfirmedCause::Stopped)];
-    let own = json!({"kind": "task"});
-    assert_eq!(looked("failed", own.clone(), "cancelled"), stopped);
-    // 밖의 실패로 건너뛴 자리만 있어도 job 은 cancelled 다. 멈춘 실행이면 취소된 자리가 있다.
-    for (job, work, state) in [
-        ("failed", json!({"kind": "given"}), "cancelled"),
-        ("cancelled", own, "skipped"),
+    let (seen, calls) = looked("failed", "task", "cancelled", Some("stopped"));
+    assert_eq!(seen, [Ok(None), unconfirmed(UnconfirmedCause::Stopped)]);
+    assert!(!calls.contains(&"report id-a k".to_string()), "{calls:?}");
+    // 밖의 실패로 건너뛴 자리만 있어도 job 은 cancelled 다. 멈춘 실행이면 멈추느라 취소된 자리가 있다.
+    for (job, work, state, cause) in [
+        ("failed", "task", "cancelled", Some("requested")),
+        ("cancelled", "task", "cancelled", Some("requested")),
+        ("cancelled", "task", "cancelled", None),
+        ("failed", "given", "cancelled", Some("stopped")),
+        ("cancelled", "task", "skipped", None),
     ] {
-        let seen = looked(job, work, state);
-        assert!(
-            matches!(&seen[0], Err(Status::Failed(..))),
-            "{job}: {seen:?}"
-        );
+        let (seen, calls) = looked(job, work, state, cause);
+        let what = format!("{job} {work} {state} {cause:?}: {seen:?}");
+        assert!(matches!(&seen[0], Err(Status::Failed(..))), "{what}");
+        assert!(calls.contains(&"report id-a k".to_string()), "{what}");
     }
 }
 
 #[test]
-fn a_run_cancelled_there_is_placed_again_only_when_a_second_look_sees_the_same() {
+fn a_run_stopped_there_is_placed_again_only_when_a_second_look_sees_the_same() {
     let network = Arc::new(FakeNetwork {
-        reads: answers(vec![finished(cancelled()), finished(cancelled())]),
+        reads: answers(vec![stopped(), stopped()]),
         on_the_way: answers(vec![Ok(false), Ok(false)]),
         ..Default::default()
     });
@@ -285,7 +293,7 @@ fn a_run_cancelled_there_is_placed_again_only_when_a_second_look_sees_the_same()
     );
     // 그 사이에 결과가 올라오기 시작했으면 다시 센다.
     let network = Arc::new(FakeNetwork {
-        reads: answers((0..3).map(|_| finished(cancelled())).collect()),
+        reads: answers((0..3).map(|_| stopped()).collect()),
         on_the_way: answers(vec![Ok(false), Ok(true), Ok(false)]),
         ..Default::default()
     });
@@ -309,9 +317,9 @@ fn a_stop_that_was_not_confirmed_is_told_again_until_the_run_is_gone() {
     let read = "read id-a k";
     assert_eq!(told(running(), false), (calls(&[read, "cancel id-a k"]), 1));
     assert_eq!(told(Err(no_answer()), false), (calls(&[read]), 1));
-    let over = finished(cancelled());
+    let over = stopped();
     assert_eq!(told(over, true), (calls(&[read, "settled id-a k"]), 1));
-    let over = finished(cancelled());
+    let over = stopped();
     assert_eq!(
         told(over, false),
         (calls(&[read, "settled id-a k", "stopped id-a k"]), 0)
@@ -352,7 +360,7 @@ fn a_run_with_one_unknown_task_is_stopped_before_the_next_attempt() {
             one_unknown(),
             one_unknown(),
             one_unknown(),
-            finished(cancelled()),
+            stopped(),
         ]),
         ..Default::default()
     });
@@ -411,7 +419,7 @@ fn a_run_with_one_unknown_task_that_got_out_of_reach_is_still_told_to_stop() {
         true,
         FakeNetwork {
             cause: Mutex::new(Some(StopCause::ResultLost)),
-            reads: answers(vec![one_unknown(), finished(cancelled())]),
+            reads: answers(vec![one_unknown(), stopped()]),
             ..Default::default()
         },
     );

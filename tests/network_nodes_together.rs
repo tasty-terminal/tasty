@@ -521,6 +521,22 @@ fn the_tasks_of_a_machine_that_left_run_again_on_another() {
     assert_eq!(unconfirmed(&net.master, &placed(&net, &run)).len(), 1);
 }
 
+/// 꺼진 마스터를 켜고, 벗은 허브를 빼고 leaf에 직접 연결한다.
+fn reconnects_to_the_leaf(net: &mut Net) {
+    boot(&mut net.master);
+    let hub_id = device_id(&net.hub);
+    net.master
+        .call("network.exclude_add", json!({"device_id": hub_id}));
+    register(
+        &net.master,
+        net.leaf.ipc_port(),
+        &net.leaf.record(),
+        "leaf-direct",
+    );
+    start_runner(&net.master);
+    assert_eq!(configure(&net.master, json!({}))["state"], "completed");
+}
+
 /// 끝난 결과를 쥔 허브가 벗어 결과가 오지 않으면, 맡은 머신에 물어 자리마다의 상태까지 받는다.
 #[test]
 fn a_result_lost_on_the_way_is_read_with_the_state_of_each_task() {
@@ -541,22 +557,52 @@ fn a_result_lost_on_the_way_is_read_with_the_state_of_each_task() {
     steps.go("c");
     net.result_reaches_the_hub();
     net.hub.call("network.membership_leave", json!({}));
-    boot(&mut net.master);
-    let hub_id = device_id(&net.hub);
-    net.master
-        .call("network.exclude_add", json!({"device_id": hub_id}));
-    register(
-        &net.master,
-        net.leaf.ipc_port(),
-        &net.leaf.record(),
-        "leaf-direct",
-    );
-    start_runner(&net.master);
-    assert_eq!(configure(&net.master, json!({}))["state"], "completed");
+    reconnects_to_the_leaf(&mut net);
     reaches(&net.master, &run, "a=succeeded b=succeeded c=succeeded");
     // `b`의 출력은 밖의 `c`가 읽는다.
     assert_eq!(steps.input("c"), json!({"b": {"by": "b"}}));
     assert_eq!(steps.order(), "a b c");
+    assert_eq!(
+        unconfirmed(&net.master, &placed(&net, &run)),
+        Vec::<Value>::new()
+    );
+    assert!(left(&net.hub) > 0, "the hub still holds the result");
+}
+
+/// 사용자가 하나를 취소한 실행의 결과를 쥔 허브가 마스터가 꺼진 동안 벗으면, 마스터는 결과를 맡은 머신에서 읽는다.
+/// 멈춘 실행으로 보지 않으므로 아무것도 다시 돌지 않는다.
+#[test]
+fn a_cancelled_task_does_not_run_again_after_the_result_got_lost() {
+    let mut net = net();
+    let steps = Steps::new();
+    let beside = json!({"same_machine_as": "a", "depends_on": ["a"]});
+    let run = submit(
+        &net,
+        &graph(&[
+            steps.step("a", &[], json!({"labels": [LEAF_ONLY]})),
+            steps.step("b", &[], beside.clone()),
+            steps.step("c", &[], beside),
+        ]),
+    );
+    steps.go("a");
+    eventually("both tasks run", || {
+        steps.beat("b") > 0 && steps.beat("c") > 0
+    });
+    reaches(&net.master, &run, "a=succeeded b=requested c=requested");
+    net.master
+        .call("agent.workflow_cancel", json!({"run_id": run, "slot": "b"}));
+    steps.stops("b");
+    net.master.crash();
+    steps.go("c");
+    net.result_reaches_the_hub();
+    net.hub.call("network.membership_leave", json!({}));
+    reconnects_to_the_leaf(&mut net);
+    reaches(&net.master, &run, "a=succeeded b=cancelled c=succeeded");
+    assert_eq!(slots(&net.master, &run)[1]["cancel_cause"], "requested");
+    let mut ran = steps.started();
+    ran.sort();
+    let ids: Vec<&str> = ran.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["a", "b", "c"]);
     assert_eq!(
         unconfirmed(&net.master, &placed(&net, &run)),
         Vec::<Value>::new()

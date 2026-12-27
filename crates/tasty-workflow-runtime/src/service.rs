@@ -11,8 +11,8 @@ use serde_json::{Map, Value};
 use tasty_memory::writer::MemoryAccess;
 use tasty_utils::poison::recover_mutex;
 use tasty_workflow::{
-    Cancel, Engine, Error, FinishedRun, Host, KeepOptions, Prepared, RanOn, Report, RunState,
-    RunView, Runners, SlotReport, SlotState, StartOptions, Submitted, TaskRuns,
+    Cancel, CancelCause, Engine, Error, FinishedRun, Host, KeepOptions, Prepared, RanOn, Report,
+    RunState, RunView, Runners, SlotReport, SlotState, StartOptions, Submitted, TaskRuns,
 };
 
 use crate::store::MemoryRuns;
@@ -273,11 +273,12 @@ impl WorkflowService {
     }
 
     /// 자리를 취소한다. 다른 머신에 함께 맡긴 자리면 따로 띄운 스레드에서 그 머신에 묻고, 취소를 시작한 뒤에 답한다.
-    /// 그 자리는 맡은 머신의 보고가 오면 바뀐다. 닿지 않으면 오류로 답한다.
-    pub fn cancel_slot(&self, run_id: String, slot_id: String, done: Done<()>) {
+    /// 그 자리는 맡은 머신의 보고가 오면 바뀐다. 닿지 않으면 오류로 답한다. 그 머신에는 `cause` 를 전하지 않으며 그
+    /// 자리를 가리킨 취소로 적힌다.
+    pub fn cancel_slot(&self, run_id: String, slot_id: String, cause: CancelCause, done: Done<()>) {
         let own = self.clone();
         self.push(move |worker| {
-            let asked = worker.with_engine(|engine| engine.cancel_slot(&run_id, &slot_id));
+            let asked = worker.with_engine(|engine| engine.cancel_slot(&run_id, &slot_id, cause));
             let task_run = match asked {
                 Ok(Cancel::Done(report)) => {
                     worker.tell(&report);

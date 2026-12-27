@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tasty_workflow::{
-    Child, Failure, JobState, NotStarted, Parent, PinnedTask, Produced, RanOn, RunState,
-    SkipReason, SlotState, StartWhen,
+    CancelCause, Child, Failure, JobState, NotStarted, Parent, PinnedTask, Produced, RanOn,
+    RunState, SkipReason, SlotState, StartWhen,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -97,6 +97,9 @@ pub struct SlotView {
     pub skip: Option<SkipReason>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<Failure>,
+    /// 취소를 명령한 까닭. 명령 없이 함께 닫힌 자리에는 없다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cancel_cause: Option<CancelCause>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub finished_at: Option<u64>,
     /// 자리의 출력. 옮겨 온 실행에만 있다. 이 머신에서 돈 자리의 출력은 [`Self::task_run`] 으로 읽는다.

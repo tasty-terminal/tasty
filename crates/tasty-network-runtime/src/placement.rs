@@ -603,7 +603,8 @@ impl WorkflowNodes for NetworkNodes {
             .flatten();
         let (mut taken, mut refused) = (false, None);
         for slot in slots {
-            let params = json!({ "run_id": id, "slot": slot["id"] });
+            // 이렇게 취소된 자리가 있는 실행은 결과를 내지 않고 새로 맡긴다.
+            let params = json!({ "run_id": id, "slot": slot["id"], "cause": "stopped" });
             match self.ask(node, "agent.workflow_cancel", params, None, REQUEST_WAIT) {
                 Ok(_) => taken = true,
                 Err(failure) => refused = Some(failure),

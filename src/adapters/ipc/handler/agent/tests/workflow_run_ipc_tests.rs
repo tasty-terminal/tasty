@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 use tasty_ipc::caller::CallerContext;
 use tasty_memory::{HOST_OWNER, MemoryValue, PutOpts, Scope};
-use tasty_workflow::SlotState;
+use tasty_workflow::{CancelCause, SlotState};
 
 use super::host::{Host, WS, ok, plain, two_jobs};
 
@@ -163,7 +163,10 @@ fn a_slot_is_cancelled_and_retried_by_its_run_and_id() {
 
     assert_eq!(host.ok("agent.workflow_cancel", at("review")), at("review"));
     host.until(|h| (h.slot(&run_id, "review").state == SlotState::Cancelled).then_some(()));
+    let cause = |host: &Host, slot: &str| host.slot(&run_id, slot).cancel_cause;
+    assert_eq!(cause(&host, "review"), Some(CancelCause::Requested));
     host.ok("agent.workflow_retry", at("review"));
+    assert_eq!(cause(&host, "review"), None);
     assert_eq!(host.requested(&run_id, "review"), review);
     assert_eq!(host.slot(&run_id, "review").state, SlotState::Requested);
 
@@ -174,6 +177,25 @@ fn a_slot_is_cancelled_and_retried_by_its_run_and_id() {
         (&data["run_id"], &data["slot"]),
         (&json!(run_id), &json!("nope"))
     );
+}
+
+/// 맡긴 쪽이 실행을 멈추느라 보낸 취소는 그 까닭을 자리에 남긴다.
+#[test]
+fn a_cancel_that_stops_the_run_says_so() {
+    let mut host = Host::new();
+    let run_id = submit(&mut host, two_jobs());
+    host.requested(&run_id, "review");
+    let with = |cause: Value| json!({"run_id": run_id, "slot": "review", "cause": cause});
+    for wrong in [json!("requested"), json!("other"), json!(1), Value::Null] {
+        let (code, data) = host.refused("agent.workflow_cancel", with(wrong));
+        assert_eq!(code, -32602, "{data}");
+    }
+    assert_eq!(host.slot(&run_id, "review").state, SlotState::Requested);
+    host.ok("agent.workflow_cancel", with(json!("stopped")));
+    host.until(|h| (h.slot(&run_id, "review").state == SlotState::Cancelled).then_some(()));
+    let shown = host.ok("agent.workflow_get", json!({"run_id": run_id}));
+    let slot = &shown["workflow"]["jobs"][0]["slots"][0];
+    assert_eq!(slot["cancel_cause"], "stopped", "{slot}");
 }
 
 /// 성공한 실행을 재시도하면 자리가 새 실행을 요청하고, 실패한 실행을 재시도하면 같은 실행에 새 회차를 연다.

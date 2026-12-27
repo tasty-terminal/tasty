@@ -1,5 +1,5 @@
 use std::sync::Weak;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use serde_json::{Value, json};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
@@ -418,8 +418,8 @@ fn a_run_that_ended_without_being_admitted_is_not_reported() {
 mod lost_ends {
     use tasty_contract::types::{TypeDefs, TypeSchema};
     use tasty_workflow::{
-        BundleRequest, PinnedTask, Place, Prepared, Refused, RunRequest, SaveError, TaskContract,
-        TaskRunReport, TaskRunState, TaskRuns, Unavailable,
+        BundleRequest, CancelCause, PinnedTask, Place, Prepared, Refused, RunRequest, SaveError,
+        TaskContract, TaskRunReport, TaskRunState, TaskRuns, Unavailable,
     };
     use tasty_workflow_runtime::{Submission, WorkflowService};
 
@@ -569,12 +569,18 @@ mod lost_ends {
         reports.until(&before);
 
         let faults = Arc::downgrade(&world.faults);
+        // 첫 쓰기는 취소한 까닭만 적는다. 취소된 것은 그다음에 적는다.
+        let noted = AtomicBool::new(false);
         *world.faults.on_write.lock().unwrap() = Some(Box::new(move || {
-            if let Some(faults) = faults.upgrade() {
+            if noted.swap(true, Ordering::AcqRel)
+                && let Some(faults) = faults.upgrade()
+            {
                 fail(&faults);
             }
         }));
-        let cancelled = wait(|done| service.cancel_slot("w-lost".into(), "a".into(), done));
+        let cancelled = wait(|done| {
+            service.cancel_slot("w-lost".into(), "a".into(), CancelCause::Requested, done)
+        });
         reports.until(&after);
         // 올라간 것은 엔진의 알림이 아니라 뒤의 확인이 읽은 것이다.
         let told = told.0.lock().unwrap().len();

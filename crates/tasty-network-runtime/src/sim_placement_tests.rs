@@ -23,6 +23,8 @@ pub(super) struct Programs {
     pub(super) submit_error: Mutex<Option<Value>>,
     /// 받은 채우기의 인자.
     fills: Mutex<Vec<Value>>,
+    /// 받은 취소의 인자.
+    cancels: Mutex<Vec<Value>>,
 }
 
 impl Programs {
@@ -88,7 +90,10 @@ impl Programs {
             "agent.workflow_delete" if run().is_some() => {
                 return Err(json!({"code": -32602, "message": "its processes are still ending"}));
             }
-            "agent.workflow_cancel" if run().is_some() && params["slot"] == "task" => json!({}),
+            "agent.workflow_cancel" if run().is_some() && params["slot"] == "task" => {
+                lock(&self.cancels).push(params.clone());
+                json!({})
+            }
             "agent.workflow_cancel" if run().is_some() && params["slot"] == "ended" => {
                 return Err(json!({"code": -32023, "message": "it ended",
                     "data": {"reason": "slot_state"}}));
@@ -263,6 +268,8 @@ fn a_workflow_reaches_the_leaf_below_a_hub_by_its_key_alone() {
     assert_eq!(master.settled(node, "k"), Ok(false));
     assert_eq!(master.cancel(node, "k"), Ok(()));
     assert_eq!(programs.asked("l", "agent.workflow_cancel").len(), 1);
+    let stopped = json!({"run_id": "l-1", "slot": "task", "cause": "stopped"});
+    assert_eq!(*lock(&programs.cancels), [stopped]);
     // 이미 제출된 키는 차지하지 못한다.
     assert_eq!(master.hold_key(node, "k"), Ok(false));
     assert_eq!(master.hold_key(node, "other"), Ok(true));
@@ -477,6 +484,9 @@ fn the_tasks_placed_together_are_filled_and_cancelled_on_their_machine() {
     assert_eq!(lock(&programs.fills)[2]["inputs"], full);
 
     assert_eq!(master.cancel_slot("l", "k", "task"), Ok(()));
+    // 멈춤이 아니라 그 자리의 취소다.
+    let asked = json!({"run_id": "l-1", "slot": "task"});
+    assert_eq!(*lock(&programs.cancels), [asked]);
     assert_eq!(master.cancel_slot("l", "k", "ended"), Ok(()));
     let unknown = master.cancel_slot("l", "k", "none");
     assert!(

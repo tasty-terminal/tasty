@@ -89,6 +89,23 @@ fn run_inputs_reach_argv_and_stdin_as_values_without_reinterpretation() {
     assert!(snap.execution.stdin);
 }
 
+/// Tasty 의 표준 입력을 물려받지 않는다.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_run_without_a_stdin_mapping_reads_an_empty_input() {
+    let (_td, ctx) = fresh_ctx();
+    let mut runner = RunnerLoop::new(HostExecutor::new(ctx.clone()));
+    let content = json!({"command": {"kind": "run",
+        "command": ["sh", "-c", "readlink /proc/self/fd/0; cat"]}});
+    stored_in(&ctx, run_with("tr-n", content, Value::Null));
+    tick_until_terminal(&ctx, &mut runner, "tr-n");
+    let done = get(&ctx, "tr-n");
+    assert_eq!(done.state, TaskState::Succeeded, "{:?}", done.result);
+    let raw = &done.typed_result.as_ref().unwrap().raw;
+    let stdout = &raw.execution.as_ref().unwrap()["stdout"]["text"];
+    assert_eq!(stdout.as_str().unwrap().trim_end(), "/dev/null");
+}
+
 #[test]
 fn custom_params_receive_typed_values_at_declared_pointers() {
     let (_td, ctx) = fresh_ctx();

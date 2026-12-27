@@ -72,6 +72,7 @@ impl Tasks {
             route: None,
             skip: None,
             error: None,
+            cancel_cause: None,
         };
         let slots = slots.map(|(id, state)| (id.to_string(), of(state)));
         let mut runs = self.runs.lock().unwrap();
@@ -400,7 +401,7 @@ fn a_task_on_another_machine_is_cancelled_without_holding_the_other_commands() {
         *w.tasks.cancelling.lock().unwrap() = Some(told);
         let (tx, answered) = channel();
         let done = Box::new(move |result: Reply<()>| tx.send(result).unwrap());
-        service.cancel_slot(run.clone(), slot.into(), done);
+        service.cancel_slot(run.clone(), slot.into(), CancelCause::Requested, done);
         assert_eq!(
             asked.recv_timeout(WAIT).unwrap(),
             (task_run.clone(), slot.to_string())
@@ -635,10 +636,12 @@ fn slots_are_cancelled_retried_and_runs_deleted_by_command() {
     let on = |slot: &str| (run.clone(), slot.to_string());
     let cancel = |slot| {
         let (run, slot) = on(slot);
-        answer(|done| service.cancel_slot(run, slot, done))
+        answer(|done| service.cancel_slot(run, slot, CancelCause::Stopped, done))
     };
     cancel("a").unwrap();
-    assert_eq!(w.slot(&run, "a").state, SlotState::Cancelled);
+    let shown = w.slot(&run, "a");
+    assert_eq!(shown.state, SlotState::Cancelled);
+    assert_eq!(shown.cancel_cause, Some(CancelCause::Stopped));
     let (id, slot) = on("a");
     answer(|done| service.retry_slot(id, slot, Map::new(), done)).unwrap();
     assert_eq!(w.slot(&run, "a").state, SlotState::Requested);

@@ -74,9 +74,9 @@ pub struct Report {
     /// 출력을 다 비워도 한 번에 보낼 수 없어 `jobs`를 통째로 비웠으면 원래의 직렬화한 크기(바이트).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub too_large: Option<u64>,
-    /// 자리 id마다의 지금 상태 `{state, attempt_id?, exit_code?, output?, session?, route?, skip?, error?, streams?}`.
-    /// 자리가 하나뿐인 workflow는 끝났을 때만 `output` 없이 싣는다. 이 crate는 크기를 줄일 때 [`STREAMS`]와 `output`을
-    /// 뺄 뿐 해석하지 않는다.
+    /// 자리 id마다의 지금 상태 `{state, attempt_id?, exit_code?, output?, session?, route?, skip?, error?,
+    /// cancel_cause?, streams?}`. 자리가 하나뿐인 workflow는 끝났을 때만 `output` 없이 싣는다. 이 crate는 크기를 줄일 때
+    /// [`STREAMS`]와 `output`을 뺄 뿐 해석하지 않는다.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub slots: BTreeMap<String, Value>,
 }
@@ -188,16 +188,12 @@ pub fn split_slots(slots: BTreeMap<String, Value>, limit: u64) -> Vec<BTreeMap<S
 }
 
 impl Report {
-    /// 취소로 끝났는가. 자리의 상태가 실려 있으면 취소된 자리가 있는지로 안다. job은 실패한 자리가 함께 있으면
-    /// `failed`이고, 밖의 실패로 건너뛴 자리만 있어도 `cancelled`라 그것으로는 알 수 없다. 자리 하나만 따로
-    /// 취소하고 나머지가 스스로 끝난 것도 참이다. 멈춘 것과 여기서 구별되지 않는다.
-    pub fn was_cancelled(&self) -> bool {
-        let seen = if self.slots.is_empty() {
-            &self.jobs
-        } else {
-            &self.slots
-        };
-        self.ended && seen.values().any(|one| one["state"] == "cancelled")
+    /// 멈춰서 끝났는가. 실행을 멈추느라 취소한 자리(`cancel_cause: "stopped"`)가 하나라도 있으면 그렇다. 그 자리만
+    /// 가리켜 취소하고 나머지가 스스로 끝난 것은 결과다. job의 상태로는 둘을 구별할 수 없다.
+    pub fn was_stopped(&self) -> bool {
+        let stopped =
+            |slot: &Value| slot["state"] == "cancelled" && slot["cancel_cause"] == "stopped";
+        self.ended && self.slots.values().any(stopped)
     }
 
     /// 직렬화한 크기가 `limit` 안에 들도록 줄인다. [`STREAMS`]를 가장 먼저 비우고, 그래도 넘으면 큰 출력부터 `null`로 비우고, 그 job의 `output_missing`에
@@ -290,13 +286,13 @@ impl Expected {
     }
 
     /// `origin`이 만든 순번 `seq`의 항목을 반영한다. 반영했으면 참이다. 끝난 뒤에는 바뀌지 않는다. 멈춰야 하는
-    /// 회차가 취소로 끝난 것은 결과가 아니다. 프로세스까지 정리됐는지는 기다리는 쪽이 따로 확인한다.
+    /// 회차가 멈춰서 끝난 것은 결과가 아니다. 프로세스까지 정리됐는지는 기다리는 쪽이 따로 확인한다.
     pub fn hear(&mut self, origin: &str, seq: u64, report: Report) -> bool {
         if origin != self.device_id || seq <= self.seq || self.ended() {
             return false;
         }
         self.seq = seq;
-        if self.stop.is_some() && report.was_cancelled() {
+        if self.stop.is_some() && report.was_stopped() {
             return true;
         }
         self.last = Some(report);

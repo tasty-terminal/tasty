@@ -530,14 +530,24 @@ impl World {
         for (id, rec) in self.view(run).slots {
             let given = self.view(run).slot(&id).is_some_and(Slot::is_given);
             if !given && !rec.state.is_terminal() && !self.state(run, &id).is_terminal() {
-                self.cancel(run, &id).expect("cancel");
+                self.cancel_for(run, &id, CancelCause::Stopped)
+                    .expect("cancel");
             }
         }
     }
 
     /// 자리를 취소한다. 다른 머신에 맡긴 자리면 그 머신에서 취소하고 보고를 옮긴다.
     pub fn cancel(&mut self, run: &str, slot: &str) -> Result<Report, Error> {
-        match self.engine().cancel_slot(run, slot)? {
+        self.cancel_for(run, slot, CancelCause::Requested)
+    }
+
+    pub fn cancel_for(
+        &mut self,
+        run: &str,
+        slot: &str,
+        cause: CancelCause,
+    ) -> Result<Report, Error> {
+        match self.engine().cancel_slot(run, slot, cause)? {
             Cancel::Done(report) => Ok(report),
             Cancel::There(task_run) => {
                 self.tasks.cancel_slot(&task_run, slot)?;

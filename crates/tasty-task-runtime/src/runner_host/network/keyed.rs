@@ -50,8 +50,8 @@ pub(super) struct Waiting {
     expected: RefCell<Option<String>>,
     /// 상태를 다음에 물을 때.
     pub(super) look_at: Cell<Option<Instant>>,
-    /// 앞의 조회에서, 올라오는 결과 없이 취소로 끝난 실행을 봤다.
-    cancelled: Cell<bool>,
+    /// 앞의 조회에서, 올라오는 결과 없이 멈춰서 끝난 실행을 봤다.
+    stopped: Cell<bool>,
     /// 올라온 것 가운데 마지막으로 반영한 자리마다의 상태. 직접 읽은 더 새것을 이것으로 되돌리지 않는다.
     told: RefCell<BTreeMap<String, Value>>,
 }
@@ -422,9 +422,10 @@ impl Pilot<'_> {
     }
 
     /// 끝난 실행의 결과가 올라오는 길에도 여기에도 없으면 조회(`view`)에서 읽는다. 멈추려는 실행(`stopping`)이
-    /// 스스로 끝난 것이면 올라오는 중이어도 바로 읽는다. 기다리는 사이에 멈춘 것으로 정해지면 끝난 일을 다시 한다. 취소로 끝난 것은 맡은 머신이
-    /// 멈춘 것일 수 있다. 멈췄다는 알림이나 취소된 결과가 곧 올라올 수 있으므로 다음 조회에서도 그대로일 때만
-    /// 멈춘 실행으로 다룬다.
+    /// 스스로 끝난 것이면 올라오는 중이어도 바로 읽는다. 기다리는 사이에 멈춘 것으로 정해지면 끝난 일을 다시 한다.
+    ///
+    /// 멈추느라 취소한 자리가 있으면 결과가 아니다. 멈췄다는 알림이 곧 올라올 수 있으므로 다음 조회에서도 그대로일
+    /// 때만 멈춘 실행으로 다룬다. 사용자가 자리만 취소한 실행은 다른 실행과 같이 그 결과대로 끝난다.
     fn read_there(
         &self,
         node: &Node,
@@ -433,12 +434,12 @@ impl Pilot<'_> {
         stopping: bool,
     ) -> Result<(), Status> {
         let awaited = at.awaited();
-        let cancelled = withdraw::was_cancelled(view);
-        if (cancelled || !stopping) && !matches!(lost(&node.network, awaited), Ok(true)) {
-            self.waiting.cancelled.set(false);
+        let stopped = withdraw::was_stopped(view);
+        if (stopped || !stopping) && !matches!(lost(&node.network, awaited), Ok(true)) {
+            self.waiting.stopped.set(false);
             return Ok(());
         }
-        if !cancelled {
+        if !stopped {
             // 올릴 때와 같은 모양으로 묻는다. 그 사이 기록이 지워졌으면 `None` 이다.
             return match node.network.nodes.read_report(&node.device_id, &at.key) {
                 Ok(Some(report)) => Err(self.ended(at, &report)),
@@ -449,12 +450,12 @@ impl Pilot<'_> {
                 }
             };
         }
-        let again = self.waiting.cancelled.replace(true);
+        let again = self.waiting.stopped.replace(true);
         if !stopping && again && matches!(settled(node, at), Ok(true)) {
             return Err(self.unconfirmed(
                 awaited,
                 UnconfirmedCause::Stopped,
-                "its run was cancelled there, and no result is on the way",
+                "its run was stopped there, and no result is on the way",
             ));
         }
         Ok(())

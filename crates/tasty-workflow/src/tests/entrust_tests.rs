@@ -487,6 +487,23 @@ fn a_run_that_fails_fails_the_task_that_would_open() {
     );
 }
 
+/// 맡긴 자리의 까닭은 맡은 쪽의 보고로 오고, 아무도 맡지 않은 자리의 까닭은 여기서 적는다. 따라서 건너뛴 자리에는
+/// 없다.
+#[test]
+fn a_cancelled_task_keeps_why_wherever_it_was_cancelled() {
+    for unplaced in [false, true] {
+        let mut w = World::with_a_machine();
+        let run = w.graph(sandwich());
+        w.tasks.unplaced.set(unplaced);
+        w.cancel(&run, "a").expect("cancel");
+        hear(&mut w, &run);
+        let a = w.slot(&run, "a");
+        assert_eq!(a.state, SlotState::Cancelled);
+        assert_eq!(a.cancel_cause, Some(CancelCause::Requested));
+        assert_eq!(w.slot(&run, "b").cancel_cause, None);
+    }
+}
+
 #[test]
 fn a_task_is_cancelled_where_it_runs() {
     // 맡긴 뒤: 맡은 쪽이 취소하고 그 보고로 바뀐다.
@@ -522,7 +539,7 @@ fn a_task_is_cancelled_where_it_runs() {
         let first = w.task_run(&run, "a");
         w.tasks.unplaced.set(true);
         w.tasks.far_down.set(true);
-        let cancelled = w.engine().cancel_slot(&run, slot);
+        let cancelled = w.engine().cancel_slot(&run, slot, CancelCause::Requested);
         assert!(matches!(cancelled, Ok(Cancel::Done(_))), "{cancelled:?}");
         w.tasks.far_down.set(false);
         assert_eq!(states(&mut w, &run), expected);
