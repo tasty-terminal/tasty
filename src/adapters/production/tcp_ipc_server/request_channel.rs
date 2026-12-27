@@ -175,9 +175,10 @@ impl<'a> RemoteRequests<'a> {
                     TcpIpcServer::wait_expired_response(id, self.bound, None)
                 }
             },
-            // 주 스레드가 답 없이 명령을 놓았다. 종료 중일 때다.
+            // 주 스레드가 답 없이 명령을 놓았다. 종료 중일 때다. 꺼내 실행한 뒤에 놓았을 수 있어
+            // 실행하지 않았다는 표시를 붙이지 않는다.
             Waited::SenderDropped | Waited::PeerClosed => {
-                crate::ipc::handler::pipeline::gate::shutting_down(id)
+                JsonRpcResponse::error(id, -32000, "host is shutting down")
             }
         };
         lifecycle.record_answer(&response);

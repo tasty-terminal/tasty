@@ -31,6 +31,7 @@
 - 마우스 제어 배너의 [⋯ 메뉴](docs/design/systems/banner.md#더보기-컨텍스트-메뉴--mouse-capture-배너-전용)가 열려 있으면 Tab·Shift+Tab·↑↓가 메뉴의 행만 고르고, Enter·Space가 고른 행을 실행한다. 메뉴를 마우스로 열었을 때도 된다. 전에는 Tab이 메뉴 밖으로 나갔다.
 - Tab이 팝업이나 스크롤 영역의 빈 배경에 서지 않는다. 화면에 표시가 없던 정지가 없어지고 다음 컨트롤로 바로 간다.
 - 설정을 [가져올 때](docs/features/settings/index.md#가져오기--내보내기) 파일의 섹션에 없어서 기본값으로 돌아가는 값의 수와, 다른 동작이 같은 키를 써서 기본 단축키를 받지 못하는 동작의 수를 미리보기와 결과에 보인다. `settings.import_document`의 [응답](docs/reference/api.md)에는 `changes`·`reset`·`default_taken`이 생겼다. 언어 코드가 없는 언어 섹션을 가져오면 지금 언어를 바꾸지 않는다.
+- Tasty가 꺼지는 중이라 실행하지 않은 IPC 요청의 오류(`-32000`, `host is shutting down`)에 [`data.outcome: "not_run"`](docs/architecture/shutdown-sequence.md)이 붙는다. 코드와 문구는 그대로다.
 
 ### Fixed
 
@@ -60,6 +61,7 @@
 - 복사·붙여넣기·잘라내기를 따르게 한 플러그인 명령이 하나라도 있으면 단축키를 설정 파일로 내보내지 못하던 문제를 고쳤다.
 - 원격 attach로 연 터미널에서 Codex 같은 프로그램을 끝내면 셸 프롬프트에 `1;2c` 같은 글자가 입력되던 문제를 고쳤다. 터미널 조회에 서버와 attach한 쪽이 둘 다 답하던 것을 서버만 답하게 했다.
 - 줄마다 따로 출력되어 여러 줄로 나뉜 링크(예: Codex 로그인 주소)에 링크 열기 수식키를 누르고 마우스를 올리면 한 줄만 강조되던 문제를 고쳤다. [같은 링크가 이어진 줄](docs/features/terminal-link/index.md#소프트-wrap멀티라인-링크)을 모두 강조한다.
+- 기존 agent 세션에 [지시를 보내기 전이나 보내는 순간](docs/dev-guide/agent-runner.md#호스트-응답-지연) Tasty를 끄면 그 작업이 실패로 끝나던 문제를 고쳤다. 다시 켜고 러너를 시작하면 지시를 보낸다.
 
 ## [0.18.0] - 2026-12-25
 

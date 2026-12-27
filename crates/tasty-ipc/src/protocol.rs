@@ -123,7 +123,25 @@ pub struct JsonRpcError {
     pub data: Option<serde_json::Value>,
 }
 
+/// 오류 응답의 `data.outcome` 값. 호스트가 그 메서드의 핸들러를 실행하지 않았다. 실행 여부를 모르는
+/// 오류의 `"unknown"` 과 같은 자리에 온다.
+pub const OUTCOME_NOT_RUN: &str = "not_run";
+
+/// 꺼지는 호스트가 실행하지 않은 요청에 답하는 코드. 다른 오류도 이 코드를 쓰므로 `data.outcome` 과 함께 본다.
+pub(crate) const HOST_SHUTTING_DOWN_CODE: i32 = -32000;
+
 impl JsonRpcResponse {
+    /// 꺼지는 호스트가 요청을 거절하는 답. 핸들러를 실행하지 않은 거절에만 쓴다. 받은 쪽은 이 답을 보고
+    /// 같은 요청을 다시 보낼 수 있다. 실행했는지 모르면 `data` 없는 오류로 답한다.
+    pub fn host_shutting_down(id: serde_json::Value) -> Self {
+        Self::error_with_data(
+            id,
+            HOST_SHUTTING_DOWN_CODE,
+            "host is shutting down",
+            serde_json::json!({ "outcome": OUTCOME_NOT_RUN }),
+        )
+    }
+
     pub fn success(id: serde_json::Value, result: serde_json::Value) -> Self {
         Self {
             jsonrpc: "2.0".to_string(),
@@ -394,6 +412,16 @@ mod tests {
         assert!(resp.result.is_none());
         assert!(resp.error.is_some());
         assert_eq!(resp.error.as_ref().unwrap().code, -32601);
+    }
+
+    #[test]
+    fn a_shutdown_refusal_says_that_nothing_ran() {
+        let resp = JsonRpcResponse::host_shutting_down(serde_json::json!(3));
+        assert_eq!(resp.id, serde_json::json!(3));
+        let error = resp.error.expect("error");
+        assert_eq!(error.code, -32000);
+        assert_eq!(error.message, "host is shutting down");
+        assert_eq!(error.data, Some(serde_json::json!({"outcome": "not_run"})));
     }
 
     #[test]

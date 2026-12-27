@@ -241,10 +241,12 @@ fn a_gone_main_thread_answers_shutting_down_each_time() {
             .call(DEVICE, "workspace.overview", json!({}))
             .expect_err("no main thread");
         assert_eq!(code(&error), Some(-32000));
+        assert_eq!(error["data"]["outcome"], "not_run");
     }
 }
 
-/// Given 주 스레드가 명령을 꺼낸 뒤 답 없이 놓음 When overview Then −32000이다.
+/// Given 주 스레드가 명령을 꺼낸 뒤 답 없이 놓음 When overview Then −32000이고, 실행하지 않았다는 표시는
+/// 없다(꺼낸 뒤 실행했을 수 있다).
 #[test]
 fn a_command_dropped_without_an_answer_answers_shutting_down() {
     let (queue, rx) = queue(QueueLimits::DEFAULT);
@@ -255,6 +257,7 @@ fn a_command_dropped_without_an_answer_answers_shutting_down() {
             .call(DEVICE, "workspace.overview", json!({}))
             .expect_err("dropped");
         assert_eq!(code(&error), Some(-32000));
+        assert!(error.get("data").is_none(), "{error}");
     });
 }
 

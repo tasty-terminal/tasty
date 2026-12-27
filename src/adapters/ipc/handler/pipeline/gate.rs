@@ -115,7 +115,7 @@ pub(crate) fn gate_unavailable(id: Value, error: &SubmitError) -> JsonRpcRespons
 
 /// 종료가 시작된 뒤 게이트를 기다리던 요청의 응답. 종료 중 새 요청의 응답과 같다.
 pub(crate) fn shutting_down(id: Value) -> JsonRpcResponse {
-    JsonRpcResponse::error(id, -32000, "host is shutting down")
+    JsonRpcResponse::host_shutting_down(id)
 }
 
 fn take_completion(ticket: &mut MemoryTicket, wait: bool) -> Option<MemoryCompletion> {

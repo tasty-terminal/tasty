@@ -34,6 +34,8 @@ pub(crate) enum Step {
     /// 보내는 답이다.
     #[cfg(unix)]
     ExpiredBeforeRun,
+    /// 시작시키지 않고 꺼지는 호스트의 거절로 답한다.
+    ShutdownRefusal,
 }
 
 impl Step {
@@ -68,6 +70,14 @@ pub(crate) fn reply(cmd: IpcCommand, result: Value) {
             cmd.request.id.clone().unwrap_or(Value::Null),
             result,
         ))
+        .expect("send resp");
+}
+
+/// `cmd` 를 꺼지는 호스트가 실행하지 않고 거절한다. 시험 본체가 Hold 한 명령에 답할 때도 쓴다.
+pub(crate) fn refuse_at_shutdown(cmd: IpcCommand) {
+    let id = cmd.request.id.clone().unwrap_or(Value::Null);
+    cmd.response_tx
+        .send(JsonRpcResponse::host_shutting_down(id))
         .expect("send resp");
 }
 
@@ -134,6 +144,7 @@ fn attach(
                     let result = answer(&cmd);
                     reply(cmd, result);
                 }
+                Step::ShutdownRefusal => refuse_at_shutdown(cmd),
                 #[cfg(unix)]
                 Step::Error(code, message) => {
                     assert_eq!(claim(&cmd), Claim::Run);

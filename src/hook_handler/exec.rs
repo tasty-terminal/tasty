@@ -150,12 +150,10 @@ impl std::fmt::Display for SequenceOrigin {
     }
 }
 
-/// 큐에 넣지 못한 오류와 요청 이후 오류를 구분해 기록한다. 재시도는 하지 않는다.
+/// 실행하지 않은 것이 확실한 오류와 그 밖의 오류를 구분해 기록한다. 재시도는 하지 않는다.
 fn log_step_failure(origin: SequenceOrigin, i: usize, method: &str, e: &InjectError) {
     if e.nothing_ran() {
-        tracing::error!(
-            "{origin} IpcSequence step {i} ({method}) not run — the host did not queue it: {e}"
-        );
+        tracing::error!("{origin} IpcSequence step {i} ({method}) not run by the host: {e}");
     } else {
         tracing::error!("{origin} IpcSequence step {i} ({method}) failed: {e}");
     }

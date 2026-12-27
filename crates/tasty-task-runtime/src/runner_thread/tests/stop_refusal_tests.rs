@@ -1,4 +1,5 @@
 //! 호스트가 꺼지면서 큐의 상태 조회를 거절해도 그 회차는 아직 도는 것으로 남고, 다시 켜면 조회를 이어 끝낸다.
+//! agent 세션에 보내던 지시를 거절하면 다시 켠 뒤 그 지시를 보낸다.
 //! 시험이 조회를 쥔 채 정지를 요청한 뒤 거절하므로 순서가 정해져 있다.
 
 use std::path::Path;
@@ -105,7 +106,7 @@ fn answer(cmd: IpcCommand, result: Value) {
 fn refuse(cmd: IpcCommand) {
     let id = cmd.request.id.clone().unwrap_or(Value::Null);
     cmd.response_tx
-        .send(JsonRpcResponse::error(id, -32000, "host is shutting down"))
+        .send(JsonRpcResponse::host_shutting_down(id))
         .expect("the runner waits for the answer");
 }
 
@@ -144,6 +145,44 @@ fn the_same_refusal_without_a_stop_fails_the_task() {
     let dir = tempfile::tempdir().unwrap();
     let host = Host::boot(dir.path());
     refuse(host.polling());
+    let state = host.ended().state;
+    assert!(matches!(state, TaskState::Failed { .. }), "{state:?}");
+}
+
+#[test]
+fn an_instruction_refused_by_a_host_going_off_is_sent_once_after_the_next_start() {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let dir = tempfile::tempdir().unwrap();
+    let host = Host::boot(dir.path());
+    let content = json!({"command": {"kind": "agent", "provider": "claude",
+        "session": {"kind": "existing", "surface_id": 7}, "instruction": "review"}});
+    stored(&mut *host.mem.lock().unwrap(), run_of(RUN, content));
+    host.start();
+    answer(host.next("claude.state"), json!({"state": "idle"}));
+    let tell = host.next("claude.tell");
+    let message = tell.request.params["message"].clone();
+    assert_eq!(
+        host.svc.poll_host_shutdown(),
+        RunnerStopObservation::Waiting
+    );
+    refuse(tell);
+    let ended = holds_by_every(Instant::now() + WAIT, Duration::from_millis(10), |_| {
+        host.svc.poll_host_shutdown() == RunnerStopObservation::Joined
+    });
+    assert!(ended, "the runner did not stop");
+    let task = host.task();
+    assert_eq!(task.state, TaskState::Running, "{:?}", task.result);
+    drop(host);
+
+    let host = Host::boot(dir.path());
+    host.start();
+    answer(host.next("claude.state"), json!({"state": "idle"}));
+    let tell = host.next("claude.tell");
+    assert_eq!(tell.request.params["surface_id"], 7);
+    assert_eq!(tell.request.params["message"], message);
+    answer(tell, json!({"ok": true}));
+    // 다시 보내지 않고 세션의 상태를 본다.
+    answer(host.next("claude.state"), json!({"state": "exited"}));
     let state = host.ended().state;
     assert!(matches!(state, TaskState::Failed { .. }), "{state:?}");
 }

@@ -38,7 +38,7 @@ use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
 
 use super::runner_host::{
     HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, handle_key,
-    is_start_mark, load_run_result, lost_by_restart, proc_of, process_of_record,
+    handle_resumes, is_start_mark, load_run_result, lost_by_restart, proc_of, process_of_record,
     restored_postprocess_handle, start_unknown, unknown_handle,
 };
 use tasty_agent::runner::PollOutcome;
@@ -779,6 +779,10 @@ fn classify_persisted_handle(
             attempt,
             PollOutcome::Lost(lost_by_restart(ipc_method)),
         ),
+        // 지시를 아직 보내지 않았다. 귀속할 턴이 없으므로 그대로 이어 러너가 세션이 비었을 때 보낸다.
+        DispatchHandle::AgentTurn { .. } if handle_resumes(&record, &task) => {
+            HandleClassification::Alive(task_id, handle)
+        }
         // 턴 표는 영속하지 않는다. 재시작 사이에 끝난 턴의 답변을 이 회차에 귀속할 수 없다.
         // 세션은 그대로 두고 회차만 실패로 정리한다.
         DispatchHandle::AgentTurn { surface_id, .. } => {

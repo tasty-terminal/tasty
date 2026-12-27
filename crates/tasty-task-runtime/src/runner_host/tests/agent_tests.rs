@@ -729,6 +729,48 @@ fn a_host_going_off_does_not_send_the_answer() {
     assert_eq!(ctx.agent_turns.get(7).expect("bound").token, token);
 }
 
+/// 답을 보내는 tell 이 종료와 겹쳐 거절돼도 회차를 실패로 끝내지 않는다. 이미 보낸 첫 지시는 다시 켠 뒤
+/// 보내지 않도록 저장된 handle 에 남기지 않는다.
+#[test]
+fn an_answer_refused_at_shutdown_neither_fails_the_attempt_nor_revives_the_first_instruction() {
+    let (_td, ctx) = fresh_ctx();
+    let (stopping, tells) = (ctx.scope_stopping.clone(), Mutex::new(0));
+    let _ipc = scripted_ipc::install_responder(&ctx, move |cmd| {
+        if cmd.request.method.ends_with(".state") {
+            return Step::answer(json!({ "state": "idle" }));
+        }
+        let mut tells = tells.lock().unwrap();
+        *tells += 1;
+        if *tells == 1 {
+            return Step::answer(json!({ "ok": true }));
+        }
+        stopping.store(true, std::sync::atomic::Ordering::Release);
+        Step::ShutdownRefusal
+    });
+    let mut exec = HostExecutor::new(ctx.clone());
+    let task = create(&ctx, existing(), untyped());
+    let h = dispatch(&mut exec, &ctx, &task);
+    assert!(matches!(exec.poll(&h), PollOutcome::Active));
+    ctx.agent_turns.report(7, "claude", ours(&ctx, 7));
+    let wait_id = declare_wait(&ctx, &task, 7, "Which branch?");
+    end(&ctx, 7, "asking");
+    answer_wait(&ctx, &task, &wait_id, json!("main"));
+    let outcome = exec.poll(&h);
+    assert!(matches!(outcome, PollOutcome::Active), "{outcome:?}");
+    assert!(
+        ctx.scope_stopping
+            .load(std::sync::atomic::Ordering::Acquire)
+    );
+    let Some(DispatchHandle::AgentTurn {
+        pending_instruction,
+        ..
+    }) = load_dispatch_handle(&ctx, &task.id)
+    else {
+        panic!("expected a stored turn");
+    };
+    assert_eq!(pending_instruction, None);
+}
+
 /// 다음 턴의 지시는 답을 싣고 새 영숫자 표지로 끝난다. 회차 토큰은 바뀌지 않는다.
 #[test]
 fn the_next_turn_instruction_carries_the_answer_and_a_fresh_alphanumeric_marker() {

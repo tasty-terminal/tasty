@@ -274,10 +274,9 @@ fn a_closed_writer_refuses_the_session_with_the_shutdown_error() {
     let refused = resolve_caller_waiting(&core, &with_token("surface.list", &token))
         .expect_err("a closed writer cannot judge the session");
     assert_eq!(code(&refused), -32000);
-    assert_eq!(
-        refused.error.expect("error").message,
-        "host is shutting down"
-    );
+    let error = refused.error.expect("error");
+    assert_eq!(error.message, "host is shutting down");
+    assert_eq!(error.data.expect("data")["outcome"], "not_run");
     // 토큰 없는 Local 요청은 저장소를 보지 않으므로 그대로 통과한다.
     let local = split(json!(3));
     assert!(resolve_caller_waiting(&core, &local).is_ok());
@@ -493,10 +492,9 @@ fn shutdown_answers_every_waiting_request_without_running_it() {
     for rx in [first_rx, second_rx] {
         let answer = rx.try_recv().expect("answered at shutdown");
         assert_eq!(code(&answer), -32000);
-        assert_eq!(
-            answer.error.expect("error").message,
-            "host is shutting down"
-        );
+        let error = answer.error.expect("error");
+        assert_eq!(error.message, "host is shutting down");
+        assert_eq!(error.data.expect("data")["outcome"], "not_run");
     }
     hold.release();
 }

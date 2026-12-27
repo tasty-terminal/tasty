@@ -92,7 +92,7 @@ fn reject_new_calls(server: Option<&dyn crate::ports::ipc_server::IpcServerPort>
         let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
         crate::ipc::server::send_response(
             &cmd.response_tx,
-            crate::ipc::protocol::JsonRpcResponse::error(id, -32000, "host is shutting down"),
+            crate::ipc::protocol::JsonRpcResponse::host_shutting_down(id),
         );
     }
 }
@@ -128,8 +128,11 @@ mod webhook_tests {
             }),
             "HTTP producer was left waiting during drain"
         );
-        assert!(
-            matches!(job.join().unwrap(),Err(tasty_ipc::host_call::InjectError::Rpc {code:-32000,message,..}) if message=="host is shutting down")
+        let refused = job.join().unwrap().expect_err("refused at shutdown");
+        assert!(refused.refused_at_shutdown(), "{refused:?}");
+        assert_eq!(
+            refused.to_string(),
+            "rpc error -32000: host is shutting down"
         );
     }
 }

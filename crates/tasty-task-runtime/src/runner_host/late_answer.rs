@@ -33,7 +33,15 @@ pub(super) struct LateAnswers {
     /// 응답을 기다리는 agent task 의 `<provider>.spawn`. 러너는 `AwaitDispatchAnswer` 를 들고 있다.
     pub(super) spawns: HashMap<TaskId, super::agent_spawn::PendingSpawn>,
     /// 시작한 뒤 상한을 넘긴 agent task 의 `<provider>.tell`. 러너는 `AgentTurn` 을 들고 있다.
-    pub(super) tells: HashMap<TaskId, LateAnswer>,
+    pub(super) tells: HashMap<TaskId, LateTell>,
+}
+
+/// 응답을 기다리는 `<provider>.tell` 하나.
+pub(super) struct LateTell {
+    pub(super) answer: LateAnswer,
+    /// 호스트가 실행하지 않고 거절했을 때 되돌려 저장할 `AgentTurn`. 첫 지시면 그 지시를 든 handle 이고,
+    /// 입력 대기의 답이면 첫 지시를 이미 보낸 handle 이다.
+    pub(super) if_not_run: DispatchHandle,
 }
 
 impl LateAnswers {

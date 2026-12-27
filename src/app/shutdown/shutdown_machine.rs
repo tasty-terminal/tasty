@@ -227,7 +227,7 @@ impl App {
             let id = cmd.request.id.clone().unwrap_or(serde_json::Value::Null);
             crate::ipc::server::send_response(
                 &cmd.response_tx,
-                crate::ipc::protocol::JsonRpcResponse::error(id, -32000, "host is shutting down"),
+                crate::ipc::protocol::JsonRpcResponse::host_shutting_down(id),
             );
         }
     }

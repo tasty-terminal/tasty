@@ -14,7 +14,8 @@ use serde_json::Value;
 
 use crate::admission::{CommandAdmission, Origin, Refusal};
 use crate::protocol::{
-    ERR_EXPIRED_BEFORE_RUN, ERR_RESPONSE_TIMEOUT_OUTCOME_UNKNOWN, JsonRpcRequest, JsonRpcResponse,
+    ERR_EXPIRED_BEFORE_RUN, ERR_RESPONSE_TIMEOUT_OUTCOME_UNKNOWN, HOST_SHUTTING_DOWN_CODE,
+    JsonRpcRequest, JsonRpcResponse, OUTCOME_NOT_RUN,
 };
 use crate::server::{IpcCommand, IpcWaker, Withdraw};
 
@@ -31,7 +32,8 @@ pub enum InjectError {
         code: i32,
         /// 에러 문구.
         message: String,
-        /// 구조화된 추가 정보. 실행 여부를 모른다는 표시(`outcome`)도 여기 온다.
+        /// 구조화된 추가 정보. 실행 여부의 표시(`outcome`: 모르면 `unknown`, 실행하지 않았으면
+        /// `not_run`)도 여기 온다.
         data: Option<Value>,
     },
     /// 응답 대기 상한이 지났다 — **결과 불명**. 기한을 실은 주입([`HostIpcInjector::dispatch`])
@@ -52,6 +54,16 @@ impl InjectError {
         matches!(
             self,
             InjectError::Refused(_) | InjectError::Send(_) | InjectError::Expired(_)
+        ) || self.refused_at_shutdown()
+    }
+
+    /// 꺼지는 호스트가 실행하지 않고 거절했는가([`JsonRpcResponse::host_shutting_down`]). 문구가 같아도
+    /// 실행하지 않았다는 표시가 없으면 거짓이다.
+    pub fn refused_at_shutdown(&self) -> bool {
+        matches!(
+            self,
+            InjectError::Rpc { code, data: Some(data), .. }
+                if *code == HOST_SHUTTING_DOWN_CODE && data["outcome"] == OUTCOME_NOT_RUN
         )
     }
 }
@@ -755,6 +767,22 @@ mod tests {
                 data: Some(data),
             })
         );
+    }
+
+    #[test]
+    fn a_marked_shutdown_refusal_is_known_not_to_have_run() {
+        let resp = JsonRpcResponse::host_shutting_down(Value::from(1));
+        let err = answer(resp, Duration::from_secs(1), true).expect_err("refused");
+        assert!(err.refused_at_shutdown());
+        assert!(err.nothing_ran());
+    }
+
+    #[test]
+    fn a_shutdown_error_without_the_mark_may_have_run() {
+        let resp = JsonRpcResponse::error(Value::from(1), -32000, "host is shutting down");
+        let err = answer(resp, Duration::from_secs(1), true).expect_err("refused");
+        assert!(!err.refused_at_shutdown());
+        assert!(!err.nothing_ran());
     }
 
     #[test]

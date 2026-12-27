@@ -59,6 +59,9 @@ pub(super) fn is_placed(task: &Task) -> bool {
 /// 시작 표시만 남은 회차도 결과 불명으로 끝낸 뒤 점유를 돌려주도록 이어 갈 것으로 본다.
 /// 전처리 중이던 회차는 이어 가지 않지만, 남은 전처리가 끝난 것을 확인한 뒤에 점유를 돌려주도록 여기서는
 /// 이어 갈 것으로 본다.
+/// 기존 세션에 보낼 지시를 아직 보내지 않은 agent task 도 이어 간다. 지시를 보내기 전에 handle 에서
+/// `pending_instruction` 을 빼므로 남아 있으면 보내지 않은 것이다. 세션 연결이 기록된 회차는 지시를 보낸
+/// 회차라 다시 보내지 않는다.
 pub(crate) fn handle_resumes(value: &Value, task: &Task) -> bool {
     let attempt = task.attempt.as_ref();
     let phase = attempt
@@ -76,6 +79,13 @@ pub(crate) fn handle_resumes(value: &Value, task: &Task) -> bool {
     match (DispatchHandle::deserialize(value), phase) {
         (Ok(DispatchHandle::AwaitDispatchAnswer { .. }), None) => preparing,
         (Ok(DispatchHandle::ShellProcess { .. }), None) => true,
+        (
+            Ok(DispatchHandle::AgentTurn {
+                pending_instruction,
+                ..
+            }),
+            None,
+        ) => pending_instruction.is_some() && attempt.is_some_and(|a| a.agent.is_none()),
         (Ok(DispatchHandle::PolledDispatch { poll_method, .. }), None) => poll_method == RUN_METHOD,
         (
             Ok(DispatchHandle::PostprocessProcess { run, .. }),

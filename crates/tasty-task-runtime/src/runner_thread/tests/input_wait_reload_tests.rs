@@ -141,3 +141,52 @@ fn a_wait_declared_by_an_agent_task_is_closed_as_host_restart_and_the_attempt_fa
         WaitClosed::HostRestart
     );
 }
+
+/// 지시를 아직 보내지 않은 회차는 재시작 뒤에도 이어 가고, 세션 연결이 기록된(지시를 보낸) 회차는 handle 에
+/// 지시가 남아 있어도 실패로 끝나 같은 지시를 두 번 보내지 않는다.
+#[test]
+fn only_an_unsent_instruction_survives_a_restart() {
+    let (_td, ctx) = ctx();
+    for id in ["tr-unsent", "tr-told"] {
+        let handle = DispatchHandle::AgentTurn {
+            workspace_id: 1,
+            task_id: id.into(),
+            attempt_id: format!("{id}#1"),
+            provider: "claude".into(),
+            surface_id: 7,
+            needs_submission: false,
+            deadline_ms: None,
+            pending_instruction: Some("review".into()),
+            attempt_token: "tok".into(),
+        };
+        running_with_handle(
+            &ctx,
+            id,
+            json!({"kind": "agent", "provider": "claude",
+                   "session": {"kind": "existing", "surface_id": 7}, "instruction": "review"}),
+            &handle,
+        );
+    }
+    ctx.with_store(|mem| {
+        let link = tasty_agent::task::agent::AgentLink {
+            provider: "claude".into(),
+            surface_id: 7,
+            awaiting_input_since: None,
+        };
+        TaskStore::new(mem, HOST_OWNER)
+            .set_agent_link(1, &"tr-told".to_string(), "tr-told#1", link)
+            .expect("link");
+    });
+
+    // 부팅 정리와 수동 러너 시작이 모두 reload 한다.
+    for _ in 0..2 {
+        let reloaded = purge_and_reload_on_restart(&ctx, 1);
+        let ids: Vec<_> = reloaded.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(ids, ["tr-unsent"]);
+    }
+    assert_eq!(read_in(&ctx, "tr-unsent").state, TaskState::Running);
+    let told = read_in(&ctx, "tr-told");
+    assert!(matches!(told.state, TaskState::Failed { .. }));
+    let failure = told.typed_result.and_then(|t| t.error).expect("failure");
+    assert_eq!(failure.code, Some(FailureCode::AgentUnavailable));
+}

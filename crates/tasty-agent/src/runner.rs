@@ -125,7 +125,8 @@ pub enum DispatchHandle {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         deadline_ms: Option<u64>,
         /// 기존 세션에 아직 보내지 못한 지시. 세션이 다른 회차에 묶였거나 idle 이 아니면
-        /// 보내지 않고 다음 poll 에서 다시 본다(같은 세션의 회차를 직렬화한다).
+        /// 보내지 않고 다음 poll 에서 다시 본다(같은 세션의 회차를 직렬화한다). 저장된 handle 에서는
+        /// 보내기 전에 빼고 실행되지 않았음이 확실할 때만 되돌리므로, 남아 있으면 다시 켠 뒤 보내도 된다.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pending_instruction: Option<String>,
         /// 회차마다 새로 만드는 예측할 수 없는 토큰. 지시에 실어 보내고 제출을 받을 때 대조한다.

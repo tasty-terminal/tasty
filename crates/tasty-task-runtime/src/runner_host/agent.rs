@@ -1,6 +1,10 @@
 //! agent task 실행. provider 플러그인의 spawn·tell·state 를 재사용하고, 턴의 귀속과 결과는
 //! [`crate::agent_turns`] 의 표로 판단한다. 사용자 프로세스를 끝내지 않고, 세션은 회차에 묶지
 //! 못한 늦은 spawn 세션만 닫는다([`super::agent_spawn`]).
+//!
+//! 기존 세션에 보내는 지시는 저장된 handle 의 `pending_instruction` 으로 보냈는지를 가린다. 보내기 전에
+//! 지시를 뺀 handle 을 저장하고, 실행되지 않았음이 확실할 때만 지시를 든 handle 로 되돌린다. 그래서 지시가
+//! 든 handle 은 다시 켠 뒤 보내도 두 번 가지 않는다([`super::holdings::handle_resumes`]).
 
 use serde_json::json;
 use tasty_agent::runner::{DispatchHandle, PollOutcome};
@@ -10,7 +14,7 @@ use tasty_agent::{Task, TaskCommand, TaskStore};
 use tasty_ipc::host_call::{InjectError, LateAnswer};
 use tasty_memory::HOST_OWNER;
 
-use super::late_answer::DISPATCH_OUTCOME_UNKNOWN;
+use super::late_answer::{DISPATCH_OUTCOME_UNKNOWN, LateTell};
 use super::{HostExecutor, INJECTOR_UNINIT_MSG, LateCall, PluginCallError, now_ms};
 use crate::agent_turns::{TurnBinding, TurnPoll, decide};
 
@@ -20,6 +24,19 @@ fn new_attempt_token() -> String {
     let mut bytes = [0u8; 16];
     rand::rng().fill_bytes(&mut bytes);
     bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// 지시를 보낸 회차의 handle. 다시 켜도 지시를 보내지 않는다.
+fn told(handle: &DispatchHandle) -> DispatchHandle {
+    let mut handle = handle.clone();
+    if let DispatchHandle::AgentTurn {
+        pending_instruction,
+        ..
+    } = &mut handle
+    {
+        *pending_instruction = None;
+    }
+    handle
 }
 
 impl HostExecutor {
@@ -302,7 +319,14 @@ impl HostExecutor {
         ) {
             Ok(_) => PollOutcome::Active,
             Err(LateCall::Pending(late)) => {
-                self.park_late_tell(handle, &method, late);
+                self.park_late_tell(handle, &method, late, told(handle));
+                PollOutcome::Active
+            }
+            // 답은 가지 않았다. 위에서 보내지 않은 때와 같이 실패로 저장하지 않는다.
+            Err(LateCall::Failed(PluginCallError::Inject(e)))
+                if e.refused_at_shutdown() && self.ctx.host_going_off() =>
+            {
+                tracing::info!("agent task {task_id}: {method}: {e}; the answer was not sent");
                 PollOutcome::Active
             }
             Err(LateCall::Failed(e)) => {
@@ -339,8 +363,16 @@ impl HostExecutor {
                     "surface {surface_id} exited before the instruction was sent"
                 )));
             }
-            // 보내도 거절된다. 저장된 handle 에 지시가 남아 다시 켠 뒤 보낸다.
-            Some("idle") if self.ctx.host_going_off() => return PollOutcome::Active,
+            // 보내도 거절된다. 저장된 handle 에 지시가 남아 다시 켠 뒤 보낸다. 상태 조회도 거절돼
+            // 상태를 모를 수 있고, 기한은 다시 켠 뒤에 본다.
+            _ if self.ctx.host_going_off() => return PollOutcome::Active,
+            // 꺼진 동안 기한이 지났을 수 있다. 바로 시간 초과가 될 지시는 보내지 않는다.
+            Some("idle") if deadline_ms.is_some_and(|d| now >= d) => {
+                return PollOutcome::Failed(
+                    FailureCode::TimedOut
+                        .message("the instruction was not sent before the deadline"),
+                );
+            }
             Some("idle") => {}
             // 사용자의 턴이 진행 중이거나 입력을 기다린다. 끼어들지 않는다.
             _ => {
@@ -362,6 +394,13 @@ impl HostExecutor {
         if self.ctx.agent_turns.bind(*surface_id, binding).is_err() {
             return PollOutcome::Active;
         }
+        // 보낸 뒤에 저장하면 그 사이 꺼진 호스트가 다시 켠 뒤 같은 지시를 또 보낸다. 저장하지 못했으면
+        // 보내지 않고 다음 poll 에서 다시 본다.
+        self.store_turn(&told(handle));
+        if self.unsaved_handles.contains_key(task_id) {
+            self.put_back_unsent(handle);
+            return PollOutcome::Active;
+        }
         self.closing.take_over(task_id, *surface_id);
         let method = format!("{provider}.tell");
         let sent = self.ctx.dispatch_plugin_keeping_late_answer(
@@ -373,19 +412,26 @@ impl HostExecutor {
             // 시작했지만 상한 안에 답이 없다. 지시가 이미 전달됐을 수 있어 다시 보내지 않고 늦은
             // 응답을 기다린다. 묶음은 남겨 그 사이 시작한 이 회차의 턴을 받는다.
             Err(LateCall::Pending(late)) => {
-                self.park_late_tell(handle, &method, late);
+                self.park_late_tell(handle, &method, late, handle.clone());
                 return PollOutcome::Active;
             }
             // 큐에서 기다리다 만료된 지시는 전달되지 않았다. 묶음을 풀고 다음 poll 에서 다시 본다.
             Err(LateCall::Failed(PluginCallError::Inject(e @ InjectError::Expired(_)))) => {
-                self.ctx.agent_turns.release(task_id);
-                self.closing.give_back(task_id);
+                self.put_back_unsent(handle);
                 if deadline_ms.is_some_and(|d| now >= d) {
                     return PollOutcome::Failed(
                         FailureCode::TimedOut.message(format!("{method}: {e}")),
                     );
                 }
                 tracing::warn!("agent task {task_id}: {method}: {e}; sending it again later");
+                return PollOutcome::Active;
+            }
+            // 꺼지는 호스트가 실행하지 않고 거절했다. 지시를 든 handle 을 남겨 다시 켠 뒤 보낸다.
+            Err(LateCall::Failed(PluginCallError::Inject(e))) if e.refused_at_shutdown() => {
+                self.put_back_unsent(handle);
+                tracing::info!(
+                    "agent task {task_id}: {method}: {e}; sending it after the next start"
+                );
                 return PollOutcome::Active;
             }
             Err(LateCall::Failed(e)) => {
@@ -398,6 +444,32 @@ impl HostExecutor {
         self.held_turns.insert(task_id.clone());
         self.note_told(handle, now);
         PollOutcome::Active
+    }
+
+    /// 회차의 `AgentTurn` 을 저장한다.
+    fn store_turn(&mut self, turn: &DispatchHandle) {
+        let DispatchHandle::AgentTurn {
+            workspace_id,
+            task_id,
+            attempt_id,
+            ..
+        } = turn
+        else {
+            return;
+        };
+        self.persist_handle(*workspace_id, task_id, turn, Some(attempt_id));
+    }
+
+    /// 실행되지 않은 tell 의 턴 묶음을 풀고 `turn` 을 저장한다. 첫 지시면 `turn` 에 지시가 들어 있어 다음
+    /// poll 이나 다시 켠 뒤에 보낸다.
+    fn put_back_unsent(&mut self, turn: &DispatchHandle) {
+        let DispatchHandle::AgentTurn { task_id, .. } = turn else {
+            return;
+        };
+        self.ctx.agent_turns.release(task_id);
+        self.held_turns.remove(task_id);
+        self.closing.give_back(task_id);
+        self.store_turn(turn);
     }
 
     /// 지시를 보낸 회차의 세션 연결을 기록한다.
@@ -426,8 +498,15 @@ impl HostExecutor {
     }
 
     /// 상한을 넘긴 tell 의 응답 통로를 보관한다. 저장 handle 은 응답을 기다리는 요청으로 바꿔
-    /// 재시작 뒤에는 다시 보내지 않고 결과 불명으로 끝나게 한다.
-    fn park_late_tell(&mut self, handle: &DispatchHandle, method: &str, late: LateAnswer) {
+    /// 재시작 뒤에는 다시 보내지 않고 결과 불명으로 끝나게 한다. 늦은 응답이 실행하지 않은 거절이면
+    /// `if_not_run` 을 저장한다.
+    fn park_late_tell(
+        &mut self,
+        handle: &DispatchHandle,
+        method: &str,
+        late: LateAnswer,
+        if_not_run: DispatchHandle,
+    ) {
         let DispatchHandle::AgentTurn {
             workspace_id,
             task_id,
@@ -443,6 +522,10 @@ impl HostExecutor {
             late.timeout()
         );
         self.held_turns.insert(task_id.clone());
+        let late = LateTell {
+            answer: late,
+            if_not_run,
+        };
         self.late.tells.insert(task_id.clone(), late);
         let waiting = DispatchHandle::AwaitDispatchAnswer {
             workspace_id: *workspace_id,
@@ -456,9 +539,7 @@ impl HostExecutor {
     /// 턴 판단을 이어 간다.
     fn poll_late_tell(&mut self, handle: &DispatchHandle, now: u64) -> Option<PollOutcome> {
         let DispatchHandle::AgentTurn {
-            workspace_id,
             task_id,
-            attempt_id,
             provider,
             deadline_ms,
             ..
@@ -467,7 +548,7 @@ impl HostExecutor {
             return None;
         };
         let method = format!("{provider}.tell");
-        let Some(answer) = self.late.tells.get(task_id)?.try_take() else {
+        let Some(answer) = self.late.tells.get(task_id)?.answer.try_take() else {
             if deadline_ms.is_some_and(|d| now >= d) {
                 return Some(PollOutcome::Failed(
                     FailureCode::TimedOut
@@ -476,11 +557,11 @@ impl HostExecutor {
             }
             return Some(PollOutcome::Active);
         };
-        self.late.tells.remove(task_id);
+        let late = self.late.tells.remove(task_id)?;
         match answer {
             Ok(_) => {
                 tracing::info!("agent task {task_id}: {method} answered late");
-                self.persist_handle(*workspace_id, task_id, handle, Some(attempt_id));
+                self.store_turn(&told(handle));
                 self.note_told(handle, now);
                 None
             }
@@ -489,6 +570,12 @@ impl HostExecutor {
                  without an answer; check whether the session received the instruction before \
                  retrying"
             ))),
+            // 기다리던 요청을 꺼지는 호스트가 실행하지 않고 거절했다. 결과 불명으로 남기지 않는다.
+            Err(e) if e.refused_at_shutdown() && self.ctx.host_going_off() => {
+                tracing::info!("agent task {task_id}: {method}: {e}; it was not sent");
+                self.put_back_unsent(&late.if_not_run);
+                Some(PollOutcome::Active)
+            }
             // 저장된 응답 대기가 남아 다시 켜면 결과 불명으로 끝난다.
             Err(_) if self.ctx.host_going_off() => Some(PollOutcome::Active),
             Err(e) => {
