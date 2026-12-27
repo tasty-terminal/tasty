@@ -205,7 +205,8 @@ trust 게이트가 켜지므로(debug 는 `#[cfg(debug_assertions)]` 로 우회)
 그 키로 서명한다. 순서는 키 준비 → 받기(또는 빌드) → 서명이다.
 `just build`/`just run`(debug)은 게이트가 꺼져 있어 서명 단계를 건너뛴다(기본
 dev 워크플로에 openssl 의존 미부과). dist 스크립트(`build-*.{sh,ps1}`)는 플러그인을 빌드하지 않고
-잠금 파일의 공식 플러그인 산출물을 받아 같은 키로 서명한다(debug 는 서명 생략) — 상세는
+잠금 파일(`TASTY_OFFICIAL_PLUGINS_LOCK`, 없으면 `official-plugins.lock.toml`)의 공식 플러그인 산출물을
+받아 같은 키로 서명한다(debug 는 서명 생략) — 상세는
 [plugin-packaging](plugin-packaging.md#배포-패키지의-번들-플러그인).
 
 ## 빌드 스크립트 (`build.rs`)
@@ -388,7 +389,7 @@ just build-all                                          # 번들 준비 + 본체
 - **Windows** MSI 는 `cargo-wix` + `wix/main.wxs`. **UpgradeCode GUID 는 절대 변경 금지** — 바뀌면 새 제품으로 인식되어 구버전과 공존.
 - CI: `.github/workflows/release.yml` (self-hosted runner, Linux x64 라벨·Windows. Linux arm64 는 GitHub 호스트 러너 `ubuntu-24.04-arm`). `workflow_dispatch` 로 태그 없는 수동 검증 빌드 가능.
 
-현재 머신에 바로 설치하려면 `just install` — 본체를 dist 빌드하고 잠금 파일의 공식 플러그인을 받아 현재 OS 에 설치한다 (자동 감지). macOS 는 `scripts/install-macos.sh` 가 `build-macos-dmg.sh` 를 `NO_DMG=1` 로 재사용해 `dist/Tasty.app` 만 조립한 뒤 `/Applications/Tasty.app` 을 덮어쓴다. 번들 플러그인은 앱 실행 시 자동으로 설치되거나 교체되지 않는다. 첫 실행 설정은 아직 없는 플러그인만 설치하고 이미 있는 플러그인은 건너뛴다. 설치된 플러그인의 업데이트는 플러그인 창이나 `tasty plugin upgrade-builtins` 로 하며, 이 둘로도 없는 플러그인을 설치할 수 있다. 어느 경로든 OS 승인을 받는다. (Linux/Windows 자동 설치는 미구현 — `just dist-linux`/`dist-windows` 산출물로 수동 설치.)
+현재 머신에 바로 설치하려면 `just install` — 본체를 dist 빌드하고 `official-plugins.lock.toml` 의 공식 플러그인을 받아 현재 OS 에 설치한다 (자동 감지). macOS 는 `scripts/install-macos.sh` 가 `build-macos-dmg.sh` 를 `NO_DMG=1` 로 재사용해 `dist/Tasty.app` 만 조립한 뒤 `/Applications/Tasty.app` 을 덮어쓴다. 번들 플러그인은 앱 실행 시 자동으로 설치되거나 교체되지 않는다. 첫 실행 설정은 아직 없는 플러그인만 설치하고 이미 있는 플러그인은 건너뛴다. 설치된 플러그인의 업데이트는 플러그인 창이나 `tasty plugin upgrade-builtins` 로 하며, 이 둘로도 없는 플러그인을 설치할 수 있다. 어느 경로든 OS 승인을 받는다. (Linux/Windows 자동 설치는 미구현 — `just dist-linux`/`dist-windows` 산출물로 수동 설치.)
 
 `just install` 은 개발용 명령이 아니라 설치용이므로 빌드 대상 크레이트에서 cap 이 적용되는 rustc lint 를 무시한다. `install-macos.sh` 가 `--cap-lints=allow` 를 `RUSTFLAGS` 끝에 붙여(호출자가 준 값은 앞에 보존) workspace 의 deny lint 가 대상 크레이트 빌드를 멈추지 않는다. cargo 는 `CARGO_ENCODED_RUSTFLAGS` 가 설정돼 있으면(빈 값이어도) `RUSTFLAGS` 를 무시하므로, 그때는 `CARGO_ENCODED_RUSTFLAGS` 에 붙인다. 기존 값이 있으면 그 끝에 구분자 `\x1f` 와 함께 붙이고, 빈 값이면 구분자 없이 `--cap-lints=allow` 만 넘긴다. 어느 쪽이든 config 파일(저장소 `.cargo/config.toml` 과 사용자 `~/.cargo/config.toml`)의 `target.<triple>.rustflags` 와 `build.rustflags` 를 가린다. 저장소 config 에는 macOS target 용 값이 없다. 범위 밖인 것도 있다. `build-macos-dmg.sh` 는 `--target` 을 주고 빌드하므로 host 산출물인 build script(`build.rs`)에는 cap 이 적용되지 않는다. workspace lint 를 상속하는 `build.rs` 에 deny lint 위반이 있으면 `just install` 도 멈추고, 그 경고도 출력된다. 호출자 플래그에 `--force-warn` 으로 지정한 lint 는 cap 을 받지 않아 그대로 경고한다. cargo 자체 경고(future-incompat 보고 등)도 그대로 출력된다. `just dist`·`build-macos-dmg.sh` 직접 호출·CI 는 lint 를 그대로 적용한다.
 

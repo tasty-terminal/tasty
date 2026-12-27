@@ -2,6 +2,7 @@ name: Build Check
 
 # 패키지 빌드를 검사하고, 만든 패키지를 7일 동안 아티팩트로 남긴 뒤 dist는 삭제한다.
 # 같은 커밋의 태그 실행(release.yml)이 그 아티팩트를 받아 다시 빌드하지 않고 Release에 올린다. 기준: docs/dev-guide/release.md#build-check-패키지-재사용
+# 번들할 공식 플러그인은 resolve-plugins가 한 번 고르고, 태그 실행은 자기가 고른 잠금과 같을 때만 이 패키지를 다시 쓴다.
 # 수동 실행에서만 돈다. 태그 push는 release.yml이 같은 패키지를 빌드하므로 이 워크플로를 부르지 않는다.
 # 태그 전에 패키징 결함을 확인하고 싶을 때 릴리스할 커밋에서 실행한다. 기준: docs/dev-guide/release.md#릴리스-단계
 # ARM64(Linux·Windows) 패키지는 여기서 빌드하지 않고 release.yml에서만 빌드한다. 기준: docs/dev-guide/ci-gates.md#arm64-잡은-릴리스에서만
@@ -15,7 +16,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # 패키징이 Cargo.toml 판으로 플러그인의 최소 Tasty 판을 판정하므로 같은 판(기본값 actual)으로 고른다.
+  resolve-plugins:
+    runs-on: [self-hosted, Linux, X64]
+    # 실측 없음. release.yml의 create-release와 같은 상한을 둔다. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
+    timeout-minutes: 30
+    steps:
+      # 하한 계산이 옛 태그 커밋의 잠금을 읽으므로 전체 이력과 태그를 받는다.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup PATH
+        run: |
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      # 행↔포크 대조. 본체의 계약 행이 포크 epaint 소스와 맞는지 본다. 1은 본체 결함, 3은 환경 오류다.
+      - name: Verify the epaint contract row against the fork
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/release-fork-check.sh
+
+      # 공개된 공식 플러그인 Release 가운데 계약 값이 맞는 가장 새 것을 고른다. 1은 후보 없음, 3은 환경 오류다.
+      # 기준: docs/dev-guide/plugin-packaging.md#공식-플러그인-해석
+      - name: Resolve the official plugins
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          bash scripts/resolve-official-plugins.sh \
+            --out "$RUNNER_TEMP/official-plugins" \
+            --work "$RUNNER_TEMP/official-plugins-work"
+
+      - name: Keep the resolved plugin lock for the build jobs
+        uses: actions/upload-artifact@v4
+        with:
+          name: official-plugins-lock
+          path: ${{ runner.temp }}/official-plugins/official-plugins.lock.toml
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
   build-macos:
+    needs: resolve-plugins
     runs-on: [self-hosted, macOS]
     # 실측 최대 19.2분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 100
@@ -24,6 +68,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           clean: true
+
+      # resolve-plugins가 고른 공식 플러그인 잠금. 패키징의 받기 스크립트가 TASTY_OFFICIAL_PLUGINS_LOCK을 읽는다.
+      # 기준: docs/dev-guide/plugin-packaging.md#공식-플러그인-해석
+      - name: Download the resolved plugin lock
+        uses: actions/download-artifact@v4
+        with:
+          name: official-plugins-lock
+          path: ${{ runner.temp }}/official-plugins-lock
+
+      - name: Use the resolved plugin lock
+        run: |
+          LOCK="$RUNNER_TEMP/official-plugins-lock/official-plugins.lock.toml"
+          test -s "$LOCK"
+          echo "TASTY_OFFICIAL_PLUGINS_LOCK=$LOCK" >> "$GITHUB_ENV"
 
       - name: Build DMG + headless tar.gz
         run: bash scripts/build-macos-dmg.sh
@@ -47,6 +105,7 @@ jobs:
         run: rm -rf dist
 
   build-windows:
+    needs: resolve-plugins
     runs-on: [self-hosted, Windows]
     # 실측 최대 35.8분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 180
@@ -59,6 +118,22 @@ jobs:
         with:
           clean: true
           path: windows-package
+
+      # resolve-plugins가 고른 공식 플러그인 잠금. 패키징의 받기 스크립트가 TASTY_OFFICIAL_PLUGINS_LOCK을 읽는다.
+      # 기준: docs/dev-guide/plugin-packaging.md#공식-플러그인-해석
+      - name: Download the resolved plugin lock
+        uses: actions/download-artifact@v4
+        with:
+          name: official-plugins-lock
+          path: ${{ runner.temp }}/official-plugins-lock
+
+      # Git Bash와 Windows 실행 파일이 모두 읽는 경로가 되도록 구분자를 /로 바꾼다.
+      - name: Use the resolved plugin lock
+        shell: pwsh
+        run: |
+          $lock = "$env:RUNNER_TEMP/official-plugins-lock/official-plugins.lock.toml".Replace('\', '/')
+          if (-not (Test-Path -PathType Leaf $lock) -or (Get-Item $lock).Length -eq 0) { throw "no resolved plugin lock at $lock" }
+          "TASTY_OFFICIAL_PLUGINS_LOCK=$lock" >> $env:GITHUB_ENV
 
       # Cargo는 상위 폴더의 .cargo 설정도 읽으므로 실제 빌드는 러너 임시 폴더에서 한다.
       - name: Prepare packaging worktree
@@ -140,6 +215,7 @@ jobs:
         run: git worktree remove --force -- $env:PACKAGE_WORKTREE
 
   build-linux-x64:
+    needs: resolve-plugins
     runs-on: [self-hosted, Linux, X64]
     # 실측 최대 19.9분 × 5. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 100
@@ -148,6 +224,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           clean: true
+
+      # resolve-plugins가 고른 공식 플러그인 잠금. 패키징의 받기 스크립트가 TASTY_OFFICIAL_PLUGINS_LOCK을 읽는다.
+      # 기준: docs/dev-guide/plugin-packaging.md#공식-플러그인-해석
+      - name: Download the resolved plugin lock
+        uses: actions/download-artifact@v4
+        with:
+          name: official-plugins-lock
+          path: ${{ runner.temp }}/official-plugins-lock
+
+      - name: Use the resolved plugin lock
+        run: |
+          LOCK="$RUNNER_TEMP/official-plugins-lock/official-plugins.lock.toml"
+          test -s "$LOCK"
+          echo "TASTY_OFFICIAL_PLUGINS_LOCK=$LOCK" >> "$GITHUB_ENV"
 
       - name: Setup PATH
         run: |

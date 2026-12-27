@@ -14,7 +14,7 @@
 #   dist/tasty-headless-{version}-linux-{arch}.tar.gz  # gui feature 없는 헤드리스 빌드
 #
 # Requires:
-#   curl, tar                          # 번들 플러그인: official-plugins.lock.toml의 산출물을 받는다(빌드하지 않는다)
+#   curl, tar                          # 번들 플러그인: 잠금 파일의 산출물을 받는다(빌드하지 않는다)
 #   cargo install cargo-deb            # .deb 패키지 생성 (debug 빌드에선 생략)
 #   cargo install cargo-generate-rpm   # .rpm 패키지 생성 (debug 빌드에선 생략)
 #   rpm, cpio, binutils                # .rpm Requires 생성(/usr/lib/rpm/find-requires)과 산출물 검사.
@@ -166,7 +166,8 @@ if [[ "$PROFILE" != "debug" ]]; then
     export SIGN_KEY_PATH
 fi
 
-# 번들 플러그인은 여기서 빌드하지 않는다. 잠금 파일의 bundle = true 산출물을 받아 넣는다.
+# 번들 플러그인은 여기서 빌드하지 않는다. 잠금 파일(TASTY_OFFICIAL_PLUGINS_LOCK의 해석 잠금, 없으면
+# 개발용 official-plugins.lock.toml)의 bundle = true 산출물을 받아 넣는다.
 # 받기가 실패하면 본체를 빌드하기 전에 멈춘다.
 # shellcheck source=scripts/lib/bundled-plugins.sh
 . "scripts/lib/bundled-plugins.sh"

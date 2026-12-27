@@ -19,7 +19,7 @@
 
 ### Plugin (`crates/tasty-plugin-*/Cargo.toml`)
 
-현재 이 저장소에서 버전을 올리는 매니페스트 플러그인은 없다. 공식 플러그인의 소스나 Tasty 의존 커밋을 바꿀 때는 [공식 플러그인 버전 검사](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/ci.md#plugin-version-check)를 따른다. 본체는 [공식 플러그인 잠금 파일](plugin-packaging.md#공식-플러그인-잠금-파일)로 받을 산출물을 정한다. 아래 규칙은 본체 저장소에 매니페스트 플러그인을 추가할 때 적용한다.
+현재 이 저장소에서 버전을 올리는 매니페스트 플러그인은 없다. 공식 플러그인의 소스나 Tasty 의존 커밋을 바꿀 때는 [공식 플러그인 버전 검사](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/ci.md#plugin-version-check)를 따른다. 본체의 릴리스는 공개된 플러그인 Release 가운데 계약 값이 맞는 가장 새 것을 골라 번들한다([공식 플러그인 해석](plugin-packaging.md#공식-플러그인-해석)). 아래 규칙은 본체 저장소에 매니페스트 플러그인을 추가할 때 적용한다.
 
 매니페스트가 있는 번들 플러그인의 제품 내용이 달라지면 패치 버전을 올린다.
 매니페스트 id가 `official-plugins.lock.toml`에 있는 공식 플러그인은 공식 플러그인 레포가 버전을 관리하므로 대상이 아니다.
@@ -65,7 +65,7 @@ git push origin release
 
 fast-forward가 거부되면 `release`에 `develop`에 없는 커밋이 있는 것이다. merge로 합치지 않고, 릴리스를 멈추고 그 커밋이 왜 생겼는지부터 확인한다.
 
-릴리스 후보의 실제 실행 검증은 이 `release`에서 한다. 검증 중 찾은 버그는 `develop`에 고쳐 넣고, `release`를 그 커밋으로 다시 fast-forward해 push한다. `release`에 직접 커밋하지 않는다. 잠금의 번들 플러그인이 후보의 본체 버전보다 높은 Tasty를 요구하면 그 후보의 release 빌드는 플러그인을 받아들이지 않으므로, 플러그인이 걸린 검증은 경고만 남기고 받아들이는 debug 빌드로 한다([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전)).
+릴리스 후보의 실제 실행 검증은 이 `release`에서 한다. 검증 중 찾은 버그는 `develop`에 고쳐 넣고, `release`를 그 커밋으로 다시 fast-forward해 push한다. `release`에 직접 커밋하지 않는다. 이 검증에 쓰는 플러그인은 릴리스가 고를 Release가 아니라 [개발용 잠금](plugin-packaging.md#공식-플러그인-잠금-파일)의 것이다. 잠금의 번들 플러그인이 후보의 본체 버전보다 높은 Tasty를 요구하면 그 후보의 release 빌드는 플러그인을 받아들이지 않으므로, 플러그인이 걸린 검증은 경고만 남기고 받아들이는 debug 빌드로 한다([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전)).
 
 §1~§4의 버전 커밋은 `develop`에서 만든다. 버전 커밋은 `develop` 끝에 올라가므로 릴리스에는 그때까지 `develop`에 들어온 커밋이 모두 들어간다.
 
@@ -86,16 +86,18 @@ gh run view <run-id> --json jobs                # 잡마다 conclusion을 본다
 ```
 
 - Build Check(`build-macos`·`build-windows`·`build-linux-x64`)는 버전 커밋을 `release`에 push한 뒤, 태그를 붙이기 전에 실행하는 것이 좋다. 태그를 붙일 커밋에서 성공한 잡의 패키지는 태그 실행이 받아 올리므로 다시 빌드하지 않는다([Build Check 패키지 재사용](#build-check-패키지-재사용)). ARM64 패키징은 여기에 없고 태그 release에서만 돈다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)).
-- 버전을 올리기 전 후보에서 실행하면 공식 플러그인 받기에서 실패할 수 있다. 잠금 파일(`official-plugins.lock.toml`)의 `bundle = true` 플러그인 가운데 `min_tasty_version`이 후보 커밋의 `Cargo.toml` 버전보다 높은 것이 있을 때다. 받기가 체크아웃의 본체 버전으로 최소 버전을 판정하기 때문이다([받기 스크립트](plugin-packaging.md#받기-스크립트)). 이 실패를 피하려고 받기에 `--preview-tasty-version`을 넘기지 않는다. 버전 커밋에서 실행한다.
+- 번들할 공식 플러그인은 `resolve-plugins` 잡이 한 번 골라 세 빌드 잡에 넘긴다([공식 플러그인 해석](plugin-packaging.md#공식-플러그인-해석)). 최소 Tasty 버전은 그 커밋의 `Cargo.toml` 버전으로 판정하므로, 버전을 올리기 전 후보에서 실행하면 새 버전을 요구하는 플러그인 Release를 건너뛰고 옛 Release를 고를 수 있다. 버전 커밋에서 실행한다.
+- Build Check 뒤 태그 전에 더 새 플러그인 Release가 공개되면 태그 실행은 그것을 고르고, 플러그인이 다른 Build Check 패키지를 쓰지 않고 다시 빌드한다.
 
 ### 계약 값을 올리는 릴리스
 
-protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 메이저, `MANIFEST_VERSION`을 올리는 릴리스는 그 변경을 §1~§4의 버전 커밋에 넣지 않는다. 공식 플러그인 Release는 push된 tasty 커밋에서 빌드되고, 잠금 파일은 그 Release가 나와야 갱신할 수 있으며, 버전 커밋은 §5에서 처음 push되기 때문이다. 릴리스 후보를 고르기 전에 아래 순서를 끝낸다([플러그인 패키징 — 계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)).
+protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 메이저, `MANIFEST_VERSION`을 올리는 릴리스는 그 변경을 §1~§4의 버전 커밋에 넣지 않는다. 공식 플러그인 Release는 push된 tasty 커밋에서 빌드되고, 태그 실행은 계약 값이 맞는 플러그인 Release가 공개돼 있어야 draft를 만들기 때문이다. 태그를 붙이기 전에 아래 순서를 끝낸다([플러그인 패키징 — 계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)).
 
-1. 계약 값 변경을 별도 커밋으로 `develop`에 넣고 push한다. protocol 버전을 올리면 `crates/tasty-plugin-protocol/CHANGELOG.md`의 새 버전 정리(§1-4)도 이 커밋에 넣는다. push 전 검사는 이 커밋을 막지 않고 브랜치 push에서는 CI가 돌지 않는다. protocol·epaint를 올린 경우 CI를 수동으로 실행해도 통과하지만, `HOST_API_VERSION` 메이저나 `MANIFEST_VERSION`을 올린 경우는 현재 매니페스트 검증기가 옛 Release의 매니페스트를 거부하므로 3번까지는 수동으로 실행한 CI의 번들 준비 단계와 픽스처 대조가 실패한다([플러그인 패키징 — 계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)).
+1. 계약 값 변경을 별도 커밋으로 `develop`에 넣고 push한다. protocol 버전을 올리면 `crates/tasty-plugin-protocol/CHANGELOG.md`의 새 버전 정리(§1-4)도 이 커밋에 넣는다.
 2. 공식 플러그인 레포가 그 커밋으로 핀을 옮겨 Release를 낸다.
-3. [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신)으로 잠금 파일과 호스트 시험 픽스처를 그 Release로 올린 커밋을 `develop`에 넣는다.
-4. 그 뒤 위 절차대로 `release` 후보를 고르고 §1부터 진행한다.
+3. 위 절차대로 `release` 후보를 고르고 §1부터 진행한다. 태그 실행이 2번의 Release를 고른다.
+
+개발용 잠금 파일의 갱신은 릴리스 조건이 아니다. 계약 값을 올린 사람이 2번 뒤에 `develop`의 보통 커밋으로 한다([잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신)). 그때까지 개발 번들과 수동으로 실행한 CI에 생기는 일은 [계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)에 있다.
 
 ### 1. 버전 + CHANGELOG
 
@@ -117,24 +119,20 @@ protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 메이저, `MA
 
 3. `README.md`·`README.ko.md` 의 Version 배지(`img.shields.io/badge/version-X.Y.Z-blue`, `CHANGELOG.md` 로 링크)를 `Cargo.toml` 과 같은 값으로 갱신한다. shields.io static badge 라 URL 에 값이 박혀 있어 어디서도 파생되지 않는다 — 이 단계가 빠지면 배지와 `Cargo.toml`의 버전이 달라진다. 배지 변경은 §3 의 bump 커밋에 함께 넣는다. 일치를 자동으로 확인하는 검사는 없으므로 두 README의 값을 직접 확인한다.
 4. schema 변경이 있었다면 `crates/tasty-plugin-protocol/CHANGELOG.md` 도 동일 처리. protocol 버전을 올렸다면 이 처리는 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스)의 별도 커밋에서 이미 끝나 있다. break/deprecation 분류는 [api-conventions](api-conventions.md) "안정성 정책".
-5. 공식 플러그인 잠금 파일(`official-plugins.lock.toml`)을 확인한다. 잠금을 갱신하지 않을 때도 아래 두 명령을 돌리고, 잠금의 `[release]` 값을 현재 tasty의 계약 값과 대조한다([계약 호환 가드](plugin-packaging.md#계약-호환-가드)의 (a)~(d)축 표). 첫 명령은 완비·집합 가드이고 계약 값은 보지 않는다. 둘째 명령은 develop 검사가 보지 않는 epaint 트리 축(e)을 보는 릴리스 검사다. develop에서는 계약 값을 올린 커밋 뒤에 잠금이 계약과 맞지 않을 수 있다. 계약 값을 올린 릴리스는 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스) 순서로 잠금이 이미 갱신돼 있어야 한다. 계약 값 대조가 다르면 이 단계에서 고치지 않고 릴리스를 멈춘 뒤 그 순서로 돌아간다. 공식 플러그인 레포에 이번 릴리스에 넣을 새 릴리스(이미 push된 tasty 커밋에서 빌드된 것)가 있거나 아래 확인이 실패하면 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신) 절차로 갱신해 이 단계의 커밋에 넣고 다시 돌린다. 릴리스 검사가 행과 포크 소스의 불일치로 실패하면 플러그인 릴리스를 요청하기 전에 계약 행부터 바로잡는다(같은 절의 "실패하면").
+5. (선택) 이 릴리스가 번들할 공식 플러그인을 버전 커밋에서 미리 본다. 태그 실행의 `create-release`가 같은 두 명령으로 다시 정하므로 이 결과를 커밋하지 않는다. `gh` 인증과 네트워크, 태그까지 받은 clone이 필요하다.
    ```bash
-   cargo test -p tasty-doc-guards --test it -- official_plugins_lock::
-   bash scripts/release-epaint-check.sh
+   bash scripts/release-fork-check.sh
+   bash scripts/resolve-official-plugins.sh --out <출력 폴더> --work <빈 작업 폴더>
    ```
-   잠금 파일을 갱신했으면 호스트 시험 픽스처도 다시 써서 같은 커밋에 넣는다([호스트 시험 픽스처](plugin-packaging.md#호스트-시험-픽스처)).
-   ```bash
-   bash scripts/sync-official-plugin-fixtures.sh --update
-   cargo test -p tasty-doc-guards --test it -- official_plugin_fixtures::
-   ```
+   출력의 `selected_tag`가 고른 플러그인 Release다. 후보 없음(종료 1)이면 태그를 붙이기 전에 [계약 값을 올리는 릴리스](#계약-값을-올리는-릴리스)의 2번을 끝낸다. 종료 코드의 뜻은 [공식 플러그인 해석](plugin-packaging.md#공식-플러그인-해석)에 있다.
 
 ### 2. Plugin 매니페스트 서명
 
-릴리스 단계에서 따로 서명하지 않는다. CI 정식 release의 번들 plugin은 크레이트가 아니라 잠금 파일의 공식 플러그인 산출물이고, 각 러너가 받은 폴더를 선택한 로컬 키로 `--dir` 서명한다([배포 패키지의 번들 플러그인](plugin-packaging.md#배포-패키지의-번들-플러그인)). 키가 없으면 생성하고 기존 개인키는 재사용한다. 로컬 release·dist 빌드도 스테이징한 사본에 서명한다([재서명 (로컬)](plugin-packaging.md#재서명-로컬)). 개발 빌드는 서명이 없어도 탐색할 수 있다. 매니페스트 서명 불일치는 거절한다.
+릴리스 단계에서 따로 서명하지 않는다. CI 정식 release의 번들 plugin은 크레이트가 아니라 `create-release`가 고른 공식 플러그인 Release의 산출물이고, 각 러너가 받은 폴더를 선택한 로컬 키로 `--dir` 서명한다([배포 패키지의 번들 플러그인](plugin-packaging.md#배포-패키지의-번들-플러그인)). 키가 없으면 생성하고 기존 개인키는 재사용한다. 로컬 release·dist 빌드도 스테이징한 사본에 서명한다([재서명 (로컬)](plugin-packaging.md#재서명-로컬)). 개발 빌드는 서명이 없어도 탐색할 수 있다. 매니페스트 서명 불일치는 거절한다.
 
 `*.toml.sig`는 `.gitignore`로 제외된 빌드 산출물이라 커밋되지 않는다. 매니페스트 version bump 시 커밋되는 건 `tasty-plugin.toml` 자체뿐이다. 알고리즘·키 보관은 [plugin-packaging](plugin-packaging.md).
 
-공식 압축 파일은 잠금 파일의 SHA-256과 대조한다. 중복 항목을 포함한 잘못된 목록은 풀기 전에 거절한다.
+공식 압축 파일은 해석 잠금의 SHA-256과 대조한다. 중복 항목을 포함한 잘못된 목록은 풀기 전에 거절한다.
 
 ### 3. 사이트 갱신
 
@@ -206,7 +204,6 @@ git tag -a vX.Y.Z -m vX.Y.Z "$SHA"   # 'v' 접두사 + Cargo.toml 버전과 정�
 for ref in main 'vX.Y.Z^{commit}' origin/release; do
   [ "$(git rev-parse "$ref")" = "$SHA" ] || echo "다름: $ref"
 done                                  # 출력이 없어야 push한다
-bash scripts/release-epaint-check.sh  # 실패하면 push하지 않는다
 git push --atomic origin main vX.Y.Z
 ```
 
@@ -214,9 +211,27 @@ git push --atomic origin main vX.Y.Z
 
 태그 push는 `release.yml`과 검사 워크플로를 함께 시작해 같은 self-hosted 러너를 나눠 쓴다. 검사 잡이 러너를 먼저 잡으면 릴리스 빌드가 그만큼 늦게 시작한다. 그 지연은 미측정이다. ARM64 빌드 잡은 검사 워크플로에 없어([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)) Windows arm64 전용 러너 `tasty-win-arm64`와 Linux ARM64 호스트 러너는 겹치지 않는다. 브랜치 push는 CI를 시작하지 않으므로 릴리스 중에 `develop`에 push해도 러너를 차지하지 않는다. 릴리스가 끝났는지는 `gh run list --workflow=release.yml --limit 1`의 상태나 `gh run watch <run-id>`로, 검사 결과는 `gh run list --commit "$SHA"`로 확인한다.
 
-push 앞의 `bash scripts/release-epaint-check.sh`는 버전 커밋(`$SHA`로 옮긴 `main`)에서 도는 릴리스 검사다. 태그 실행의 `create-release`가 같은 검사로 draft 전에 멈추므로, 여기서 실패하면 push하지 않는다.
+태그 실행이 `create-release`에서 실패하면 브랜치와 태그는 이미 원격에 있다. 태그를 옮기지 않는다. `Create draft release` 스텝은 초안을 만든 뒤 `official-plugins-resolution.tar.gz`를 올리므로, 이 스텝에서 실패하면 해석 기록이 없는 초안이 남을 수 있다. 그 앞 스텝에서 실패했으면 초안은 만들어지지 않았다. 다시 돌리기 전에 그 태그의 초안이 있는지 먼저 확인한다.
 
-태그 실행이 `create-release`에서 실패하면 브랜치와 태그는 이미 원격에 있고 draft는 없다. 태그를 옮기지 않는다. `develop`에서 원인을 고치고(잠금 갱신은 §1의 5번) patch 버전을 올린 새 버전 커밋을 만들어 새 태그로 이 절을 다시 한다. [8. 사이트 게시](#8-사이트-게시), [9. 공식 플러그인 승격 요청](#9-공식-플러그인-승격-요청)은 배포가 성공한 뒤에만 한다.
+```bash
+gh release view vX.Y.Z --json isDraft   # {"isDraft":true}면 초안이 남았고, release not found면 없다
+```
+
+다른 오류(네트워크, 인증)로 실패한 조회는 초안이 없다는 뜻이 아니므로 다시 조회한다. 할 일은 멈춘 스텝과 종료 코드로 가른다.
+
+| 멈춘 곳 | 원인 | 할 일 |
+|---|---|---|
+| 해석 스텝, 종료 1과 "후보 없음" | 이 커밋의 계약 값에 맞는 플러그인 Release가 없다 | 맞는 플러그인 Release가 공개된 뒤 같은 실행을 `gh run rerun <run-id> --failed`로 다시 돌린다. 새 태그는 필요 없다 |
+| 해석 스텝, 종료 1과 하한 기록 결함·역순 게시 | 직전 Tasty Release의 해석 기록이 잘못됐거나, 더 높은 판이 이미 공개돼 있다 | 출력의 사유를 바로잡기 전에는 다시 돌려도 같다. 더 높은 판이 공개돼 있으면 그보다 높은 새 버전으로 낸다 |
+| 해석 스텝이나 포크 대조 스텝, 종료 3 | 네트워크, GitHub, 디스크, 도구 빌드 같은 환경 오류 | 같은 실행을 다시 돌린다 |
+| 포크 대조 스텝, 종료 1(`fork-check: mismatch`) | 본체의 계약 행이 포크 epaint 소스와 다르다 | `develop`에서 고치고 patch 버전을 올린 새 버전 커밋을 만들어 새 태그로 이 절을 다시 한다 |
+| `Create draft release` 스텝, 초안이 남음 | 초안을 만든 뒤 해석 기록을 올리다 실패했다 | 태그 실행을 다시 돌리지 않는다. 같은 태그의 초안이 둘이 될 수 있다. `resume_tag` 수동 실행으로 [이어서 배포한다](#초안에서-멈춘-릴리스-이어서-배포하기). 초안에 해석 기록도 빌드 파일도 없으면 그 실행이 플러그인을 새로 고르고 기록을 올린다 |
+| `Create draft release` 스텝, 초안이 없음 | 초안을 만들기 전에 실패했다(네트워크, GitHub, 권한) | 같은 실행을 `gh run rerun <run-id> --failed`로 다시 돌린다 |
+| `Keep the resolved plugin lock for the build jobs` 스텝(아티팩트 `official-plugins-lock` 올리기), 업로드 오류 | 아티팩트 업로드의 일시 오류(네트워크, GitHub) | 초안이 아직 없으므로 같은 실행을 `gh run rerun <run-id> --failed`로 다시 돌린다. 새 태그는 필요 없다. 다시 돌리면 플러그인을 새로 고르고, 아티팩트는 `overwrite: true`로 덮어쓴다 |
+| 위에 없는 `Create draft release` 앞의 스텝, 고쳐야 하는 원인 | 태그 커밋이 `main`에 없음, 버전 불일치 | 원인을 고치고 새 태그로 낸다 |
+| 위에 없는 `Create draft release` 앞의 스텝, 일시 오류 | 네트워크, GitHub 같은 일시 오류 | 같은 실행을 `gh run rerun <run-id> --failed`로 다시 돌린다. 새 태그는 필요 없다 |
+
+[8. 사이트 게시](#8-사이트-게시)는 배포가 성공한 뒤에만 한다.
 
 실행이 성공하면 `release`와 `main`은 같은 버전 커밋이고 `develop`은 그 커밋을 이미 담고 있다. 릴리스 뒤에 브랜치를 맞추는 단계는 없다.
 
@@ -224,23 +239,24 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
 
 ### 6. 워크플로 (release.yml)
 
-1. **create-release** — 태그 커밋이 `origin/main`의 조상인지 확인 → 버전 검증 → 릴리스 검사(`scripts/release-epaint-check.sh`, [계약 호환 가드](plugin-packaging.md#계약-호환-가드)) → 릴리스 노트 생성([§4](#4-커밋--body-로-릴리스-노트를-만든다)의 `scripts/release-notes.sh`) → draft release 생성(body = 릴리스 노트). `main`에 반영하지 않은 커밋의 태그이거나 릴리스 검사가 실패하면 여기서 멈추고 draft를 만들지 않는다.
-2. **build-macos / build-windows / build-windows-arm64 / build-linux-x64 / build-linux-arm64** — `build-macos`·`build-windows`·`build-linux-x64`는 먼저 같은 커밋의 Build Check 실행이 남긴 패키지를 찾고, 있으면 검증한 뒤 빌드 없이 Release에 올린다(아래 [Build Check 패키지 재사용](#build-check-패키지-재사용)). 없거나 검증에 실패하면, 그리고 두 ARM64 잡은 늘 다음 순서로 빌드한다. 각 빌드 스크립트가 로컬 키를 준비해(Linux·macOS 는 `ensure-sign-key.sh`, Windows 는 `build-windows.ps1` 이 직접) 잠금 파일의 공식 플러그인 받기(GitHub Releases, SHA-256 대조) → 빌드(`--profile dist`) → 매니페스트 서명 → GUI 패키징 → 헤드리스 압축 파일(아래 "헤드리스 산출물") → 아티팩트 업로드. GitHub Secret 관여 없음(배경은 [plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유"). 어느 경로든 올리기 전에 Release가 초안인지 확인한다.
+1. **create-release** — 태그 커밋이 `origin/main`의 조상인지 확인 → 버전 검증 → 행↔포크 대조(`scripts/release-fork-check.sh`) → 번들할 공식 플러그인 고르기(`scripts/resolve-official-plugins.sh`, [공식 플러그인 해석](plugin-packaging.md#공식-플러그인-해석)) → 고른 잠금을 아티팩트 `official-plugins-lock`으로 올리기 → 릴리스 노트 생성([§4](#4-커밋--body-로-릴리스-노트를-만든다)의 `scripts/release-notes.sh`) → draft release 생성(body = 릴리스 노트)과 `official-plugins-resolution.tar.gz` 올리기. `main`에 반영하지 않은 커밋의 태그이거나, 포크 대조가 실패하거나, 고를 플러그인 Release가 없으면 여기서 멈추고 draft를 만들지 않는다. 고른 태그가 개발용 잠금의 태그와 다르면 알림(`::notice::`)을 남긴다. 태그를 주지 않은 수동 실행에서는 이 잡 대신 `resolve-preview`가 대조와 고르기만 하고 같은 이름의 아티팩트를 올린다.
+2. **build-macos / build-windows / build-windows-arm64 / build-linux-x64 / build-linux-arm64** — 모두 먼저 아티팩트 `official-plugins-lock`을 받아 `TASTY_OFFICIAL_PLUGINS_LOCK`에 그 경로를 둔다. 그래서 다섯 잡이 같은 플러그인을 번들한다. `build-macos`·`build-windows`·`build-linux-x64`는 이어서 같은 커밋의 Build Check 실행이 남긴 패키지를 찾고, 있으면 검증한 뒤 빌드 없이 Release에 올린다(아래 [Build Check 패키지 재사용](#build-check-패키지-재사용)). 없거나 검증에 실패하면, 그리고 두 ARM64 잡은 늘 다음 순서로 빌드한다. 각 빌드 스크립트가 로컬 키를 준비해(Linux·macOS 는 `ensure-sign-key.sh`, Windows 는 `build-windows.ps1` 이 직접) 해석 잠금의 공식 플러그인 받기(GitHub Releases, SHA-256 대조) → 빌드(`--profile dist`) → 매니페스트 서명 → GUI 패키징 → 헤드리스 압축 파일(아래 "헤드리스 산출물") → 아티팩트 업로드. GitHub Secret 관여 없음(배경은 [plugin-packaging](plugin-packaging.md) "영구 release 키를 두지 않는 이유"). 어느 경로든 올리기 전에 Release가 초안인지 확인한다.
 3. **publish-release** — 자산의 집합과 체크섬을 확인한 뒤 draft를 해제해 공개한다. 파일을 올리지 않는다. 사이트 게시는 [8. 사이트 게시](#8-사이트-게시)에서 한다.
 
 #### Build Check 패키지 재사용
 
 태그를 붙이기 전에 같은 커밋에서 Build Check를 수동으로 실행했으면([릴리스 단계](#릴리스-단계)), 태그 실행은 그 실행이 만든 패키지를 다시 쓴다(2026-12-15 결정). 실행하지 않았으면 `No Build Check run` 알림을 남기고 직접 빌드한다. 스크립트는 커밋 SHA로 실행을 찾고 실행 이벤트는 가리지 않으므로 수동 실행의 패키지도 쓴다. 같은 커밋을 두 번 빌드하지 않기 위해서다. 판단은 잡마다 따로 한다. 한 플랫폼은 받아 올리고 다른 플랫폼은 빌드할 수 있다.
 
-- 남기는 쪽: `build-check.yml`의 세 잡은 빌드 뒤 `scripts/release-reuse-packages.sh stage <잡> dist`를 부른다. 이 스크립트는 `release.yml`에서 같은 이름 잡의 업로드 줄을 읽어 그 파일들만 `dist/release-packages/`로 옮기고, 파일 집합과 체크섬을 확인한다. 빌드가 그 이름의 파일을 만들지 않았으면 Build Check 잡이 실패한다. 옮긴 폴더는 아티팩트 `packages-macos-arm64`·`packages-windows-x64`·`packages-linux-x64`로 올라가고 7일 뒤 만료된다.
+- 남기는 쪽: `build-check.yml`의 세 잡은 빌드 뒤 `scripts/release-reuse-packages.sh stage <잡> dist`를 부른다. 이 스크립트는 `release.yml`에서 같은 이름 잡의 업로드 줄을 읽어 그 파일들만 `dist/release-packages/`로 옮기고, 파일 집합과 체크섬을 확인한다. 이어서 빌드에 쓴 해석 잠금(`TASTY_OFFICIAL_PLUGINS_LOCK`)의 SHA-256을 같은 폴더의 표지 파일 `official-plugins-lock.sha256`에 적는다. 빌드가 그 이름의 파일을 만들지 않았거나 해석 잠금이 없으면 Build Check 잡이 실패한다. 옮긴 폴더는 아티팩트 `packages-macos-arm64`·`packages-windows-x64`·`packages-linux-x64`로 올라가고 7일 뒤 만료된다.
 - 받는 쪽: `release.yml`의 `build-macos`·`build-windows`·`build-linux-x64`는 태그 push에서 빌드 앞에 `scripts/release-reuse-packages.sh fetch <잡> <버전> dist`를 부른다. 스크립트는 다음을 차례로 본다.
   1. `GET /repos/{owner}/{repo}/actions/workflows/build-check.yml/runs?head_sha=<태그 커밋>`으로 그 커밋의 Build Check 실행을 최신부터 읽는다.
   2. 실행마다 `GET /repos/{owner}/{repo}/actions/runs/<id>/jobs?filter=latest`에서 자기와 이름이 같은 잡의 `conclusion`이 `success`인지 본다. 실행 전체의 결론은 보지 않는다. 다른 플랫폼 잡이 실패한 실행이어도 자기 플랫폼 잡이 성공했으면 쓴다. 잡이 실패·취소됐거나 아직 끝나지 않은 실행은 건너뛴다.
   3. `GET /repos/{owner}/{repo}/actions/runs/<id>/artifacts?name=<아티팩트 이름>`에서 만료되지 않은(`expired: false`) 아티팩트가 있는지 본다.
-  4. 조건에 맞는 첫 실행의 아티팩트를 `gh run download <id> --name <아티팩트 이름>`으로 `dist` 옆 임시 폴더에 받는다.
-  5. 받은 폴더의 파일 이름 집합이 이 잡이 이 버전으로 올릴 이름과 정확히 같은지, 체크섬 파일이 나머지 파일을 빠짐없이 담는지, 각 파일의 SHA-256이 체크섬 파일의 값과 같은지 확인한다.
-- 다섯 단계를 모두 지나면 파일을 `dist/`로 옮기고 스텝 출력 `reused=true`를 낸다. 빌드 스텝은 건너뛰고, 업로드 스텝은 빌드했을 때와 같은 줄로 같은 이름의 파일을 올린다. 그래서 두 경로의 자산 이름은 같다.
-- 어느 단계에서든 조건에 맞지 않으면 `reused=false`를 내고 잡은 기존 순서대로 빌드한다. 검증(5번)에 실패한 파일은 `dist/`에 들어가지 않으므로 Release에 올라가지 않는다. 이때 잡 로그와 실행 요약에 `failed verification`과 사유를 담은 경고가 남는다. 조건에 맞는 실행이 없을 때는 `No Build Check run`으로 시작하는 알림이 남는다. 재사용 스텝 자체가 실패해도 잡은 빌드로 넘어간다.
+  4. 조건에 맞는 첫 실행의 패키지 아티팩트를 `gh run download <id> --name <아티팩트 이름>`으로 `dist` 옆 임시 폴더에 받는다.
+  5. 받은 폴더의 표지 파일 `official-plugins-lock.sha256`의 값이 이 태그 실행의 해석 잠금(`TASTY_OFFICIAL_PLUGINS_LOCK`)의 SHA-256과 같은지 본다. 다르거나 표지 파일이 없거나 형식이 다르면 같은 플러그인을 번들했다고 볼 수 없으므로 쓰지 않는다(경고 `Build Check bundled a different official plugin release`). 표지가 패키지와 한 아티팩트에 있어서, Build Check를 다시 돌려 그 실행의 아티팩트 `official-plugins-lock`이 바뀌어도 앞서 만든 패키지의 표지는 바뀌지 않는다.
+  6. 표지 파일을 지운 뒤, 남은 파일 이름 집합이 이 잡이 이 버전으로 올릴 이름과 정확히 같은지, 체크섬 파일이 나머지 파일을 빠짐없이 담는지, 각 파일의 SHA-256이 체크섬 파일의 값과 같은지 확인한다.
+- 여섯 단계를 모두 지나면 패키지 파일만 `dist/`로 옮기고 스텝 출력 `reused=true`를 낸다. 빌드 스텝은 건너뛰고, 업로드 스텝은 빌드했을 때와 같은 줄로 같은 이름의 파일을 올린다. 그래서 두 경로의 자산 이름은 같다.
+- 어느 단계에서든 조건에 맞지 않으면 `reused=false`를 내고 잡은 기존 순서대로 빌드한다. 대조(5번)나 검증(6번)에 실패한 파일은 `dist/`에 들어가지 않으므로 Release에 올라가지 않는다. 검증에 실패하면 잡 로그와 실행 요약에 `failed verification`과 사유를 담은 경고가 남는다. 조건에 맞는 실행이 없을 때는 `No Build Check run`으로 시작하는 알림이 남는다. 재사용 스텝 자체가 실패해도 잡은 빌드로 넘어간다.
 - 어느 경로였는지는 태그 실행의 잡 로그에서 `Reuse Build Check packages` 스텝의 `reused=` 줄과 빌드 스텝이 건너뛰어졌는지로 확인한다.
 - `resume_tag` 를 주지 않은 `release.yml`의 수동 실행(`workflow_dispatch`)은 재사용을 시도하지 않고 늘 빌드한다. [이어서 배포할 때](#초안에서-멈춘-릴리스-이어서-배포하기)는 태그 커밋의 Build Check 패키지를 같은 방법으로 찾는다. 두 ARM64 잡은 Build Check에 없으므로 늘 빌드한다.
 - 권한: 다른 실행의 잡·아티팩트를 읽는 데는 `GITHUB_TOKEN`의 `actions: read`가 필요하다. `release.yml`은 워크플로 단위로 `actions: write`를 이미 갖고 있어 더한 권한은 없다.
@@ -248,7 +264,7 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
 
 #### 초안에서 멈춘 릴리스 이어서 배포하기
 
-`create-release` 는 성공했는데 빌드 잡이 러너 장애나 빌드 환경 문제로 실패하면 Release 는 초안으로 남는다. 태그의 소스에 결함이 없으면 버전을 올리지 않고 같은 태그를 이어서 배포한다(2026-12-25 결정). 소스에 결함이 있으면 patch 버전을 올려 새 태그로 낸다. 일시적인 장애면 `gh run rerun <run-id> --failed` 로 충분하다. 이 재실행은 태그에 담긴 워크플로를 쓰므로, 워크플로나 빌드 환경을 고쳐야 하면 아래 방법을 쓴다.
+`create-release` 는 성공했는데 빌드 잡이 러너 장애나 빌드 환경 문제로 실패하면 Release 는 초안으로 남는다. `create-release` 가 `Create draft release` 스텝에서 실패해도 초안이 남을 수 있다([§5](#5-태그--push)의 표). 태그의 소스에 결함이 없으면 버전을 올리지 않고 같은 태그를 이어서 배포한다(2026-12-25 결정). 소스에 결함이 있으면 patch 버전을 올려 새 태그로 낸다. 빌드 잡의 일시적인 장애면 `gh run rerun <run-id> --failed` 로 충분하다. 이 재실행은 태그에 담긴 워크플로를 쓰므로, 워크플로나 빌드 환경을 고쳐야 하면 아래 방법을 쓴다.
 
 1. 고친 워크플로를 `develop` 에 push 한다. 태그와 `main` 은 옮기지 않는다.
 2. 그 태그의 다른 release.yml 실행이 끝났는지 확인하고 수동 실행을 시작한다.
@@ -256,15 +272,17 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
    gh workflow run release.yml --ref develop -f resume_tag=vX.Y.Z
    ```
 
-- `create-release` 는 새 초안을 만들지 않는다. `scripts/release-resume.sh plan` 이 그 태그의 초안을 읽어 올릴 파일이 모두 있는 잡을 건너뛰게 하고, 태그 커밋이 `main` 에 있는지와 버전, 릴리스 검사를 태그의 소스에서 다시 확인한다. 이미 공개된 Release 는 거부한다.
+- 같은 태그의 실행은 태그 push 든 `resume_tag` 수동 실행이든 한 번에 하나만 돈다(`release.yml` 의 `concurrency`). 나중 실행은 앞 실행이 끝날 때까지 기다리고, 진행 중인 실행은 취소되지 않는다. GitHub 는 그룹마다 대기 실행을 하나만 두므로, 같은 태그로 세 번째 실행을 넣으면 먼저 기다리던 실행이 취소된다. 태그 없는 수동 실행은 서로 기다리지 않는다.
+- `create-release` 는 새 초안을 만들지 않는다. `scripts/release-resume.sh plan` 이 그 태그의 초안을 읽어 올릴 파일이 모두 있는 잡을 건너뛰게 하고, 태그 커밋이 `main` 에 있는지와 버전, 행↔포크 대조를 태그의 소스에서 다시 확인한다. 이미 공개된 Release 는 거부한다.
+- 플러그인은 초안에 있는 해석 기록의 것을 다시 쓴다. `scripts/release-resume.sh lock` 이 초안의 `official-plugins-resolution.tar.gz` 에서 해석 잠금을 꺼내고 그 SHA-256 을 기록과 대조한다. 그래서 그사이 더 새 플러그인 Release 가 나와도 이미 올라간 패키지와 같은 플러그인을 번들한다. 초안에 이 기록도 빌드 파일도 없으면 새로 고르고 기록을 올린다. 기록 없이 빌드 파일만 있으면 어느 플러그인으로 빌드했는지 알 수 없어 거부한다. 해석 기록을 내지 않던 0.18.0 이하의 태그는 이 방법으로 이어서 배포할 수 없다.
 - 파일이 하나라도 빠진 잡은 태그 커밋을 checkout 해 태그의 빌드 스크립트로 전부 다시 만들고 올린다. 잡의 스텝과 환경 변수는 수동 실행한 ref 의 `release.yml` 것을 쓴다. 그래서 고칠 것이 빌드 스크립트 안에 있으면 이 방법으로 반영되지 않는다.
-- `publish-release` 는 태그 실행과 같은 확인을 거쳐 공개한다. `scripts/release-resume.sh verify` 가 초안의 파일 집합이 다섯 잡의 업로드 줄과 정확히 같은지, 체크섬 파일의 값이 GitHub 가 계산한 각 자산의 SHA-256 과 같은지 본다. 다르면 공개하지 않는다.
+- `publish-release` 는 태그 실행과 같은 확인을 거쳐 공개한다. `scripts/release-resume.sh verify` 가 초안의 파일 집합이 다섯 잡의 업로드 줄에 `official-plugins-resolution.tar.gz` 를 더한 것과 정확히 같은지, 체크섬 파일의 값이 GitHub 가 계산한 각 자산의 SHA-256 과 같은지 본다. 다르면 공개하지 않는다.
 - 빌드 잡의 업로드 스텝은 올리기 전에 Release 가 초안인지 확인한다. 초안이 아니거나 조회에 실패하면 아무것도 올리지 않고 잡이 실패하므로, 공개한 뒤 빌드 잡을 다시 돌려도 공개된 자산은 바뀌지 않는다. `gh run rerun` 은 그 실행이 처음 시작할 때 쓴 워크플로를 그대로 쓴다. 태그 실행이면 태그에 담긴 `release.yml`, `resume_tag` 수동 실행이면 그때 `--ref` 로 준 커밋의 `release.yml` 이다. 그 워크플로에 초안 확인이 없으면(확인을 넣기 전의 태그 실행, 확인을 넣기 전에 시작한 수동 실행) 다시 돌린 빌드 잡은 공개된 자산을 덮어쓴다. 그런 실행은 공개한 뒤 빌드 잡을 다시 돌리지 않는다.
 - 스크립트의 동작은 `scripts/tests/release-resume.sh` 가 스텁 `gh` 로 확인하고, `crates/tasty-doc-guards/tests/it/release_resume_script.rs` 가 그 시험과 워크플로 배선을 확인한다. 배선에는 다섯 빌드 잡의 초안 확인이 업로드보다 앞에 있는지도 들어간다.
 
 ### 7. 검증
 
-GitHub Releases 에서 노트를 확인하고, 자산이 아래 [릴리스 자산](#릴리스-자산) 표의 23개와 정확히 같은지 확인한다. 빠진 파일과 표에 없는 파일 모두 결함이다.
+GitHub Releases 에서 노트를 확인하고, 자산이 아래 [릴리스 자산](#릴리스-자산) 표의 24개와 정확히 같은지 확인한다. 빠진 파일과 표에 없는 파일 모두 결함이다.
 
 > **사용자 업그레이드**: publish 되면 사용자는 GitHub Releases 에서 새 아티팩트를 직접 내려받아 SHA256SUMS 로 검증한 뒤 수동 설치한다.
 
@@ -285,15 +303,9 @@ publish-release가 끝나 GitHub Release가 공개된 뒤 tasty-page의 최신 �
 게시한다. 이런 게시용 수정은 tasty-page `main`에 커밋해 배포한 뒤 그 레포의 `release`와 `develop`에 역병합한다.
 기능 설명이나 버전이 바뀌는 변경은 `develop`에 넣고 릴리스와 함께 승격한다.
 
-### 9. 공식 플러그인 승격 요청
-
-공식 플러그인 레포는 Release를 pre-release로 공개하고, 그 태그를 `official-plugins.lock.toml`에 고정한 Tasty 릴리스가 공개된 뒤에만 Latest로 승격한다. publish-release가 끝나 Tasty 릴리스가 공개되면 잠금 파일이 가리키는 플러그인 Release를 `gh release list -R tasty-terminal/tasty-official-plugins`로 본다. 그 Release가 공개된 pre-release이고, Latest가 아직 없거나 태그가 지금 Latest보다 새것이면, 그 태그를 처음 번들한 Tasty 판 번호와 그 태그를 공식 플러그인 레포 관리자에게 알려 승격(그 레포의 `promote.yml`)을 요청한다. 그 Release가 이미 Latest이면 승격이 끝났으므로 요청할 것이 없다(같은 입력으로 다시 돌리면 바꾸는 것 없이 성공한다). 그 레포의 승격이 거부하는 것은 공개된 pre-release가 아닌 Release와, 태그가 지금 Latest보다 새것이 아닌 Release다. 그래서 더 새 태그가 먼저 Latest가 되면 그 Release는 승격되지 않고 pre-release로 남으므로 요청하지 않는다.
-
-그 태그를 처음 번들한 Tasty 판이 승격 입력의 번들 판(`new_tasty`)이고, 그 Release가 지원하는 최저 Tasty 판(`min_tasty`)도 기본은 이 판이다. 앞선 Tasty 릴리스가 같은 태그를 이미 번들했는데 아직 승격 전이면, 이번에 공개한 판이 아니라 그 태그를 처음 번들한 판을 알린다. 더 오래된 판을 `min_tasty`로 하려면 그 판에서도 같은 검증을 거쳐야 하고, 플러그인 태그를 만들기 전에 그 판을 플러그인 매니페스트의 `min_tasty_version`에 넣어 둬야 한다. 승격은 매니페스트와 다른 `min_tasty`를 거부하고(그 키가 생기기 전의 태그는 빼고), 매니페스트 값을 바꾸려면 새 태그가 필요하다. 승격 조건과 검증은 [공식 플러그인 CI 문서](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/ci.md#promotion)의 Promotion 절을 따른다.
-
 ## 릴리스 자산
 
-GitHub Release 에 올리는 파일은 아래 표가 전부다. 사용자가 받아서 설치·실행하는 배포물과 그 체크섬만 올린다. `{ver}` 는 `Cargo.toml` 버전이다.
+GitHub Release 에 올리는 파일은 아래 표가 전부다. 사용자가 받아서 설치·실행하는 배포물과 그 체크섬, 그리고 번들한 공식 플러그인의 해석 기록 하나를 올린다. `{ver}` 는 `Cargo.toml` 버전이다.
 
 | 자산 | 업로드 잡 | 종류 |
 |---|---|---|
@@ -320,12 +332,14 @@ GitHub Release 에 올리는 파일은 아래 표가 전부다. 사용자가 받
 | `tasty-{ver}-1.aarch64.rpm` | `build-linux-arm64` | GUI 설치 |
 | `Tasty-{ver}-aarch64.AppImage` | `build-linux-arm64` | GUI 실행 |
 | `SHA256SUMS-linux-arm64.txt` | `build-linux-arm64` | 체크섬 |
+| `official-plugins-resolution.tar.gz` | `create-release` | 공식 플러그인 해석 기록 |
 
 - 체크섬 파일은 같은 잡이 올리는 배포물의 SHA-256 을 담는다. Windows 는 x64 의 기존 이름 `SHA256SUMS-windows.txt` 를 유지하고 ARM64 는 `SHA256SUMS-windows-arm64.txt` 를 따로 올린다. 두 파일을 합쳐 모든 Windows 배포물을 검증한다.
+- `official-plugins-resolution.tar.gz` 는 설치 파일이 아니다. 다음 Tasty 릴리스가 플러그인 판의 하한을 계산할 때와 초안에서 이어서 배포할 때 읽는다([공식 플러그인 해석](plugin-packaging.md#공식-플러그인-해석)). 공개한 뒤 지우면 다음 릴리스가 멈춘다. 0.18.0 이하 릴리스에는 없다.
 - 고지 파일(`LICENSE`, `THIRD_PARTY_LICENSES.md`, `LICENSES/`)은 자산으로 따로 올리지 않는다. 라이선스가 요구하는 고지 전달은 모든 배포물 안에 넣는 것으로 충족하고([배포물의 고지 파일](#배포물의-고지-파일)), 저장소에서도 공개돼 있다.
 - 문서·설정 예시 같은 부속 파일도 올리지 않는다. 사용자에게 필요한 내용은 사용자 가이드나 배포물 안에 둔다.
 - 심볼 파일도 자산으로 따로 올리지 않는다. Windows ZIP·헤드리스 ZIP·MSI 는 `tasty.exe` 옆에 짝이 맞는 `tasty.pdb` 를, `plugins\<id>\` 의 plugin exe 옆에 그 exe와 짝인 PDB 를 담고, macOS·Linux 실행 파일은 함수 이름 표를 안에 담는다([배포본의 심볼](crash-diagnostics.md#배포본의-심볼)).
-- 자산을 추가·삭제하려면 이 표, `.github/workflows/release.yml` 의 업로드 줄, 해당 빌드 스크립트, 사용자 가이드의 설치 파일 표를 같은 커밋에서 고친다.
+- 자산을 추가·삭제하려면 이 표, `.github/workflows/release.yml` 의 업로드 줄, 해당 빌드 스크립트를 같은 커밋에서 고치고, 설치 파일이면 사용자 가이드의 설치 파일 표도 고친다. `create-release` 가 올리는 자산의 이름은 `scripts/release-resume.sh` 의 `RESOLUTION_ASSET` 과도 같아야 한다.
 - `build-macos`·`build-windows`·`build-linux-x64` 의 자산은 태그 실행이 직접 빌드한 파일이거나 같은 커밋의 Build Check 실행이 빌드한 파일이다([Build Check 패키지 재사용](#build-check-패키지-재사용)). 어느 쪽이든 이름은 `release.yml` 의 업로드 줄이 정한다. Build Check 가 아티팩트에 담는 파일과 태그 실행이 받아서 확인하는 파일 이름도 그 업로드 줄에서 읽으므로, 업로드 줄은 `"dist/<이름>"` 꼴에 버전 자리 `${VERSION}` 만 쓴다.
 
 Windows 빌드 스크립트는 태그 없는 `workflow_dispatch`에서도 cleanup 전에 PE·고지·체크섬·산출물 명부를 확인한다. 실제 Release 자산 업로드는 태그를 발행하는 릴리스 단계에서 별도로 확인한다.
@@ -477,7 +491,8 @@ cd ~/actions-runner && ./config.sh remove --token <REMOVAL_TOKEN>   # token: Set
 | `rpm packaging tools missing` 또는 `find-requires ... failed` | 러너에 `rpm cpio binutils` 설치(위 1회 도구 설치). Requires 생성은 대체 경로가 없다 |
 | `rpm requires do not match` | 출력의 `unexpected`·`missing` 줄과 `<- /경로` 를 본다. 새 실행 스크립트·전이 의존·수동 Requires 형식(`이름 = "*"` 또는 `"capability" = "*"` 만 지원)을 확인한다 |
 | `cmake`/`freetype`/`fontconfig` 빠짐 | `build-linux.sh` 안내대로 `apt install` |
-| `could not fetch the locked official plugins`, `fetch-official-plugins.sh failed` | 받기 단계의 앞 줄에서 원인(`missing`·`sha256 mismatch`·curl 오류)을 본다. 해시가 다르면 잠금 파일과 공식 플러그인 릴리스가 어긋난 것이라 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신)으로 다시 만든다. 러너에서 GitHub Releases에 접근할 수 있는지 확인한다 |
+| `could not fetch the locked official plugins`, `fetch-official-plugins.sh failed` | 받기 단계의 앞 줄에서 원인(`missing`·`sha256 mismatch`·curl 오류)을 본다. 해시가 다르면 잠금을 만든 뒤 플러그인 Release의 파일이 바뀐 것이다. CI에서는 실행을 다시 돌리기 전에 그 플러그인 Release가 왜 바뀌었는지 확인한다. 로컬 빌드는 [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신)으로 개발용 잠금을 다시 만든다. 러너에서 GitHub Releases에 접근할 수 있는지 확인한다 |
+| `no official plugin release is eligible` (후보 없음) | 이 커밋의 계약 값에 맞는 공개 플러그인 Release가 없다. 출력의 `candidate`·`condition9` 줄에서 후보마다 떨어진 조건을 본다. 할 일은 [§5](#5-태그--push)의 표에 있다 |
 | 러너 offline | `systemctl status` → `restart` |
 | Windows arm64 잡(release 의 `build-windows-arm64`)이 Queued 에 머묾, 또는 24시간 뒤 취소됨 | 전용 러너 `tasty-win-arm64` 가 offline 이다. `timeout-minutes` 는 러너를 기다린 시간을 세지 않아 러너가 돌아올 때까지 Queued 로 머물고, 24시간이 지나면 GitHub 가 잡을 취소한다. 호스트가 로그온 상태인지 확인하고 러너를 띄우는 예약 작업을 실행한다([운영 명령](#운영-명령)). 잡이 이미 취소됐으면 `gh run rerun <run-id> --failed` 로 다시 실행한다. release 실행이면 `publish-release` 도 건너뛴 상태라 함께 확인한다 |
 | release upload 실패 | `GH_TOKEN` 권한/tag 이름 확인 (`--clobber` 재업로드) |

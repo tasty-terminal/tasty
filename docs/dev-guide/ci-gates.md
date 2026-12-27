@@ -130,9 +130,9 @@ CI에 해당 캐시가 없었다면 그 실행으로 캐시가 있는 환경까�
 읽기 도구 `official-plugins`의 동작은 `official_plugins_bin.rs`가, `sign-bundle.sh --dir`의 계약은
 `sign_bundle_dir_contract.rs`가 확인한다. 모두 문서 가드라 `doc-guards.yml`과 Windows 잡의
 `-p tasty-doc-guards` 지목이 실행한다. 이 시험들은 네트워크를 쓰지 않는다. 실제 릴리스를 받아 해시를 대조하고
-매니페스트를 읽는 `scripts/fetch-official-plugins.sh`는 아래 번들 플러그인 준비 단계가 실행한다. 잠금 릴리스의 계약 값 (a)~(d)(host API·protocol·manifest·epaint 버전)가 현재 tasty와 같은지는 이 일반 실행에서 보지 않는다. protocol이나 epaint를 올린 커밋은 그 커밋으로 빌드한 플러그인 릴리스보다 먼저 push돼야 하기 때문이다. 그 대조는 릴리스 때 한다([플러그인 패키징](plugin-packaging.md#계약-호환-가드)).
+매니페스트를 읽는 `scripts/fetch-official-plugins.sh`는 아래 번들 플러그인 준비 단계가 실행한다. 잠금 릴리스의 계약 값 (a)~(d)(host API·protocol·manifest·epaint 버전)가 현재 tasty와 같은지는 이 일반 실행에서 보지 않는다. protocol이나 epaint를 올린 커밋은 그 커밋으로 빌드한 플러그인 릴리스보다 먼저 push돼야 하기 때문이다. 그 대조는 릴리스 때 해석기가 후보마다 한다([플러그인 패키징](plugin-packaging.md#계약-호환-가드)).
 
-잠금과 계약 행의 epaint 트리 대조(계약 (e)축)는 `official_plugins_lock`의 ignored 시험이라 위 일반 실행에서 빠진다. `scripts/release-epaint-check.sh`가 그 시험을 이름으로 골라 정확히 한 번 통과했는지 보고, 태그의 `release.yml` `create-release`가 draft 생성 전에 부른다. 같은 태그 push에서 도는 `doc-guards.yml`은 겹치지 않도록 부르지 않는다([플러그인 패키징](plugin-packaging.md#계약-호환-가드)).
+릴리스가 번들할 플러그인은 이 파일이 아니라 `scripts/resolve-official-plugins.sh`가 고른다. 태그의 `release.yml` `create-release`가 draft 생성 전에 `scripts/release-fork-check.sh`(계약 행과 포크 epaint 소스의 대조, `official_plugins_lock`의 ignored 시험)와 해석기를 차례로 부르고, 해석기가 계약 (a)~(e)축을 후보마다 본다. 같은 태그 push에서 도는 `doc-guards.yml`은 두 스크립트를 부르지 않는다. 워크플로 배선은 `release_resolves_official_plugins.rs`가, 해석기와 받기의 동작은 `resolve_official_plugins_script.rs`·`official_plugins_resolve_bin.rs` 등이 네트워크 없이 확인한다([플러그인 패키징](plugin-packaging.md#공식-플러그인-해석)).
 
 #### 번들 플러그인 준비
 
@@ -268,7 +268,7 @@ GitHub Actions에서 headless 잡을 재실행하면 두 보조 잡도 다시 �
 |---|---|---|
 | `[X64-check]` | crossplatform-check `check-headless`·`check-linux-gui`·`check-release`·`check-android`, test `semver-guards`·`test-linux-x64` | Linux x86_64 호스트에서 컴파일·시험한다. `check-android`는 모바일 타깃을 교차 검사한다. `check-release`는 release 프로필을 컴파일하며 패키징은 build-check와 release에서 한다. |
 | `[X64-check]` | script-gates `script-gates`, complexity-check `check-file-size`, supply-chain-check `cargo-deny`, plugin-version-check `version-bump` | 소스·셸 자산 및 의존성·버전을 검사한다. |
-| `[self-hosted, Linux, X64]` | release `create-release`·`publish-release`, build-check·release `build-linux-x64` | 릴리스 메타데이터를 처리하거나 x86_64 배포 패키지를 만든다. |
+| `[self-hosted, Linux, X64]` | release `create-release`·`resolve-preview`·`publish-release`, build-check `resolve-plugins`, build-check·release `build-linux-x64` | 번들할 공식 플러그인을 고르고 릴리스 메타데이터를 처리하거나 x86_64 배포 패키지를 만든다. |
 | `ubuntu-24.04-arm`(GitHub 호스트 러너) | release `build-linux-arm64` | aarch64 패키지를 만든다. 빌드 도구는 잡마다 준비한다([호스트 러너의 도구](release.md#호스트-러너의-도구)). |
 
 - Linux 러너들은 파일시스템과 빌드 캐시를 각각 관리한다.
@@ -332,12 +332,15 @@ macOS와 Windows의 release 검사는 workspace 전체와 headless 조합을 유
   예외다. 같은 x64 러너에서 headless workspace 시험과 gui 단위 시험을 함께 실행한 분할 전 check-headless의 잡 전체 시간
   (36.9분, run 44488326649)을 쓰며, 기본 feature 전체 시험을 실행하는 이 잡과 명령이 다르다.
   처음 수동 실행되면 자기 실측으로 바꾼다.
+- release의 `create-release`는 공식 플러그인 해석(도구 빌드, 포크 대조, 후보마다 다섯 플랫폼 받기)이 들어간 뒤의 실측이 없다. 표의 0.4분은 그 전의 값이고 상한 30분은 추정이다. 해석만 하는
+  release의 `resolve-preview`와 build-check의 `resolve-plugins`도 실행 기록이 없어 같은 상한을 둔다. 세 잡은 처음 실행된 뒤 자기 실측으로 바꾼다.
 - 지금 상한과 규칙값의 차이: 모든 잡의 상한이 이 표본에 규칙을 적용한 값과 같거나 더 크다.
 - release의 `build-macos`·`build-windows`·`build-linux-x64`가 Build Check 패키지를 받아 올리면([Build Check 패키지 재사용](release.md#build-check-패키지-재사용))
   v0.16.2 실행에서 1.0·1.8·3.3분이 걸렸다. 받지 못하면 빌드하므로 상한은 빌드 경로를 기준으로 둔다.
 
 | 워크플로 | 잡 | 성공 | 실패 | 실측 최대(분) | 배수 | timeout-minutes |
 |---|---|---|---|---|---|---|
+| build-check.yml | resolve-plugins | 0 | 0 | 미측정 | — | 30 |
 | build-check.yml | build-macos | 9 | 1 | 31.8 | 3 | 100 |
 | build-check.yml | build-windows | 9 | 1 | 43.2 | 3 | 180 |
 | build-check.yml | build-linux-x64 | 9 | 1 | 21.8 | 3 | 100 |
@@ -351,7 +354,8 @@ macOS와 Windows의 release 검사는 workspace 전체와 headless 조합을 유
 | doc-guards.yml | doc-guards | 20 | 0 | 4.6 | 3 | 15 |
 | format-check.yml | fmt | 20 | 0 | 0.6 | 3 | 10 |
 | plugin-version-check.yml | version-bump | 19 | 0 | 4.6 | 3 | 15 |
-| release.yml | create-release | 12 | 0 | 0.4 | 3 | 10 |
+| release.yml | create-release | 12 | 0 | 0.4(해석이 들어가기 전) | — | 30 |
+| release.yml | resolve-preview | 0 | 0 | 미측정 | — | 30 |
 | release.yml | build-macos | 6 | 0 | 30.9 | 3 | 180 |
 | release.yml | build-windows | 6 | 0 | 39.5 | 3 | 150 |
 | release.yml | build-windows-arm64 | 7 | 0 | 51.0 | 3 | 185 |
@@ -778,7 +782,7 @@ ASCII 중심 `strings`는 한글 이름을 놓친다. 로그에서 ignored와 �
 | Linux 기본 feature clippy | `cargo clippy --workspace --all-targets --locked -- -D warnings` (`check-linux-gui` 의 `cargo clippy (linux, gui)` 스텝과 같은 명령) | 해당 작업의 최종 검증. 패키지만 지정한 결과로 대신하지 않음 |
 | headless clippy | `cargo clippy --workspace --all-targets --no-default-features --locked -- -D warnings` (`check-windows`와 같은 선택 범위, Linux CI는 `--exclude tasty-gallery` 추가) | headless 경로나 `cfg(not(feature = "gui"))` 코드를 바꿨을 때. 그 코드는 위 기본 feature clippy 에 보이지 않는다. `-D warnings` 라 workspace 멤버의 rustc·Clippy lint 경고는 하나라도 실패다. Cargo 자체 메시지(future-incompat 보고, build script 의 `cargo:warning`)는 실패로 바뀌지 않는다. `let_underscore_must_use` 도 같다 — 사유를 주석으로만 남기면 lint 가 발동할 수 있고, 충족된 문장 단위 `expect` 는 그 진단을 억제한다([error-handling](error-handling.md)의 「`clippy::let_underscore_must_use` 는 무엇을 세는가」) |
 | headless release clippy | `cargo clippy --workspace --all-targets --no-default-features --release --locked -- -D warnings` (Linux CI는 `--exclude tasty-gallery` 추가) | 릴리스 검증에만 쓴다. 개발 중에는 돌리지 않고, 버전 태그 push에서 `check-headless`·`check-windows`의 `cargo clippy (headless, release)` 스텝이 본다. debug 핸들러만 쓰는 정의나 `cfg(debug_assertions)` 경계를 바꾼 릴리스를 태그 전에 손으로 확인하려 할 때만 이 명령을 쓴다. 그 정의의 미사용 진단은 debug 조합의 clippy 에 보이지 않는다([headless 빌드 경계](headless-build-boundaries.md)). 판정 기준은 위 headless clippy 행과 같다 |
-| dist 빌드 | `bash scripts/build-macos-dmg.sh` · `./scripts/build-windows.ps1` · `bash scripts/build-linux.sh` | build-check.yml: 수동 실행만. 태그 push에서는 `release.yml`이 같은 패키지를 빌드하므로 부르지 않는다([릴리스 단계](release.md#릴리스-단계)). 세 잡은 만든 패키지를 아티팩트로 7일 동안 남기고 같은 커밋의 태그 실행이 받아 올린다([Build Check 패키지 재사용](release.md#build-check-패키지-재사용)) |
+| dist 빌드 | `bash scripts/build-macos-dmg.sh` · `./scripts/build-windows.ps1` · `bash scripts/build-linux.sh` | build-check.yml: 수동 실행만. 태그 push에서는 `release.yml`이 같은 패키지를 빌드하므로 부르지 않는다([릴리스 단계](release.md#릴리스-단계)). 세 빌드 잡은 `resolve-plugins`가 고른 공식 플러그인을 번들하고, 만든 패키지를 아티팩트로 7일 동안 남긴다. 같은 커밋의 태그 실행이 같은 플러그인을 골랐으면 받아 올린다([Build Check 패키지 재사용](release.md#build-check-패키지-재사용)) |
 
 ### 크레이트를 지목한 clippy 는 push 와 다른 feature 집합을 잰다
 

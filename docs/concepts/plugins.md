@@ -4,7 +4,7 @@
 
 ## 공식 플러그인과 호스트의 경계
 
-[공식 플러그인 저장소](https://github.com/tasty-terminal/tasty-official-plugins)에서 플러그인 소스와 매니페스트, 번역, 버전, 동작 문서를 관리한다. 이 저장소는 호스트와 SDK를 제공하고 `official-plugins.lock.toml`로 배포할 플러그인 릴리스를 고정한다. 공식 목록에서 `bundle = false`인 항목은 기본 설치 대상에서 빠진다. 소스를 수정한 뒤 로컬에서 시험하는 방법은 [개발 번들](../dev-guide/build.md#개발-번들)을 따른다.
+[공식 플러그인 저장소](https://github.com/tasty-terminal/tasty-official-plugins)에서 플러그인 소스와 매니페스트, 번역, 버전, 동작 문서를 관리한다. 이 저장소는 호스트와 SDK를 제공하고, 릴리스할 때 계약 값이 맞는 가장 새 플러그인 릴리스를 골라 번들한다([공식 플러그인 해석](../dev-guide/plugin-packaging.md#공식-플러그인-해석)). 개발 번들은 `official-plugins.lock.toml`이 고정한 릴리스를 쓴다. 공식 목록에서 `bundle = false`인 항목은 기본 설치 대상에서 빠진다. 소스를 수정한 뒤 로컬에서 시험하는 방법은 [개발 번들](../dev-guide/build.md#개발-번들)을 따른다.
 
 공식 플러그인은 Tasty의 특정 Git 커밋을 의존성으로 지정한다. 이때 [공유 크레이트와 빌드 입력](../architecture/index.md#번들-plugin)도 함께 고정된다. 호스트의 작업 트리에서 SDK를 수정해도 이미 받은 플러그인 실행 파일은 바뀌지 않는다.
 

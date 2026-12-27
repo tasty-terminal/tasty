@@ -23,8 +23,9 @@ use crate::official_plugins::{
 /// 해석이 고르는 플러그인 레포.
 pub const DEFAULT_REPOSITORY: &str = "tasty-terminal/tasty-official-plugins";
 
-/// 감사 묶음에서 하한을 읽기 시작하는 Tasty 판. 그보다 낮은 판은 태그 커밋의 잠금 파일에서 계산한다.
-pub const RESOLUTION_SINCE: (u64, u64, u64) = (0, 15, 2);
+/// 감사 묶음에서 하한을 읽기 시작하는 Tasty 판(해석기로 번들을 고른 첫 판의 아래 경계). 0.18.0까지의 판은
+/// 태그 커밋의 `official-plugins.lock.toml`을 그대로 번들했고 감사 묶음이 없으므로 그 잠금에서 계산한다.
+pub const RESOLUTION_SINCE: (u64, u64, u64) = (0, 18, 1);
 
 /// `vX.Y.Z`(앞자리 0 없는 10진 숫자 셋)이면 숫자 셋을 돌려준다.
 pub fn release_tag_version(tag: &str) -> Option<(u64, u64, u64)> {

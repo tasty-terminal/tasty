@@ -18,7 +18,7 @@ fn packages_are_reused_only_when_the_artifact_matches_the_upload_list() {
         .expect("run release-reuse-packages shell test");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success() && stdout.matches("ok   ").count() >= 29,
+        output.status.success() && stdout.matches("ok   ").count() >= 37,
         "stdout={stdout}\nstderr={}",
         String::from_utf8_lossy(&output.stderr)
     );

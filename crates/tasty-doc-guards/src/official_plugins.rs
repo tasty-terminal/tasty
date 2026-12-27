@@ -38,10 +38,6 @@ pub const ID_PREFIX: &str = "com.tasty.";
 /// 릴리스 TSV(`plugins-<platform>.tsv`)의 머리줄.
 pub const TSV_HEADER: &str = "id\tversion\tplatform\tfile\tsha256";
 
-/// 계약 값이 다를 때 덧붙이는 안내.
-pub const REFRESH_HINT: &str = "공식 플러그인 레포의 새 릴리스로 잠금 파일을 갱신해야 한다 \
-(docs/dev-guide/plugin-packaging.md 의 \"잠금 파일 갱신\" 절).";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Release {
     pub repository: String,
@@ -764,8 +760,8 @@ pub fn plan(lock: &Lock, platform: &str, all: bool) -> Result<Vec<PlanItem>, Str
     Ok(items)
 }
 
-/// 잠금 파일과 대조할 현재 tasty의 계약 값. epaint 트리 축(e)은 릴리스 검사가 따로 본다
-/// (`epaint_fork::release_link`, docs/dev-guide/plugin-packaging.md 의 "계약 호환 가드" 절).
+/// 잠금 파일과 대조할 현재 tasty의 계약 값. epaint 트리 축(e)은 해석기의 조건 8이 따로 본다
+/// (docs/dev-guide/plugin-packaging.md 의 "계약 호환 가드" 절).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostContract {
     pub host_api_version: String,
@@ -1249,10 +1245,10 @@ bundle = true
         assert!(m[0].starts_with("protocol_version"), "{m:?}");
     }
 
-    /// epaint 트리 축(e)은 develop 대조에서 빠지고 릴리스 검사(`epaint_fork::release_link`)만 본다.
-    /// 잠금의 `epaint_patch_tree` 하나만 바꾸면 (a)~(d) 대조는 통과하고 릴리스 대조는 실패한다.
+    /// epaint 트리 축(e)은 이 대조에 들지 않는다. `epaint_patch_tree` 하나만 바꾸면 (a)~(d) 대조는 통과한다
+    /// (해석기의 조건 8이 따로 본다).
     #[test]
-    fn a_changed_release_tree_passes_the_develop_contract_and_fails_the_release_link() {
+    fn a_changed_release_tree_is_not_part_of_the_version_contract() {
         let mut lock = generate(META, &tsvs()).expect("generate");
         let host = HostContract {
             host_api_version: "1".into(),
@@ -1260,18 +1256,11 @@ bundle = true
             manifest_version: 1,
             epaint_version: "0.31.1".into(),
         };
-        let row_tree = "37251c43b1d13d12fb6d4c81f3589ace67a0ac12";
         assert!(contract_mismatches(&lock.release, &host).is_empty());
-        assert!(
-            crate::epaint_fork::release_link(&lock.release.epaint_patch_tree, row_tree).is_ok()
-        );
 
         lock.release.epaint_patch_tree = "0123456789abcdef0123456789abcdef01234567".into();
         let m = contract_mismatches(&lock.release, &host);
         assert!(m.is_empty(), "{m:?}");
-        let e = crate::epaint_fork::release_link(&lock.release.epaint_patch_tree, row_tree)
-            .unwrap_err();
-        assert!(e.contains("epaint_patch_tree"), "{e}");
     }
 
     #[test]

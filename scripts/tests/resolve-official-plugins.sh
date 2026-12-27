@@ -25,13 +25,13 @@ server="$work/server"
 stub="$work/stub"
 mkdir -p "$gh_dir" "$server" "$stub/badcargo"
 
-# --- 합성 체크아웃(BUILTINS a·b·s, 판 0.15.1) ---
+# --- 합성 체크아웃(BUILTINS a·b·s, 판 0.18.0) ---
 root="$work/root"
 mkdir -p "$root/scripts/lib" "$root/crates/tasty-plugin-manifest/src" "$root/crates/tasty-plugin-protocol" \
     "$root/crates/tasty-host-plugin/src"
 cp "$real/scripts/resolve-official-plugins.sh" "$real/scripts/fetch-official-plugins.sh" "$root/scripts/"
 cp "$real/scripts/lib/official-plugins-tools.sh" "$real/scripts/lib/toml-scan.awk" "$root/scripts/lib/"
-printf '[package]\nname = "tasty"\nversion = "0.15.1"\n' > "$root/Cargo.toml"
+printf '[package]\nname = "tasty"\nversion = "0.18.0"\n' > "$root/Cargo.toml"
 printf 'pub const HOST_API_VERSION: &str = "1";\npub const MANIFEST_VERSION: u32 = 1;\n' \
     > "$root/crates/tasty-plugin-manifest/src/types.rs"
 printf '[package]\nname = "tasty-plugin-protocol"\nversion = "0.2.16"\n' > "$root/crates/tasty-plugin-protocol/Cargo.toml"
@@ -70,8 +70,8 @@ git -C "$root" init -q
 git -C "$root" config user.name fixture
 git -C "$root" config user.email fixture@example.invalid
 git -C "$root" config commit.gpgsign false
-git -C "$root" add -A && git -C "$root" commit -q -m v0.15.0 && git -C "$root" tag v0.15.0
-git -C "$root" rm -q official-plugins.lock.toml && git -C "$root" commit -q -m v0.15.1 && git -C "$root" tag v0.15.1
+git -C "$root" add -A && git -C "$root" commit -q -m v0.17.0 && git -C "$root" tag v0.17.0
+git -C "$root" rm -q official-plugins.lock.toml && git -C "$root" commit -q -m v0.18.0 && git -C "$root" tag v0.18.0
 git init -q --bare "$work/origin.git"
 git -C "$root" remote add origin "$work/origin.git"
 
@@ -190,7 +190,7 @@ plugin_page2() {
 }
 plugin_page2 v0.1.7 v0.1.6 v0.1.5 v0.1.4
 tasty_list() { gh_put "repos/$TASTY_REPO/releases?per_page=100&page=1"; }
-printf 'R\tv0.15.0\tfalse\tfalse\nR\tv0.15.1\tfalse\tfalse\nR\tv0.14.9\tfalse\ttrue\n' | tasty_list
+printf 'R\tv0.17.0\tfalse\tfalse\nR\tv0.18.0\tfalse\tfalse\nR\tv0.16.9\tfalse\ttrue\n' | tasty_list
 
 failures=0
 run() {
@@ -224,7 +224,7 @@ lacks() {
 run
 want_rc "selects v0.1.6 after v0.1.7 fails condition 9" 0
 has "selected_tag=v0.1.6" "$work/log" "selected"
-has "target_version=0.15.1" "$work/log" "actual version"
+has "target_version=0.18.0" "$work/log" "actual version"
 has "preview=false" "$work/log" "not preview"
 lock_sha=$(sha256 "$work/out/official-plugins.lock.toml")
 has "lock_sha256=$lock_sha" "$work/log" "lock sha"
@@ -234,36 +234,37 @@ lacks 'com.tasty.s' "$work/out/official-plugins.lock.toml" "unbundled s"
 mkdir -p "$work/audit" && tar -xzf "$work/out/official-plugins-resolution.tar.gz" -C "$work/audit"
 r="$work/audit/resolution.txt"
 lacks "$work/" "$r" "no runner paths in the record"
-for line in "list_pages	2" "target_version	0.15.1" "candidate	v0.1.7	ok" \
+for line in "list_pages	2" "target_version	0.18.0" "candidate	v0.1.7	ok" \
         "condition9	v0.1.7	macos-arm64	ineligible" "condition9	v0.1.7	linux-arm64	skipped" \
         "condition9	v0.1.6	linux-arm64	ok" "candidate	v0.1.5	ineligible	8" "candidate	v0.1.4	ineligible	2" \
-        "selected	v0.1.6	$COMMIT" "skipped	v0.1.7	ineligible	9	macos-arm64: " "floor_source	legacy	v0.15.0	lock" \
+        "selected	v0.1.6	$COMMIT" "skipped	v0.1.7	ineligible	9	macos-arm64: " "floor_source	legacy	v0.17.0	lock" \
         "prior_floor	com.tasty.a	0.1.5" "floor	com.tasty.a	0.2.0" \
         "floor	com.tasty.b	0.3.0" "builtin	com.tasty.s" "release	v0.1.8	draft=true" "tasty_commit	"; do
     has "$line" "$r" "record line"
 done
 [ "$(tail -n 1 "$r")" = "lock_sha256	$lock_sha" ] || { echo "FAIL record does not end with the lock sha" >&2; failures=$((failures + 1)); }
+[ "$(sha256 "$work/audit/official-plugins.lock.toml")" = "$lock_sha" ] || { echo "FAIL the bundled lock differs from lock_sha256" >&2; failures=$((failures + 1)); }
 for t in v0.1.7 v0.1.6 v0.1.5 v0.1.4; do
     cmp -s "$work/audit/candidates/$t/release-meta.toml" "$server/$PLUGINS_REPO/$t/release-meta.toml" \
         || { echo "FAIL audit meta of $t" >&2; failures=$((failures + 1)); }
     [ -f "$work/audit/candidates/$t/plugins-windows-arm64.tsv" ] || { echo "FAIL audit tsv of $t" >&2; failures=$((failures + 1)); }
 done
-[ "$(cat "$work/out/target-version")" = 0.15.1 ] || { echo "FAIL target-version file" >&2; failures=$((failures + 1)); }
+[ "$(cat "$work/out/target-version")" = 0.18.0 ] || { echo "FAIL target-version file" >&2; failures=$((failures + 1)); }
 # 조건 9는 후보·플랫폼마다 빈 폴더를 따로 쓴다.
 [ -d "$work/w/condition9/v0.1.6/windows-x64/out/com.tasty.a" ] || { echo "FAIL per-platform folder" >&2; failures=$((failures + 1)); }
 
-# B. 미리보기: 원격에 v0.15.1이 없으면 실제 판, 있으면 다음 patch.
+# B. 미리보기: 원격에 v0.18.0이 없으면 실제 판, 있으면 다음 patch.
 run --version-mode auto
 want_rc "auto without a remote tag uses the actual version" 0
 has "preview=false" "$work/log" "auto actual"
-git -C "$root" push -q origin v0.15.1
+git -C "$root" push -q origin v0.18.0
 run --version-mode auto
 want_rc "auto with a remote tag previews the next patch" 0
-has "target_version=0.15.2" "$work/log" "preview target"
+has "target_version=0.18.1" "$work/log" "preview target"
 has "preview=true" "$work/log" "preview flag"
-has "--tasty-version 0.15.2" "$FAKE_VALIDATE_LOG" "preview reaches the validator"
-# 목표 판 0.15.2의 하한은 v0.15.1(잠금 없음)까지 본다. 목표 판 0.15.1은 같은 판을 이 태그로 보고 뺐다.
-has "floor_source	legacy	v0.15.1	no-lock" "$work/w/resolution.txt" "preview floor sources"
+has "--tasty-version 0.18.1" "$FAKE_VALIDATE_LOG" "preview reaches the validator"
+# 목표 판 0.18.1의 하한은 v0.18.0(잠금 없음)까지 본다. 목표 판 0.18.0은 같은 판을 이 태그로 보고 뺐다.
+has "floor_source	legacy	v0.18.0	no-lock" "$work/w/resolution.txt" "preview floor sources"
 
 # C·D. 목록·메타 받기의 환경 오류는 해석 전체 실패다.
 touch "$gh_dir/$(gh_key "repos/$PLUGINS_REPO/releases?per_page=100&page=2").fail"
@@ -308,36 +309,36 @@ has "new official plugin" "$work/log" "fork hint"
 plugin_page2 v0.1.7 v0.1.6 v0.1.5 v0.1.4
 
 # H. 위쪽 공개 정식 판이 있으면 역순 게시라 실패한다.
-printf 'R\tv0.15.0\tfalse\tfalse\nR\tv0.15.1\tfalse\tfalse\nR\tv0.16.0\tfalse\tfalse\n' | tasty_list
+printf 'R\tv0.17.0\tfalse\tfalse\nR\tv0.18.0\tfalse\tfalse\nR\tv0.19.0\tfalse\tfalse\n' | tasty_list
 run
 want_rc "an upper public release fails" 1
 has "역순 게시 미지원" "$work/log" "reverse order"
 
-# I. 직전 판이 0.15.2 이상이면 그 감사 묶음에서 하한을 읽는다.
-printf 'R\tv0.15.1\tfalse\tfalse\nR\tv0.15.2\tfalse\tfalse\n' | tasty_list
-mkdir -p "$server/$TASTY_REPO/v0.15.2" "$work/rec"
-run --target-version 0.15.3
+# I. 직전 판이 0.18.1 이상이면 그 감사 묶음에서 하한을 읽는다.
+printf 'R\tv0.18.0\tfalse\tfalse\nR\tv0.18.1\tfalse\tfalse\n' | tasty_list
+mkdir -p "$server/$TASTY_REPO/v0.18.1" "$work/rec"
+run --target-version 0.18.2
 want_rc "a missing resolution record of the previous release is an environment error" 3
-printf 'not a tarball' > "$server/$TASTY_REPO/v0.15.2/official-plugins-resolution.tar.gz"
-run --target-version 0.15.3
+printf 'not a tarball' > "$server/$TASTY_REPO/v0.18.1/official-plugins-resolution.tar.gz"
+run --target-version 0.18.2
 want_rc "an unreadable resolution record is a defect" 1
 printf 'resolution\t1\n' > "$work/rec/resolution.txt"
-tar -czf "$server/$TASTY_REPO/v0.15.2/official-plugins-resolution.tar.gz" -C "$work/rec" resolution.txt
-run --target-version 0.15.3
+tar -czf "$server/$TASTY_REPO/v0.18.1/official-plugins-resolution.tar.gz" -C "$work/rec" resolution.txt
+run --target-version 0.18.2
 want_rc "a resolution record cut after its header is a defect" 1
 has "floor 줄이 없다" "$work/log" "header-only record"
 printf 'resolution\t1\nfloor\tcom.tasty.a\t0.3.0\n' > "$work/rec/resolution.txt"
-tar -czf "$server/$TASTY_REPO/v0.15.2/official-plugins-resolution.tar.gz" -C "$work/rec" resolution.txt
-run --target-version 0.15.3
+tar -czf "$server/$TASTY_REPO/v0.18.1/official-plugins-resolution.tar.gz" -C "$work/rec" resolution.txt
+run --target-version 0.18.2
 want_rc "the floor of the previous record blocks lower versions" 1
 has "floor	com.tasty.a" "$work/w/resolution.txt" "floor from record"
 has "ineligible	floor" "$work/w/resolution.txt" "floor verdict"
 printf 'resolution\t1\nfloor\tcom.tasty.a\t0.2.0\n' > "$work/rec/resolution.txt"
-tar -czf "$server/$TASTY_REPO/v0.15.2/official-plugins-resolution.tar.gz" -C "$work/rec" resolution.txt
-run --target-version 0.15.3
+tar -czf "$server/$TASTY_REPO/v0.18.1/official-plugins-resolution.tar.gz" -C "$work/rec" resolution.txt
+run --target-version 0.18.2
 want_rc "an equal floor passes" 0
 has "selected_tag=v0.1.6" "$work/log" "selected with record floor"
-printf 'R\tv0.15.0\tfalse\tfalse\nR\tv0.15.1\tfalse\tfalse\n' | tasty_list
+printf 'R\tv0.17.0\tfalse\tfalse\nR\tv0.18.0\tfalse\tfalse\n' | tasty_list
 
 # J·K. 도구 빌드 실패와 인자 오류.
 saved_bin="$TASTY_OFFICIAL_PLUGINS_BIN"
@@ -350,7 +351,7 @@ PATH="$saved_path"
 export TASTY_OFFICIAL_PLUGINS_BIN="$saved_bin"
 run --frobnicate
 want_rc "unknown argument" 2
-run --target-version 0.15
+run --target-version 0.18
 want_rc "malformed target" 2
 
 if [ "$failures" -ne 0 ]; then

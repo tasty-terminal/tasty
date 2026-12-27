@@ -5,7 +5,8 @@
 #
 # 사용: scripts/resolve-official-plugins.sh --out <dir> --work <dir>
 #           [--target-version <X.Y.Z> | --version-mode actual|auto] [--tasty-tag <tag>]
-#   --out: official-plugins.lock.toml(해석 잠금), official-plugins-resolution.tar.gz(감사 묶음), target-version을 쓴다.
+#   --out: official-plugins.lock.toml(해석 잠금), official-plugins-resolution.tar.gz(감사 묶음:
+#     resolution.txt, 해석 잠금 사본, 판정한 후보의 메타·TSV), target-version을 쓴다.
 #   --work: 목록·후보 메타·조건 9의 받은 파일을 둘 빈 폴더(후보·플랫폼마다 따로 비운 폴더를 그 아래 만든다).
 #   --target-version: 목표 판을 직접 준다. Cargo.toml 판과 다르면 미리보기다.
 #   --version-mode: actual(기본)은 Cargo.toml 판, auto는 원격(origin)에 태그 v<Cargo.toml 판>이 이미 있으면
@@ -388,6 +389,7 @@ cp "$selected_lock" "$out/official-plugins.lock.toml" || env_fail "cannot write 
 lock_sha=$(sha256_of "$out/official-plugins.lock.toml")
 bundle="$work/bundle"
 mkdir -p "$bundle/candidates"
+cp "$out/official-plugins.lock.toml" "$bundle/official-plugins.lock.toml"
 write_record "$bundle/resolution.txt" "$lock_sha"
 cp "$bundle/resolution.txt" "$work/resolution.txt"
 for dir in "$candidates"/*/; do
@@ -398,7 +400,8 @@ for dir in "$candidates"/*/; do
         [[ -f "$f" ]] && cp "$f" "$bundle/candidates/$t/"
     done
 done
-tar -czf "$out/official-plugins-resolution.tar.gz" -C "$bundle" resolution.txt candidates \
+tar -czf "$out/official-plugins-resolution.tar.gz" -C "$bundle" \
+    resolution.txt official-plugins.lock.toml candidates \
     || env_fail "cannot write the resolution record"
 printf '%s\n' "$target" > "$out/target-version"
 echo "==> selected $selected for Tasty $target"

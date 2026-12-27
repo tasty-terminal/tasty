@@ -188,7 +188,7 @@ mirror 이름·부제·설명·분류와 혼합 표시 순서는 비영속 App c
 
 ### 번들 plugin
 
-본체는 `official-plugins.lock.toml`로 [번들 플러그인](../concepts/plugins.md)의 릴리스 산출물을 받는다. 이 workspace에서 빌드하는 번들 플러그인은 없다. [공식 플러그인 저장소](https://github.com/tasty-terminal/tasty-official-plugins)의 `Cargo.toml`이 SDK·프로토콜·매니페스트와 공용 UI 등 필요한 크레이트를 같은 Tasty Git 커밋에 고정한다. 직접 의존하는 크레이트와 그 빌드에 필요한 의존성 전체가 두 저장소의 소스 공유 범위다. 별도 배포 버전으로 호환성을 보장하지 않으므로 공식 플러그인 쪽에서 기준 커밋을 옮길 때 함께 빌드하고 시험한다.
+본체는 [번들 플러그인](../concepts/plugins.md)의 릴리스 산출물을 받는다. 릴리스는 해석기가 고른 잠금을, 개발 번들은 `official-plugins.lock.toml`을 쓴다([플러그인 패키징](../dev-guide/plugin-packaging.md#공식-플러그인-해석)). 이 workspace에서 빌드하는 번들 플러그인은 없다. [공식 플러그인 저장소](https://github.com/tasty-terminal/tasty-official-plugins)의 `Cargo.toml`이 SDK·프로토콜·매니페스트와 공용 UI 등 필요한 크레이트를 같은 Tasty Git 커밋에 고정한다. 직접 의존하는 크레이트와 그 빌드에 필요한 의존성 전체가 두 저장소의 소스 공유 범위다. 별도 배포 버전으로 호환성을 보장하지 않으므로 공식 플러그인 쪽에서 기준 커밋을 옮길 때 함께 빌드하고 시험한다.
 
 이 빌드에는 Tasty 저장소 전체가 필요하다. 크레이트 디렉터리 밖에서도 다음 입력을 읽는다.
 

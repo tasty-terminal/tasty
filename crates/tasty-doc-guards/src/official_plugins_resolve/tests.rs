@@ -431,45 +431,45 @@ fn listed(tag: &str, draft: bool, prerelease: bool) -> ListedRelease {
 #[test]
 fn floor_sources_follow_the_previous_public_formal_release() {
     let legacy = [
-        listed("v0.14.2", false, false),
-        listed("v0.15.1", false, false),
-        listed("v0.15.0", false, false),
-        listed("v0.15.2", true, false),
-        listed("v0.15.9", false, true),
+        listed("v0.16.2", false, false),
+        listed("v0.18.0", false, false),
+        listed("v0.17.0", false, false),
+        listed("v0.18.1", true, false),
+        listed("v0.18.9", false, true),
     ];
     assert_eq!(
-        floor_sources(&legacy, "0.15.2").expect("sources"),
-        FloorSources::Legacy(vec!["v0.14.2".into(), "v0.15.0".into(), "v0.15.1".into()])
+        floor_sources(&legacy, "0.18.1").expect("sources"),
+        FloorSources::Legacy(vec!["v0.16.2".into(), "v0.17.0".into(), "v0.18.0".into()])
     );
     let after = [
-        listed("v0.15.1", false, false),
-        listed("v0.15.2", false, false),
-        listed("v0.15.3", true, false),
+        listed("v0.18.0", false, false),
+        listed("v0.18.1", false, false),
+        listed("v0.18.2", true, false),
     ];
     assert_eq!(
-        floor_sources(&after, "0.15.3").expect("sources"),
-        FloorSources::Resolution("v0.15.2".into())
+        floor_sources(&after, "0.18.2").expect("sources"),
+        FloorSources::Resolution("v0.18.1".into())
     );
     // 같은 판은 이 태그라 뺀다.
     assert_eq!(
-        floor_sources(&after, "0.15.2").expect("sources"),
-        FloorSources::Legacy(vec!["v0.15.1".into()])
+        floor_sources(&after, "0.18.1").expect("sources"),
+        FloorSources::Legacy(vec!["v0.18.0".into()])
     );
     assert_eq!(
-        floor_sources(&[], "0.15.2").expect("sources"),
+        floor_sources(&[], "0.18.1").expect("sources"),
         FloorSources::None
     );
     // 위쪽 공개 정식 판이 있으면 역순 게시라 실패한다.
     let upper = [
-        listed("v0.16.0", false, false),
-        listed("v0.15.2", false, false),
+        listed("v0.19.0", false, false),
+        listed("v0.18.1", false, false),
     ];
-    let e = floor_sources(&upper, "0.15.3").expect_err("upper");
+    let e = floor_sources(&upper, "0.18.2").expect_err("upper");
     assert!(
-        e.contains("역순 게시 미지원") && e.contains("v0.16.0"),
+        e.contains("역순 게시 미지원") && e.contains("v0.19.0"),
         "{e}"
     );
-    assert!(floor_sources(&upper, "0.15").is_err());
+    assert!(floor_sources(&upper, "0.18").is_err());
 }
 
 #[test]

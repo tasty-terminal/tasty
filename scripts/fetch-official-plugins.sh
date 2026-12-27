@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 잠금 파일(official-plugins.lock.toml)이 가리키는 공식 플러그인 릴리스 산출물을 받아
+# 잠금 파일이 가리키는 공식 플러그인 릴리스 산출물을 받아
 # SHA-256을 대조하고 <out>/<id>/에 푼다. 푼 매니페스트는 현재 호스트의 파서·검증기로 읽어 본다.
 # --all이 없는 배포 패키징 호출은 매니페스트의 min_tasty_version도 이 체크아웃의 본체 버전과 비교하고,
 # 매니페스트의 bundle이 잠금 파일과 같은지, 받은 폴더에 서명 파일(.sig, 대소문자 무시)이 없는지도 본다.
@@ -7,6 +7,9 @@
 #                                         [--preview-tasty-version <X.Y.Z>]
 #   <p>: macos-arm64 | windows-x64 | windows-arm64 | linux-x64 | linux-arm64
 #   --all: bundle = false 플러그인까지 받는다(개발 경로용). 없으면 배포 대상만.
+#   --lock: 읽을 잠금 파일. 없으면 배포 패키징 호출(--all 없음)은 환경변수 TASTY_OFFICIAL_PLUGINS_LOCK이 가리키는
+#     파일(릴리스의 해석 잠금)을, 그 값도 없으면 저장소의 개발용 잠금 official-plugins.lock.toml을 읽는다.
+#     --all 호출은 환경변수를 읽지 않는다(해석 잠금에는 번들 집합만 있다).
 #   --out: 매번 비우거나 새로 만든다. 이번 계획에 없는 폴더가 남아 있으면 unpack이 실패한다.
 #   --preview-tasty-version: 최소 판 판정에 Cargo.toml 대신 이 판을 쓰고 출력에 preview를 찍는다(--all과 함께 쓰지 않는다).
 #     공식 플러그인 해석의 미리보기 판이다(docs/dev-guide/plugin-packaging.md 의 "공식 플러그인 해석" 절).
@@ -26,6 +29,8 @@ usage() {
     cat <<'USAGE'
 Usage:
   fetch-official-plugins.sh --platform <platform> --out <dir> [--all] [--lock <path>] [--cache <dir>]
+      [--preview-tasty-version <X.Y.Z>]
+Without --lock and --all, TASTY_OFFICIAL_PLUGINS_LOCK names the lock file when it is set.
 USAGE
     exit "${1:-2}"
 }
@@ -34,7 +39,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 platform=""
 out=""
 all=""
-lock="$root/official-plugins.lock.toml"
+lock=""
 cache_dir=""
 preview_version=""
 
@@ -93,6 +98,16 @@ if [[ -n "$preview_version" ]]; then
         usage 2
     fi
 fi
+if [[ -z "$lock" ]]; then
+    lock="$root/official-plugins.lock.toml"
+    if [[ -z "$all" && -n "${TASTY_OFFICIAL_PLUGINS_LOCK:-}" ]]; then
+        lock="$TASTY_OFFICIAL_PLUGINS_LOCK"
+        if [[ ! -f "$lock" ]]; then
+            echo "Error: TASTY_OFFICIAL_PLUGINS_LOCK names no file: $lock" >&2
+            exit 3
+        fi
+    fi
+fi
 for tool in cargo curl tar; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "Error: $tool not found in PATH" >&2
@@ -138,6 +153,7 @@ fi
 # 받은 파일 위치: URL의 태그 칸(.../download/<tag>/<file>)으로 나눈다.
 first_url="$(cut -f4 "$plan_file" | sed -n '1p')"
 tag="$(basename "$(dirname "$first_url")")"
+echo "==> official plugins $tag from $lock"
 cache="${cache_dir:-${CARGO_TARGET_DIR:-$root/target}/official-plugins/$tag/$platform}"
 mkdir -p "$cache" || exit 3
 

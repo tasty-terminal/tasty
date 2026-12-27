@@ -1,10 +1,10 @@
 # Plugin 패키징 — 서명 + staging 동기화 + 생태계 정책
 
-release·dist 빌드는 잠금 파일에 지정된 공식 플러그인을 받아 SHA-256을 대조하고 매니페스트에 서명한다. 패키지별로 파일을 배치하고 원본과 대조한다. 설치 승인과 업데이트, 작성 형식·신뢰·호환성 정책은 아래 [생태계 정책](#생태계-정책--업데이트--호환성-분류) 절, 제작은 [plugin-development](plugin-development.md).
+release·dist 빌드는 잠금 파일에 지정된 공식 플러그인을 받아 SHA-256을 대조하고 매니페스트에 서명한다. CI의 릴리스는 [해석기](#공식-플러그인-해석)가 그때 고른 해석 잠금을, 로컬 빌드와 개발 스테이징은 커밋된 [개발용 잠금](#공식-플러그인-잠금-파일)을 쓴다. 패키지별로 파일을 배치하고 원본과 대조한다. 설치 승인과 업데이트, 작성 형식·신뢰·호환성 정책은 아래 [생태계 정책](#생태계-정책--업데이트--호환성-분류) 절, 제작은 [plugin-development](plugin-development.md).
 
 ## 번들 plugin 목록 (SoT)
 
-`crates/tasty-host-plugin/src/builtin.rs::BUILTINS` 가 기준 목록이다. 아래 표는 탐색용이다. 추가·제거할 때는 실제 `BUILTINS` 목록과 패키징 설정을 함께 확인한다. crate 는 모두 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)에 있고, 이 레포는 잠금 파일(`official-plugins.lock.toml`)이 가리키는 릴리스 산출물을 받는다:
+`crates/tasty-host-plugin/src/builtin.rs::BUILTINS` 가 기준 목록이다. 아래 표는 탐색용이다. 추가·제거할 때는 실제 `BUILTINS` 목록과 패키징 설정을 함께 확인한다. crate 는 모두 [공식 플러그인 레포](https://github.com/tasty-terminal/tasty-official-plugins)에 있고, 이 레포는 잠금 파일이 가리키는 릴리스 산출물을 받는다:
 
 | crate | plugin ID |
 |-------|-----------|
@@ -40,7 +40,7 @@ release·dist 빌드는 잠금 파일에 지정된 공식 플러그인을 받아
 
 ## 공식 플러그인 잠금 파일
 
-공식 플러그인 11개는 [tasty-official-plugins](https://github.com/tasty-terminal/tasty-official-plugins) 레포가 릴리스한다. 루트의 `official-plugins.lock.toml`이 그 릴리스 하나를 고정한다. 배포 패키징 스크립트는 이 파일의 산출물을 받아 넣는다([배포 패키지의 번들 플러그인](#배포-패키지의-번들-플러그인)). 개발 스테이징(`just build-plugins`, 즉 `scripts/stage-dev-plugins.sh`)도 기본으로 이 파일의 산출물을 받는다(`fetch-official-plugins.sh --all`이라 `bundle = false`인 플러그인도 받는다). 공식 플러그인을 빌드하는 것은 `--from-checkout`으로 공식 플러그인 레포 체크아웃을 줄 때뿐이다([build.md](build.md#plugin-빌드--스테이징)).
+공식 플러그인 11개는 [tasty-official-plugins](https://github.com/tasty-terminal/tasty-official-plugins) 레포가 릴리스한다. 루트의 `official-plugins.lock.toml`은 그 릴리스 하나를 고정하는 **개발용 잠금**이다. 개발 스테이징, 호스트 시험 픽스처, 검사 워크플로의 번들 준비, 플러그인 버전 검사의 공식 id 제외, doc-guards의 집합 가드가 읽는다. 릴리스 입력이 아니다. 릴리스는 [공식 플러그인 해석](#공식-플러그인-해석)이 고른 잠금을 쓰므로 릴리스 전에 이 파일을 고치지 않고, 이 파일이 낡아도 릴리스가 멈추지 않는다. 해석기는 `gh` 인증과 다섯 플랫폼 받기가 필요해 개발 경로에는 커밋된 잠금을 둔다. `TASTY_OFFICIAL_PLUGINS_LOCK` 없이 로컬에서 돌린 배포 패키징(`build-*.sh`, `just install`)은 이 파일의 `bundle = true` 산출물을 넣는다([배포 패키지의 번들 플러그인](#배포-패키지의-번들-플러그인)). 개발 스테이징(`just build-plugins`, 즉 `scripts/stage-dev-plugins.sh`)은 기본으로 이 파일의 산출물을 받는다(`fetch-official-plugins.sh --all`이라 `bundle = false`인 플러그인도 받는다). 공식 플러그인을 빌드하는 것은 `--from-checkout`으로 공식 플러그인 레포 체크아웃을 줄 때뿐이다([build.md](build.md#plugin-빌드--스테이징)).
 
 ### 형식
 
@@ -51,7 +51,7 @@ release·dist 빌드는 잠금 파일에 지정된 공식 플러그인을 받아
 | 최상위 | `schema` | 파일 형식 버전. 지금 `1` |
 | `[release]` | `repository` · `tag` · `commit` | 플러그인 레포 이름, 릴리스 태그, 그 태그의 커밋 |
 | `[release]` | `tasty_rev` | 그 릴리스가 빌드에 쓴 tasty 커밋 |
-| `[release]` | `host_api_version` · `protocol_version` · `manifest_version` · `epaint_version` · `epaint_patch_tree` | 그 릴리스가 빌드에 쓴 계약 값. 릴리스 때 현재 tasty와 대조한다([계약 호환 가드](#계약-호환-가드)) |
+| `[release]` | `host_api_version` · `protocol_version` · `manifest_version` · `epaint_version` · `epaint_patch_tree` | 그 릴리스가 빌드에 쓴 계약 값. 해석기가 후보마다 현재 tasty와 대조한다([계약 호환 가드](#계약-호환-가드)) |
 | `[[plugin]]` | `id` · `version` · `bundle` | 플러그인. `bundle = false`(agent-stream)는 배포 패키지에 넣지 않고 개발 경로만 받는다 |
 | `[[plugin.artifact]]` | `platform` · `file` · `url` · `sha256` | 플랫폼별 산출물. 플랫폼은 `macos-arm64`, `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64` 다섯이다(`release.yml`의 다섯 빌드 잡) |
 
@@ -77,13 +77,18 @@ doc-guards 크레이트는 의존성을 두지 않으므로 이 도구는 잠금
 scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock <파일>] [--cache <폴더>] [--preview-tasty-version X.Y.Z]
 ```
 
+`--lock`을 주지 않으면 `--all`이 없는 호출(배포 패키징)은 환경변수 `TASTY_OFFICIAL_PLUGINS_LOCK`이 가리키는 잠금을 읽고, 그 값이 없으면 개발용 잠금 `official-plugins.lock.toml`을 읽는다. 값이 가리키는 파일이 없으면 3으로 끝난다. `--all` 호출은 환경변수를 읽지 않는다. 해석 잠금에는 번들 집합만 있기 때문이다. 어느 잠금의 어느 태그로 받는지 한 줄로 출력한다.
+
 `target/official-plugins/<tag>/<platform>/`(`CARGO_TARGET_DIR`가 있으면 그 아래, `--cache`를 주면 그 폴더)에 `curl -fL`로 받는다. `verify`가 이름을 댄 파일만 받으므로 해시가 맞는 파일은 다시 받지 않는다. 그 뒤 `unpack`으로 `<out>/<id>/`에 풀고, 푼 매니페스트를 현재 호스트의 파서·검증기(`Manifest::load`, `tasty-plugin-manifest`의 `validate-plugin-dirs` 예제)로 읽는다. `--all`이 없는 배포 패키징 호출은 예제에 이 체크아웃의 본체 버전(`--tasty-version`)도 넘겨, 이 판의 release 빌드가 받아들이지 않을 플러그인([최소 Tasty 버전](../features/plugin-system/index.md#최소-tasty-버전))을 받는 단계에서 실패시킨다. `--all` 호출(개발 스테이징, 픽스처 동기화)은 스키마만 본다. 스테이징 폴더(`--out`)는 매번 비우거나 새로 만든다. 이전에 푼 다른 플러그인이 남아 있으면 `unpack`이 실패한다. `--all`이 없는 호출은 `unpack --bundle-check`로 매니페스트 `bundle`을 대조하고 검증 예제에 `--require-bundle`을 넘겨 TOML로 읽은 `bundle`도 true인지 보며, 푼 폴더에 서명 파일이 있거나 서명을 쓸 자리가 막혀 있으면 `presigned`로 실패한다. `--preview-tasty-version X.Y.Z`를 주면 Cargo.toml 대신 그 판으로 최소 판을 판정한다(`--all`과 함께 쓸 수 없다). 종료 코드는 0 통과, 1 받은 릴리스의 결함, 2 인자 오류, 3 환경 오류다([공식 플러그인 해석](#공식-플러그인-해석)). bash 3.2(macOS 기본)와 Windows Git Bash에서 실행한다. cargo·curl·tar가 필요하다.
 
 ### 잠금 파일 갱신
 
-플러그인 레포가 새 릴리스를 올리거나 계약 값을 올린 tasty 커밋으로 빌드한 릴리스가 나오면 갱신한다([계약 값을 올릴 때](#계약-값을-올릴-때)). 잠금의 계약 값이 현재 tasty와 다르면 릴리스 전에 갱신해야 한다.
+개발용 잠금을 새 플러그인 릴리스로 옮기는 절차다. `develop`의 보통 커밋으로 하고, 하는 사람과 때는 둘이다.
 
-공식 플러그인 레포는 태그마다 Release를 pre-release로 공개하고, 그 태그를 잠금 파일에 고정한 Tasty 릴리스가 공개된 뒤에 승격한다. 승격되는 것은 공개된 pre-release 가운데 Latest가 아직 없거나 태그가 지금 Latest보다 새것뿐이다([릴리스 절차](release.md#9-공식-플러그인-승격-요청)). 그래서 잠금 파일이 가리킬 Release는 pre-release일 수 있고, 더 새 태그가 먼저 승격되면 pre-release로 남는다. 아래 1번 명령은 태그를 직접 주므로 pre-release에서도 그대로 받는다(`gh release download`는 태그를 빼면 Latest만 본다).
+- 계약 값을 올린 사람이, 그 커밋으로 빌드한 플러그인 릴리스가 나온 뒤에 한다([계약 값을 올릴 때](#계약-값을-올릴-때)).
+- Tasty 릴리스를 낸 사람이, 공개한 뒤 그 릴리스가 고른 태그가 개발용 잠금의 태그보다 새것이면 한다. 태그 실행의 `create-release`가 두 태그가 다르면 알림을 남긴다.
+
+플러그인 레포의 Release에 pre-release 표시가 있어도 받는 데 지장이 없다. 아래 1번 명령이 태그를 직접 주기 때문이다(`gh release download`는 태그를 빼면 Latest만 본다).
 
 1. 릴리스의 `release-meta.toml`과 `plugins-<platform>.tsv` 5개를 받는다.
 
@@ -101,7 +106,7 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
      --tsv <임시 폴더>/plugins-linux-arm64.tsv --out official-plugins.lock.toml
    ```
 
-3. `cargo test -p tasty-doc-guards --test it -- official_plugins_lock::`로 완비·집합 가드를, `bash scripts/release-epaint-check.sh`로 (e)축을 확인하고, 잠금의 `[release]` 값이 아래 표의 현재 값과 맞는지 (a)~(d)축을 본다([계약 호환 가드](#계약-호환-가드)).
+3. `cargo test -p tasty-doc-guards --test it -- official_plugins_lock::`로 완비·집합 가드를 확인한다.
 4. 한 플랫폼 이상에서 `scripts/fetch-official-plugins.sh --platform <p> --out <임시 폴더> --all`로 실제로 받아 본다.
 5. 호스트 시험 픽스처를 새 산출물로 다시 쓰고 확인한다. 잠금 파일과 바뀐 픽스처를 같은 커밋에 넣는다([호스트 시험 픽스처](#호스트-시험-픽스처)).
 
@@ -112,28 +117,21 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 
 ### 계약 호환 가드
 
-본체와 공식 플러그인은 다른 커밋에서 빌드된다. 잠금 파일이 가리키는 플러그인은 그 릴리스의 `tasty_rev`에서 빌드됐으므로, 릴리스하는 판에서는 아래 계약 값이 지금 tasty와 맞아야 한다. push 전 검사와 CI의 일반 doc-guards 실행은 어느 축도 보지 않는다. protocol이나 epaint 같은 계약 값을 올린 tasty 커밋은 그 커밋으로 빌드한 플러그인 릴리스보다 먼저 push돼야 하기 때문이다(아래 [계약 값을 올릴 때](#계약-값을-올릴-때)). 그래서 develop에서는 잠금과 현재 값이 다를 수 있다. (a)~(d)축은 [공식 플러그인 해석](#공식-플러그인-해석)의 해석기를 돌리면 조건 7이 `official_plugins.rs`의 `contract_mismatches`로 보고, (e)축은 릴리스 검사가 본다(아래 "릴리스 검사"). 해석기는 아직 릴리스 워크플로가 부르지 않으므로, 지금 (a)~(d)축은 [릴리스 절차](release.md#1-버전--changelog)의 잠금 파일 확인에서 잠금의 `[release]` 값과 아래 표의 현재 값을 손으로 대조한다.
+본체와 공식 플러그인은 다른 커밋에서 빌드된다. 플러그인 릴리스는 그 메타의 `tasty_rev`에서 빌드됐으므로, 번들하려면 아래 계약 값이 지금 tasty와 맞아야 한다. 이 대조는 릴리스할 때 [공식 플러그인 해석](#공식-플러그인-해석)이 후보마다 한다. (a)~(d)축은 조건 7(`official_plugins.rs`의 `contract_mismatches`), (e)축은 조건 8이다. 맞는 후보가 없으면 `create-release`가 draft를 만들지 않고 멈춘다. push 전 검사와 CI의 일반 doc-guards 실행은 개발용 잠금을 어느 축으로도 대조하지 않는다. protocol이나 epaint 같은 계약 값을 올린 tasty 커밋은 그 커밋으로 빌드한 플러그인 릴리스보다 먼저 push돼야 하기 때문이다(아래 [계약 값을 올릴 때](#계약-값을-올릴-때)). 그래서 develop에서는 개발용 잠금과 현재 값이 다를 수 있다.
 
-| 축 | 잠금 파일 | 현재 tasty |
+| 축 | 플러그인 릴리스 메타(잠금 파일의 `[release]`) | 현재 tasty |
 |---|---|---|
-| (a) | `host_api_version` (동일 메이저, 호스트 마이너가 잠금의 마이너 이상) | `crates/tasty-plugin-manifest/src/types.rs` `HOST_API_VERSION` |
+| (a) | `host_api_version` (동일 메이저, 호스트 마이너가 그 릴리스의 마이너 이상) | `crates/tasty-plugin-manifest/src/types.rs` `HOST_API_VERSION` |
 | (b) | `protocol_version` | `crates/tasty-plugin-protocol/Cargo.toml` version |
 | (c) | `manifest_version` | `types.rs` `MANIFEST_VERSION` |
 | (d) | `epaint_version` | `Cargo.lock`의 epaint |
-| (e) | `epaint_patch_tree` | `Cargo.lock` epaint 출처로 고른 계약 행의 epaint 트리 id(`crates/tasty-doc-guards/src/epaint_fork.rs` `ACTIVE`). 릴리스 검사만 본다 |
+| (e) | `epaint_patch_tree` | `Cargo.lock` epaint 출처로 고른 계약 행의 epaint 트리 id(`crates/tasty-doc-guards/src/epaint_fork.rs` `ACTIVE`) |
 
 (e)축의 사정: 계약 행은 `Cargo.lock`의 epaint 포크 출처 하나를 그 포크 커밋의 `crates/epaint` Git 트리 id에 잇는다([의존성 이슈](dep-issues.md)). 공식 플러그인도 같은 포크로 빌드하고 그 빌드가 쓴 트리 id를 릴리스 메타의 `epaint_patch_tree`에 남긴다. egui 쪽만 고친 포크 커밋은 이 트리를 바꾸지 않으므로 플러그인을 다시 낼 필요가 없다. 행이 포크와 맞는지는 doc-guards 라이브러리 시험 `the_pinned_fork_matches_the_contract_row`가 develop에서 본다. 그 시험은 포크 커밋에서 트리 id를 읽어 행과 비교하고, epaint의 매니페스트가 값을 물려받는 포크 루트 `Cargo.toml`의 blob id도 대조한다. 포크 커밋의 Git 객체가 필요하므로 Cargo가 포크를 받아 둔 환경에서 돌거나 `TASTY_EPAINT_FORK_GIT`에 포크 clone을 준다. 포크 rev를 바꾸면 계약 행을 바꾸고 그 커밋에서 이 시험이 통과해야 한다. 행의 루트 매니페스트 blob id를 바꿀 때는 [의존성 이슈](dep-issues.md)의 빌드 입력 대조를 다시 한다.
 
 행의 `vendor_tree`와 `epaint_patch_tree`라는 이름은 epaint 사본을 저장소에 두던 때의 것이다. 공식 플러그인 레포의 릴리스 스크립트가 이 이름으로 값을 읽으므로 바꾸지 않는다.
 
-포크의 epaint를 바꾼 커밋부터 그 epaint로 빌드한 공식 플러그인 릴리스로 잠금을 올릴 때까지는 잠금의 `epaint_patch_tree`와 행의 트리가 다르다. 그 구간에도 develop이 이 축으로 막히지 않도록 잠금과 행의 대조는 릴리스 검사로 둔다.
-
-릴리스 검사: `bash scripts/release-epaint-check.sh`. 먼저 `cargo fetch --locked`로 포크 Git 객체를 준비하고(실패하면 그 사유로 끝난다), `official_plugins_lock`의 ignored 시험 `the_release_fork_and_lock_match_the_contract_row`를 그 이름으로 골라 돌리고, 그 시험이 정확히 한 번 통과해야 성공한다. 시험은 행과 포크의 epaint 트리를 다시 대조하고 잠금의 `epaint_patch_tree`가 행의 트리인지 본다. 도는 곳:
-
-- 태그의 `release.yml` `create-release`가 draft를 만들기 전에 그 태그 커밋에서 돌린다. 실패하면 draft와 빌드·공개가 진행되지 않는다. hotfix를 포함해 모든 릴리스가 태그 push로 이 잡을 지난다.
-- [릴리스 절차](release.md) §1의 잠금 파일 확인과 §5의 push 직전에 손으로 돌린다.
-
-실패하면 출력의 원인부터 가른다. 포크 Git 객체를 찾지 못한 실패면 객체부터 준비한다(`cargo fetch --locked`, 또는 `TASTY_EPAINT_FORK_GIT`에 포크 clone). 객체가 있는데 행과 포크 소스가 실제로 다를 때만 계약 행과 목록을 바로잡아 그 대조가 통과하는 커밋을 만든다. 그 커밋을 넘겨 만든 플러그인 릴리스는 옛 트리를 기록하기 때문이다. 잠금의 트리만 다르면 그 커밋으로 핀을 옮긴 공식 플러그인 새 릴리스를 그 레포에 요청하고, 나오면 [잠금 파일 갱신](#잠금-파일-갱신)으로 잠금과 픽스처를 올린 뒤 다시 돌린다.
+행이 포크와 맞는지는 릴리스 때도 `bash scripts/release-fork-check.sh`가 해석보다 먼저 다시 본다([공식 플러그인 해석](#공식-플러그인-해석)의 "행↔포크 대조"). 포크 Git 객체를 찾지 못한 실패(종료 3)면 객체부터 준비한다(`cargo fetch --locked`, 또는 `TASTY_EPAINT_FORK_GIT`에 포크 clone). 객체가 있는데 행과 포크 소스가 실제로 다르면(종료 1) 계약 행과 목록을 바로잡아 그 대조가 통과하는 커밋을 만든 다음에 플러그인 릴리스를 요청한다. 그 전의 커밋을 넘겨 만든 플러그인 릴리스는 옛 트리를 기록하기 때문이다.
 
 집합 두 가지는 doc-guards 통합 시험 `official_plugins_lock`이 본다. `bundled_lock_entries_are_builtins_and_builtins_are_locked`는 `BUILTINS`와 `OFFICIAL_PLUGIN_IDS`를 잠금 파일의 id 집합과 대조한다. 잠금 파일의 `bundle = true` id는 모두 번들 목록에 있어야 하고, 번들 목록의 id는 모두 잠금 파일에 있어야 한다. `bundle = false` 항목은 번들 목록 안팎 어느 쪽이어도 된다. 공식 id 목록은 잠금 파일에 없는 id를 더 가질 수 있다. `the_package_scripts_fetch_only_bundled_entries_and_dev_staging_fetches_all`과 `the_windows_package_fetches_only_bundled_entries`는 배포 패키지 스크립트(`scripts/lib/bundled-plugins.sh`, `scripts/build-windows.ps1`)가 `fetch-official-plugins.sh`를 `--all` 없이 불러 잠금 파일의 `bundle = true`만 받고, 개발 번들(`scripts/stage-dev-plugins.sh` 기본 경로)은 `--all`로 전부 받는지 호출 옵션을 본다. 잠금 항목과 매니페스트의 `bundle`이 같은지는 픽스처 가드가 본다([호스트 시험 픽스처](#호스트-시험-픽스처)). 받은 매니페스트는 받기 스크립트가 현재 검증기로 읽고, 배포 패키징 호출은 최소 Tasty 버전도 본다([받기 스크립트](#받기-스크립트)). 이 검사는 "이 판이 잠금된 플러그인을 받아들이는가"만 본다. 공개된 옛 Tasty가 새 플러그인을 읽는지는 보지 않는다. 그 안내는 플러그인 쪽 `min_tasty_version`이 키를 아는 판부터 한다.
 
@@ -143,7 +141,7 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 
 #### 계약 값을 올릴 때
 
-공식 플러그인 릴리스는 tasty 커밋을 GitHub에서 받아 빌드하므로, 잠금과의 대조가 어긋나는 계약 값을 바꿀 때는 아래 순서를 따른다. 대상은 protocol 버전((b)), epaint 버전((d))과 epaint 포크 rev((e)), `HOST_API_VERSION`의 메이저((a), 같은 메이저에서 마이너만 올리면 대조가 통과한다), `MANIFEST_VERSION`((c))이다. tasty 릴리스에서 이 값을 올리는 경우도 같다([릴리스 절차 — 계약 값을 올리는 릴리스](release.md#계약-값을-올리는-릴리스)).
+공식 플러그인 릴리스는 tasty 커밋을 GitHub에서 받아 빌드하므로, 플러그인 릴리스와의 대조가 어긋나는 계약 값을 바꿀 때는 아래 순서를 따른다. 대상은 protocol 버전((b)), epaint 버전((d))과 epaint 포크 rev((e)), `HOST_API_VERSION`의 메이저((a), 같은 메이저에서 마이너만 올리면 대조가 통과한다), `MANIFEST_VERSION`((c))이다. tasty 릴리스에서 이 값을 올리는 경우도 같다([릴리스 절차 — 계약 값을 올리는 릴리스](release.md#계약-값을-올리는-릴리스)).
 
 1. 그 tasty 커밋을 push한다. 이 커밋부터 develop의 잠금 파일은 현재 계약과 맞지 않을 수 있다. push 전 검사는 어느 값을 바꿔도 이 상태를 막지 않고, 브랜치 push에서는 CI가 돌지 않는다. 수동으로 실행한 CI는 값에 따라 다르다(아래).
 2. 공식 플러그인 레포가 그 커밋으로 핀을 옮겨 Release한다.
@@ -154,20 +152,28 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 - protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 마이너: develop에서 수동으로 실행한 CI는 이 상태를 막지 않는다. 개발 번들과 CI는 옛 계약으로 빌드된 플러그인을 받는다([CI 게이트 — 번들 플러그인 준비](ci-gates.md#번들-플러그인-준비)의 "계약 차이").
 - `HOST_API_VERSION`의 메이저, `MANIFEST_VERSION`: 받기 스크립트는 개발 스테이징(`--all`)에서도 받은 매니페스트를 현재 검증기(`validate-plugin-dirs` 예제, `Manifest::validate`)로 읽는데, 검증기는 `manifest_version`이 다르거나 `api_version`의 메이저가 맞지 않는 매니페스트를 거부한다. 그래서 옛 Release의 매니페스트를 받는 개발 번들 준비(`scripts/stage-dev-plugins.sh`)가 실패하고, develop에서 수동으로 실행한 `crossplatform-check.yml`의 `check-headless`·`check-linux-gui` `stage official plugins` 단계와 `check-headless`의 픽스처 대조(`sync-official-plugin-fixtures.sh --check`)도 3번까지 실패한다. 이 구간이 생기는 것을 알고 1번을 push한다.
 
-잠금이 맞지 않는 상태로는 릴리스하지 않는다. 릴리스 전에 3번까지 끝낸다.
+Tasty 릴리스에는 2번까지면 된다. 태그 실행이 2번의 Release를 고르고, 맞는 Release가 아직 없으면 후보 없음으로 멈춘다. 3번은 개발 경로를 되돌리는 일이라 릴리스를 막지 않는다.
 
 ### 공식 플러그인 해석
 
-잠금 파일을 커밋으로 고치는 대신, 릴리스 때 플러그인 레포의 공개 Release 가운데 이 체크아웃이 번들할 Release를 고르는 해석기다. 지금은 도구와 시험만 있고 릴리스 워크플로·패키징 스크립트는 아직 부르지 않는다. 새 인자를 주지 않으면 받기 스크립트와 패키징은 위 절들대로 동작한다.
+릴리스가 번들할 플러그인을 정하는 단계다. 플러그인 레포는 Tasty와 무관하게 릴리스하고, Tasty는 릴리스할 때 그 레포의 공개 Release 가운데 이 체크아웃과 계약 값이 맞는 가장 새 것을 고른다(2026-12-28 결정). 계약 호환은 Tasty 쪽에서만 검사한다.
+
+| 부르는 곳 | 잡 | 결과를 쓰는 곳 |
+|---|---|---|
+| `release.yml` 태그 실행, 해석 기록이 없는 초안의 이어 배포 | `create-release` (draft 생성 전) | 다섯 빌드 잡, Release 자산 `official-plugins-resolution.tar.gz` |
+| `release.yml` 태그 없는 수동 실행 | `resolve-preview` | 다섯 빌드 잡 |
+| `build-check.yml` | `resolve-plugins` | 세 빌드 잡. 태그 실행은 잠금이 같을 때만 이 패키지를 다시 쓴다([Build Check 패키지 재사용](release.md#build-check-패키지-재사용)) |
+
+한 실행에서 해석은 한 번만 한다. 잡마다 따로 고르면 그사이 공개된 Release 때문에 플랫폼마다 플러그인이 달라질 수 있어서다. 고른 잠금은 아티팩트 `official-plugins-lock`으로 빌드 잡에 넘기고, 빌드 잡은 그 경로를 `TASTY_OFFICIAL_PLUGINS_LOCK`에 둔다. 패키징의 [받기 스크립트](#받기-스크립트)가 그 값을 읽는다. 배선은 `crates/tasty-doc-guards/tests/it/release_resolves_official_plugins.rs`가 워크플로 원문에서 확인하며 실제 실행은 보지 않는다.
 
 ```bash
 scripts/resolve-official-plugins.sh --out <폴더> --work <폴더> [--target-version X.Y.Z | --version-mode actual|auto] [--tasty-tag vX.Y.Z]
 ```
 
-**고르는 순서.** 공개 Release 목록(`gh api`, 모든 페이지)에서 draft가 아니고 태그가 `vX.Y.Z`인 것을 판 번호 내림차순으로 본다. 후보마다 메타·TSV·자산 `digest`·태그 커밋만으로 조건 1~8을 오프라인 판정(`official-plugins resolve`)하고, 통과한 후보만 다섯 플랫폼 산출물을 실제로 받아 조건 9를 본다. 처음으로 모두 통과한 후보를 고른다. 위쪽 후보가 (e)축 등으로 부적격이면 막지 않고 아래 후보로 내려간다.
+**고르는 순서.** 공개 Release 목록(`gh api`, 모든 페이지)에서 draft가 아니고 태그가 `vX.Y.Z`인 것을 판 번호 내림차순으로 본다. 후보마다 메타·TSV·자산 `digest`·태그 커밋만으로 조건 1~8을 오프라인 판정(`official-plugins resolve`)하고, 통과한 후보만 다섯 플랫폼 산출물을 실제로 받아 조건 9를 본다. 처음으로 모두 통과한 후보를 고른다. pre-release 표시는 보지 않는다. 위쪽 후보가 (e)축 등으로 부적격이면 막지 않고 아래 후보로 내려간다.
 
 - 번들 집합은 `BUILTINS` ∩ 메타의 `bundle = true`다. 값 검증 전에 제외를 먼저 확정하므로 `BUILTINS` 밖 id와 `bundle = false`인 id는 행이 깨져 있어도 후보를 떨어뜨리지 않는다. 걸러내기 규칙과 사유 문구는 `crates/tasty-doc-guards/src/official_plugins_resolve.rs`의 `filter_meta`·`read_rows`가 정본이다.
-- 조건 1~8(자산 목록, 메타 `repository`·`tag`, `BUILTINS` 전부 존재, 걸러낸 집합이 비지 않음, TSV 완비, 자산 `digest`·태그 커밋, 계약 (a)~(d), (e)축)은 `judge`가 차례로 보고 처음 어긋난 조건 번호와 사유를 낸다. 조건 7은 [계약 호환 가드](#계약-호환-가드)의 (a)~(d)축을, 조건 8은 (e)축을 본다. (a)~(d)축을 자동으로 보는 곳은 조건 7뿐이다.
+- 조건 1~8(자산 목록, 메타 `repository`·`tag`, `BUILTINS` 전부 존재, 걸러낸 집합이 비지 않음, TSV 완비, 자산 `digest`·태그 커밋, 계약 (a)~(d), (e)축)은 `judge`가 차례로 보고 처음 어긋난 조건 번호와 사유를 낸다. 조건 7은 [계약 호환 가드](#계약-호환-가드)의 (a)~(d)축을, 조건 8은 (e)축을 본다. 두 축을 보는 곳은 이 두 조건뿐이다.
 - 조건 9는 후보·플랫폼마다 빈 폴더에서 `fetch-official-plugins.sh --lock <후보 잠금> [--preview-tasty-version <판>]`를 부른다. 즉 패키징이 받는 단계와 같은 검사(sha256, 아카이브 안전, 매니페스트 `id`·`version`·`bundle`, 서명 파일 없음, 현재 검증기와 목표 판의 최소 판)다. 실행 비트는 대상 플랫폼이 `linux-*`·`macos-*`일 때만 본다.
 - 목표 판: 기본은 체크아웃 `Cargo.toml` 판이다. `--version-mode auto`는 태그 `v<판>`이 원격에 이미 있으면 다음 patch를 미리보기 판으로 쓰고, `--target-version`은 판을 직접 준다.
 - 후보가 하나도 남지 않으면 "후보 없음"으로 1을 낸다. 본체를 공식 플러그인 없이 내지 않는다. (e)축 때문이면 그 커밋으로 핀을 옮긴 플러그인 새 Release가 필요하다.
@@ -185,11 +191,11 @@ scripts/resolve-official-plugins.sh --out <폴더> --work <폴더> [--target-ver
 
 받기 스크립트와 해석기는 도구를 `cargo build --locked`로 먼저 빌드하고(실패는 3) 만든 실행 파일을 직접 부른다(`scripts/lib/official-plugins-tools.sh`).
 
-**하한.** 번들 집합의 id마다 이번 판이 누적 하한 이상이어야 한다(같은 판은 앱이 내용만 동기화한다). 누적 하한은 이 판보다 낮은 공개 정식 Tasty Release(draft·pre-release 아님, `vX.Y.Z`)들이 번들한 id별 최고 판이다. `official-plugins floor-sources`가 출처를 정한다. 직전 판이 0.15.2 미만이면 그 판 이하 공개 정식 판들의 태그 커밋 잠금(`bundle = true`)을 로컬 git에서 읽는다(트리에 잠금이 없는 옛 태그는 건너뛰고, 트리·객체를 읽지 못하면 3). 0.15.2 이상이면 직전 판의 감사 묶음 `resolution.txt`를 읽는다(받지 못하거나 풀어 쓰지 못하면 3, 묶음을 읽을 수 없거나 `resolution.txt`·`floor` 줄이 없는 등 형식 결함은 1). 이 판보다 높은 공개 정식 판이 있으면 "역순 게시 미지원"으로 실패한다.
+**하한.** 번들 집합의 id마다 이번 판이 누적 하한 이상이어야 한다(같은 판은 앱이 내용만 동기화한다). 누적 하한은 이 판보다 낮은 공개 정식 Tasty Release(draft·pre-release 아님, `vX.Y.Z`)들이 번들한 id별 최고 판이다. `official-plugins floor-sources`가 출처를 정한다. 직전 판이 0.18.1 미만이면 그 판 이하 공개 정식 판들의 태그 커밋 잠금(`bundle = true`)을 로컬 git에서 읽는다. 0.18.0까지의 판은 태그 커밋의 `official-plugins.lock.toml`을 그대로 번들했으므로 그 잠금이 실제 번들 기록이고, 그 Release들에는 해석 기록 자산이 없다. 그래서 태그까지 받은 clone이 필요하다(트리에 잠금이 없는 옛 태그는 건너뛰고, 트리·객체를 읽지 못하면 3). 0.18.1 이상이면 직전 판의 감사 묶음 `resolution.txt`를 읽는다(받지 못하거나 풀어 쓰지 못하면 3, 묶음을 읽을 수 없거나 `resolution.txt`·`floor` 줄이 없는 등 형식 결함은 1). 자산이 없을 때 태그 커밋의 잠금으로 대신하지 않는다. 0.18.1부터 그 잠금은 개발용이라 실제로 번들한 판과 다를 수 있다. 이 판보다 높은 공개 정식 판이 있으면 "역순 게시 미지원"으로 실패한다.
 
-**산출물.** `--out`에 해석 잠금 `official-plugins.lock.toml`(형식은 위 잠금 파일과 같고 번들 집합만 담는다), 감사 묶음 `official-plugins-resolution.tar.gz`, `target-version`을 쓰고, `lock_sha256`·`resolution_sha256`·`target_version`·`preview`·`selected_tag`를 출력한다. 감사 묶음에는 `resolution.txt`(Tasty 태그·커밋, 목표 판, 목록 페이지 수와 공개 Release 전체 상태, `BUILTINS`, 후보마다 조건별 결과, 조건 9 플랫폼별 결과, 하한 출처와 누적 하한 표, 고른 태그, 마지막 줄의 잠금 sha256)와 판정한 후보 전부의 원본 메타·TSV(`candidates/<tag>/`)가 든다.
+**산출물.** `--out`에 해석 잠금 `official-plugins.lock.toml`(형식은 위 잠금 파일과 같고 번들 집합만 담는다), 감사 묶음 `official-plugins-resolution.tar.gz`, `target-version`을 쓰고, `lock_sha256`·`resolution_sha256`·`target_version`·`preview`·`selected_tag`를 출력한다. 감사 묶음에는 `resolution.txt`(Tasty 태그·커밋, 목표 판, 목록 페이지 수와 공개 Release 전체 상태, `BUILTINS`, 후보마다 조건별 결과, 조건 9 플랫폼별 결과, 하한 출처와 누적 하한 표, 고른 태그, 마지막 줄의 잠금 sha256), 해석 잠금 `official-plugins.lock.toml`, 판정한 후보 전부의 원본 메타·TSV(`candidates/<tag>/`)가 든다. Tasty Release는 이 묶음 하나를 자산으로 낸다. 다음 판의 하한이 `resolution.txt`를, 초안에서 이어서 배포할 때가 해석 잠금을 읽는다([릴리스 절차](release.md#초안에서-멈춘-릴리스-이어서-배포하기)).
 
-**행↔포크 대조.** `bash scripts/release-fork-check.sh`는 잠금 없이 계약 행이 포크 커밋의 epaint 트리·빌드 입력과 맞는지만 본다(ignored 시험 `the_release_fork_matches_the_contract_row`). (e)축의 잠금 대조는 해석기의 조건 8이 후보마다 한다.
+**행↔포크 대조.** `bash scripts/release-fork-check.sh`는 잠금 없이 계약 행이 포크 커밋의 epaint 트리·빌드 입력과 맞는지만 본다(ignored 시험 `the_release_fork_matches_the_contract_row`). (e)축의 트리 대조는 해석기의 조건 8이 후보마다 한다.
 
 시험: 오프라인 판정은 `official_plugins_resolve` 단위 시험과 `crates/tasty-doc-guards/tests/it/official_plugins_resolve_bin.rs`, 종료 코드는 `crates/tasty-doc-guards/tests/it/official_plugins_exit_codes.rs`·`crates/tasty-plugin-manifest/tests/validate_plugin_dirs_example.rs`, 셸 경로는 `scripts/tests/`의 `fetch-official-plugins.sh`·`resolve-official-plugins.sh`·`release-fork-check.sh`(각각 doc-guards 통합 시험이 돌린다)가 본다.
 
@@ -284,7 +290,7 @@ release.pem을 자동 생성하지 않는다. 기존 `dev.pem`을 재사용하�
 
 dist 스크립트는 플러그인을 빌드하지 않는다. 서명 키를 준비한 뒤 본체 빌드보다 먼저 받기를 해서, 받기가 실패하면 본체를 빌드하지 않고 멈춘다. 순서는 아래와 같다. 셸 쪽 공용 함수는 `scripts/lib/bundled-plugins.sh`, Windows는 `build-windows.ps1`의 `Get-BundledPlugins`·`Stage-Plugins`·`Test-BundledPluginTree`다.
 
-1. **받기**: `fetch-official-plugins.sh --platform <p> --out target/bundled-plugins`로 잠금 파일의 `bundle = true` 산출물을 받는다. 플랫폼은 Linux `linux-x64`·`linux-arm64`, macOS `macos-arm64`, Windows `windows-x64`·`windows-arm64`다. Windows는 Git Bash로 이 스크립트를 실행하고 `.tar.gz`도 그 셸에서 찾은 `tar`가 푼다. 산출물이 없거나 SHA-256이 다르면 받기에서 실패하고 패키지를 만들지 않는다. 받은 폴더에 `.sig`가 하나라도 있어도 debug를 포함한 모든 프로필에서 받기 직후 실패한다. 매니페스트 서명은 이 빌드의 키로만 만든다. 스테이징 폴더는 매번 지우고 새로 만든다.
+1. **받기**: `fetch-official-plugins.sh --platform <p> --out target/bundled-plugins`로 잠금 파일의 `bundle = true` 산출물을 받는다. 잠금은 `TASTY_OFFICIAL_PLUGINS_LOCK`이 가리키는 해석 잠금(CI의 모든 패키징)이고, 그 값이 없는 로컬 빌드는 개발용 잠금이다. 플랫폼은 Linux `linux-x64`·`linux-arm64`, macOS `macos-arm64`, Windows `windows-x64`·`windows-arm64`다. Windows는 Git Bash로 이 스크립트를 실행하고 `.tar.gz`도 그 셸에서 찾은 `tar`가 푼다. 산출물이 없거나 SHA-256이 다르면 받기에서 실패하고 패키지를 만들지 않는다. 받은 폴더에 `.sig`가 하나라도 있어도 debug를 포함한 모든 프로필에서 받기 직후 실패한다. 매니페스트 서명은 이 빌드의 키로만 만든다. 스테이징 폴더는 매번 지우고 새로 만든다.
 2. **서명**: 본체를 빌드한 뒤 non-debug 프로필이면 `sign-bundle.sh --dir target/bundled-plugins`로 매니페스트를 서명한다. debug는 서명을 만들지 않는다. 키는 본체 빌드 전에 준비한 것을 쓴다([서명](#서명)).
 3. **배치**: 받은 `<id>/` 폴더를 통째로 패키지의 plugin 폴더에 복사한다. 고지 파일(`LICENSE`, 릴리스에 따라 `THIRD_PARTY_LICENSES.md`·`LICENSES/`·`NOTICE.md`)도 플러그인과 함께 간다. 루트 고지 세트([배포물의 고지 파일](release.md#배포물의-고지-파일))는 본체 몫이고 플러그인 고지를 대신하지 않는다.
 4. **대조**: 패키지를 만든 뒤 그 안의 plugin 폴더를 스테이징 폴더와 비교한다. 다르면 실패한다.
@@ -303,9 +309,9 @@ dist 스크립트는 플러그인을 빌드하지 않는다. 서명 키를 준�
 - deb·rpm assets는 mode를 적지 않아 파일 권한을 그대로 싣는다. rpm의 폴더 항목만 권한 755를 명시한다. `build-linux.sh`가 서명 뒤 실행 권한이 있는 파일은 755, 나머지는 644로 맞춘다. 두 도구는 `--profile <p>`를 받으면 assets의 `target/release/` 접두를 `target/<p>/`로 바꿔 읽고, `target/bundled-plugins`는 그대로 읽는다.
 - MSI fragment는 받은 폴더를 그대로 옮긴 `DirectoryRef Id='PluginsDir'`와 `ComponentGroup Id='BundledPlugins'`다. Directory·Component·File Id는 상대 경로의 SHA-256 앞 24자리라 폴더 구성이 같으면 같다. `wix/main.wxs`는 `Bin` 아래에 빈 `PluginsDir`만 두고 `Binaries` 기능이 그 그룹을 담는다. `cargo wix --include`로 fragment를 넘긴다. doc-guards `wix_takes_bundled_plugins_from_the_generated_group`가 `main.wxs`에 플러그인 파일이 남지 않았는지와 이 연결을 확인한다. 생성 결과는 MSI를 만든 뒤 위 대조가 확인한다.
 - MSI의 루트 인벤토리 검사는 `bin\plugins\` 밖의 `THIRD_PARTY_LICENSES.md`만 센다. PE 검사의 실행 파일 수는 본체 하나와 스테이징 폴더의 `<id>` 폴더 수다.
-- 플러그인 레포가 새 릴리스에서 파일을 더하거나 빼도 패키징 설정은 고치지 않는다. 잠금 파일만 갱신한다([잠금 파일 갱신](#잠금-파일-갱신)).
+- 플러그인 레포가 새 릴리스에서 파일을 더하거나 빼도 패키징 설정은 고치지 않는다.
 
-새 공식 플러그인을 번들에 넣을 때 tasty에서 고칠 곳은 잠금 파일(`generate`), `builtin.rs::BUILTINS`, [공식 id 목록](#공식-id-목록)이다.
+새 공식 플러그인을 번들에 넣을 때 tasty에서 고칠 곳은 `builtin.rs::BUILTINS`, [공식 id 목록](#공식-id-목록), 개발용 잠금([잠금 파일 갱신](#잠금-파일-갱신))이다. 릴리스는 `BUILTINS`에 있는 id가 모두 든 플러그인 Release만 고른다.
 
 비-staging(번들 산출물 아님): `.pub` sidecar(번들 plugin 은 없음 — 공개키는 호스트 바이너리 embed. 커스텀 plugin 은 위 서명 표).
 
@@ -377,7 +383,7 @@ plugin 작성자가 의미적 변경 시 `tasty-plugin.toml::version` 을 올려
 
 | 증상 | 조치 |
 |------|------|
-| 번들 업데이트에서 매니페스트 서명 불일치로 제외됨 | 잠금 파일과 일치하는 원본을 다시 받는다. 서명 뒤 매니페스트가 바뀌지 않았는지 확인한다. |
+| 번들 업데이트에서 매니페스트 서명 불일치로 제외됨 | 그 빌드가 쓴 잠금(릴리스는 해석 잠금, 로컬은 개발용 잠금)과 일치하는 원본을 다시 받는다. 서명 뒤 매니페스트가 바뀌지 않았는지 확인한다. |
 | 로컬 release 에서 dev key 서명 검증 실패 | `dev-pubkey.bin` 이 사용 private key 와 불일치 → `gen-dev-key.sh` 로 두 파일 함께 갱신 |
 | Windows `candle could not be found` | WiX 3.x 미설치/`WIX` env 누락 → `winget install WiXToolset.WiXToolset` |
 

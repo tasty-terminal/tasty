@@ -184,17 +184,6 @@ pub fn common_crate_problems(cargo_lock: &str) -> Vec<String> {
     out
 }
 
-/// 공식 플러그인 잠금의 `epaint_patch_tree`가 행의 epaint 트리인지 본다.
-pub fn release_link(release_tree: &str, tree: &str) -> Result<(), String> {
-    if release_tree == tree {
-        Ok(())
-    } else {
-        Err(format!(
-            "공식 플러그인 잠금의 epaint_patch_tree {release_tree} 가 행의 epaint 트리 {tree} 와 다르다"
-        ))
-    }
-}
-
 /// Git 트리의 한 항목. `path`는 그 트리 기준 이름이다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {

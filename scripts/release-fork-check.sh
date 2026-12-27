@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 행↔포크 대조: Cargo.lock epaint 출처로 고른 계약 행(epaint_fork.rs)이 포크 커밋의 epaint 소스·빌드
-# 입력과 맞는지 본다. 공식 플러그인 잠금은 보지 않는다(잠금 대조는 scripts/release-epaint-check.sh).
+# 입력과 맞는지 본다. 공식 플러그인 잠금은 보지 않는다(epaint 트리 대조는 해석기의 조건 8이
+# 후보마다 한다).
 # docs/dev-guide/plugin-packaging.md 의 "공식 플러그인 해석" 절.
 #
 #   bash scripts/release-fork-check.sh

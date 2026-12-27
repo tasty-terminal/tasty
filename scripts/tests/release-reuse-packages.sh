@@ -52,6 +52,9 @@ STUB
 chmod +x "$stub/gh"
 export PATH="$stub:$PATH" GITHUB_REPOSITORY="owner/repo"
 unset GITHUB_OUTPUT
+export TASTY_OFFICIAL_PLUGINS_LOCK="$work/official-plugins.lock.toml"
+printf 'schema = 1\ntag = "v1.0.0"\n' > "$TASTY_OFFICIAL_PLUGINS_LOCK"
+marker="official-plugins-lock.sha256"
 
 failures=0
 ok() { printf 'ok   %s\n' "$1"; }
@@ -92,6 +95,12 @@ make_packages() {
             *) printf '%s  %s\n' "$(sum_of "$dir/$name")" "$name" >> "$dir/$sums" ;;
         esac
     done < <(bash "$script" names "$job" "$version")
+}
+
+# make_artifact <잡> <폴더>: 이 실행과 같은 해석 잠금으로 만든 Build Check 아티팩트. 패키지에 잠금 표지를 더한다.
+make_artifact() {
+    make_packages "$1" "$2"
+    sum_of "$TASTY_OFFICIAL_PLUGINS_LOCK" > "$2/$marker"
 }
 
 # 경우마다 새 FAKE_DIR과 dist를 쓴다.
@@ -158,12 +167,13 @@ mkdir -p "$dist/tasty-staging"
 echo other > "$dist/unrelated.txt"
 rc=0
 bash "$script" stage build-linux-x64 "$dist" > "$out" 2>&1 || rc=$?
-if [ "$rc" -eq 0 ] && [ "$(find "$dist/release-packages" -mindepth 1 | grep -c .)" -eq 6 ] \
+if [ "$rc" -eq 0 ] && [ "$(find "$dist/release-packages" -mindepth 1 | grep -c .)" -eq 7 ] \
+    && [ "$(cat "$dist/release-packages/$marker")" = "$(sum_of "$TASTY_OFFICIAL_PLUGINS_LOCK")" ] \
     && [ -f "$dist/unrelated.txt" ] && [ -d "$dist/tasty-staging" ] \
     && grep -q -x 'artifact=packages-linux-x64' "$GITHUB_OUTPUT"; then
-    ok 'stage는 올릴 파일만 release-packages로 옮긴다'
+    ok 'stage는 올릴 파일만 release-packages로 옮기고 잠금의 SHA-256을 표지에 적는다'
 else
-    fail 'stage는 올릴 파일만 release-packages로 옮긴다' "rc=$rc" "$(cat "$out")"
+    fail 'stage는 올릴 파일만 release-packages로 옮기고 잠금의 SHA-256을 표지에 적는다' "rc=$rc" "$(cat "$out")"
 fi
 new_case
 make_packages build-macos "$dist"
@@ -185,6 +195,20 @@ if [ "$rc" -eq 1 ] && grep -q 'does not match its SHA-256' "$out"; then
 else
     fail 'stage는 체크섬이 다르면 실패한다' "rc=$rc" "$(cat "$out")"
 fi
+# expect_stage_needs_lock <이름> <TASTY_OFFICIAL_PLUGINS_LOCK 값>: 옮기기 전에 1로 실패한다.
+expect_stage_needs_lock() {
+    new_case
+    make_packages build-macos "$dist"
+    rc=0
+    TASTY_OFFICIAL_PLUGINS_LOCK="$2" bash "$script" stage build-macos "$dist" > "$out" 2>&1 || rc=$?
+    if [ "$rc" -eq 1 ] && grep -q 'TASTY_OFFICIAL_PLUGINS_LOCK names no resolved lock' "$out" && [ ! -e "$dist/release-packages" ]; then
+        ok "$1"
+    else
+        fail "$1" "rc=$rc" "$(cat "$out")"
+    fi
+}
+expect_stage_needs_lock 'stage는 해석 잠금 환경변수가 없으면 실패한다' ''
+expect_stage_needs_lock 'stage는 해석 잠금 파일이 없으면 실패한다' "$work/no-such-lock.toml"
 version="$version_saved"
 unset GITHUB_OUTPUT
 
@@ -194,10 +218,12 @@ tsv 501 "$sha" > "$FAKE_DIR/runs.tsv"
 tsv build-macos success 1 > "$FAKE_DIR/jobs-501.tsv"
 tsv build-linux-x64 success 2 >> "$FAKE_DIR/jobs-501.tsv"
 tsv packages-linux-x64 false 9 > "$FAKE_DIR/artifacts-501.tsv"
-make_packages build-linux-x64 "$FAKE_DIR/artifact-501"
+make_artifact build-linux-x64 "$FAKE_DIR/artifact-501"
 export GITHUB_OUTPUT="$work/case-$case_no/github-output"
 run_fetch build-linux-x64
 expect_reused '아티팩트가 있고 맞으면 다시 쓴다' build-linux-x64 501
+check '잠금 표지는 dist로 옮기지 않는다' [ ! -e "$dist/$marker" ]
+check '받기는 패키지 아티팩트 한 번뿐이다' [ "$(grep -c '^run download' "$FAKE_DIR/argv.log")" -eq 1 ]
 check '다시 쓴 결과를 GITHUB_OUTPUT에 남긴다' grep -q -x 'reused=true' "$GITHUB_OUTPUT"
 unset GITHUB_OUTPUT
 want_calls="api repos/owner/repo/actions/workflows/build-check.yml/runs?head_sha=$sha&per_page=100 --jq .workflow_runs[] | [.id, .head_sha] | @tsv
@@ -213,7 +239,7 @@ new_case
 tsv 501 "$sha" > "$FAKE_DIR/runs.tsv"
 tsv build-windows success 1 > "$FAKE_DIR/jobs-501.tsv"
 tsv packages-windows-x64 false 9 > "$FAKE_DIR/artifacts-501.tsv"
-make_packages build-windows "$FAKE_DIR/artifact-501"
+make_artifact build-windows "$FAKE_DIR/artifact-501"
 sed 's/$/\r/' "$FAKE_DIR/artifact-501/SHA256SUMS-windows.txt" > "$FAKE_DIR/crlf"
 mv "$FAKE_DIR/crlf" "$FAKE_DIR/artifact-501/SHA256SUMS-windows.txt"
 run_fetch build-windows
@@ -236,7 +262,7 @@ tsv build-macos success 1 > "$FAKE_DIR/jobs-701.tsv"
 tsv build-macos success 1 > "$FAKE_DIR/jobs-700.tsv"
 for id in 703 702 701 700; do
     tsv packages-macos-arm64 false 9 > "$FAKE_DIR/artifacts-$id.tsv"
-    make_packages build-macos "$FAKE_DIR/artifact-$id"
+    make_artifact build-macos "$FAKE_DIR/artifact-$id"
 done
 run_fetch build-macos
 expect_reused '잡이 실패·취소된 실행과 다른 커밋의 실행은 건너뛴다' build-macos 700
@@ -257,7 +283,7 @@ new_case
 tsv 501 "$sha" > "$FAKE_DIR/runs.tsv"
 tsv build-macos none 1 > "$FAKE_DIR/jobs-501.tsv"
 tsv packages-macos-arm64 false 9 > "$FAKE_DIR/artifacts-501.tsv"
-make_packages build-macos "$FAKE_DIR/artifact-501"
+make_artifact build-macos "$FAKE_DIR/artifact-501"
 run_fetch build-macos
 expect_fallback '잡이 아직 끝나지 않았으면 빌드한다' '::notice::No Build Check run'
 
@@ -265,7 +291,7 @@ new_case
 tsv 501 "$sha" > "$FAKE_DIR/runs.tsv"
 tsv build-macos success 1 > "$FAKE_DIR/jobs-501.tsv"
 tsv packages-macos-arm64 true 9 > "$FAKE_DIR/artifacts-501.tsv"
-make_packages build-macos "$FAKE_DIR/artifact-501"
+make_artifact build-macos "$FAKE_DIR/artifact-501"
 run_fetch build-macos
 expect_fallback '아티팩트가 만료됐으면 빌드한다' 'no unexpired artifact packages-macos-arm64'
 
@@ -283,7 +309,7 @@ prepare_broken() {
     tsv 501 "$sha" > "$FAKE_DIR/runs.tsv"
     tsv "$1" success 1 > "$FAKE_DIR/jobs-501.tsv"
     tsv "$(bash "$script" artifact "$1")" false 9 > "$FAKE_DIR/artifacts-501.tsv"
-    make_packages "$1" "$FAKE_DIR/artifact-501"
+    make_artifact "$1" "$FAKE_DIR/artifact-501"
 }
 expect_rejected() {
     run_fetch "$2"
@@ -320,7 +346,7 @@ prepare_broken build-macos
 rm -rf "$FAKE_DIR/artifact-501"
 version_saved="$version"
 version="9.8.6"
-make_packages build-macos "$FAKE_DIR/artifact-501"
+make_artifact build-macos "$FAKE_DIR/artifact-501"
 version="$version_saved"
 expect_rejected '다른 버전의 패키지는 쓰지 않는다' build-macos 'file set differs'
 
@@ -328,6 +354,28 @@ prepare_broken build-macos
 rm -rf "$FAKE_DIR/artifact-501"
 run_fetch build-macos
 expect_fallback '받기가 실패하면 빌드한다' '::warning::could not download artifact'
+
+# 번들한 공식 플러그인이 다르거나 확인할 수 없으면 받은 패키지를 버리고 빌드한다.
+other_release='::warning::Build Check bundled a different official plugin release'
+prepare_broken build-macos
+printf 'schema = 1\ntag = "v1.0.1"\n' > "$FAKE_DIR/other.lock.toml"
+sum_of "$FAKE_DIR/other.lock.toml" > "$FAKE_DIR/artifact-501/$marker"
+run_fetch build-macos
+expect_fallback '다른 플러그인 Release를 번들한 패키지는 쓰지 않는다' "$other_release"
+
+prepare_broken build-macos
+rm "$FAKE_DIR/artifact-501/$marker"
+run_fetch build-macos
+expect_fallback '잠금 표지가 없는 아티팩트는 쓰지 않는다' "$other_release"
+
+prepare_broken build-macos
+echo extra >> "$FAKE_DIR/artifact-501/$marker"
+run_fetch build-macos
+expect_fallback '잠금 표지의 형식이 다르면 빌드한다' "$other_release"
+
+prepare_broken build-macos
+TASTY_OFFICIAL_PLUGINS_LOCK="" run_fetch build-macos
+expect_fallback '이 실행의 해석 잠금이 없으면 빌드한다' '::warning::TASTY_OFFICIAL_PLUGINS_LOCK names no resolved lock'
 
 if [ "$failures" -ne 0 ]; then
     echo "$failures failure(s)" >&2

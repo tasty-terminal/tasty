@@ -7,7 +7,7 @@
 #   release-reuse-packages.sh names    <잡> <버전>          그 잡이 Release에 올리는 파일 이름을 한 줄씩 출력
 #   release-reuse-packages.sh artifact <잡>                 그 잡의 아티팩트 이름 출력
 #   release-reuse-packages.sh verify   <잡> <버전> <폴더>   폴더의 파일 집합과 체크섬 확인 (통과 0, 실패 1)
-#   release-reuse-packages.sh stage    <잡> <dist 폴더>     dist의 패키지를 <dist 폴더>/release-packages로 옮기고 확인
+#   release-reuse-packages.sh stage    <잡> <dist 폴더>     dist의 패키지를 <dist 폴더>/release-packages로 옮기고 확인, 잠금 표지 기록
 #   release-reuse-packages.sh fetch    <잡> <버전> <dist 폴더> [<커밋>]
 #
 # 잡은 build-macos, build-windows, build-linux-x64 중 하나다. ARM64 잡은 Build Check에 없어 받지 않는다.
@@ -15,6 +15,9 @@
 #
 # fetch는 다시 쓸지 여부를 $GITHUB_OUTPUT의 reused=true|false로 알리고 0으로 끝난다(사용법 오류만 2).
 # 아티팩트를 찾지 못했거나 검증이 실패하면 dist 폴더에 아무것도 두지 않고 reused=false를 낸다.
+# 그 패키지가 번들한 공식 플러그인도 같아야 한다. stage는 빌드에 쓴 해석 잠금(TASTY_OFFICIAL_PLUGINS_LOCK)의 SHA-256을
+# 패키지와 같은 아티팩트의 표지 파일(LOCK_MARKER)에 적고, 잠금이 없으면 1로 실패한다. fetch는 그 값을 이 실행의 해석 잠금과
+# 대조하고, 다르거나 어느 한쪽이 없으면 reused=false다. 표지 파일은 dist로 옮기지 않으므로 Release에 올라가지 않는다.
 # fetch에는 gh, GH_TOKEN, GITHUB_REPOSITORY가 필요하다. macOS의 Bash 3.2에서도 돈다.
 
 set -u -o pipefail
@@ -23,6 +26,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 RELEASE_WORKFLOW="$ROOT/.github/workflows/release.yml"
 BUILD_CHECK_WORKFLOW="build-check.yml"
 STAGE_SUBDIR="release-packages"
+LOCK_MARKER="official-plugins-lock.sha256"
 TAB="$(printf '\t')"
 
 usage() {
@@ -143,12 +147,24 @@ verify_dir() {
     return 0
 }
 
+# 표지 파일이 <잠금>의 SHA-256 한 줄만 담는지 본다.
+marker_matches() {
+    local marker="$1" lock="$2" want sha_re='^[0-9a-f]{64}$'
+    [ -f "$marker" ] && [ ! -L "$marker" ] || return 1
+    want="$(sha256_of "$lock")" || return 1
+    [[ "$want" =~ $sha_re ]] && [ "$(cat "$marker")" = "$want" ]
+}
+
 cargo_version() {
     grep -m1 '^version' "$ROOT/Cargo.toml" | sed 's/.*"\(.*\)".*/\1/'
 }
 
 cmd_stage() {
-    local job="$1" dist="$2" version expected name out
+    local job="$1" dist="$2" version expected name out lock="${TASTY_OFFICIAL_PLUGINS_LOCK:-}"
+    if [ -z "$lock" ] || [ ! -f "$lock" ]; then
+        echo "release-reuse-packages: TASTY_OFFICIAL_PLUGINS_LOCK names no resolved lock: '$lock'" >&2
+        exit 1
+    fi
     version="$(cargo_version)"
     expected="$(expected_names "$job" "$version")" || exit 1
     out="$dist/$STAGE_SUBDIR"
@@ -167,8 +183,15 @@ cmd_stage() {
         echo "release-reuse-packages: staged packages failed verification: $VERIFY_REASON" >&2
         exit 1
     fi
+    # 표지는 Release 파일이 아니므로 파일 집합을 확인한 뒤에 더한다.
+    sha256_of "$lock" > "$out/$LOCK_MARKER" || exit 1
+    if ! marker_matches "$out/$LOCK_MARKER" "$lock"; then
+        echo "release-reuse-packages: could not record the SHA-256 of $lock in $out/$LOCK_MARKER" >&2
+        exit 1
+    fi
     echo "Staged for artifact $(artifact_name "$job"):"
     while IFS= read -r name; do echo "  $name"; done <<< "$expected"
+    echo "  $LOCK_MARKER ($(cat "$out/$LOCK_MARKER"))"
     if [ -n "${GITHUB_OUTPUT:-}" ]; then
         echo "artifact=$(artifact_name "$job")" >> "$GITHUB_OUTPUT"
     fi
@@ -191,10 +214,12 @@ fall_back() {
 cmd_fetch() {
     local job="$1" version="$2" dist="$3" sha="${4:-}"
     local artifact repo runs run_id head jobs artifacts jname conclusion aname expired rest
-    local found_run="" job_ok artifact_ok tmp expected name
+    local found_run="" job_ok artifact_ok tmp expected name lock="${TASTY_OFFICIAL_PLUGINS_LOCK:-}"
     artifact="$(artifact_name "$job")" || exit 2
     repo="${GITHUB_REPOSITORY:-}"
     [ -n "$repo" ] || fall_back warning "GITHUB_REPOSITORY is not set; building $job instead of reusing Build Check packages"
+    [ -n "$lock" ] && [ -f "$lock" ] \
+        || fall_back warning "TASTY_OFFICIAL_PLUGINS_LOCK names no resolved lock; building $job"
     if [ -z "$sha" ]; then
         sha="$(git rev-parse 'HEAD^{commit}')" || fall_back warning "could not resolve the checked-out commit; building $job"
     fi
@@ -249,6 +274,10 @@ cmd_fetch() {
     trap "rm -rf '$tmp'" EXIT
     gh run download "$found_run" --repo "$repo" --name "$artifact" --dir "$tmp/files" \
         || fall_back warning "could not download artifact $artifact of Build Check run $found_run; building $job"
+    marker_matches "$tmp/files/$LOCK_MARKER" "$lock" \
+        || fall_back warning "Build Check bundled a different official plugin release (run $found_run); building $job"
+    # 표지를 떼어낸 나머지가 Release에 올릴 파일과 정확히 같아야 한다.
+    rm -f "$tmp/files/$LOCK_MARKER" || fall_back warning "could not remove $LOCK_MARKER from the download; building $job"
     verify_dir "$job" "$version" "$tmp/files" \
         || fall_back warning "artifact $artifact of Build Check run $found_run failed verification ($VERIFY_REASON); building $job instead of publishing it"
 

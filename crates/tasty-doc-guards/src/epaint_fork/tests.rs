@@ -6,7 +6,7 @@ fn read(rel: &str) -> String {
 }
 
 /// 실제 저장소의 lock → 행 → 포크 커밋의 epaint 트리. 공식 플러그인 잠금 값과의 대조는
-/// 릴리스 검사(`official_plugins_lock`의 ignored 시험)가 한다.
+/// 해석기의 조건 8이 후보마다 한다.
 #[test]
 fn the_pinned_fork_matches_the_contract_row() {
     let cargo_lock = read("Cargo.lock");
@@ -148,14 +148,6 @@ fn common_crates_must_keep_the_compared_values() {
         lock_with(ACTIVE.source)
     );
     assert!(common_crate_problems(&unused)[0].contains("patch.unused"));
-}
-
-#[test]
-fn a_changed_release_tree_breaks_the_link() {
-    let tree = "37251c43b1d13d12fb6d4c81f3589ace67a0ac12";
-    assert!(release_link(tree, tree).is_ok());
-    let e = release_link(&"0".repeat(40), tree).unwrap_err();
-    assert!(e.contains("epaint_patch_tree"), "{e}");
 }
 
 /// 대체 ref 가 있는 clone 에서도 잠금 SHA 의 원본 커밋에서 트리를 읽는다. 대조값으로 대체를 따르는

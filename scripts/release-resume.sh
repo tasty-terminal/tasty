@@ -5,19 +5,24 @@
 # 사용:
 #   release-resume.sh names  <버전>   release.yml의 빌드 잡이 올리는 파일을 "잡<TAB>이름"으로 출력
 #   release-resume.sh plan   <태그>   초안에 파일이 모두 있는 잡을 $GITHUB_OUTPUT의 skip_jobs=,잡,잡, 으로 알린다
+#   release-resume.sh lock   <태그> <폴더>   초안의 공식 플러그인 해석 묶음을 받아 폴더에 묶음과 해석 잠금을 둔다
 #   release-resume.sh verify <태그>   초안의 파일 집합이 업로드 목록과 같고 체크섬 목록과 해시가 맞는지 확인
 #
-# plan과 verify는 이미 공개된 Release를 거부한다. 파일 이름은 이 스크립트 옆 release.yml의 업로드 줄에서 읽는다.
-# plan과 verify에는 gh, GH_TOKEN, GITHUB_REPOSITORY가 필요하다. 실패는 1, 사용법 오류는 2로 끝난다.
+# plan은 초안에 해석 묶음이 있는지도 $GITHUB_OUTPUT의 resolution=present|absent로 알린다. 묶음 없이 빌드 파일만 있는
+# 초안은 어느 플러그인으로 빌드했는지 알 수 없어 거부한다.
+# plan·lock·verify는 이미 공개된 Release를 거부한다. 빌드 잡의 파일 이름은 이 스크립트 옆 release.yml의 업로드 줄에서
+# 읽고, create-release가 올리는 해석 묶음의 이름은 아래 RESOLUTION_ASSET이다.
+# plan·lock·verify에는 gh, GH_TOKEN, GITHUB_REPOSITORY가 필요하다. 실패는 1, 사용법 오류는 2로 끝난다.
 
 set -u -o pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 RELEASE_WORKFLOW="$ROOT/.github/workflows/release.yml"
+RESOLUTION_ASSET="official-plugins-resolution.tar.gz"
 TAB="$(printf '\t')"
 
 usage() {
-    sed -n '5,8p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+    sed -n '5,9p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
     exit 2
 }
 
@@ -31,7 +36,7 @@ expected_assets() {
     names="$(awk -v ver="$version" '
         { sub(/\r$/, "") }
         /^  [A-Za-z0-9_-]+:$/ { cur = substr($0, 3, length($0) - 3); next }
-        /gh release upload / {
+        cur ~ /^build-/ && /gh release upload / {
             n = split($0, parts, /[ \t]+/)
             t = parts[n]
             gsub(/"/, "", t)
@@ -73,8 +78,16 @@ prepare() {
 }
 
 cmd_plan() {
-    local job name skip="," missing
+    local job name skip="," missing resolution=absent
     prepare "$1"
+    if uploaded "$RESOLUTION_ASSET"; then
+        resolution=present
+    else
+        while IFS= read -r name; do
+            uploaded "$name" && die "$1 has $name but no $RESOLUTION_ASSET; the plugins it was built with are unknown"
+        done < <(printf '%s\n' "$EXPECTED" | cut -f2)
+    fi
+    echo "official plugin resolution: $resolution"
     while IFS= read -r job; do
         missing=""
         while IFS= read -r name; do
@@ -87,14 +100,43 @@ cmd_plan() {
             echo "$job: build, missing$missing"
         fi
     done < <(printf '%s\n' "$EXPECTED" | cut -f1 | LC_ALL=C sort -u)
-    echo "skip_jobs=$skip" >> "${GITHUB_OUTPUT:-/dev/stdout}"
+    {
+        echo "skip_jobs=$skip"
+        echo "resolution=$resolution"
+    } >> "${GITHUB_OUTPUT:-/dev/stdout}"
+}
+
+sha256_of() {
+    if command -v sha256sum > /dev/null 2>&1; then
+        sha256sum "$1" | awk '{ print $1 }'
+    else
+        shasum -a 256 "$1" | awk '{ print $1 }'
+    fi
+}
+
+cmd_lock() {
+    local tag="$1" dir="$2" want got
+    prepare "$tag"
+    uploaded "$RESOLUTION_ASSET" || die "$tag has no $RESOLUTION_ASSET"
+    mkdir -p "$dir" || die "could not create $dir"
+    WORK="$(mktemp -d "${dir%/}/resume.XXXXXX")" || die "could not create a folder under $dir"
+    trap 'rm -rf "$WORK"' EXIT
+    gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$RESOLUTION_ASSET" --output - \
+        > "$WORK/$RESOLUTION_ASSET" || die "could not download $RESOLUTION_ASSET of $tag"
+    tar -xzf "$WORK/$RESOLUTION_ASSET" -C "$WORK" resolution.txt official-plugins.lock.toml \
+        || die "$RESOLUTION_ASSET of $tag has no resolution.txt or official-plugins.lock.toml"
+    want="$(awk -F '\t' '$1 == "lock_sha256" { print $2 }' "$WORK/resolution.txt")" || die "could not read resolution.txt of $tag"
+    got="$(sha256_of "$WORK/official-plugins.lock.toml")" || die "could not hash the lock of $tag"
+    [ -n "$want" ] && [ "$want" = "$got" ] || die "the lock in $RESOLUTION_ASSET of $tag does not match its lock_sha256"
+    mv -f "$WORK/$RESOLUTION_ASSET" "$WORK/official-plugins.lock.toml" "$dir/" || die "could not write $dir"
+    echo "lock_sha256=$got"
 }
 
 cmd_verify() {
     local want got job sums body line name digest listed files
     local line_re='^([0-9a-f]{64})  ([A-Za-z0-9._-]+)$'
     prepare "$1"
-    want="$(printf '%s\n' "$EXPECTED" | cut -f2 | LC_ALL=C sort)"
+    want="$({ printf '%s\n' "$EXPECTED" | cut -f2; echo "$RESOLUTION_ASSET"; } | LC_ALL=C sort)"
     got="$(printf '%s\n' "$ASSETS" | awk -F '\t' '$2 == "uploaded" { print $1 }' | LC_ALL=C sort)"
     if [ "$want" != "$got" ]; then
         diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") >&2
@@ -123,10 +165,14 @@ cmd_verify() {
     done < <(printf '%s\n' "$EXPECTED" | cut -f1 | LC_ALL=C sort -u)
 }
 
-[ "$#" -eq 2 ] || usage
+case "${1:-}" in
+    lock) [ "$#" -eq 3 ] || usage ;;
+    *) [ "$#" -eq 2 ] || usage ;;
+esac
 case "$1" in
     names) expected_assets "$2" || die "could not read the upload list from release.yml" ;;
     plan) cmd_plan "$2" ;;
+    lock) cmd_lock "$2" "$3" ;;
     verify) cmd_verify "$2" ;;
     *) usage ;;
 esac

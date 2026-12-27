@@ -148,6 +148,16 @@ log_has "--tasty-version $cargo_version" "$FAKE_VALIDATE_LOG" "actual version"
 log_has "--require-bundle" "$FAKE_VALIDATE_LOG" "validator judges bundle by TOML"
 [ ! -d "$work/out-$case_no/com.tasty.beta" ] || { echo "FAIL beta staged without --all" >&2; failures=$((failures + 1)); }
 
+# 잠금 고르기: --lock과 --all이 없는 호출만 TASTY_OFFICIAL_PLUGINS_LOCK을 읽는다.
+TASTY_OFFICIAL_PLUGINS_LOCK="$lock" expect "the environment names the default lock" 0 bash "$fetch" --platform linux-x64
+log_has "==> official plugins v9.9.9 from $lock" "$work/log" "lock from the environment"
+TASTY_OFFICIAL_PLUGINS_LOCK="$work/no-such.toml" expect "--lock wins over the environment" 0 bash "$fetch" --lock "$lock" --platform linux-x64
+TASTY_OFFICIAL_PLUGINS_LOCK="$work/no-such.toml" expect "a missing environment lock is an environment error" 3 bash "$fetch" --platform linux-x64
+log_has "names no file" "$work/log" "missing environment lock"
+# 저장소의 개발용 잠금으로 가면 스텁 서버에 그 파일이 없어 받기에서 3으로 끝난다.
+TASTY_OFFICIAL_PLUGINS_LOCK="$lock" expect "--all ignores the environment" 3 bash "$fetch" --platform linux-x64 --all
+log_has "from $root/official-plugins.lock.toml" "$work/log" "development lock"
+
 expect "preview version replaces Cargo.toml" 0 bash "$fetch" --lock "$lock" --platform linux-x64 --preview-tasty-version 9.8.7
 log_has "--tasty-version 9.8.7" "$FAKE_VALIDATE_LOG" "preview version"
 log_has "preview" "$work/log" "preview marker"

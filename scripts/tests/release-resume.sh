@@ -53,7 +53,7 @@ hash_of() { printf '%064d' "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; }
 full_draft() {
     local job name sums
     printf '77\ttrue\n' > "$FAKE_DIR/releases.tsv"
-    : > "$FAKE_DIR/assets.tsv"
+    printf 'official-plugins-resolution.tar.gz\tuploaded\tsha256:%s\n' "$(hash_of resolution)" > "$FAKE_DIR/assets.tsv"
     rm -f "$FAKE_DIR"/SHA256SUMS-*.txt
     while IFS=$'\t' read -r job name; do
         printf '%s\tuploaded\tsha256:%s\n' "$name" "$(hash_of "$name")" >> "$FAKE_DIR/assets.tsv"
@@ -74,6 +74,54 @@ expect "a full draft skips every job" 0 "skip_jobs=,build-linux-arm64,build-linu
 run verify "v$version"
 expect "a full draft verifies" 0 "build-windows-arm64: 4 files match"
 
+run plan "v$version"
+expect "plan reports the resolution archive" 0 "resolution=present"
+
+drop official-plugins-resolution
+run verify "v$version"
+expect "a draft without the resolution archive is not published" 1 "< official-plugins-resolution.tar.gz"
+run plan "v$version"
+expect "built files without the resolution archive are refused" 1 "the plugins it was built with are unknown"
+: > "$FAKE_DIR/assets.tsv"
+run plan "v$version"
+expect "an empty draft resolves the plugins again" 0 "resolution=absent"
+expect "an empty draft builds every job" 0 "skip_jobs=,"
+run lock "v$version" "$work/lock"
+expect "lock needs the resolution archive" 1 "has no official-plugins-resolution.tar.gz"
+
+# 해석 묶음: 잠금의 sha256이 resolution.txt의 마지막 줄과 같을 때만 꺼낸다.
+# pack <resolution.txt에 적을 잠금 sha256> [넣을 파일...]
+sum_of() { if command -v sha256sum > /dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+mkdir -p "$work/pack"
+printf 'schema = 1\n' > "$work/pack/official-plugins.lock.toml"
+pack() {
+    printf 'resolution\t1\nlock_sha256\t%s\n' "$1" > "$work/pack/resolution.txt"
+    shift
+    tar -czf "$FAKE_DIR/official-plugins-resolution.tar.gz" -C "$work/pack" "$@"
+}
+full_draft
+pack "$(sum_of "$work/pack/official-plugins.lock.toml")" resolution.txt official-plugins.lock.toml
+run lock "v$version" "$work/lock"
+expect "lock takes the resolved lock out of the draft" 0 "lock_sha256=$(sum_of "$work/pack/official-plugins.lock.toml")"
+if cmp -s "$work/lock/official-plugins.lock.toml" "$work/pack/official-plugins.lock.toml" \
+    && cmp -s "$work/lock/official-plugins-resolution.tar.gz" "$FAKE_DIR/official-plugins-resolution.tar.gz" \
+    && [ "$(find "$work/lock" -mindepth 1 | wc -l)" -eq 2 ]; then
+    ok "lock leaves the archive and the lock"
+else
+    fail "lock leaves the archive and the lock"
+fi
+rm -rf "$work/lock"
+pack "$(hash_of other)" resolution.txt official-plugins.lock.toml
+run lock "v$version" "$work/lock"
+expect "a lock that differs from its record is refused" 1 "does not match its lock_sha256"
+pack "$(hash_of other)" resolution.txt
+run lock "v$version" "$work/lock"
+expect "an archive without the lock is refused" 1 "has no resolution.txt or official-plugins.lock.toml"
+if [ ! -e "$work/lock/official-plugins.lock.toml" ]; then ok "a refused archive leaves no lock"; else fail "a refused archive leaves no lock"; fi
+run lock "v$version"
+expect "lock without a folder is a usage error" 2 "release-resume.sh lock"
+
+full_draft
 drop 'arm64.deb\|aarch64\|linux-arm64'
 run plan "v$version"
 expect "only the job without files is built" 0 "skip_jobs=,build-linux-x64,build-macos,build-windows,build-windows-arm64,"

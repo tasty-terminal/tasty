@@ -6,8 +6,9 @@
 //!    이 파일에서 보지 않는다. protocol이나 epaint를 올린 커밋은 그 커밋으로 빌드한 공식 플러그인 릴리스가
 //!    나오기 전에 push돼야 하므로, develop에서는 잠금과 현재 값이 다를 수 있다. (a)~(d)는 공식 플러그인
 //!    해석기(`official-plugins resolve`의 조건 7)가 본다. (e) Cargo.lock epaint 출처로 고른 계약 행의 epaint
-//!    트리 id(`epaint_fork`)는 릴리스 검사만 본다: `the_release_fork_and_lock_match_the_contract_row`는
-//!    `#[ignore]`라 일반 실행에서 빠지고 `scripts/release-epaint-check.sh`가 고른다.
+//!    트리 id(`epaint_fork`)는 해석기의 조건 8이 후보마다 본다. 그 행이 포크 커밋과 맞는지 보는
+//!    `the_release_fork_matches_the_contract_row`는 `#[ignore]`라 일반 실행에서 빠지고
+//!    `scripts/release-fork-check.sh`가 고른다.
 //! 3. 집합: 잠금 파일의 `bundle = true` id는 모두 호스트 `BUILTINS`에 있고 `BUILTINS`의 id는 모두 잠금
 //!    파일에 있다. `bundle = false` 항목은 `BUILTINS` 안팎 어느 쪽이어도 된다. `OFFICIAL_PLUGIN_IDS`는
 //!    잠금 파일의 id를 모두 포함한다(번들하지 않고 따로 설치하는 공식 id가 더 있을 수 있다).
@@ -26,7 +27,7 @@ use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::epaint_fork;
 #[cfg(unix)]
 use tasty_doc_guards::floored_walk::{CountedOn, Floor, Pick, walk_dirs_with_floor};
-use tasty_doc_guards::official_plugins::{LOCK_FILE, Lock, REFRESH_HINT, check, parse_lock};
+use tasty_doc_guards::official_plugins::{LOCK_FILE, Lock, check, parse_lock};
 #[cfg(unix)]
 use tasty_doc_guards::plugin_manifest_scan::{scan_text, top_level};
 use tasty_doc_guards::repo_root;
@@ -633,29 +634,6 @@ fn the_lock_file_is_complete() {
         problems.join("\n  ")
     );
     assert!(!lock.plugins.is_empty(), "{LOCK_FILE}에 플러그인이 없다");
-}
-
-/// 릴리스 검사. 태그의 `create-release`가 draft를 만들기 전에 같은 SHA에서 돈다. 계약 행이 포크 커밋의
-/// epaint 소스와 맞는지(develop의 `epaint_fork` 대조와 같은 함수)를 다시 보고, 공식 플러그인 잠금의
-/// epaint 트리가 그 행의 트리인지 본다.
-#[test]
-#[ignore = "release check: scripts/release-epaint-check.sh"]
-fn the_release_fork_and_lock_match_the_contract_row() {
-    let cargo_lock = std::fs::read_to_string(repo_root().join_local("Cargo.lock"))
-        .unwrap_or_else(|e| panic!("Cargo.lock를 읽지 못했다: {e}"));
-    let row = epaint_fork::select_row(&cargo_lock).unwrap_or_else(|e| panic!("{e}"));
-    let problems = epaint_fork::common_crate_problems(&cargo_lock);
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
-    let sha = epaint_fork::fork_sha(row.source).unwrap_or_else(|e| panic!("{e}"));
-    let fork = epaint_fork::find_fork(&sha).unwrap_or_else(|e| panic!("{e}"));
-    let tree = epaint_fork::compare(&row, &fork).unwrap_or_else(|e| panic!("{e}"));
-    let lock = lock();
-    epaint_fork::release_link(&lock.release.epaint_patch_tree, &tree).unwrap_or_else(|e| {
-        panic!(
-            "잠금 파일의 릴리스 {} {}(tasty_rev {})는 현재 tasty와 epaint 트리가 다르다:\n  {e}\n{REFRESH_HINT}",
-            lock.release.repository, lock.release.tag, lock.release.tasty_rev
-        )
-    });
 }
 
 /// 행↔포크 대조(`scripts/release-fork-check.sh`). 잠금 없이 계약 행이 포크 커밋의 epaint 소스·빌드

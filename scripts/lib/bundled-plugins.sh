@@ -1,5 +1,6 @@
-# 저장소 루트를 cwd로 두고 source한다. 배포 패키지에 넣을 공식 플러그인을 잠금 파일
-# (official-plugins.lock.toml)의 bundle = true 산출물로 준비하고, 패키지 안의 사본을 대조한다.
+# 저장소 루트를 cwd로 두고 source한다. 배포 패키지에 넣을 공식 플러그인을 잠금 파일의
+# bundle = true 산출물로 준비하고, 패키지 안의 사본을 대조한다. 잠금은 TASTY_OFFICIAL_PLUGINS_LOCK의 해석 잠금(릴리스)이고,
+# 그 값이 없으면 저장소의 개발용 잠금 official-plugins.lock.toml이다(고르는 곳은 fetch-official-plugins.sh).
 # 플러그인은 여기서 빌드하지 않는다. 기준: docs/dev-guide/plugin-packaging.md의 "배포 패키지의 번들 플러그인" 절.
 # build-windows.ps1의 Get-BundledPlugins·Test-BundledPluginTree도 같은 규칙이다.
 # bash 3.2(macOS 기본)에서도 돈다.

@@ -24,7 +24,7 @@ fn only_missing_jobs_are_built_and_only_a_complete_draft_is_published() {
         .expect("run release-resume shell test");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(
-        output.status.success() && stdout.matches("ok   ").count() >= 16,
+        output.status.success() && stdout.matches("ok   ").count() >= 28,
         "stdout={stdout}\nstderr={}",
         String::from_utf8_lossy(&output.stderr)
     );

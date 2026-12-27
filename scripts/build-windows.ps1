@@ -14,7 +14,7 @@
 #   세 패키지 모두 tasty.exe 옆에 그 exe와 짝인 tasty.pdb를 싣는다(별도 자산으로 올리지 않는다).
 #   dist\SHA256SUMS-windows.txt (x64) / dist\SHA256SUMS-windows-arm64.txt (arm64)
 #
-# Requires: Git for Windows (Git Bash, curl, tar). 번들 플러그인은 official-plugins.lock.toml의
+# Requires: Git for Windows (Git Bash, curl, tar). 번들 플러그인은 잠금 파일의
 # 산출물을 받는다(빌드하지 않는다). 받기·서명 스크립트는 Git Bash로 실행한다.
 
 param(
@@ -167,7 +167,8 @@ if ($BuildProfile -ne "debug") {
     $env:SIGN_KEY_PATH = $SignKeyPath
 }
 
-# 번들 플러그인은 여기서 빌드하지 않는다. 잠금 파일의 bundle = true 산출물을 받아 넣는다.
+# 번들 플러그인은 여기서 빌드하지 않는다. 잠금 파일(TASTY_OFFICIAL_PLUGINS_LOCK의 해석 잠금, 없으면
+# 개발용 official-plugins.lock.toml)의 bundle = true 산출물을 받아 넣는다.
 # 받기·SHA-256 대조·tar.gz 풀기·매니페스트 검증은 scripts/fetch-official-plugins.sh가 Git Bash에서 한다.
 # 산출물이 없거나 해시가 다르면 실패하고 폴더를 남기지 않는다. 셸 쪽 규칙: scripts/lib/bundled-plugins.sh.
 $BundledPluginsDir = Join-Path "target" "bundled-plugins"

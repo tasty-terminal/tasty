@@ -200,19 +200,19 @@ fn floor_sources_and_floor_read_the_previous_release() {
     let list = work.join_local("tasty-releases.tsv");
     write(
         &list,
-        "v0.15.1\tfalse\tfalse\nv0.15.0\tfalse\tfalse\nv0.14.9\tfalse\ttrue\nv0.15.2\ttrue\tfalse\n",
+        "v0.18.0\tfalse\tfalse\nv0.17.0\tfalse\tfalse\nv0.16.9\tfalse\ttrue\nv0.18.1\ttrue\tfalse\n",
     );
     let out = run(&[
         "floor-sources",
         "--tasty-releases",
         s(&list),
         "--target",
-        "0.15.2",
+        "0.18.1",
     ]);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     assert_eq!(
         String::from_utf8_lossy(&out.stdout),
-        "legacy\tv0.15.0\nlegacy\tv0.15.1\n"
+        "legacy\tv0.17.0\nlegacy\tv0.18.0\n"
     );
 
     // 전환 전 판: 잠금이 없는 태그는 건너뛰고 bundle = true 항목의 판을 모은다.
@@ -227,14 +227,14 @@ fn floor_sources_and_floor_read_the_previous_release() {
         t.push_str("\n[[plugin]]\nid = \"com.tasty.s\"\nversion = \"9.9.9\"\nbundle = false\n");
         t
     };
-    write(&sources.join_local("v0.15.1.lock.toml"), &lock("0.2.5"));
+    write(&sources.join_local("v0.18.0.lock.toml"), &lock("0.2.5"));
     let floor_out = work.join_local("floor.tsv");
     let args = [
         "floor",
         "--tasty-releases",
         s(&list),
         "--target",
-        "0.15.2",
+        "0.18.1",
         "--sources",
         s(&sources),
         "--out",
@@ -243,7 +243,7 @@ fn floor_sources_and_floor_read_the_previous_release() {
     let out = run(&args);
     assert_eq!(out.status.code(), Some(0), "{}", text(&out));
     assert!(
-        text(&out).contains("floor_source\tlegacy\tv0.15.0\tno-lock"),
+        text(&out).contains("floor_source\tlegacy\tv0.17.0\tno-lock"),
         "{}",
         text(&out)
     );
@@ -252,18 +252,18 @@ fn floor_sources_and_floor_read_the_previous_release() {
         "com.tasty.a\t0.2.5\n"
     );
     // 읽히지 않는 옛 잠금은 본체 기록 결함이다.
-    write(&sources.join_local("v0.15.0.lock.toml"), "schema = [\n");
+    write(&sources.join_local("v0.17.0.lock.toml"), "schema = [\n");
     let out = run(&args);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
 
-    // 직전 판이 0.15.2 이상이면 그 감사 묶음에서 읽고, 없으면 실패한다.
-    write(&list, "v0.15.1\tfalse\tfalse\nv0.15.2\tfalse\tfalse\n");
+    // 직전 판이 0.18.1 이상이면 그 감사 묶음에서 읽고, 없으면 실패한다.
+    write(&list, "v0.18.0\tfalse\tfalse\nv0.18.1\tfalse\tfalse\n");
     let args3 = [
         "floor",
         "--tasty-releases",
         s(&list),
         "--target",
-        "0.15.3",
+        "0.18.2",
         "--sources",
         s(&sources),
         "--out",
@@ -273,7 +273,7 @@ fn floor_sources_and_floor_read_the_previous_release() {
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(text(&out).contains("하한 기록 결함"), "{}", text(&out));
     write(
-        &sources.join_local("v0.15.2.resolution.txt"),
+        &sources.join_local("v0.18.1.resolution.txt"),
         "resolution\t1\nfloor\tcom.tasty.a\t0.3.0\n",
     );
     let out = run(&args3);
@@ -289,7 +289,7 @@ fn floor_sources_and_floor_read_the_previous_release() {
         "--tasty-releases",
         s(&list),
         "--target",
-        "0.15.1",
+        "0.18.0",
     ]);
     assert_eq!(out.status.code(), Some(1), "{}", text(&out));
     assert!(text(&out).contains("역순 게시 미지원"), "{}", text(&out));
