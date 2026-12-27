@@ -175,9 +175,9 @@ fn a_run_is_found_again_after_the_handles_were_not_listed() {
 /// task 목록을 읽지 못한 시작도 이어 갈 실행이 없는 회차의 요소를 돌려준다.
 #[test]
 fn a_holder_is_found_again_after_the_tasks_were_not_listed() {
-    // 시작은 목록을 여러 번 읽는다. 어느 것이 실패해도 같다.
+    // 시작은 실행을 요약의 목록에서 고르고, 그 목록을 여러 번 읽는다. 어느 것이 실패해도 같다.
     for failures in 1..=4 {
-        let faults = Arc::new(Faults::default().listing("tasty.task_run.tr-"));
+        let faults = Arc::new(Faults::default().listing("tasty.task_run.summary."));
         let (_dir, ctx) = ctx(&faults);
         holding_job(&ctx, json!({}));
         let registry = RunnerRegistry::new();

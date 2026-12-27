@@ -73,12 +73,12 @@ impl TaskStore<'_> {
         Ok(())
     }
 
-    /// 이 호스트의 실행 기록 전체.
+    /// 이 호스트의 실행 기록 전체. 끝난 실행까지 모두 읽어 해석하므로 tick 이나 요청마다 부르지 않는다.
     pub fn list_runs(&self) -> Result<Vec<Task>> {
         Self::read_runs(&*self.mem)
     }
 
-    /// 쓰지 않는 읽기에서 부르는 [`Self::list_runs`].
+    /// 쓰지 않는 읽기에서 부르는 [`Self::list_runs`]. 기록 전체를 읽는 것도 같다.
     pub fn read_runs(mem: &dyn MemoryStorage) -> Result<Vec<Task>> {
         let opts = ListOpts {
             prefix: Some(RUN_LIST_PREFIX.to_string()),
@@ -90,7 +90,8 @@ impl TaskStore<'_> {
             .collect()
     }
 
-    /// 그 workspace 에서 도는 실행 전체.
+    /// 그 workspace 에서 도는 실행 전체. 호스트의 기록 전체를 읽은 뒤 거르므로 tick 이나 요청마다 부르지
+    /// 않는다. 끝나지 않은 실행만 필요하면 [`Self::list_open_in`] 을 쓴다.
     pub fn list_in(&self, workspace_id: u32) -> Result<Vec<Task>> {
         let mut all = self.list_runs()?;
         all.retain(|t| t.workspace_id == workspace_id);

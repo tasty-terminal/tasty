@@ -444,7 +444,7 @@ impl CardReader {
         self.cards(mem, found, now_ms)
     }
 
-    /// 이 호스트의 실행 전부.
+    /// 이 호스트의 실행 전부. 기록 전체를 읽으므로 전부를 답하는 요청 때만 부른다.
     pub fn read_all(
         &self,
         mem: &mut dyn MemoryStorage,

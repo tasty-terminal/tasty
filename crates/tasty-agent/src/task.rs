@@ -60,6 +60,11 @@ impl TaskState {
             TaskState::Succeeded | TaskState::Failed { .. } | TaskState::Cancelled
         )
     }
+
+    /// [`Self::name`] 만 있을 때의 [`Self::is_terminal`]. 모르는 이름은 종결이 아니다.
+    pub fn name_is_terminal(name: &str) -> bool {
+        matches!(name, "succeeded" | "failed" | "cancelled")
+    }
 }
 
 /// Task가 실행할 동작.

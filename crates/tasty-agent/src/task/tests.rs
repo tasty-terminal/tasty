@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use serde_json::{Value, json};
 use tasty_memory::{MemoryValue, PutOpts, Scope};
 
@@ -133,6 +135,25 @@ fn revision_grows_with_each_write_of_the_record() {
     assert_eq!(store.revision(1, &"missing".to_string()).unwrap(), None);
 }
 
+/// The names in `name_is_terminal` are a second copy of the terminal states.
+#[test]
+fn a_state_name_is_terminal_when_its_state_is() {
+    for state in [
+        TaskState::Ready,
+        TaskState::Running,
+        TaskState::Succeeded,
+        failed("e"),
+        TaskState::Cancelled,
+        TaskState::Unknown { reason: None },
+    ] {
+        assert_eq!(
+            TaskState::name_is_terminal(state.name()),
+            state.is_terminal(),
+            "{state:?}"
+        );
+    }
+}
+
 fn summary_states(mem: &dyn tasty_memory::MemoryStorage) -> Vec<(String, String)> {
     let found = TaskStore::read_summaries(mem).unwrap();
     found.into_iter().map(|(id, s)| (id, s.state)).collect()
@@ -187,4 +208,91 @@ fn rebuilding_writes_missing_summaries_and_drops_orphans() {
     store.delete(1, &b.id).unwrap();
     store.rebuild_summaries().unwrap();
     assert_eq!(summary_states(&mem), [pair(&a.id, "ready")]);
+}
+
+/// One unreadable summary fails every lookup through the summaries, so the rebuild must not stop
+/// at it.
+#[test]
+fn rebuilding_rewrites_unreadable_summaries_from_the_records() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    let a = put_run(&mut store, 1, "a", TaskState::Ready);
+    let b = put_run(&mut store, 1, "b", TaskState::Running);
+    for id in [b.as_str(), "tr-gone"] {
+        mem.put(
+            "_host",
+            &Scope::Global,
+            &format!("tasty.task_run.summary.{id}"),
+            &MemoryValue::Json(json!({"not": "a summary"})),
+            &PutOpts::default(),
+        )
+        .unwrap();
+    }
+    let mut store = TaskStore::new(&mut mem, "_host");
+    assert!(matches!(
+        store.list_open_in(1, &HashSet::new()),
+        Err(AgentError::UnreadableRecord(_))
+    ));
+    store.rebuild_summaries().unwrap();
+    let open = store.list_open_in(1, &HashSet::new()).unwrap();
+    let ids: Vec<&TaskId> = open.iter().map(|task| &task.id).collect();
+    assert_eq!(ids, [&a, &b]);
+    assert_eq!(
+        summary_states(&mem),
+        [pair(&a, "ready"), pair(&b, "running")]
+    );
+}
+
+/// Stores `tr-<name>` in the workspace and moves it to `state`.
+fn put_run(store: &mut TaskStore, workspace_id: u32, name: &str, state: TaskState) -> TaskId {
+    let mut run = run_of(&format!("tr-{name}"), echo(), Value::Null);
+    run.workspace_id = workspace_id;
+    run.state = state;
+    store.create_run(&run).unwrap().0
+}
+
+#[test]
+fn open_runs_are_listed_in_id_order_with_the_ended_runs_asked_for() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    put_run(&mut store, 1, "e", TaskState::Unknown { reason: None });
+    put_run(&mut store, 1, "d", TaskState::Running);
+    let held = put_run(&mut store, 1, "c", TaskState::Succeeded);
+    put_run(&mut store, 1, "b", failed("e"));
+    put_run(&mut store, 1, "a", TaskState::Ready);
+    put_run(&mut store, 2, "0", TaskState::Ready);
+    let other = put_run(&mut store, 2, "1", TaskState::Cancelled);
+    let gone = put_run(&mut store, 1, "gone", TaskState::Ready);
+    mem.delete(
+        "_host",
+        &Scope::Global,
+        &format!("tasty.task_run.{gone}"),
+        None,
+    )
+    .unwrap();
+    let store = TaskStore::new(&mut mem, "_host");
+    let ids = |also: &[&TaskId]| -> Vec<TaskId> {
+        let also = also.iter().map(|id| id.to_string()).collect();
+        let found = store.list_open_in(1, &also).unwrap();
+        found.into_iter().map(|t| t.id).collect()
+    };
+    assert_eq!(ids(&[]), ["tr-a", "tr-d", "tr-e"]);
+    assert_eq!(ids(&[&held, &other]), ["tr-a", "tr-c", "tr-d", "tr-e"]);
+}
+
+#[test]
+fn counts_and_workspaces_come_from_the_summaries() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    put_run(&mut store, 1, "a", TaskState::Ready);
+    put_run(&mut store, 1, "b", TaskState::Ready);
+    put_run(&mut store, 1, "c", TaskState::Running);
+    put_run(&mut store, 1, "d", TaskState::Succeeded);
+    put_run(&mut store, 7, "e", TaskState::Running);
+    put_run(&mut store, 3, "f", TaskState::Cancelled);
+    let count = |workspace| TaskStore::count_ready_running(&mem, workspace).unwrap();
+    assert_eq!(count(Some(1)), (2, 1));
+    assert_eq!(count(Some(3)), (0, 0));
+    assert_eq!(count(None), (2, 2));
+    assert_eq!(TaskStore::summary_workspaces(&mem).unwrap(), [1, 3, 7]);
 }

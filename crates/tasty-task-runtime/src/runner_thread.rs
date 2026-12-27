@@ -24,7 +24,7 @@ pub(crate) use settle::{settle_ended_task, settle_ended_tasks_in_background, sto
 pub(crate) use task_gc::delete_old_runs;
 use unread::Unread;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -533,19 +533,7 @@ pub(crate) fn count_ready_running_in(
     mem: &mut dyn tasty_memory::MemoryStorage,
     workspace_id: u32,
 ) -> Result<(u32, u32), String> {
-    {
-        let store = TaskStore::new(mem, HOST_OWNER);
-        let tasks = store.list_in(workspace_id).map_err(|e| e.to_string())?;
-        let r = tasks
-            .iter()
-            .filter(|t| matches!(t.state, TaskState::Ready))
-            .count() as u32;
-        let g = tasks
-            .iter()
-            .filter(|t| matches!(t.state, TaskState::Running))
-            .count() as u32;
-        Ok((r, g))
-    }
+    TaskStore::count_ready_running(&*mem, Some(workspace_id)).map_err(|e| e.to_string())
 }
 
 fn now_ms() -> u64 {
@@ -993,14 +981,16 @@ pub(crate) fn purge_stale_agent_state_on_boot(ctx: &RunnerContext, workspace_ids
 
 /// snapshot 조회 실패를 세고 로그를 남긴 뒤 빈 목록으로 tick을 호출한다.
 /// 목록 기반 dispatch·poll·점유 해제는 건너뛰지만 앞서 실행하는 hook 만료 처리는 별개다.
+/// 끝난 실행은 `held`(러너가 든 실행)에 있는 것만 싣는다. 밖에서 끝난 실행의 점유를 러너가 놓는 데 필요하다.
 fn tick_snapshot(
     ctx: &RunnerContext,
     workspace_id: u32,
+    held: HashSet<TaskId>,
     store_list_failures: &AtomicU32,
 ) -> Vec<tasty_agent::Task> {
     let listed = ctx.with_memory(move |mem| {
         let store = TaskStore::new(mem, HOST_OWNER);
-        store.list_in(workspace_id)
+        store.list_open_in(workspace_id, &held)
     });
     let e = match listed {
         Ok(tasks) => {
@@ -1076,7 +1066,12 @@ fn run_loop(
         });
         retry_unread(&ctx, workspace_id, &mut runner, &mut unread);
 
-        let snapshot = tick_snapshot(&ctx, workspace_id, list_failures);
+        let held = (runner.running.keys())
+            .chain(runner.pending.keys())
+            .chain(runner.spawned.keys())
+            .cloned()
+            .collect();
+        let snapshot = tick_snapshot(&ctx, workspace_id, held, list_failures);
         restart_holders::prune_budget_due(&ctx, workspace_id, now, &mut budget_prune_at, &runner);
 
         let ctx_for_set = ctx.clone();
@@ -1211,7 +1206,7 @@ mod tests {
         stored_in(&ctx, run_of("tr-t", sh("true")));
         let failures = AtomicU32::new(0);
 
-        assert_eq!(tick_snapshot(&ctx, 1, &failures).len(), 1);
+        assert_eq!(tick_snapshot(&ctx, 1, HashSet::new(), &failures).len(), 1);
         assert_eq!(failures.load(Ordering::Relaxed), 0);
 
         // 키 형식을 복제하지 않고 실제 저장된 task 키의 값만 손상시킨다.
@@ -1237,7 +1232,7 @@ mod tests {
 
         for expected in 1..=3u32 {
             assert!(
-                tick_snapshot(&ctx, 1, &failures).is_empty(),
+                tick_snapshot(&ctx, 1, HashSet::new(), &failures).is_empty(),
                 "조회 실패면 빈 snapshot"
             );
             assert_eq!(
@@ -1251,7 +1246,7 @@ mod tests {
             mem.delete(HOST_OWNER, &Scope::Global, &corrupt_key, None)
                 .expect("delete");
         });
-        assert!(tick_snapshot(&ctx, 1, &failures).is_empty());
+        assert!(tick_snapshot(&ctx, 1, HashSet::new(), &failures).is_empty());
         assert_eq!(
             failures.load(Ordering::Relaxed),
             0,
@@ -1275,13 +1270,13 @@ mod tests {
             let key = entries
                 .iter()
                 .map(|e| e.key.clone())
-                .find(|k| k.contains("task_run.tr-"))
-                .expect("task key");
+                .find(|k| k.contains("task_run.summary.tr-"))
+                .expect("summary key");
             mem.put(
                 HOST_OWNER,
                 &Scope::Global,
                 &key,
-                &MemoryValue::Json(serde_json::json!({ "not": "a task" })),
+                &MemoryValue::Json(serde_json::json!({ "not": "a summary" })),
                 &PutOpts::default(),
             )
             .expect("put");
@@ -1920,3 +1915,7 @@ mod stop_refusal_tests;
 #[cfg(test)]
 #[path = "runner_thread/tests/host_runner_tests.rs"]
 mod host_runner_tests;
+
+#[cfg(test)]
+#[path = "runner_thread/tests/snapshot_reads_tests.rs"]
+mod snapshot_reads_tests;

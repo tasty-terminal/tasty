@@ -6970,6 +6970,7 @@ dependencies = [
  "tasty-utils",
  "tempfile",
  "tracing",
+ "tracing-subscriber",
  "windows-sys 0.59.0",
 ]
 

@@ -44,6 +44,8 @@ App의 `task_completion` adapter는 현재 등록된 완료 전략을 실행 크
    PermanentFail(e) → ImmediateFail handle wrap → 다음 tick poll 에서 Failed 흡수
 ```
 
+tick 에 넘기는 snapshot 은 그 workspace 의 끝나지 않은 실행과, 러너가 든(`running`·`pending`·`spawned`) 실행이다. 러너가 든 실행은 끝났어도 싣는다. 밖에서 끝난 실행의 점유를 그때 놓기 때문이다. 읽는 방법은 [저장 형식](#저장-형식)에 있다.
+
 state 전이는 `tasty-agent` 의 `is_valid_transition` 표를 따른다. `Ready→Failed` 직접 전이는 불허라, dispatch 실패도 *먼저 Running 으로* 보낸 뒤 다음 tick 에서 Failed 로 흡수한다.
 
 `Started` 뒤 Ready→Running 전이가 확정되지 않으면(저장 실패·결과 불명) 실행은 이미 시작됐으므로 같은 task 를 다시 dispatch 하지 않는다. 러너는 그 handle 과 시작할 회차 id 를 `RunnerLoop::spawned` 에 두고 다음 tick 의 snapshot 으로 이어 간다.
@@ -279,7 +281,7 @@ TaskScope의 Drop은 task 취소가 아니다. runner stop도 task 상태를 바
 
 정지 신호는 tick 앞과 tick 뒤의 `recv_timeout` 에서 받고, tick 안에서는 Ready task 를 하나 dispatch 하기 전마다 `TaskExecutor::stop_requested` 로 다시 확인한다. 참이면 남은 Ready task 를 보내지 않고 tick 을 끝낸다. Custom dispatch 하나는 메인 스레드의 응답을 최대 5초(`HOST_DISPATCH_TIMEOUT`) 기다리므로, tick 끝에서만 정지를 보면 정지가 Ready task 수 × 5초만큼 늦어진다. `HostExecutor` 는 `RunnerControl` 의 정지 표시와 scope 정지 표시를 읽는다. 이미 시작한 dispatch 하나는 그 상한 안에 끝난다.
 
-tick 머리의 `TaskStore::list` 가 실패하면 **빈 목록으로 흡수하지 않고 로그를 남긴다.** `tick` 은 넘겨받은 task 슬라이스만 순회하므로(terminal 흡수 · Running poll · Ready dispatch 전부) 빈 목록으로 진행하는 것과 이번 tick 을 건너뛰는 것의 동작은 같다 — permit 회수도 snapshot 에서 terminal 로 바뀐 task 를 봤을 때만 일어난다. 그래서 흐름은 종전대로 빈 snapshot 으로 돌리고(다음 tick 에 회복되면 밀린 전이를 한꺼번에 흡수한다) 관측 가능성만 더한다: 첫 실패는 `warn`, 연속 6회(약 3초)째부터는 `error` 로 올리고 그 뒤로는 약 60초 주기로만 반복한다. 조회가 회복되면 `info` 로 연속 실패 횟수와 함께 남긴다. `error` 인 이유는 이 상태가 지속되면 실행은 정지해 있는데 `task_list` 응답의 `ready_count`/`running_count` 는 여전히 진행 중으로 보이기 때문이다.
+tick 머리의 `TaskStore::list_open_in` 이 실패하면 **빈 목록으로 흡수하지 않고 로그를 남긴다.** `tick` 은 넘겨받은 task 슬라이스만 순회하므로(terminal 흡수 · Running poll · Ready dispatch 전부) 빈 목록으로 진행하는 것과 이번 tick 을 건너뛰는 것의 동작은 같다 — permit 회수도 snapshot 에서 terminal 로 바뀐 task 를 봤을 때만 일어난다. 그래서 흐름은 종전대로 빈 snapshot 으로 돌리고(다음 tick 에 회복되면 밀린 전이를 한꺼번에 흡수한다) 관측 가능성만 더한다: 첫 실패는 `warn`, 연속 6회(약 3초)째부터는 `error` 로 올리고 그 뒤로는 약 60초 주기로만 반복한다. 조회가 회복되면 `info` 로 연속 실패 횟수와 함께 남긴다. `error` 인 이유는 이 상태가 지속되면 실행이 정지해 있는데, 고른 실행의 기록을 읽지 못한 경우에는 카운트를 요약에서 세므로 러너 상태(`agent.task_run` status 등)의 `ready_count`/`running_count` 가 계속 진행 중인 값으로 보이고, 정지는 `list_failures` 와 이 `error` 로그로만 드러나기 때문이다. 요약을 읽지 못한 경우에는 tick snapshot 조회와 카운트 조회가 함께 실패해 두 카운트는 `null` 이고 `store_error` 에 이유가 실린다.
 
 `agent.task_run`(start/stop/status)은 `METHOD_TABLE` 에서 plugin 이 토큰 없이 부를 수 있게 열려 있다(Agent 는 `AgentManage` 권한) — 호스트가 재시작 시 runner 를 자동으로 켜지 않으므로(아래 "재시작 계약"), plugin 이 runner 를 스스로 되살릴 수단이 필요하기 때문이다. `task_set_result` 는 `local_only()` 로 등재돼 있다 — 러너가 Custom task 의 생명주기를 단독 소유하므로 plugin 이 같은 task 를 별도로 전이시키면 쓰기 주체가 둘이 되어 러너의 완료 판정과 경합한다. plugin 은 완료 판정 전략 선언(아래 "완료 판정 전략 레지스트리")으로 우회한다.
 
@@ -1433,7 +1435,15 @@ custom 기록은 회차마다 memory 키 하나(`tasty.agent.task_report.<실행
 
 실행 기록은 전역 scope 의 `tasty.task_run.<실행 id>` 키에 `{"record_format": "tasty.task_run/v1", "task": {...}}` envelope 로 저장한다. 요청 키로 실행을 찾는 색인은 `tasty.task_run.key.<키>` 다. 저장소는 모르는 `record_format` 을 오류로 보고한다.
 
-실행마다 요약 `tasty.task_run.summary.<실행 id>`(`{"workspace_id", "state"}`)를 둔다. 실행 기록은 정의·입력·결과를 담아 클 수 있어서, 호스트 전체의 `ready`·`running` 수는 기록이 아니라 요약을 읽어 센다. 요약은 실행 기록을 쓰는 묶음에 함께 쓰고 기록과 함께 지운다. 요약이 없던 때에 쓴 기록은 부팅 정리(`purge_stale_agent_state_on_boot`)가 먼저 요약을 맞춘다(`TaskStore::rebuild_summaries`).
+실행마다 요약 `tasty.task_run.summary.<실행 id>`(`{"workspace_id", "state"}`)를 둔다. 요약은 실행 기록을 쓰는 묶음에 함께 쓰고 기록과 함께 지운다. 실행 기록은 정의·입력·결과를 담아 클 수 있고 끝난 실행도 보관 기간 동안 남는다. 그래서 자주 도는 읽기는 요약을 먼저 읽는다.
+
+| 읽는 것 | 하는 일 |
+|---|---|
+| 요약만 | 호스트 전체와 workspace별 `ready`·`running` 수(`TaskStore::count_ready_running`), 실행이 지정한 workspace 목록(`TaskStore::summary_workspaces`) |
+| 요약과, 요약으로 고른 실행의 기록(`TaskStore::list_open_in`) | 러너 tick 의 snapshot(끝나지 않은 실행과 러너가 든 실행), 재시작 정리의 후보(끝나지 않은 실행) |
+| 실행 기록 전체 | 부팅 정리(`TaskStore::rebuild_summaries`, `designated_workspaces`), [자동 GC](#자동-gc)(`TaskStore::delete_old_runs`), 실행 전부를 답하는 `agent.task_list` |
+
+요약이 없는 기록은 개수에 들지 않고 러너가 돌리지도 않는다. 요약이 없던 때에 쓴 기록은 부팅 정리가 먼저 요약을 맞춘다(`TaskStore::rebuild_summaries`). 맞추지 못하면 경고를 남기고 다음 시작 때 다시 맞춘다. 읽지 못하는 요약이 하나라도 있으면 요약을 읽는 개수 조회와 모든 workspace의 tick snapshot 조회가 실패하고, 부팅 정리가 그 요약을 실행 기록에서 다시 쓴다.
 
 ## 한계
 

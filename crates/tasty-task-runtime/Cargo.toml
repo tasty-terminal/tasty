@@ -44,6 +44,8 @@ tasty-test-support = { path = "../tasty-test-support" }
 # writer 없이 바로 실행하는 핸들을 시험 구성에서 쓴다.
 tasty-memory = { path = "../tasty-memory", features = ["test-support"] }
 tasty-utils = { path = "../tasty-utils", features = ["test-support"] }
+# 읽은 기록 수와 시간을 재는 시험이 결과를 시험 출력으로 낸다.
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
 
 [lints]
 workspace = true

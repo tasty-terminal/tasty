@@ -6,6 +6,7 @@ use crate::runner_host::{
     process_of_record, read_handle, release_own_holdings, wants_elements,
 };
 use serde_json::Value;
+use std::collections::HashSet;
 use tasty_agent::runner::RunnerLoop;
 use tasty_agent::task::Completion;
 use tasty_agent::{Task, TaskId, TaskState, TaskStore};
@@ -30,7 +31,8 @@ fn restart_candidates(
     watched: &dyn Fn(&TaskId) -> bool,
 ) -> Vec<(Task, Option<Value>)> {
     let listed = ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
-        let tasks = TaskStore::new(&mut *mem, HOST_OWNER).list_in(workspace_id)?;
+        let store = TaskStore::new(&mut *mem, HOST_OWNER);
+        let tasks = store.list_open_in(workspace_id, &HashSet::new())?;
         let mem: &dyn MemoryStorage = mem;
         Ok(tasks
             .into_iter()
