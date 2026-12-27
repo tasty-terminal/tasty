@@ -347,6 +347,8 @@ plugin host-call은 IpcCall을 수집할 때 원 process binding을 고정한다
 
 버전 4의 `structure_journal.methods`는 코드의 `kept_in_structure_journal` 선언에서 만든다. 카테고리·workspace metadata/순서 외에 workspace/tab/split 생성·닫기, tab 이동, preset 적용, terminal 자원 respawn, standalone 채택 및 child 생성·닫기를 포함한다. GUI·headless 요청에 키가 있으면 현재 권한 검사 뒤 원본 key를 조회하고, 처음 실행할 때만 ID·index를 해소한다. plugin host-call도 같은 admission을 거치지만 현재 caller key는 없다. 같은 key의 진행 중 요청은 ID 예약 전에도 합류한다. 최종 JSON-RPC 본문은 확정 기록으로 보존하며 재시도에서는 요청 id만 바꾼다. 대상이 이동·삭제되거나 worker가 재시작해도 최초 결과를 돌려준다. 도메인 거절도 Failed 응답으로 남고, admission 크기·큐 거절은 해당 요청만 종료한다. `terminal.respawn`은 cwd를 지정한 자원 교체만 같은 구조 admission을 사용하며, cwd 없는 interrupt·입력 분기는 기존 live/메모리 key 계약이다. 이 메서드 전체의 key 광고를 더 강한 구조 계약으로 올리지는 않는다. 나머지 이름은 선언된 기존 메모리/Outside 계약을 따른다.
 
+원격 요청 채널에서는 `workspace.create`의 `params.idempotency_key`만 봉투의 키로 옮긴다. 이 요청의 주체는 Local이므로, 키 앞에 보낸 기기의 접두를 붙여 기기끼리 키가 겹치지 않게 한다. 자세한 동작은 [원격 요청 채널](../features/remote-attach/index.md#원격-요청-채널)에 있다.
+
 mirror metadata와 혼합 목록의 mirror 위치는 비영속 표시 상태다. 로컬 구조 commit·projection 뒤 최초 완료에서만 표시 continuation을 적용하고 응답을 보낸다. delta·재연결로 같은 ID의 mirror 구조가 교체되면 이전 continuation을 버린다. 저장 응답 재시도는 과거 표시 변경이나 host 알림을 다시 내지 않는다. 이 process-local token은 원격 전송 큐의 connection epoch 보장을 대신하지 않는다.
 
 #### 진행 중 요청과 보장 한계

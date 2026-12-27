@@ -17,6 +17,9 @@ pub use check::CheckedPeer;
 
 /// Browse timeout shared with the host's progress display.
 pub const BROWSE_DEADLINE: Duration = Duration::from_secs(20);
+/// 만들기 하나를 기다리는 상한. 연결에 쓸 5초와, 늦은 답을 다시 물어 기다리는 시간이다.
+const CREATE_DEADLINE: Duration =
+    Duration::from_secs(5).saturating_add(crate::create::CREATE_LINK_TIMEOUT);
 
 pub type BrowserId = u64;
 pub enum BrowserUpdate {
@@ -131,18 +134,19 @@ impl Default for Browsers {
         }
     }
 }
-/// 요청 채널을 열고 이전에 조회한 인스턴스인지 확인한 뒤에만 요청한다.
+/// 요청 채널을 열고 이전에 조회한 인스턴스인지 확인한 뒤에만 요청한다. `timeout`은 채널의 읽기·쓰기 제한이다.
 fn open(
     profile: String,
     instance: Option<String>,
     token: &AttemptToken,
+    timeout: Duration,
 ) -> anyhow::Result<tasty_ipc::remote_link::RequestClient> {
     if !token.is_active() {
         anyhow::bail!("remote browser cancelled");
     }
     crate::transport::AttachEndpoint::profile(profile)
         .expecting_instance(instance)
-        .request_with_cancel(crate::browse::PROBE_TIMEOUT, token.link_cancel())
+        .request_with_cancel(timeout, token.link_cancel())
 }
 
 fn browser_error_text(error: anyhow::Error, profile: &str) -> String {
@@ -173,14 +177,19 @@ impl Remote {
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<(), String> {
         self.open_session(id, profile, wake, |profile, token| {
-            open(profile.to_owned(), None, token)
-                .and_then(|client| {
-                    Ok(ResultValue::Listed {
-                        instance: client.peer().instance_id().to_owned(),
-                        rows: crate::browse::list_on(&client)?,
-                    })
+            open(
+                profile.to_owned(),
+                None,
+                token,
+                crate::browse::PROBE_TIMEOUT,
+            )
+            .and_then(|client| {
+                Ok(ResultValue::Listed {
+                    instance: client.peer().instance_id().to_owned(),
+                    rows: crate::browse::list_on(&client)?,
                 })
-                .map_err(|error| browser_error_text(error, profile).into())
+            })
+            .map_err(|error| browser_error_text(error, profile).into())
         })
     }
     /// 프로필의 상대에게 네트워크 역할과 그래프를 묻는다. 결과는 [`BrowserUpdate::Checked`]로 온다.
@@ -275,12 +284,15 @@ impl Remote {
             params["inherit_cwd"] = serde_json::json!(inherit_cwd);
         }
         let result = self.spawn_attempt(attempt, move || {
-            let result = open(profile.clone(), Some(instance), &token)
+            let timeout = crate::create::CREATE_LINK_TIMEOUT;
+            let result = open(profile.clone(), Some(instance), &token, timeout)
                 .and_then(|client| {
+                    // 라이브러리는 handshake가 끝나면 취소 등록을 푼다. 답을 기다리는 동안에도 취소가 채널을 닫게 한다.
+                    token.register_closer(client.closer())?;
                     if !token.is_active() || !sending.pass(SendGate::SENT) {
                         anyhow::bail!("remote browser cancelled");
                     }
-                    Ok(client.call("workspace.create", params, crate::browse::PROBE_TIMEOUT)?)
+                    Ok(crate::create::send_create(&client, params)?)
                 })
                 .map_err(|error| Failure {
                     cause: FailureCause::of(&error),
@@ -428,7 +440,7 @@ impl Remote {
                 session.attempt.is_some()
                     && session.started.elapsed()
                         >= if session.creating {
-                            Duration::from_secs(10)
+                            CREATE_DEADLINE
                         } else {
                             BROWSE_DEADLINE
                         }
@@ -457,10 +469,11 @@ impl Remote {
                     .replace(
                         "{secs}",
                         &if creating {
-                            10
+                            CREATE_DEADLINE
                         } else {
-                            BROWSE_DEADLINE.as_secs()
+                            BROWSE_DEADLINE
                         }
+                        .as_secs()
                         .to_string(),
                     ),
                 },
@@ -487,7 +500,7 @@ mod tests {
         let token = remote.begin_attempt(None, None).unwrap();
         remote.cancel_attempt(&token);
         assert!(
-            matches!(open(String::new(),None,&token), Err(error) if error.to_string()=="remote browser cancelled")
+            matches!(open(String::new(),None,&token,BROWSE_DEADLINE), Err(error) if error.to_string()=="remote browser cancelled")
         );
     }
 
@@ -568,7 +581,12 @@ mod tests {
 
     fn expire(remote: &mut Remote, id: BrowserId) {
         let session = remote.browsers.sessions.get_mut(&id).unwrap();
-        session.started = Instant::now().checked_sub(BROWSE_DEADLINE).unwrap();
+        let deadline = if session.creating {
+            CREATE_DEADLINE
+        } else {
+            BROWSE_DEADLINE
+        };
+        session.started = Instant::now().checked_sub(deadline).unwrap();
     }
 
     /// 최초 조회가 실패하거나 제한 시간을 넘기면 세션이 자리를 돌려준다.

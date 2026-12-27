@@ -600,11 +600,13 @@ fn create_then_attach(
     let CreateRequest { rpc_id, name, cwd } = request;
     let prepare = || -> anyhow::Result<_> {
         let mut endpoint = open(&attempt)?;
-        let client = endpoint
-            .request_with_cancel(tasty_remote::browse::PROBE_TIMEOUT, attempt.link_cancel())?;
-        if !attempt.is_active() {
-            anyhow::bail!("remote connection attempt cancelled");
-        }
+        let client = endpoint.request_with_cancel(
+            tasty_remote::create::CREATE_LINK_TIMEOUT,
+            attempt.link_cancel(),
+        )?;
+        // 라이브러리는 handshake가 끝나면 취소 등록을 푼다. 답을 기다리는 동안에도 취소가 채널을 닫게 한다.
+        // 이미 취소됐으면 만들기를 보내지 않고 여기서 끝난다.
+        attempt.register_closer(client.closer())?;
         let instance = client.peer().instance_id().to_owned();
         let created = tasty_remote::create::create_on(&client, name.as_deref(), cwd.as_deref())?;
         Ok((created, endpoint.expecting_instance(Some(instance))))

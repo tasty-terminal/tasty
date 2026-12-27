@@ -97,7 +97,7 @@ tab="attach"` / `RemoteFormFrame` variant `attach-ref`·`attach-inline`)를 전�
 반환한다. footer 확정은 `start_create`가 `BrowserRequest::Create`를 보내 원격 `workspace.create`로
 이어진다. `BrowserUpdate::Created`로 받은 새 workspace ID는 `push_attach`가 `BrowserRequest::Connect`로
 보내 연결한다. 상세 동작은 [remote-attach](../../features/remote-attach/index.md)의 GUI picker 절을 따른다.
-생성 요청 하나의 시간 제한은 `crates/tasty-remote/src/browse.rs`의 `PROBE_TIMEOUT`이다. 생성용 연결을 여는 것부터 `workspace.create` 응답까지의 시도는 `browser.rs`가 10초 뒤 실패로 끝낸다. 응답 뒤의 attach 연결(`BrowserRequest::Connect`)은 이 한도에 들지 않는 별도 단계다. 새 예제의 반영 순서는 [gallery-first](../../dev-guide/gallery-first.md)를 따른다.
+생성 요청의 답을 기다리는 시간은 `crates/tasty-remote/src/create.rs`의 `CREATE_LINK_TIMEOUT`이다. 생성용 연결을 여는 것부터 `workspace.create` 응답까지의 시도는 `browser.rs`의 `CREATE_DEADLINE`이 지나면 실패로 끝난다. 응답 뒤의 attach 연결(`BrowserRequest::Connect`)은 이 한도에 들지 않는 별도 단계다. 새 예제의 반영 순서는 [gallery-first](../../dev-guide/gallery-first.md)를 따른다.
 
 ## switch_overlay (Overlays)
 

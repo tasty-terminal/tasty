@@ -1,7 +1,7 @@
 //! 확인, workspace 만들기, attach를 한 포트에서 모두 받는 가짜 마스터. 시험 전용이다. 연결마다 스레드 하나가
 //! 답하고, 만들기와 attach를 받은 차례대로 적어 둔다.
 
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -38,6 +38,8 @@ struct Shared {
     script: Mutex<MasterScript>,
     refusals: Mutex<VecDeque<&'static str>>,
     creations: Mutex<u32>,
+    /// 멱등 키마다 만든 workspace.
+    keyed: Mutex<HashMap<String, u32>>,
     attached: Mutex<Vec<u32>>,
     /// 만들기를 받을 때마다, 요청 채널이 끝날 때마다 알린다.
     events: Mutex<Sender<MasterEvent>>,
@@ -80,13 +82,24 @@ impl DomainPolicy for Shared {
 }
 
 impl RequestHandler for Shared {
-    fn handle(&self, _peer: &PeerInfo, method: &str, _params: Value) -> Result<Value, Value> {
+    fn handle(&self, _peer: &PeerInfo, method: &str, params: Value) -> Result<Value, Value> {
         assert_eq!(method, "workspace.create");
+        // 답이 늦어 같은 키로 다시 물은 요청에는 처음 만든 것을 답한다.
+        let key = params["idempotency_key"].as_str().map(str::to_owned);
+        let known = key
+            .as_ref()
+            .and_then(|key| lock(&self.keyed).get(key).copied());
+        if let Some(made) = known {
+            return Ok(json!({"id": made}));
+        }
         let made = {
             let mut creations = lock(&self.creations);
             *creations += 1;
             FIRST_CREATED + *creations - 1
         };
+        if let Some(key) = key {
+            lock(&self.keyed).insert(key, made);
+        }
         let gate = lock(&self.script).creation.take();
         self.tell(MasterEvent::Creating);
         if let Some(gate) = gate {
@@ -136,6 +149,7 @@ pub(crate) fn serve_master(
         refusals: Mutex::new(script.refusals.iter().copied().collect()),
         script: Mutex::new(script),
         creations: Mutex::default(),
+        keyed: Mutex::default(),
         attached: Mutex::default(),
         events: Mutex::new(events),
     });

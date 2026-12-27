@@ -1,6 +1,9 @@
 //! 원격에 연습 workspace를 만들다 그만두거나 연결에 실패한 뒤 다시 누르는 경우. 만들기 요청이 몇 번 갔고 어느
 //! workspace에 붙었는지는 가짜 마스터가 적은 것으로 본다.
 use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
+
+use tasty_remote::outbound::ShutdownObservation;
 
 use super::*;
 use crate::app::attach::auto_attach::master_peer::{
@@ -87,6 +90,55 @@ fn pressing_again_after_a_cancel_waits_for_the_same_creation() {
         open.send(()).unwrap();
         settle(app, window);
         assert_ready(app, window, &master, 1, &[FIRST_CREATED]);
+    });
+}
+
+/// 답이 첫 대기(5초)를 넘겨도 같은 채널에서 다시 물어 처음 만든 workspace에 붙는다. 붙잡는 동안 채널에는 Ping만
+/// 오가므로, 채널이 그 침묵에 끊기지 않는지도 함께 본다.
+#[test]
+fn a_creation_answered_late_is_asked_for_again_and_makes_one_workspace() {
+    alone!("a_creation_answered_late_is_asked_for_again_and_makes_one_workspace");
+    let home = TastyHomeGuard::new();
+    with_window(|app, window, _| {
+        let (open, creation) = gate();
+        let script = MasterScript {
+            creation,
+            ..Default::default()
+        };
+        let master = confirmed(app, window, &home, script);
+        press(app, window);
+        heard(app, &master, MasterEvent::Creating);
+        tasty_utils::time::sleep(tasty_remote::browse::PROBE_TIMEOUT * 2 + Duration::from_secs(1));
+        app.poll_remote_browsers();
+        assert!(tutorial(app, window).preparing);
+        open.send(()).unwrap();
+        settle(app, window);
+        assert_ready(app, window, &master, 1, &[FIRST_CREATED]);
+    });
+}
+
+/// 만들기의 답을 기다리는 동안 조회를 취소하면 채널이 닫혀 작업자가 남은 대기 시간을 채우지 않고 끝난다.
+#[test]
+fn cancelling_while_the_creation_is_unanswered_ends_its_worker() {
+    alone!("cancelling_while_the_creation_is_unanswered_ends_its_worker");
+    let home = TastyHomeGuard::new();
+    with_window(|app, window, _| {
+        let (_open, creation) = gate();
+        let script = MasterScript {
+            creation,
+            ..Default::default()
+        };
+        let master = confirmed(app, window, &home, script);
+        press(app, window);
+        heard(app, &master, MasterEvent::Creating);
+        let cancelled = std::time::Instant::now();
+        let id = only_lookup(app);
+        app.remote.cancel_browser(id);
+        app.remote.begin_shutdown();
+        wait(app, "the worker never ended", |app| {
+            app.remote.shutdown_observation() == ShutdownObservation::Joined
+        });
+        assert!(cancelled.elapsed() < tasty_remote::create::CREATE_REASK_TIMEOUT);
     });
 }
 

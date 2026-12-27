@@ -13,6 +13,8 @@
 //! | [`browse::resolve_connection_spec`] · [`browse::resolve_endpoint`] | 본체 · CLI |
 //! | [`browse::parse_loopback_port`] | 직접 포트와 SSH 경로를 구분하는 연결 처리기 |
 //! | [`create::create_on`] ([`create::CreatedRemoteWorkspace`] 는 그 반환형) | 본체 · CLI |
+//! | [`create::send_create`] | 이 크레이트의 `browser`. 이미 연 채널로 만들고 원본 응답을 쓴다 |
+//! | [`create::CREATE_LINK_TIMEOUT`] · [`create::CREATE_REASK_TIMEOUT`] | 본체(만들기용 채널을 여는 곳) · 본체의 시험 |
 //! | [`browse::probe_method`] | 상황별 오류 안내를 만드는 호스트 호출자 |
 //! | [`browse::PROBE_TIMEOUT`] | 소비자가 진행 표시·문구를 같은 값에 맞추도록 노출(`docs/dev-guide/attach-behavior.md#ssh-터널-원격-client-공통`) |
 

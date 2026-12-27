@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use attach_common::open_request_channel;
 use serde_json::{Value, json};
-use tasty_ipc::remote_link::{NET_REQUEST_CAPABILITY, RequestError};
+use tasty_ipc::remote_link::{NET_REQUEST_CAPABILITY, RequestClient, RequestError};
 
 const CALL_WAIT: Duration = Duration::from_secs(30);
 
@@ -96,8 +96,8 @@ fn creation_rejects_unknown_options_and_is_visible_in_the_overview() {
     }
     let name = "request-channel-create";
     // 생성은 구조 요청이라 journal의 동기 commit을 여러 번 거친다. 다른 프로세스가 같은 디스크에 쓰는
-    // 동안에는 응답이 5초를 넘은 적이 있어(docs/dev-guide/e2e-tests.md "응답 대기 상한"), 응답 상한이
-    // 5초인 `tasty_remote::create::create_on` 대신 같은 요청을 이 파일의 대기 상한으로 직접 보낸다.
+    // 동안에는 응답이 30초를 넘은 적이 있어(docs/dev-guide/e2e-tests.md "응답 대기 상한"), 다시 묻기까지
+    // 30초를 기다리는 `tasty_remote::create::create_on` 대신 같은 요청을 이 파일의 대기 상한으로 직접 보낸다.
     let created: tasty_ipc::stream::rpc::WorkspaceCreated = serde_json::from_value(
         client
             .call("workspace.create", json!({ "name": name }), CALL_WAIT)
@@ -108,4 +108,64 @@ fn creation_rejects_unknown_options_and_is_visible_in_the_overview() {
     let row = rows.iter().find(|row| row.id == created.id).unwrap();
     assert_eq!(row.name, name);
     assert!(row.pane_count > 0);
+}
+
+/// 목록에서 이름이 `name`인 워크스페이스의 ID.
+fn ids_named(client: &RequestClient, name: &str) -> Vec<u64> {
+    let overview = client
+        .call("workspace.overview", json!({}), CALL_WAIT)
+        .expect("workspace.overview over the request channel");
+    let rows = overview["workspaces"].as_array().expect("rows");
+    rows.iter()
+        .filter(|row| row["name"] == name)
+        .filter_map(|row| row["id"].as_u64())
+        .collect()
+}
+
+fn create_with_key(client: &RequestClient, name: &str, key: &str) -> u64 {
+    client
+        .call(
+            "workspace.create",
+            json!({ "name": name, "idempotency_key": key }),
+            CALL_WAIT,
+        )
+        .expect("workspace.create over the request channel")["id"]
+        .as_u64()
+        .expect("workspace.create returns id")
+}
+
+/// Given 키를 실은 만들기 When 같은 키로 다시 부르면 Then 같은 ID가 오고 워크스페이스는 하나다. 대조: 다른 키는
+/// 하나 더 만든다.
+#[test]
+fn the_same_key_answers_the_first_creation_again() {
+    let server = common::shared();
+    let client = open_request_channel(server.port());
+    let name = "request-channel-same-key";
+    let first = create_with_key(&client, name, "same-key-1");
+    assert_eq!(create_with_key(&client, name, "same-key-1"), first);
+    assert_eq!(ids_named(&client, name), [first]);
+
+    let second = create_with_key(&client, name, "same-key-2");
+    assert_ne!(second, first);
+    assert_eq!(ids_named(&client, name).len(), 2);
+}
+
+/// Given 답을 기다리지 않고 포기한 만들기 When 같은 채널에서 같은 키로 다시 물으면 Then 처음 만든 워크스페이스의
+/// 답이 오고 하나만 있다.
+#[test]
+fn a_creation_that_timed_out_is_answered_on_the_same_channel() {
+    let server = common::shared();
+    let client = open_request_channel(server.port());
+    let name = "request-channel-ask-again";
+    let given_up = client.call(
+        "workspace.create",
+        json!({ "name": name, "idempotency_key": "ask-again" }),
+        Duration::ZERO,
+    );
+    assert!(
+        matches!(given_up, Err(RequestError::TimedOut)),
+        "{given_up:?}"
+    );
+    let made = create_with_key(&client, name, "ask-again");
+    assert_eq!(ids_named(&client, name), [made]);
 }

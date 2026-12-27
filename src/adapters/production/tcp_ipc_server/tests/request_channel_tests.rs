@@ -18,6 +18,8 @@ use super::*;
 const WAIT: Duration = Duration::from_secs(10);
 /// 처리기의 응답 기한. 기한을 보지 않는 시험은 주 스레드가 그 안에 답한다.
 const LONG: Duration = Duration::from_secs(30);
+/// 요청을 보낸 기기.
+const DEVICE: &str = "device-a";
 
 fn queue(limits: QueueLimits) -> (CommandQueue, mpsc::Receiver<IpcCommand>) {
     let (tx, rx) = mpsc::channel();
@@ -75,7 +77,7 @@ fn methods_outside_the_allow_list_get_method_not_found_and_never_reach_the_queue
         long.as_str(),
     ] {
         let error = handler
-            .call(method, json!({}))
+            .call(DEVICE, method, json!({}))
             .expect_err("a method outside the allow list");
         assert_eq!(code(&error), Some(-32601), "{:.40}", method);
         assert_eq!(error["message"], NOT_ON_THIS_CHANNEL, "{:.40}", method);
@@ -84,7 +86,7 @@ fn methods_outside_the_allow_list_get_method_not_found_and_never_reach_the_queue
     std::thread::scope(|scope| {
         let main = scope.spawn(move || answer_one(&rx, overview));
         assert_eq!(
-            handler.call("workspace.overview", json!({})),
+            handler.call(DEVICE, "workspace.overview", json!({})),
             Ok(json!({ "workspaces": [], "capabilities": [] }))
         );
         assert_eq!(main.join().expect("main").method, "workspace.overview");
@@ -106,7 +108,7 @@ fn envelope_keys_in_params_stay_in_params() {
     std::thread::scope(|scope| {
         let main = scope.spawn(move || answer_one(&rx, overview));
         handler
-            .call("workspace.overview", params.clone())
+            .call(DEVICE, "workspace.overview", params.clone())
             .expect("answered");
         let request = main.join().expect("main");
         assert_eq!(request.session_token, None);
@@ -121,6 +123,60 @@ fn envelope_keys_in_params_stay_in_params() {
     });
 }
 
+/// `params`로 만들기를 부르고 큐에 든 요청을 돌려준다.
+fn queued_create(device: &str, params: Value) -> JsonRpcRequest {
+    let (queue, rx) = queue(QueueLimits::DEFAULT);
+    let handler = RemoteRequests::new(&queue, &None, LONG);
+    std::thread::scope(|scope| {
+        let main = scope.spawn(move || answer_one(&rx, overview));
+        handler
+            .call(device, "workspace.create", params)
+            .expect("answered");
+        main.join().expect("main")
+    })
+}
+
+/// Given `params`에 멱등 키를 넣은 만들기 When 부르면 Then 봉투의 키는 보낸 기기의 접두가 붙은 그 키이고
+/// `params`에는 남지 않는다. 다른 기기의 같은 키는 다른 키가 된다. 키가 없으면 봉투의 키도 없다.
+#[test]
+fn a_create_key_moves_to_the_envelope_under_its_device() {
+    let keyed = || json!({ "name": "build", "idempotency_key": "k1" });
+    let request = queued_create(DEVICE, keyed());
+    assert_eq!(
+        request.idempotency_key.as_deref(),
+        Some("request-channel:device-a:k1")
+    );
+    assert_eq!(request.params, json!({ "name": "build" }));
+    assert_eq!(
+        queued_create("device-b", keyed())
+            .idempotency_key
+            .as_deref(),
+        Some("request-channel:device-b:k1")
+    );
+
+    let plain = queued_create(DEVICE, json!({ "name": "build" }));
+    assert_eq!(plain.idempotency_key, None);
+    assert_eq!(plain.params, json!({ "name": "build" }));
+}
+
+/// Given 문자열이 아니거나 빈 멱등 키 When 만들기 Then −32602이고 큐에 아무것도 들어가지 않는다.
+#[test]
+fn a_create_key_that_is_not_a_non_empty_string_is_refused_before_the_queue() {
+    let (queue, rx) = queue(QueueLimits::DEFAULT);
+    let handler = RemoteRequests::new(&queue, &None, LONG);
+    for key in [json!(1), json!(null), json!({}), json!("")] {
+        let error = handler
+            .call(
+                DEVICE,
+                "workspace.create",
+                json!({ "idempotency_key": key }),
+            )
+            .expect_err("a bad key");
+        assert_eq!(code(&error), Some(-32602), "{key}");
+        assert!(rx.try_recv().is_err(), "{key} reached the queue");
+    }
+}
+
 /// Given 주 스레드가 JSON-RPC 오류로 답함 When overview Then 같은 정수 코드와 문구가 오류로 간다.
 #[test]
 fn a_host_error_reaches_the_caller_with_its_code() {
@@ -133,7 +189,7 @@ fn a_host_error_reaches_the_caller_with_its_code() {
             })
         });
         let error = handler
-            .call("workspace.overview", json!({}))
+            .call(DEVICE, "workspace.overview", json!({}))
             .expect_err("the host error");
         assert_eq!(code(&error), Some(-32001));
         assert_eq!(error["message"], "denied");
@@ -150,10 +206,10 @@ fn a_full_queue_refuses_without_queueing() {
     });
     let handler = RemoteRequests::new(&queue, &None, LONG);
     std::thread::scope(|scope| {
-        let first = scope.spawn(|| handler.call("workspace.overview", json!({})));
+        let first = scope.spawn(|| handler.call(DEVICE, "workspace.overview", json!({})));
         let mut held = rx.recv_timeout(WAIT).expect("the first command is queued");
         let error = handler
-            .call("workspace.overview", json!({}))
+            .call(DEVICE, "workspace.overview", json!({}))
             .expect_err("the queue is full");
         assert_eq!(
             code(&error),
@@ -168,7 +224,7 @@ fn a_full_queue_refuses_without_queueing() {
             .expect("the first waiter");
         assert_eq!(first.join().expect("first"), Ok(json!("first")));
 
-        let again = scope.spawn(|| handler.call("workspace.overview", json!({})));
+        let again = scope.spawn(|| handler.call(DEVICE, "workspace.overview", json!({})));
         answer_one(&rx, overview);
         assert!(again.join().expect("again").is_ok());
     });
@@ -182,7 +238,7 @@ fn a_gone_main_thread_answers_shutting_down_each_time() {
     let handler = RemoteRequests::new(&queue, &None, LONG);
     for _ in 0..2 {
         let error = handler
-            .call("workspace.overview", json!({}))
+            .call(DEVICE, "workspace.overview", json!({}))
             .expect_err("no main thread");
         assert_eq!(code(&error), Some(-32000));
     }
@@ -196,7 +252,7 @@ fn a_command_dropped_without_an_answer_answers_shutting_down() {
     std::thread::scope(|scope| {
         scope.spawn(move || drop(rx.recv_timeout(WAIT).expect("queued")));
         let error = handler
-            .call("workspace.overview", json!({}))
+            .call(DEVICE, "workspace.overview", json!({}))
             .expect_err("dropped");
         assert_eq!(code(&error), Some(-32000));
     });
@@ -210,7 +266,7 @@ fn a_command_never_taken_expires_as_not_run() {
     let (queue, rx) = queue(QueueLimits::DEFAULT);
     let handler = RemoteRequests::new(&queue, &None, Duration::from_millis(200));
     let error = handler
-        .call("workspace.overview", json!({}))
+        .call(DEVICE, "workspace.overview", json!({}))
         .expect_err("expired");
     assert_eq!(
         code(&error),
@@ -243,7 +299,7 @@ fn a_started_command_past_the_bound_answers_unknown_outcome() {
             held_tx.send(cmd).expect("hand the command back");
         });
         let error = handler
-            .call("workspace.overview", json!({}))
+            .call(DEVICE, "workspace.overview", json!({}))
             .expect_err("expired");
         assert_eq!(
             code(&error),

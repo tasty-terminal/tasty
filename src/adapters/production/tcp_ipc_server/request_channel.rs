@@ -4,7 +4,8 @@
 //! 큐에 넣은 요청의 호출자 문맥은 포워딩 포트의 일반 JSON-RPC 와 같은 `Local` 이다. 연결 경계는 SSH 와 handshake(레코드
 //! 토큰·기기 서명)이고 별도 권한 검사는 없다(docs/features/remote-attach/index.md "원격 요청 채널").
 //! 요청은 이 모듈이 공개 필드로 새로 만든다. 원격이 보낸 것은 `method` 와 `params` 뿐이라 원격이 세션
-//! 토큰 같은 봉투 필드를 실을 길이 없다.
+//! 토큰 같은 봉투 필드를 실을 길이 없다. 예외는 `workspace.create` 의 `params.idempotency_key` 하나다. 이
+//! 모듈이 떼어 기기별 접두를 붙인 뒤 봉투의 멱등 키로 옮긴다.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -48,6 +49,25 @@ fn validate_options(request: &JsonRpcRequest) -> Result<(), Value> {
     Ok(())
 }
 
+/// `workspace.create` 의 `params` 에서 멱등 키를 떼어 봉투에 실을 키로 바꾼다. 요청 채널의 호출자는 모두 `Local`
+/// 범위를 함께 쓰므로 보낸 기기를 접두로 붙여 다른 기기나 로컬 호출자의 키와 겹치지 않게 한다. 접두가 붙으면
+/// 빈 키도 비어 보이지 않으므로 빈 키는 여기서 거절한다. 길이 상한은 라우팅 전의 봉투 검사가 본다.
+fn take_create_key(device: &str, params: &mut Value) -> Result<Option<String>, Value> {
+    let Some(key) = params
+        .as_object_mut()
+        .and_then(|options| options.remove("idempotency_key"))
+    else {
+        return Ok(None);
+    };
+    match key.as_str() {
+        Some(key) if !key.is_empty() => Ok(Some(format!("request-channel:{device}:{key}"))),
+        _ => Err(error_value(
+            -32602,
+            "idempotency_key must be a non-empty string",
+        )),
+    }
+}
+
 impl TcpIpcServer {
     /// 받아들인 요청 채널. 상대가 닫거나 읽기 제한을 넘길 때까지 이 연결 스레드에서 요청을 하나씩 답한다.
     /// 응답 기한은 이 연결의 읽기 제한(`read_timeout`)이다.
@@ -88,15 +108,25 @@ impl<'a> RemoteRequests<'a> {
         }
     }
 
-    /// 요청 하나의 답. 허용하지 않은 메서드는 큐에 넣지 않는다.
-    pub(super) fn call(&self, method: &str, params: Value) -> Result<Value, Value> {
+    /// `device` 가 보낸 요청 하나의 답. 허용하지 않은 메서드는 큐에 넣지 않는다.
+    pub(super) fn call(
+        &self,
+        device: &str,
+        method: &str,
+        mut params: Value,
+    ) -> Result<Value, Value> {
         if !ALLOWED_METHODS.contains(&method) {
             return Err(error_value(
                 tasty_ipc::protocol::METHOD_NOT_FOUND,
                 NOT_ON_THIS_CHANNEL,
             ));
         }
-        self.enqueue(method, params, None)
+        let key = if method == "workspace.create" {
+            take_create_key(device, &mut params)?
+        } else {
+            None
+        };
+        self.enqueue(method, params, key)
     }
 
     /// 메서드 하나를 IPC 명령 큐에 넣고 답을 기다린다. 부르는 쪽이 받는 메서드를 이미 가렸다.
@@ -168,7 +198,7 @@ impl RequestHandler for RemoteRequests<'_> {
                 self.enqueue(method, params, key)
             });
         }
-        self.call(method, params)
+        self.call(&peer.device_id().to_string(), method, params)
     }
 }
 
