@@ -17,7 +17,8 @@ pub(super) struct Resume {
     pub activation: Option<u64>,
     fixed: Option<crate::app::requests_in::terminal_input::PreparedTerminalInput>,
     bindings: crate::app::requests_in::terminal_input::Bindings,
-    remaining: std::collections::VecDeque<(u32, Option<u64>)>,
+    /// Targets that still need a shell. Their activation is read when their turn comes.
+    remaining: std::collections::VecDeque<u32>,
 }
 enum Return {
     Ipc(SyncSender<JsonRpcResponse>),
@@ -91,7 +92,7 @@ impl Resume {
             + std::mem::size_of::<Self>()
             + self.fixed.as_ref().map_or(0, |fixed| fixed.weight())
             + self.bindings.len() * 48
-            + self.remaining.capacity() * 24
+            + self.remaining.capacity() * std::mem::size_of::<u32>()
     }
     pub fn execute(
         self,
@@ -169,7 +170,7 @@ impl Resume {
         };
         self.reply.answer(response, manager);
     }
-    pub(super) fn advance(&mut self, response: &mut JsonRpcResponse) -> Option<(u32, Option<u64>)> {
+    pub(super) fn advance(&mut self, response: &mut JsonRpcResponse) -> Option<u32> {
         self.bindings.insert(
             self.surface,
             if response.error.is_none() {
@@ -187,7 +188,7 @@ impl Resume {
             return None;
         }
         let next = self.remaining.pop_front();
-        if let Some((surface, _)) = next {
+        if let Some(surface) = next {
             self.surface = surface;
             self.generation = None;
         }
@@ -257,8 +258,10 @@ struct HeldInput {
     fixed: Option<crate::app::requests_in::terminal_input::PreparedTerminalInput>,
     /// 대상별 리소스 세대.
     bindings: crate::app::requests_in::terminal_input::Bindings,
-    /// 셸을 띄워야 하는 대상. 비어 있으면 먼저 보류한 입력만 기다린다.
-    remaining: std::collections::VecDeque<(u32, Option<u64>)>,
+    /// 셸을 띄워야 하는 첫 대상과 요청 시점의 activation. 없으면 먼저 보류한 입력만 기다린다.
+    first: Option<(u32, Option<u64>)>,
+    /// 그 뒤에 셸을 띄울 대상.
+    remaining: std::collections::VecDeque<u32>,
     /// 대상이 하나인 입력이 쓰는 surface.
     surface: u32,
 }
@@ -287,19 +290,10 @@ fn plan(
         }
         vec![surface]
     };
-    let remaining = targets
+    let mut remaining = targets
         .iter()
         .copied()
         .filter(|surface| deferred(*surface, engine))
-        .map(|surface| {
-            (
-                surface,
-                engine
-                    .core
-                    .find_surface_by_id(surface)
-                    .and_then(|surface| surface.activation_generation),
-            )
-        })
         .collect::<std::collections::VecDeque<_>>();
     // 점유됐거나 사라진 대상은 기다리지 않고 바로 거절된다.
     let queued = || {
@@ -312,6 +306,13 @@ fn plan(
     if remaining.is_empty() && !queued() {
         return None;
     }
+    let first = remaining.pop_front().map(|surface| {
+        let activation = engine
+            .core
+            .find_surface_by_id(surface)
+            .and_then(|surface| surface.activation_generation);
+        (surface, activation)
+    });
     let surface = *targets.first()?;
     let bindings = targets
         .into_iter()
@@ -320,6 +321,7 @@ fn plan(
     Some(HeldInput {
         fixed,
         bindings,
+        first,
         remaining,
         surface,
     })
@@ -462,10 +464,10 @@ impl JournalApplication {
         let HeldInput {
             fixed,
             bindings,
-            mut remaining,
+            first,
+            remaining,
             surface,
         } = held;
-        let next = remaining.pop_front();
         let mut resume = Resume {
             order: self.commands.next_input_order(),
             engine,
@@ -478,7 +480,7 @@ impl JournalApplication {
             bindings,
             remaining,
         };
-        if let Some((surface, activation)) = next {
+        if let Some((surface, activation)) = first {
             resume.surface = surface;
             self.activate_for(resume, surface, activation, origin);
         } else {
@@ -531,19 +533,9 @@ impl JournalApplication {
         }
     }
     /// `resume` started the shell of its surface. Inputs that began waiting for the same surface
-    /// before that expect the old activation; they now expect the one it produced. The same holds
-    /// for a request that still waits for another of its terminals and comes to this one later.
+    /// before that expect the old activation; they now expect the one it produced.
     pub(super) fn share_activation(&mut self, resume: &Resume, produced: Option<u64>) {
         for pending in self.commands.pending.values_mut() {
-            if let Reply::Resume(later) = &mut pending.reply
-                && later.engine == resume.engine
-            {
-                for (surface, activation) in &mut later.remaining {
-                    if *surface == resume.surface && *activation == resume.activation {
-                        *activation = produced;
-                    }
-                }
-            }
             if pending.activation_wait.is_none()
                 && let Reply::Resume(later) = &mut pending.reply
                 && later.engine == resume.engine
@@ -1210,7 +1202,7 @@ mod tests {
                     + std::mem::size_of::<Resume>()
                     + fixed
                     + resume.bindings.len() * 48
-                    + resume.remaining.capacity() * 24
+                    + resume.remaining.capacity() * std::mem::size_of::<u32>()
             );
             assert!(resume.weight() >= 2 * body.len());
         }

@@ -530,7 +530,14 @@ impl JournalApplication {
         ));
         match pending.reply {
             Reply::Resume(mut resume) => {
-                if let Some((surface, activation)) = resume.advance(&mut completed) {
+                if let Some(surface) = resume.advance(&mut completed) {
+                    // The shell of this terminal may have started while the request waited for
+                    // the ones before it, so the activation is read when its turn comes.
+                    let activation = sessions
+                        .iter()
+                        .find(|session| session.id == resume.engine)
+                        .and_then(|session| session.core_state.find_surface_by_id(surface))
+                        .and_then(|surface| surface.activation_generation);
                     self.continue_live_resume(resume, surface, activation);
                 } else {
                     self.commands.deliver(Reply::Resume(resume), completed);

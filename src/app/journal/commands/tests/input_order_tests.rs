@@ -140,6 +140,22 @@ impl Rig {
         rx
     }
 
+    /// Starts the shell of a placeholder without an input, as selecting its tab does.
+    fn wake(&mut self, surface: u32) -> Receiver<JsonRpcResponse> {
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        let request = request(
+            "surface.wake",
+            serde_json::json!({"surface_id":surface}),
+            None,
+            1,
+        );
+        assert!(self.journal.admit_ipc(
+            &crate::ipc::server::IpcCommand::new(request, tx),
+            &crate::ipc::caller::CallerContext::local()
+        ));
+        rx
+    }
+
     /// One journal round without the step that runs completed inputs.
     fn turn(&mut self) {
         let journal = &mut self.journal;
@@ -401,4 +417,34 @@ fn a_broadcast_reaches_a_child_that_a_later_input_started() {
     }
     let written: Vec<_> = inputs.iter().map(text).collect();
     assert_eq!(written, ["ALL ", "ALL ", "ALL ONE "]);
+}
+
+/// The same when something other than an input starts that shell.
+#[test]
+fn a_broadcast_reaches_a_child_that_a_wake_started() {
+    let (mut rig, children) = Rig::with_placeholders(3);
+    let parent = rig.adopt(&children);
+    let all = rig.call(
+        "terminal.broadcast",
+        serde_json::json!({"surface":parent,"text":"ALL "}),
+    );
+    let wake = rig.wake(children[2]);
+    let last = rig.observe(children[2]);
+    assert!(
+        !rig.session().runtime.terminals.contains(children[1]),
+        "the wake started its shell first"
+    );
+    let mut inputs: Vec<_> = children[..2]
+        .iter()
+        .map(|child| rig.observe(*child))
+        .collect();
+    inputs.push(last);
+    rig.activated();
+    rig.finish();
+    for reply in [&all, &wake] {
+        let response = rig.answered(reply);
+        assert!(response.error.is_none(), "{response:?}");
+    }
+    let written: Vec<_> = inputs.iter().map(text).collect();
+    assert_eq!(written, ["ALL ", "ALL ", "ALL "]);
 }

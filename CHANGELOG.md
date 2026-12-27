@@ -62,6 +62,8 @@
 - 원격 attach로 연 터미널에서 Codex 같은 프로그램을 끝내면 셸 프롬프트에 `1;2c` 같은 글자가 입력되던 문제를 고쳤다. 터미널 조회에 서버와 attach한 쪽이 둘 다 답하던 것을 서버만 답하게 했다.
 - 줄마다 따로 출력되어 여러 줄로 나뉜 링크(예: Codex 로그인 주소)에 링크 열기 수식키를 누르고 마우스를 올리면 한 줄만 강조되던 문제를 고쳤다. [같은 링크가 이어진 줄](docs/features/terminal-link/index.md#소프트-wrap멀티라인-링크)을 모두 강조한다.
 - 기존 agent 세션에 [지시를 보내기 전이나 보내는 순간](docs/dev-guide/agent-runner.md#호스트-응답-지연) Tasty를 끄면 그 작업이 실패로 끝나던 문제를 고쳤다. 다시 켜고 러너를 시작하면 지시를 보낸다.
+- `tasty send text --wait-idle`(IPC `surface.send_wait_idle`)이 원격 attach가 점유한 터미널에 글자를 쓰던 문제를 고쳤다. 이제 다른 입력처럼 거절한다.
+- `terminal.broadcast`가 child의 셸을 차례로 띄우는 동안 탭 선택 등으로 먼저 셸이 뜬 child를 빠뜨리던 문제를 고쳤다.
 
 ## [0.18.0] - 2026-12-25
 

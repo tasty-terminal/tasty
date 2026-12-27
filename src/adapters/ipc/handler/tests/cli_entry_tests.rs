@@ -152,6 +152,7 @@ fn fire_hook_cli_entry_point_reaches_its_handler() {
 /// `tasty send text --wait-idle` — 플래그가 메서드를 가르고, params 는 그대로다.
 #[test]
 fn send_text_wait_idle_cli_entry_point_switches_method_and_reaches_its_handler() {
+    let mut core = test_core();
     let (_state, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     let surface = engine
@@ -177,13 +178,39 @@ fn send_text_wait_idle_cli_entry_point_switches_method_and_reaches_its_handler()
     });
     assert_eq!(req.method, "surface.send_wait_idle");
 
-    let resp = super::handle_send_wait_idle(&mut engine, json!(1), &req.params);
+    let resp = super::handle_send_wait_idle(&mut core, &mut engine, json!(1), &req.params);
     assert_params_were_understood("surface.send_wait_idle", &resp);
     assert!(
         resp.result.is_some(),
         "유휴 상태의 살아 있는 surface 로 보내면 성공해야 한다: {:?}",
         resp.error
     );
+}
+
+/// 원격 attach가 점유한 터미널에는 `surface.send`처럼 쓰지 않고 거절한다.
+#[test]
+fn send_wait_idle_is_refused_while_a_remote_attach_holds_the_terminal() {
+    let mut core = test_core();
+    let (_state, mut engine_session) = crate::state::tests::test_state();
+    let mut engine = engine_session.borrow_mut();
+    let surface = 9999;
+    let (tx, input) = std::sync::mpsc::channel();
+    let mut terminal = tasty_terminal::Terminal::new_detached(80, 24);
+    terminal.set_input_sink(tx);
+    engine.runtime.terminals.insert(surface, terminal, None);
+    let params = json!({ "surface_id": surface, "text": "echo hi" });
+
+    engine.live.occupancy.acquire(surface, 1).unwrap();
+    let resp = super::handle_send_wait_idle(&mut core, &mut engine, json!(1), &params);
+    let error = resp.error.expect("점유된 터미널로 보내면 거절해야 한다");
+    assert!(error.message.contains("hard-occupied"), "{error:?}");
+    assert!(input.try_recv().is_err(), "거절한 입력을 쓰면 안 된다");
+
+    engine.live.occupancy.release(surface, 1).unwrap();
+    let resp = super::handle_send_wait_idle(&mut core, &mut engine, json!(1), &params);
+    assert_eq!(resp.result, Some(json!({ "sent": true })));
+    let written: Vec<u8> = input.try_iter().flatten().collect();
+    assert_eq!(written, b"echo hi");
 }
 
 #[test]

@@ -676,7 +676,7 @@ fn route_engine_handler(
         "surface.set_busy" => surface::busy::handle(engine, caller, id, &request.params),
         "surface.locate" => surface::handle_surface_locate(engine, id, &request.params),
         "surface.is_typing" => handle_is_typing(&engine.as_ref(), id, &request.params),
-        "surface.send_wait_idle" => handle_send_wait_idle(engine, id, &request.params),
+        "surface.send_wait_idle" => handle_send_wait_idle(core, engine, id, &request.params),
         "surface.fire_hook" => {
             hooks::handle_surface_fire_hook(core, window, engine, id, &request.params)
         }
@@ -1525,6 +1525,7 @@ fn handle_is_typing(
 }
 
 fn handle_send_wait_idle(
+    core: &mut crate::app::services::AppServices,
     engine: &mut EngineMut<'_>,
     id: serde_json::Value,
     params: &serde_json::Value,
@@ -1537,11 +1538,14 @@ fn handle_send_wait_idle(
     if engine.is_typing(surface_id) {
         return JsonRpcResponse::success(id, json!({ "sent": false, "reason": "typing" }));
     }
-    if let Some(terminal) = engine.find_terminal_by_id_mut(surface_id) {
-        terminal.send_key(text);
-        JsonRpcResponse::success(id, json!({ "sent": true }))
-    } else {
-        JsonRpcResponse::invalid_params(id, format!("Surface {} not found", surface_id))
+    let payload = crate::app::command::SendPayload::Text(text.to_owned());
+    match core.send_to_surface(engine, surface_id, payload) {
+        crate::app::services::impl_attach::SurfaceSendOutcome::Sent => {
+            JsonRpcResponse::success(id, json!({ "sent": true }))
+        }
+        outcome => {
+            JsonRpcResponse::invalid_params(id, surface::send_fail_message(surface_id, outcome))
+        }
     }
 }
 
