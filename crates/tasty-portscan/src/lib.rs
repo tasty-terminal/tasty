@@ -19,6 +19,7 @@ mod tree;
 mod windows;
 
 use std::collections::HashSet;
+use std::io;
 use std::net::IpAddr;
 use std::time::{Duration, Instant};
 
@@ -104,86 +105,69 @@ pub struct SystemListeningPort {
 /// Scan TCP ports owned by any of the given PIDs, across all connection states.
 ///
 /// Returns a sorted, deduplicated list (by port + pid + addr). Empty `pids` yields empty.
-/// Top-level enumeration errors are logged and return an empty list. Inaccessible processes may be skipped.
-pub fn scan_for_pids(pids: &HashSet<u32>) -> Vec<ListeningPort> {
+/// A top-level enumeration failure is an `Err`, so callers can tell it from "no ports".
+/// Inaccessible processes are skipped and leave partial results.
+pub fn scan_for_pids(pids: &HashSet<u32>) -> io::Result<Vec<ListeningPort>> {
     if pids.is_empty() {
-        return Vec::new();
+        return Ok(Vec::new());
     }
 
-    let mut found = scan_impl(pids);
+    let mut found = scan_impl(pids)?;
     // Dedup + sort for stable UI ordering.
     found.sort_by_key(|p| (p.port, p.pid, p.addr.to_string()));
     found.dedup();
-    found
+    Ok(found)
 }
 
 #[cfg(target_os = "linux")]
-fn scan_impl(pids: &HashSet<u32>) -> Vec<ListeningPort> {
-    linux::scan(pids).unwrap_or_else(|e| {
-        tracing::warn!("portscan(linux) failed: {e}");
-        Vec::new()
-    })
+fn scan_impl(pids: &HashSet<u32>) -> io::Result<Vec<ListeningPort>> {
+    linux::scan(pids)
 }
 
 #[cfg(target_os = "macos")]
-fn scan_impl(pids: &HashSet<u32>) -> Vec<ListeningPort> {
-    macos::scan(pids).unwrap_or_else(|e| {
-        tracing::warn!("portscan(macos) failed: {e}");
-        Vec::new()
-    })
+fn scan_impl(pids: &HashSet<u32>) -> io::Result<Vec<ListeningPort>> {
+    macos::scan(pids)
 }
 
 #[cfg(windows)]
-fn scan_impl(pids: &HashSet<u32>) -> Vec<ListeningPort> {
-    windows::scan(pids).unwrap_or_else(|e| {
-        tracing::warn!("portscan(windows) failed: {e}");
-        Vec::new()
-    })
+fn scan_impl(pids: &HashSet<u32>) -> io::Result<Vec<ListeningPort>> {
+    windows::scan(pids)
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn scan_impl(_pids: &HashSet<u32>) -> Vec<ListeningPort> {
-    Vec::new()
+fn scan_impl(_pids: &HashSet<u32>) -> io::Result<Vec<ListeningPort>> {
+    Ok(Vec::new())
 }
 
 /// Scan all TCP sockets on the system (all connection states), regardless of owning PID.
 ///
-/// Returns a sorted, deduplicated list. Top-level errors are logged and return an empty list;
-/// per-process access failures may leave partial results.
-pub fn scan_all() -> Vec<SystemListeningPort> {
-    let mut found = scan_all_impl();
+/// Returns a sorted, deduplicated list. A top-level enumeration failure is an `Err`;
+/// per-process access failures only leave the owner unknown or the result partial.
+pub fn scan_all() -> io::Result<Vec<SystemListeningPort>> {
+    let mut found = scan_all_impl()?;
     found.sort_by_key(|p| (p.port, p.pid.unwrap_or(0), p.addr.to_string()));
     found.dedup();
-    found
+    Ok(found)
 }
 
 #[cfg(target_os = "linux")]
-fn scan_all_impl() -> Vec<SystemListeningPort> {
-    linux::scan_all().unwrap_or_else(|e| {
-        tracing::warn!("portscan(linux) scan_all failed: {e}");
-        Vec::new()
-    })
+fn scan_all_impl() -> io::Result<Vec<SystemListeningPort>> {
+    linux::scan_all()
 }
 
 #[cfg(target_os = "macos")]
-fn scan_all_impl() -> Vec<SystemListeningPort> {
-    macos::scan_all().unwrap_or_else(|e| {
-        tracing::warn!("portscan(macos) scan_all failed: {e}");
-        Vec::new()
-    })
+fn scan_all_impl() -> io::Result<Vec<SystemListeningPort>> {
+    macos::scan_all()
 }
 
 #[cfg(windows)]
-fn scan_all_impl() -> Vec<SystemListeningPort> {
-    windows::scan_all().unwrap_or_else(|e| {
-        tracing::warn!("portscan(windows) scan_all failed: {e}");
-        Vec::new()
-    })
+fn scan_all_impl() -> io::Result<Vec<SystemListeningPort>> {
+    windows::scan_all()
 }
 
 #[cfg(not(any(target_os = "linux", target_os = "macos", windows)))]
-fn scan_all_impl() -> Vec<SystemListeningPort> {
-    Vec::new()
+fn scan_all_impl() -> io::Result<Vec<SystemListeningPort>> {
+    Ok(Vec::new())
 }
 
 /// Default TTL for the per-surface cache. Repeated scans within this window

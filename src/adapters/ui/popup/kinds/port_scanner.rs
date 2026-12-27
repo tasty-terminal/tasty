@@ -70,12 +70,30 @@ pub struct PortRowView {
     pub favorited: bool,
 }
 
-/// 즐겨찾기 주소와 현재 시스템 조회 결과. 일치 항목이 없으면 NONE으로 표시한다.
+/// 즐겨찾기 한 항목과 시스템 전체 조회로 판정한 상태.
 #[derive(Clone, Debug)]
 pub struct FavoriteRowView {
-    pub addr_display: String,
+    /// `None`이면 번호만 지정한 항목이다.
+    pub addr_display: Option<String>,
     pub port: u16,
-    pub matched: Option<FavoriteMatch>,
+    pub probe: FavoriteProbe,
+}
+
+/// 즐겨찾기 판정. 조회 중·실패는 조회에 성공했지만 일치하는 소켓이 없는 것과 구분한다.
+#[derive(Clone, Debug)]
+pub enum FavoriteProbe {
+    Pending,
+    Failed,
+    /// 조회 성공. 번호만 지정한 항목은 `Some`이 열림, `None`이 닫힘이다.
+    Observed(Option<FavoriteMatch>),
+}
+
+/// 즐겨찾기 판정에 쓰는 시스템 전체 조회의 상태.
+#[derive(Clone, Copy)]
+enum FavoriteScan<'a> {
+    Pending,
+    Failed,
+    Ready(&'a [PortRowView]),
 }
 
 /// The system-wide scan row a favorite currently matches, projected down to
@@ -306,7 +324,7 @@ pub struct PortScannerProps<'a> {
     pub filter: PortScannerFilter<'a>,
     /// Pinned favorites, rendered by the always-visible section above the
     /// table regardless of the table's scope/search/state filter. LISTEN/NONE
-    /// judgment here is system-wide (see `matched` on each row).
+    /// judgment here is system-wide (see `probe` on each row).
     pub favorites: &'a [FavoriteRowView],
     /// TCP states present in the current scope (before any filter), for the
     /// state-filter dropdown list + select-all / apply intersection. LISTEN
@@ -401,6 +419,8 @@ pub enum PortScannerAction {
     /// favorite status for this `(addr, port)`. `addr` is the row's
     /// display-form address string (round-trips through `str::parse`).
     ToggleFavorite(String, u16),
+    /// Star icon clicked on a favorite registered by port number only → remove it.
+    RemoveNumberFavorite(u16),
 }
 
 /// egui temp-memory id for the state-filter dropdown's editing buffer
@@ -489,7 +509,7 @@ pub(in super::super) fn draw_port_scanner_popup(
                     row.favorited = engine
                         .port_favorites
                         .iter()
-                        .any(|favorite| favorite.addr == addr && favorite.port == row.port);
+                        .any(|favorite| favorite.addr == Some(addr) && favorite.port == row.port);
                 }
             }
             (v, state_total)
@@ -497,11 +517,12 @@ pub(in super::super) fn draw_port_scanner_popup(
         _ => (Vec::new(), 0),
     };
 
-    let favorite_system_rows: Option<&[PortRowView]> = match &*favorites_scan {
-        PortScanState::Ready { rows, .. } => Some(rows.as_slice()),
-        _ => None,
+    let favorite_scan = match &*favorites_scan {
+        PortScanState::Idle | PortScanState::Loading { .. } => FavoriteScan::Pending,
+        PortScanState::Failed(_) => FavoriteScan::Failed,
+        PortScanState::Ready { rows, .. } => FavoriteScan::Ready(rows),
     };
-    let favorite_rows = build_favorite_rows(engine.port_favorites, favorite_system_rows);
+    let favorite_rows = build_favorite_rows(engine.port_favorites, favorite_scan);
 
     let present_states: Vec<PortState> = match &*scan {
         PortScanState::Ready { rows, .. } => present_states(rows),
@@ -666,6 +687,12 @@ pub(in super::super) fn draw_port_scanner_popup(
             }
             super::super::PopupChoice::Stay
         }
+        PortScannerAction::RemoveNumberFavorite(port) => super::super::PopupChoice::Update(
+            crate::intent::Intent::Engine(
+                crate::app::engine_action::EngineAction::RemovePortNumberFavorite { port },
+            )
+            .from_user_context_menu(),
+        ),
     }
 }
 
@@ -860,40 +887,50 @@ pub fn kick_off_scan(
     ctx.request_repaint();
 }
 
-/// Project `favorites` into display rows, matching each `(addr, port)`
-/// against `system_rows` (the favorites-scan's `Ready` rows, or `None` while
-/// it hasn't completed yet — favorites render with `matched: None` until
-/// then, same as a genuine "not observed" result). A favorite with more than
-/// one matching socket (e.g. a LISTEN plus an inbound ESTABLISHED sharing the
-/// port) prefers the LISTEN row.
+/// 즐겨찾기를 시스템 전체 조회 `scan`으로 판정해 표시 행으로 바꾼다.
+/// 주소 지정 항목은 주소·포트가 같은 소켓을 찾고 여럿이면 LISTEN을 우선한다.
+/// 번호만 지정한 항목은 주소와 무관하게 그 번호의 LISTEN 소켓만 찾는다.
 fn build_favorite_rows(
     favorites: &[crate::core::port_favorites::PortFavorite],
-    system_rows: Option<&[PortRowView]>,
+    scan: FavoriteScan<'_>,
 ) -> Vec<FavoriteRowView> {
     favorites
         .iter()
         .map(|fav| {
-            let addr_display = format_addr(fav.addr);
-            let matched = system_rows.and_then(|rows| {
-                rows.iter()
-                    .filter(|r| r.addr_display == addr_display && r.port == fav.port)
-                    .max_by_key(|r| r.state.is_listen())
-            });
+            let addr_display = fav.addr.map(format_addr);
+            let probe = match scan {
+                FavoriteScan::Pending => FavoriteProbe::Pending,
+                FavoriteScan::Failed => FavoriteProbe::Failed,
+                FavoriteScan::Ready(rows) => {
+                    let mut same_port = rows.iter().filter(|r| r.port == fav.port);
+                    let matched = match &addr_display {
+                        Some(addr) => same_port
+                            .filter(|r| r.addr_display == *addr)
+                            .max_by_key(|r| r.state.is_listen()),
+                        None => same_port.find(|r| r.state.is_listen()),
+                    };
+                    FavoriteProbe::Observed(matched.map(favorite_match))
+                }
+            };
             FavoriteRowView {
                 addr_display,
                 port: fav.port,
-                matched: matched.map(|r| FavoriteMatch {
-                    process_name: r.process_name.clone(),
-                    pid: r.pid,
-                    workspace_name: match &r.source {
-                        SourceTag::Tasty { workspace_name, .. } => Some(workspace_name.clone()),
-                        SourceTag::External => None,
-                    },
-                    state: r.state,
-                }),
+                probe,
             }
         })
         .collect()
+}
+
+fn favorite_match(row: &PortRowView) -> FavoriteMatch {
+    FavoriteMatch {
+        process_name: row.process_name.clone(),
+        pid: row.pid,
+        workspace_name: match &row.source {
+            SourceTag::Tasty { workspace_name, .. } => Some(workspace_name.clone()),
+            SourceTag::External => None,
+        },
+        state: row.state,
+    }
 }
 
 /// Drain a pending result from the channel for both scan slots (main +
@@ -1597,7 +1634,7 @@ fn draw_favorites_section(
     out
 }
 
-/// 즐겨찾기 리스트 1행(요약형) — 별(항상 on, 클릭 시 제거) · `{addr}:{port}`(mono) ·
+/// 즐겨찾기 리스트 1행(요약형) — 별(항상 on, 클릭 시 제거) · `{addr}:{port}` 또는 번호만(mono) ·
 /// 매칭 있으면 `{process} · {pid}`(+workspace) 없으면 "not running" · 우측 상태 배지
 /// (LISTEN → running+pulse, 그 외 매칭 → waiting, 매칭 없음(NONE) → idle+"NONE").
 fn draw_favorite_row(
@@ -1608,7 +1645,10 @@ fn draw_favorite_row(
 ) -> Option<PortScannerAction> {
     let th = props.theme;
     let mut out: Option<PortScannerAction> = None;
-    let key = format_host_port(&fav.addr_display, fav.port);
+    let key = match &fav.addr_display {
+        Some(addr) => format_host_port(addr, fav.port),
+        None => fav.port.to_string(),
+    };
 
     ui.allocate_ui_with_layout(
         egui::vec2(ui.available_width(), row_h),
@@ -1623,10 +1663,10 @@ fn draw_favorite_row(
                     let tip = props.label_favorite_remove.replace("{key}", &key);
                     let resp = hover_text(draw_port_star_centered(ui, th, true), tip);
                     if resp.clicked() {
-                        out = Some(PortScannerAction::ToggleFavorite(
-                            fav.addr_display.clone(),
-                            fav.port,
-                        ));
+                        out = Some(match &fav.addr_display {
+                            Some(addr) => PortScannerAction::ToggleFavorite(addr.clone(), fav.port),
+                            None => PortScannerAction::RemoveNumberFavorite(fav.port),
+                        });
                     }
                 },
             );
@@ -1636,12 +1676,17 @@ fn draw_favorite_row(
                     .color(th.text_primary())
                     .size(th.font_size_caption.value()),
             );
-            let (kind, state, pulse) = match &fav.matched {
+            // 디자인에 조회 중·실패 표시가 없어 일치하는 소켓이 없을 때와 같게 그린다.
+            let matched = match &fav.probe {
+                FavoriteProbe::Observed(matched) => matched.as_ref(),
+                FavoriteProbe::Pending | FavoriteProbe::Failed => None,
+            };
+            let (kind, state, pulse) = match matched {
                 Some(m) if m.state.is_listen() => (StatusKind::Running, m.state.label(), true),
                 Some(m) => (StatusKind::Waiting, m.state.label(), false),
                 None => (StatusKind::Idle, props.label_state_none, false),
             };
-            let detail = match &fav.matched {
+            let detail = match matched {
                 Some(m) => {
                     let proc = m.process_name.as_deref().unwrap_or("—");
                     let mut s = match m.pid {
@@ -2678,18 +2723,82 @@ mod tests {
     fn favorite(addr: &str, port: u16) -> crate::core::port_favorites::PortFavorite {
         crate::core::port_favorites::PortFavorite {
             label: format!("{addr}:{port}"),
-            addr: addr.parse().unwrap(),
+            addr: Some(addr.parse().unwrap()),
             port,
         }
     }
 
-    #[test]
-    fn build_favorite_rows_none_when_scan_not_ready() {
+    fn number_favorites(port: u16) -> PortFavorites {
         let mut favs = PortFavorites::default();
+        favs.add_port(port);
+        favs
+    }
+
+    /// 조회에 성공한 판정의 일치 소켓. 조회 중·실패면 시험이 실패한다.
+    fn observed(row: &FavoriteRowView) -> Option<&FavoriteMatch> {
+        match &row.probe {
+            FavoriteProbe::Observed(matched) => matched.as_ref(),
+            other => panic!("not observed: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn build_favorite_rows_keeps_pending_and_failed_apart_from_no_match() {
+        let mut favs = number_favorites(3000);
         favs.items.push(favorite("127.0.0.1", 3000));
-        let rows = build_favorite_rows(&favs.items, None);
-        assert_eq!(rows.len(), 1);
-        assert!(rows[0].matched.is_none());
+        let probes = |scan| {
+            build_favorite_rows(&favs.items, scan)
+                .into_iter()
+                .map(|r| r.probe)
+        };
+        assert_eq!(probes(FavoriteScan::Pending).len(), 2);
+        assert!(probes(FavoriteScan::Pending).all(|p| matches!(p, FavoriteProbe::Pending)));
+        assert!(probes(FavoriteScan::Failed).all(|p| matches!(p, FavoriteProbe::Failed)));
+        assert!(
+            probes(FavoriteScan::Ready(&[])).all(|p| matches!(p, FavoriteProbe::Observed(None)))
+        );
+    }
+
+    /// 번호만 지정한 항목은 IPv4·IPv6 어느 주소에서든 그 번호가 LISTEN이면 열림이다.
+    #[test]
+    fn build_favorite_rows_opens_a_number_on_any_local_address() {
+        let favs = number_favorites(3000);
+        for addr in ["127.0.0.1", "0.0.0.0", "::1", "::"] {
+            let system_rows = [PortRowView {
+                addr_display: addr.into(),
+                ..row_with_state(3000, PortState::Listen)
+            }];
+            let rows = build_favorite_rows(&favs.items, FavoriteScan::Ready(&system_rows));
+            assert_eq!(rows[0].addr_display, None);
+            assert!(observed(&rows[0]).is_some(), "{addr}");
+        }
+    }
+
+    #[test]
+    fn build_favorite_rows_judges_a_number_by_listen_sockets_only() {
+        let favs = number_favorites(3000);
+        let established = row_with_state(3000, PortState::Established);
+        let listen = row_with_state(3000, PortState::Listen);
+        let other_port = row_with_state(3001, PortState::Listen);
+
+        let mixed = [established.clone(), listen];
+        let rows = build_favorite_rows(&favs.items, FavoriteScan::Ready(&mixed));
+        assert!(observed(&rows[0]).expect("open").state.is_listen());
+
+        let closed = [established, other_port];
+        let rows = build_favorite_rows(&favs.items, FavoriteScan::Ready(&closed));
+        assert!(observed(&rows[0]).is_none());
+    }
+
+    #[test]
+    fn build_favorite_rows_ignores_other_addresses_for_an_address_entry() {
+        let favs = [favorite("127.0.0.1", 3000)];
+        let system_rows = [PortRowView {
+            addr_display: "0.0.0.0".into(),
+            ..row_with_state(3000, PortState::Listen)
+        }];
+        let rows = build_favorite_rows(&favs, FavoriteScan::Ready(&system_rows));
+        assert!(observed(&rows[0]).is_none());
     }
 
     #[test]
@@ -2699,13 +2808,13 @@ mod tests {
         favs.items.push(favorite("0.0.0.0", 3000));
         favs.items.push(favorite("0.0.0.0", 9999)); // no matching scan row
         let system_rows = vec![tasty_row(3000, "frontend", Some("dev"))];
-        let rows = build_favorite_rows(&favs.items, Some(&system_rows));
+        let rows = build_favorite_rows(&favs.items, FavoriteScan::Ready(&system_rows));
         assert_eq!(rows.len(), 2);
-        let matched = rows[0].matched.as_ref().expect("3000 should match");
+        let matched = observed(&rows[0]).expect("3000 should match");
         assert_eq!(matched.process_name.as_deref(), Some("node"));
         assert_eq!(matched.workspace_name.as_deref(), Some("frontend"));
         assert!(matched.state.is_listen());
-        assert!(rows[1].matched.is_none(), "9999 has no scan row → NONE");
+        assert!(observed(&rows[1]).is_none(), "9999 has no scan row → NONE");
     }
 
     #[test]
@@ -2716,8 +2825,8 @@ mod tests {
             row_with_state(3000, PortState::Established),
             row_with_state(3000, PortState::Listen),
         ];
-        let rows = build_favorite_rows(&favs.items, Some(&system_rows));
-        assert!(rows[0].matched.as_ref().unwrap().state.is_listen());
+        let rows = build_favorite_rows(&favs.items, FavoriteScan::Ready(&system_rows));
+        assert!(observed(&rows[0]).unwrap().state.is_listen());
     }
 
     #[test]
@@ -2732,19 +2841,29 @@ mod tests {
         let mut props = default_props(&theme, view_state, "", false);
         let favorites = vec![
             FavoriteRowView {
-                addr_display: "127.0.0.1".into(),
+                addr_display: Some("127.0.0.1".into()),
                 port: 3000,
-                matched: Some(FavoriteMatch {
+                probe: FavoriteProbe::Observed(Some(FavoriteMatch {
                     process_name: Some("node".into()),
                     pid: Some(42),
                     workspace_name: None,
                     state: PortState::Listen,
-                }),
+                })),
             },
             FavoriteRowView {
-                addr_display: "0.0.0.0".into(),
+                addr_display: Some("0.0.0.0".into()),
                 port: 9999,
-                matched: None,
+                probe: FavoriteProbe::Observed(None),
+            },
+            FavoriteRowView {
+                addr_display: None,
+                port: 47811,
+                probe: FavoriteProbe::Pending,
+            },
+            FavoriteRowView {
+                addr_display: None,
+                port: 47812,
+                probe: FavoriteProbe::Failed,
             },
         ];
         props.favorites = &favorites;
@@ -2760,6 +2879,83 @@ mod tests {
         .textures_delta
         .clear();
         assert_eq!(out, PortScannerAction::None);
+    }
+
+    /// 번호만 지정한 행은 번호만 보이고, 별을 누르면 주소 지정 항목이 아니라 그 번호 항목의 삭제를 요청한다.
+    #[test]
+    fn the_star_of_a_number_favorite_removes_that_number() {
+        let theme = test_theme();
+        let row = |addr: Option<&str>| FavoriteRowView {
+            addr_display: addr.map(Into::into),
+            port: 47811,
+            probe: FavoriteProbe::Observed(None),
+        };
+        for (favorite, key, expected) in [
+            (
+                row(None),
+                "47811",
+                PortScannerAction::RemoveNumberFavorite(47811),
+            ),
+            (
+                row(Some("127.0.0.1")),
+                "127.0.0.1:47811",
+                PortScannerAction::ToggleFavorite("127.0.0.1".into(), 47811),
+            ),
+        ] {
+            let favorites = [favorite];
+            let mut props = default_props(
+                &theme,
+                PortScannerViewState::Ready {
+                    rows: &[],
+                    total: 0,
+                    listening: 0,
+                },
+                "",
+                false,
+            );
+            props.favorites = &favorites;
+            let ctx = tasty_egui_theme::new_context();
+            let frame = |events: Vec<egui::Event>| {
+                let mut action = PortScannerAction::None;
+                let raw = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(720.0, 480.0),
+                    )),
+                    events,
+                    ..Default::default()
+                };
+                let mut full = ctx.run_pass(raw, |ctx| {
+                    ctx.root_ui(|root_ui| {
+                        egui::CentralPanel::default()
+                            .frame(egui::Frame::NONE)
+                            .show(root_ui, |ui| action = draw_port_scanner_view(ui, &props));
+                    })
+                });
+                full.textures_delta.clear();
+                let mut shapes = Vec::new();
+                for clipped in full.shapes {
+                    flatten_shape(clipped.shape, &mut shapes);
+                }
+                (action, shapes)
+            };
+            frame(Vec::new());
+            let (_, shapes) = frame(Vec::new());
+            let text = text_shape(&shapes, key);
+            let at = egui::pos2(
+                theme.port_star_col_width().value() * 0.5,
+                text.pos.y + text.galley.size().y * 0.5,
+            );
+            let button = |pressed| egui::Event::PointerButton {
+                pos: at,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            frame(vec![egui::Event::PointerMoved(at)]);
+            frame(vec![button(true)]);
+            assert_eq!(frame(vec![button(false)]).0, expected, "{key}");
+        }
     }
 
     // ---- 팝업 층 Esc 장면(T-4a3-4·10·13·27). 창의 Esc 판정을 거친 Esc 로 팝업 층을 그린다. ----
@@ -4072,14 +4268,14 @@ mod tests {
                 ..dummy_row(8080)
             };
             let favorite = FavoriteRowView {
-                addr_display: "127.0.0.1".into(),
+                addr_display: Some("127.0.0.1".into()),
                 port: 8080,
-                matched: Some(FavoriteMatch {
+                probe: FavoriteProbe::Observed(Some(FavoriteMatch {
                     process_name: Some(LONG_PROCESS.into()),
                     pid: Some(42),
                     workspace_name: None,
                     state: PortState::Listen,
-                }),
+                })),
             };
             Self {
                 ctx: tasty_egui_theme::new_context(),

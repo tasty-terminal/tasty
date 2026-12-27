@@ -31,15 +31,30 @@ fn state_from_proc(state_val: u32) -> PortState {
     }
 }
 
+/// inode → (local address, local port, state)
+type SocketTable = HashMap<u64, (IpAddr, u16, PortState)>;
+
+/// Read both socket tables through `read`. Either table failing fails the whole scan: a partial
+/// table would report a port that listens only on the unread side as closed.
+fn read_socket_tables(read: impl Fn(&str) -> io::Result<String>) -> io::Result<SocketTable> {
+    let named = |path: &str, e: io::Error| io::Error::new(e.kind(), format!("{path}: {e}"));
+    let mut table = SocketTable::new();
+
+    let v4 = "/proc/net/tcp";
+    parse_proc_net_tcp(&read(v4).map_err(|e| named(v4, e))?, false, &mut table);
+
+    let v6 = "/proc/net/tcp6";
+    match read(v6) {
+        Ok(text) => parse_proc_net_tcp(&text, true, &mut table),
+        // A kernel with IPv6 disabled has no tcp6 file, so no IPv6 socket can be missed.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+        Err(e) => return Err(named(v6, e)),
+    }
+    Ok(table)
+}
+
 pub fn scan(pids: &HashSet<u32>) -> io::Result<Vec<ListeningPort>> {
-    // inode → (addr, port, state)
-    let mut inode_map: HashMap<u64, (IpAddr, u16, PortState)> = HashMap::new();
-    if let Ok(text) = std::fs::read_to_string("/proc/net/tcp") {
-        parse_proc_net_tcp(&text, false, &mut inode_map);
-    }
-    if let Ok(text) = std::fs::read_to_string("/proc/net/tcp6") {
-        parse_proc_net_tcp(&text, true, &mut inode_map);
-    }
+    let inode_map = read_socket_tables(|path| std::fs::read_to_string(path))?;
     if inode_map.is_empty() {
         return Ok(Vec::new());
     }
@@ -80,13 +95,7 @@ pub fn scan(pids: &HashSet<u32>) -> io::Result<Vec<ListeningPort>> {
 
 /// System-wide scan: walk all of `/proc/<pid>/fd` and reverse-lookup socket inodes.
 pub fn scan_all() -> io::Result<Vec<SystemListeningPort>> {
-    let mut inode_map: HashMap<u64, (IpAddr, u16, PortState)> = HashMap::new();
-    if let Ok(text) = std::fs::read_to_string("/proc/net/tcp") {
-        parse_proc_net_tcp(&text, false, &mut inode_map);
-    }
-    if let Ok(text) = std::fs::read_to_string("/proc/net/tcp6") {
-        parse_proc_net_tcp(&text, true, &mut inode_map);
-    }
+    let inode_map = read_socket_tables(|path| std::fs::read_to_string(path))?;
     if inode_map.is_empty() {
         return Ok(Vec::new());
     }
@@ -154,7 +163,7 @@ fn read_comm(pid: u32) -> Option<String> {
         .map(|s| s.trim_end_matches('\n').to_string())
 }
 
-fn parse_proc_net_tcp(text: &str, ipv6: bool, out: &mut HashMap<u64, (IpAddr, u16, PortState)>) {
+fn parse_proc_net_tcp(text: &str, ipv6: bool, out: &mut SocketTable) {
     for line in text.lines().skip(1) {
         // Format (whitespace-separated):
         //   sl  local_address  rem_address  st  ...  inode ...
@@ -268,5 +277,71 @@ mod tests {
         assert_eq!(addr, IpAddr::V4(Ipv4Addr::UNSPECIFIED));
         assert_eq!(state, PortState::Listen);
         assert_eq!(map[&99999].2, PortState::Established);
+    }
+
+    const HEADER: &str = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n";
+
+    fn v4_table() -> String {
+        format!(
+            "{HEADER}   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 4\n"
+        )
+    }
+
+    fn v6_table() -> String {
+        format!(
+            "{HEADER}   0: 00000000000000000000000001000000:1F91 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 6\n"
+        )
+    }
+
+    fn read_with(
+        v4: Result<String, io::ErrorKind>,
+        v6: Result<String, io::ErrorKind>,
+    ) -> io::Result<SocketTable> {
+        read_socket_tables(|path| {
+            let table = match path {
+                "/proc/net/tcp" => &v4,
+                "/proc/net/tcp6" => &v6,
+                other => panic!("unexpected path {other}"),
+            };
+            table.clone().map_err(io::Error::from)
+        })
+    }
+
+    #[test]
+    fn both_tables_are_merged() {
+        let table = read_with(Ok(v4_table()), Ok(v6_table())).unwrap();
+        assert_eq!(table.len(), 2);
+        assert_eq!(table[&4].1, 8080);
+        assert_eq!(table[&6].0, IpAddr::V6(Ipv6Addr::LOCALHOST));
+        assert_eq!(table[&6].1, 8081);
+    }
+
+    #[test]
+    fn an_unreadable_v4_table_fails_the_scan() {
+        for kind in [io::ErrorKind::PermissionDenied, io::ErrorKind::NotFound] {
+            let error = read_with(Err(kind), Ok(v6_table())).unwrap_err();
+            assert_eq!(error.kind(), kind);
+            assert!(error.to_string().starts_with("/proc/net/tcp: "), "{error}");
+        }
+    }
+
+    #[test]
+    fn an_unreadable_v6_table_fails_the_scan() {
+        let error = read_with(Ok(v4_table()), Err(io::ErrorKind::PermissionDenied)).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::PermissionDenied);
+        assert!(error.to_string().starts_with("/proc/net/tcp6: "), "{error}");
+    }
+
+    #[test]
+    fn a_missing_v6_table_is_an_empty_one() {
+        let table = read_with(Ok(v4_table()), Err(io::ErrorKind::NotFound)).unwrap();
+        assert_eq!(table.len(), 1);
+        assert!(table.contains_key(&4));
+    }
+
+    #[test]
+    fn both_tables_unreadable_fails_the_scan() {
+        let denied = || Err(io::ErrorKind::PermissionDenied);
+        assert!(read_with(denied(), denied()).is_err());
     }
 }

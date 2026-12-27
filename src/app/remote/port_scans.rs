@@ -6,6 +6,7 @@ use crate::view::ui::View;
 use std::collections::HashSet;
 use std::sync::{Weak, mpsc};
 use std::thread::JoinHandle;
+use tasty_portscan::SystemListeningPort;
 
 const MAX_SCAN_JOBS: usize = 8;
 
@@ -199,10 +200,12 @@ fn worker_wake(
 #[path = "tests/port_scans_tests.rs"]
 mod tests;
 
+/// PID별 소속 워크스페이스·탭 이름.
+type PidSources = std::collections::HashMap<u32, (String, Option<String>)>;
+
 /// Tasty 하위 프로세스의 소속을 모은 뒤 선택한 범위의 TCP 소켓을 조회한다.
-fn run_scan(snapshot: ScanSnapshot) -> Result<Vec<PortRowView>, String> {
-    let mut pid_to_source: std::collections::HashMap<u32, (String, Option<String>)> =
-        std::collections::HashMap::new();
+fn run_scan(snapshot: ScanSnapshot) -> ScanResult {
+    let mut pid_to_source = PidSources::new();
     for (_sid, shell_pid, path) in &snapshot.surfaces {
         let descendants = tasty_portscan::collect_descendant_pids(*shell_pid);
         for pid in descendants {
@@ -212,55 +215,96 @@ fn run_scan(snapshot: ScanSnapshot) -> Result<Vec<PortRowView>, String> {
         }
     }
 
-    if snapshot.show_all_system {
-        let all = tasty_portscan::scan_all();
-        let rows: Vec<PortRowView> = all
-            .into_iter()
-            .map(|p| {
-                let source = p
-                    .pid
-                    .and_then(|pid| pid_to_source.get(&pid))
-                    .map(|(ws, tab)| SourceTag::Tasty {
-                        workspace_name: ws.clone(),
-                        tab_name: tab.clone(),
-                    })
-                    .unwrap_or(SourceTag::External);
-                PortRowView {
-                    port: p.port,
-                    addr_display: format_addr(p.addr),
-                    pid: p.pid,
-                    process_name: p.process_name,
-                    source,
-                    state: p.state,
-                    favorited: false,
-                }
-            })
-            .collect();
-        Ok(rows)
+    let scanned = if snapshot.show_all_system {
+        tasty_portscan::scan_all()
     } else {
         let tasty_pids: HashSet<u32> = pid_to_source.keys().copied().collect();
-        let ports = tasty_portscan::scan_for_pids(&tasty_pids);
-        let rows: Vec<PortRowView> = ports
-            .into_iter()
-            .map(|p| {
-                let source = pid_to_source
-                    .get(&p.pid)
-                    .map(|(ws, tab)| SourceTag::Tasty {
-                        workspace_name: ws.clone(),
-                        tab_name: tab.clone(),
-                    })
-                    .unwrap_or(SourceTag::External);
-                PortRowView {
-                    port: p.port,
-                    addr_display: format_addr(p.addr),
+        tasty_portscan::scan_for_pids(&tasty_pids).map(|ports| {
+            ports
+                .into_iter()
+                .map(|p| SystemListeningPort {
                     pid: Some(p.pid),
+                    port: p.port,
+                    addr: p.addr,
                     process_name: p.process_name,
-                    source,
                     state: p.state,
-                    favorited: false,
-                }
-            })
-            .collect();
-        Ok(rows)
+                })
+                .collect()
+        })
+    };
+    rows_from_scan(scanned, &pid_to_source)
+}
+
+/// 조회 결과를 표시 행으로 바꾼다. 조회 실패는 빈 목록이 아니라 오류로 올린다.
+fn rows_from_scan(
+    scanned: std::io::Result<Vec<SystemListeningPort>>,
+    pid_to_source: &PidSources,
+) -> ScanResult {
+    let ports = scanned.map_err(|error| {
+        tracing::warn!(%error, "port scan failed");
+        error.to_string()
+    })?;
+    Ok(ports
+        .into_iter()
+        .map(|p| {
+            let source = p
+                .pid
+                .and_then(|pid| pid_to_source.get(&pid))
+                .map(|(ws, tab)| SourceTag::Tasty {
+                    workspace_name: ws.clone(),
+                    tab_name: tab.clone(),
+                })
+                .unwrap_or(SourceTag::External);
+            PortRowView {
+                port: p.port,
+                addr_display: format_addr(p.addr),
+                pid: p.pid,
+                process_name: p.process_name,
+                source,
+                state: p.state,
+                favorited: false,
+            }
+        })
+        .collect())
+}
+
+#[cfg(test)]
+mod result_tests {
+    use super::*;
+
+    #[test]
+    fn a_failed_scan_is_an_error_not_an_empty_list() {
+        let denied = std::io::Error::new(std::io::ErrorKind::PermissionDenied, "tcp6 denied");
+        let result = rows_from_scan(Err(denied), &PidSources::new());
+        assert_eq!(result.unwrap_err(), "tcp6 denied");
+    }
+
+    #[test]
+    fn a_successful_empty_scan_stays_an_empty_list() {
+        let result = rows_from_scan(Ok(Vec::new()), &PidSources::new());
+        assert!(result.unwrap().is_empty());
+    }
+
+    #[test]
+    fn rows_are_tagged_with_the_owning_workspace() {
+        let port = |pid| SystemListeningPort {
+            pid,
+            port: 3000,
+            addr: std::net::Ipv4Addr::LOCALHOST.into(),
+            process_name: None,
+            state: tasty_portscan::PortState::Listen,
+        };
+        let sources = PidSources::from([(7, ("ws".to_owned(), Some("tab".to_owned())))]);
+        let rows =
+            rows_from_scan(Ok(vec![port(Some(7)), port(Some(8)), port(None)]), &sources).unwrap();
+        assert_eq!(
+            rows[0].source,
+            SourceTag::Tasty {
+                workspace_name: "ws".into(),
+                tab_name: Some("tab".into()),
+            }
+        );
+        assert_eq!(rows[1].source, SourceTag::External);
+        assert_eq!(rows[2].source, SourceTag::External);
     }
 }

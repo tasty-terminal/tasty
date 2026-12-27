@@ -180,6 +180,18 @@ pub(crate) enum EngineAction {
         port: u16,
         label: String,
     },
+    /// 번호만 지정한 즐겨찾기를 더한다. 이미 있으면 그대로 둔다.
+    #[cfg(feature = "gui")]
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "the popup has no port number input yet; only tests construct this action"
+        )
+    )]
+    AddPortNumberFavorite { port: u16 },
+    #[cfg(feature = "gui")]
+    RemovePortNumberFavorite { port: u16 },
     #[cfg(feature = "gui")]
     DetachSurface { surface: u32, grant: u64 },
     #[cfg(feature = "gui")]
@@ -278,6 +290,20 @@ impl EngineAction {
                         favorites.add(*address, *port, label.clone());
                     }
                 });
+            }
+            #[cfg(feature = "gui")]
+            Self::AddPortNumberFavorite { port } => {
+                engine
+                    .runtime
+                    .port_favorites
+                    .change(|favorites| favorites.add_port(*port));
+            }
+            #[cfg(feature = "gui")]
+            Self::RemovePortNumberFavorite { port } => {
+                engine
+                    .runtime
+                    .port_favorites
+                    .change(|favorites| favorites.remove_port(*port));
             }
             #[cfg(feature = "gui")]
             Self::DetachSurface { surface, grant } => {
@@ -734,6 +760,57 @@ mod tests {
         assert_eq!(ports(&first.runtime.port_favorites), [47811]);
         assert!(second.runtime.sync_shared_lists());
         assert_eq!(ports(&second.runtime.port_favorites), [47811]);
+        stop_favorites_writer(&mut writer);
+    }
+
+    /// 번호만 지정한 포트 즐겨찾기는 다른 윈도우의 추가를 아직 받지 못한 사본에서 다시 더해도 하나로 남고,
+    /// 지워도 번호가 같은 주소 지정 항목은 남는다.
+    #[test]
+    fn port_favorites_added_by_number_stay_single_across_windows() {
+        use crate::core::port_favorites::{PortFavorite, PortFavorites};
+        let _home = crate::test_support::IsolatedHome::new();
+        // Engine test owners push nested thread-local homes; retain the registry's actual file.
+        let port_path = PortFavorites::config_path().unwrap();
+        let registries = crate::runtime::engine::registries::RuntimeRegistries::new(None);
+        let mut writer = favorites_writer(&registries);
+        let mut first = engine_with(&registries);
+        let mut second = engine_with(&registries);
+        let saved = || {
+            wait_favorites(&registries);
+            crate::core::shared_list::SharedList::<PortFavorites>::load_at(port_path.clone())
+                .copy()
+                .1
+                .items
+        };
+        let by_number = PortFavorite {
+            label: String::new(),
+            addr: None,
+            port: 47811,
+        };
+        let by_address = PortFavorite {
+            label: "web".into(),
+            addr: Some("127.0.0.1".parse().expect("address")),
+            port: 47811,
+        };
+
+        let add = EngineAction::AddPortNumberFavorite { port: 47811 };
+        add.apply(&mut first.borrow_mut());
+        assert!(second.runtime.port_favorites.items.is_empty(), "stale copy");
+        add.apply(&mut second.borrow_mut());
+        assert_eq!(saved(), std::slice::from_ref(&by_number));
+
+        EngineAction::TogglePortFavorite {
+            address: by_address.addr.expect("address"),
+            port: by_address.port,
+            label: by_address.label.clone(),
+        }
+        .apply(&mut second.borrow_mut());
+        assert_eq!(saved(), [by_number, by_address.clone()]);
+
+        EngineAction::RemovePortNumberFavorite { port: 47811 }.apply(&mut second.borrow_mut());
+        assert_eq!(saved(), std::slice::from_ref(&by_address));
+        assert!(first.runtime.sync_shared_lists());
+        assert_eq!(first.runtime.port_favorites.items, [by_address]);
         stop_favorites_writer(&mut writer);
     }
 }

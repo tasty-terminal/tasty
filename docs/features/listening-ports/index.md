@@ -17,16 +17,19 @@
 `Idle → (열림 / scope 변경 / Refresh) → Loading → (poll) → Ready | Failed`. 팝업 본문의 닫기 버튼이나 Escape로 닫으면 `Idle`로 돌아가고 진행 중이던 스캔의 결과는 버린다. 다른 방법(제목줄의 닫기 버튼·바깥 클릭·명령 등)으로 닫으면 상태가 남아 다시 열 때 이어 보인다. 마지막 창을 닫거나 macOS에서 최소화해 창이 없어진 동안 끝난 스캔은 보관한 창 상태가 받고, 남은 스캔은 다시 연 창이 이어받는다.
 
 - 백그라운드 스레드가 스캔하고 mpsc 채널로 결과를 보낸다. 메인 루프가 매 프레임 poll 한다.
+- OS 조회가 실패하면 빈 목록이 아니라 `Failed`가 된다. 권한이 없어 읽지 못한 개별 프로세스는 건너뛰고 나머지 결과를 보여준다.
+- Linux는 `/proc/net/tcp`와 `/proc/net/tcp6` 가운데 하나라도 읽지 못하면 전체를 실패로 본다. 읽은 쪽만 보여주면 읽지 못한 쪽에서 LISTEN인 포트가 닫힌 것처럼 보이기 때문이다. IPv6를 끈 커널처럼 `tcp6` 파일이 없으면 IPv6 소켓도 없으므로 빈 표로 본다.
 - 동일 scope 결과는 캐시(`CachedScan`)로 재사용한다.
 
 ### 즐겨찾기 (favorites)
 
 메인 테이블 각 행 leading(Port 컬럼 앞) 28px 별 아이콘으로 `(addr, port)` 를 즐겨찾기에 등록/해제한다. 확인 절차 없이 클릭 즉시 토글.
 
+- **항목 종류**: 주소 지정 항목은 `(addr, port)`를, 번호만 지정한 항목은 라벨 없이 포트 번호만 저장한다. 번호가 같아도 서로 다른 항목이고 한쪽을 지워도 다른 쪽은 남는다. 표의 별은 주소 지정 항목만 켜고 끈다. 번호만 지정한 항목을 화면에서 등록하는 방법은 아직 없다.
 - **영속**: 전역(surface 무관)·`~/.tasty/port-favorites.toml`. 프로세스 원본 하나를 모든 윈도우가 함께 쓰며 토글 시 즉시 저장한다 — 앱 재시작 후에도 유지되고, 다른 윈도우에서 바꾼 즐겨찾기도 바로 보인다.
 - **상단 즐겨찾기 섹션**: 팝업 필터 행과 테이블 사이에 항상 노출되는 높이가 제한된 영역(캡션 22px + 리스트 최대 112px = 5행, 6번째부터 스크롤). 캡션은 "Favorites"(+개수, 0개면 개수 생략) 좌측 / "system-wide" 우측. 0개일 때도 캡션은 유지하고 안내 문구 1행을 보여준다(Explorer 사이드바 즐겨찾기와 동일 관례).
-- **system-wide 판정**: 즐겨찾기 섹션의 LISTEN/NONE 배지는 메인 테이블의 scope(Tasty/System)·검색·상태 필터와 **무관하게 항상 시스템 전체 기준**이다. 즐겨찾기가 1개 이상 등록되면 `scan_all()` 기반 별도 스캔(`MainViewState.port_favorites_scan`)이 병행 실행되어 각 즐겨찾기 항목을 매칭한다(0개면 스캔하지 않음). 매칭 있고 LISTEN → 실행중 배지(pulse), 매칭 있고 다른 상태 → waiting 배지, 매칭 자체가 없음(NONE) → idle 배지 + `NONE` 라벨(기존 `StatusDot` idle 상태 재사용, 새 색 없음).
-- **즐겨찾기 행 요약**: 별(항상 on, 클릭 시 제거) · `{addr}:{port}`(mono) · 매칭 있으면 `{process} · {pid}`(+workspace) 없으면 "not running" · 우측 상태 배지. 메인 테이블의 7컬럼 그리드를 그대로 쓰지 않는 요약형이다. 상세는 주소에서 `space-md` 떨어져 왼쪽에 붙고 넘치면 말줄임한다. 상태 배지는 행 오른쪽 끝의 최소 112px(`port-favorites-state-min-width`, UI 배율을 곱함) 칸 안에서 오른쪽에 붙어 상세가 길어도 점에 닿지 않는다. 행은 왼쪽 여백 없이 28px 별 칸부터 시작하고 별은 칸 가운데에 놓여, 표의 별 열(역시 가운데 정렬)과 같은 세로선에 선다. 캡션과 빈 안내 줄만 popup 좌우 여백을 둔다. 본체 popup과 갤러리 예제는 `tasty_ui_widgets::ports_favorite_detail_and_state` 하나로 그린다.
+- **system-wide 판정**: 즐겨찾기 섹션의 LISTEN/NONE 배지는 메인 테이블의 scope(Tasty/System)·검색·상태 필터와 **무관하게 항상 시스템 전체 기준**이다. 즐겨찾기가 1개 이상 등록되면 `scan_all()` 기반 별도 스캔(`MainViewState.port_favorites_scan`)이 병행 실행되어 각 즐겨찾기 항목을 매칭한다(0개면 스캔하지 않음). 주소 지정 항목은 주소와 포트가 모두 같은 소켓을 찾고 여럿이면 LISTEN을 우선한다. 번호만 지정한 항목은 IPv4·IPv6 어느 로컬 주소든 그 번호가 LISTEN이면 열림, 조회에 성공했고 LISTEN이 없으면 닫힘이다(ESTABLISHED만 있어도 닫힘). 매칭 있고 LISTEN → 실행중 배지(pulse), 매칭 있고 다른 상태 → waiting 배지, 매칭 자체가 없음(NONE) → idle 배지 + `NONE` 라벨(기존 `StatusDot` idle 상태 재사용, 새 색 없음). 판정(`FavoriteProbe`)은 조회 중·조회 실패를 매칭 없음과 구분하지만 화면은 셋을 같은 idle 배지로 그린다.
+- **즐겨찾기 행 요약**: 별(항상 on, 클릭 시 제거) · `{addr}:{port}` 또는 번호만(mono) · 매칭 있으면 `{process} · {pid}`(+workspace) 없으면 "not running" · 우측 상태 배지. 메인 테이블의 7컬럼 그리드를 그대로 쓰지 않는 요약형이다. 상세는 주소에서 `space-md` 떨어져 왼쪽에 붙고 넘치면 말줄임한다. 상태 배지는 행 오른쪽 끝의 최소 112px(`port-favorites-state-min-width`, UI 배율을 곱함) 칸 안에서 오른쪽에 붙어 상세가 길어도 점에 닿지 않는다. 행은 왼쪽 여백 없이 28px 별 칸부터 시작하고 별은 칸 가운데에 놓여, 표의 별 열(역시 가운데 정렬)과 같은 세로선에 선다. 캡션과 빈 안내 줄만 popup 좌우 여백을 둔다. 본체 popup과 갤러리 예제는 `tasty_ui_widgets::ports_favorite_detail_and_state` 하나로 그린다.
 
 ### 데이터 (7컬럼)
 
@@ -122,6 +125,8 @@ Port / Proto / Address / Process / Workspace / Tab / State.
 - 즐겨찾기로 등록한 `(addr, port)` 는 앱을 재시작해도 상단 즐겨찾기 섹션에 남아있다.
 - Given 윈도우 두 개 When 각 윈도우의 팝업에서 다른 포트를 즐겨찾기에 넣는다 Then 두 윈도우의 즐겨찾기 섹션에 둘 다 보이고 재시작 뒤에도 남는다.
 - 즐겨찾기 섹션의 LISTEN/NONE 판정은 메인 테이블을 Tasty scope 로 보고 있어도 시스템 전체 기준이다 — Tasty 프로세스가 아닌 포트를 즐겨찾기해도 정상 배지가 뜬다.
+- Given 번호만 지정한 즐겨찾기가 있을 때 When 그 번호를 어느 로컬 주소에서든 LISTEN하고 새로고침한다 Then LISTEN 배지가 뜨고, 서버를 끝내고 새로고침하면 항목은 남은 채 `NONE`으로 돌아간다.
+- Given OS 포트 조회가 실패할 때 When 팝업을 연다 Then "포트 없음"이 아니라 조회 실패 메시지가 뜬다.
 - 즐겨찾기가 0개면 상단 섹션은 캡션 + 안내 문구만 보이고, 5개를 초과하면 리스트가 스크롤된다.
 - Given 즐겨찾기 행이 있을 때 When 상세가 길어도 Then 상세는 상태 칸 앞에서 말줄임되고 상태 점과 닿지 않는다.
 
@@ -129,10 +134,10 @@ Port / Proto / Address / Process / Workspace / Tab / State.
 
 ## 구현
 
-- crate `tasty-portscan` — `scan_all()` / `scan_for_pids(pids)` / `collect_descendant_pids(pid)`, OS 백엔드 분기(Linux `/proc/net/tcp`, macOS `lsof`, Windows `GetExtendedTcpTable`), 캐시 `cache.rs`.
+- crate `tasty-portscan` — `scan_all()` / `scan_for_pids(pids)` / `collect_descendant_pids(pid)`, 앞의 두 조회는 `io::Result`를 돌려주고 `src/app/remote/port_scans.rs`의 `run_scan`이 실패를 로그로 남긴 뒤 `PortScanState::Failed`로 올린다. OS 백엔드 분기(Linux `/proc/net/tcp`, macOS `lsof`, Windows `GetExtendedTcpTable`), 캐시 `cache.rs`.
 - popup: `src/adapters/ui/popup/kinds/port_scanner.rs` — `draw_port_scanner_popup`(상태 연결) + `draw_port_scanner_view`(pure view).
 - 비동기 상태: `MainViewState.port_scan: PortScanState`(메인 테이블, Tasty/System scope) + `MainViewState.port_favorites_scan: PortScanState`(즐겨찾기 전용, 항상 system-wide `scan_all()`, 즐겨찾기 1개 이상일 때만 kick). 둘 다 `kick_off_scan`/`poll_state` 를 공유하는 동일한 `PortScanState` 슬롯이다. 필터 상태: `MainViewState.port_filter`.
-- 즐겨찾기 영속: `src/core/port_favorites.rs` 의 `PortFavorites`(`~/.tasty/port-favorites.toml`). 프로세스 원본 `RuntimeRegistries::port_favorites`(`SharedList<PortFavorites>`)를 두고 engine 의 `EngineRuntime::port_favorites` 는 그리기용 사본이다. 별 토글은 `EngineAction::TogglePortFavorite` 가 원본 기준으로 `contains`/`add`/`remove` 한 뒤 원본 전체 snapshot을 file writer에 제출한다. 표시 revision과 저장 완료를 구분하고 실패하면 경고 알림을 남기며 목록은 유지한다. 동작 규칙은 [App·Engine·View 상태 소유권](../../dev-guide/app-state-ownership.md#윈도우가-함께-쓰는-영속-목록).
+- 즐겨찾기 영속: `src/core/port_favorites.rs` 의 `PortFavorites`(`~/.tasty/port-favorites.toml`). `PortFavorite.addr`가 없는 항목이 번호만 지정한 항목이다. 프로세스 원본 `RuntimeRegistries::port_favorites`(`SharedList<PortFavorites>`)를 두고 engine 의 `EngineRuntime::port_favorites` 는 그리기용 사본이다. 별 토글은 `EngineAction::TogglePortFavorite` 가 원본 기준으로 `contains`/`add`/`remove` 하고, 번호만 지정한 항목은 `EngineAction::AddPortNumberFavorite`(이미 있으면 그대로)·`RemovePortNumberFavorite`가 `add_port`/`remove_port` 한 뒤 원본 전체 snapshot을 file writer에 제출한다. 표시 revision과 저장 완료를 구분하고 실패하면 경고 알림을 남기며 목록은 유지한다. 동작 규칙은 [App·Engine·View 상태 소유권](../../dev-guide/app-state-ownership.md#윈도우가-함께-쓰는-영속-목록).
 - gallery 데모: `crates/tasty-gallery/src/catalog/components/popups/port_scanner.rs`.
 
 ## 화면
@@ -150,7 +155,7 @@ Port / Proto / Address / Process / Workspace / Tab / State.
 - **팝업 프레임**: 660×520 (디자인 원본), headless.
 - **헤더 행**: leading 포트 아이콘 + 제목 "Listening ports" + accent Tag(`{listening} listening` / `scanning…`) + 단일 라인 검색 입력 + 컬럼 chooser 아이콘 버튼 + Refresh 아이콘 버튼(상시 노출) + close(`×`).
 - **필터 행**: 좌측 `Show all (system-wide)`(ko `전체 보기`) 체크박스 — scope 토글 (Tasty ↔ System) + 우측 상태 필터 funnel 버튼.
-- **즐겨찾기 섹션**: 필터 행과 테이블 사이, 항상 노출(높이 제한 — 캡션 22px + 리스트 최대 112px). 좌측 "Favorites"(+개수) / 우측 "system-wide". 0개면 흐린 별(`glyph-dim`, 투명도 배수 없음) + 안내 문구 1행. 1개 이상이면 행마다 별(항상 on, 클릭 시 제거) · `{addr}:{port}`(mono) · `{process} · {pid}`(+workspace) 또는 "not running" · 우측 상태 배지(LISTEN → running+pulse, 그 외 매칭 → waiting, 매칭 없음 → idle+`NONE`). 5행 초과 시 스크롤.
+- **즐겨찾기 섹션**: 필터 행과 테이블 사이, 항상 노출(높이 제한 — 캡션 22px + 리스트 최대 112px). 좌측 "Favorites"(+개수) / 우측 "system-wide". 0개면 흐린 별(`glyph-dim`, 투명도 배수 없음) + 안내 문구 1행. 1개 이상이면 행마다 별(항상 on, 클릭 시 제거) · `{addr}:{port}`(번호만 지정한 항목은 `{port}`, mono) · `{process} · {pid}`(+workspace) 또는 "not running" · 우측 상태 배지(LISTEN → running+pulse, 그 외 매칭 → waiting, 매칭 없음 → idle+`NONE`). 5행 초과 시 스크롤.
 - **컬럼 chooser 팝업**: 헤더 컬럼 아이콘 버튼 클릭 시 열린다. 컬럼별 체크박스로 표시/숨김 토글. Port 는 잠금(항상 표시). leading fav 컬럼은 chooser 대상이 아니다(항상 표시).
 - **테이블 (leading fav 컬럼 + 최대 7컬럼)**: 별(28px, 헤더 라벨 없음, 클릭 시 즐겨찾기 토글) + Port / Proto / Address / Process / Workspace / Tab / State (chooser 로 숨긴 컬럼은 제외).
   - 각 컬럼 최소폭 보유 — 보이는 컬럼 최소폭 합 > 본문 폭이면 본문이 **가로 스크롤**(말줄임 대신). sticky 헤더는 본문과 수평 동기 이동.

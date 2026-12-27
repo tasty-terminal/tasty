@@ -1,5 +1,5 @@
-//! surface와 무관한 주소·포트 즐겨찾기를 port-favorites.toml에 저장한다.
-//! PID는 재시작하면 바뀌므로 주소·포트가 모두 같은 항목을 찾는다.
+//! surface와 무관한 즐겨찾기를 port-favorites.toml에 저장한다. 항목은 주소·포트 또는 포트 번호만 가진다.
+//! PID는 재시작하면 바뀌므로 저장하지 않는다. 두 종류는 번호가 같아도 서로 다른 항목이다.
 //! add·remove는 메모리만 바꾸고 저장은 SharedList가 불변 snapshot으로 접수한다.
 //! 프로세스의 원본은 [`crate::core::shared_list::SharedList`] 하나이고, engine은 그리기용 사본만 가진다.
 
@@ -12,7 +12,9 @@ use serde::{Deserialize, Serialize};
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PortFavorite {
     pub label: String,
-    pub addr: IpAddr,
+    /// `None`이면 번호만 지정한 항목이고 어느 로컬 주소든 그 번호를 가리킨다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub addr: Option<IpAddr>,
     pub port: u16,
 }
 
@@ -32,21 +34,48 @@ impl PortFavorites {
         if let Some(existing) = self
             .items
             .iter_mut()
-            .find(|f| f.addr == addr && f.port == port)
+            .find(|f| f.addr == Some(addr) && f.port == port)
         {
             existing.label = label;
         } else {
-            self.items.push(PortFavorite { label, addr, port });
+            self.items.push(PortFavorite {
+                label,
+                addr: Some(addr),
+                port,
+            });
         }
     }
 
     /// 같은 주소·포트인 항목을 지운다. 저장은 호출자가 맡는다.
     pub fn remove(&mut self, addr: IpAddr, port: u16) {
-        self.items.retain(|f| !(f.addr == addr && f.port == port));
+        self.items
+            .retain(|f| !(f.addr == Some(addr) && f.port == port));
+    }
+
+    /// 번호만 지정한 항목을 라벨 없이 더한다. 이미 있으면 그대로 둔다. 저장은 호출자가 맡는다.
+    pub fn add_port(&mut self, port: u16) {
+        if !self
+            .items
+            .iter()
+            .any(|f| f.addr.is_none() && f.port == port)
+        {
+            self.items.push(PortFavorite {
+                label: String::new(),
+                addr: None,
+                port,
+            });
+        }
+    }
+
+    /// 번호만 지정한 항목을 지운다. 번호가 같은 주소 지정 항목은 남긴다. 저장은 호출자가 맡는다.
+    pub fn remove_port(&mut self, port: u16) {
+        self.items.retain(|f| !(f.addr.is_none() && f.port == port));
     }
 
     pub fn contains(&self, addr: IpAddr, port: u16) -> bool {
-        self.items.iter().any(|f| f.addr == addr && f.port == port)
+        self.items
+            .iter()
+            .any(|f| f.addr == Some(addr) && f.port == port)
     }
 }
 
@@ -66,7 +95,7 @@ mod tests {
         let mut favs = PortFavorites::default();
         favs.items.push(PortFavorite {
             label: "old".into(),
-            addr: "127.0.0.1".parse().unwrap(),
+            addr: Some("127.0.0.1".parse().unwrap()),
             port: 3000,
         });
         favs.add("127.0.0.1".parse().unwrap(), 3000, "new".into());
@@ -96,6 +125,60 @@ mod tests {
         favs.add("127.0.0.1".parse().unwrap(), 3000, "a".into());
         assert!(favs.contains("127.0.0.1".parse().unwrap(), 3000));
         assert!(!favs.contains("0.0.0.0".parse().unwrap(), 3000));
+    }
+
+    #[test]
+    fn adding_the_same_number_twice_keeps_one_entry() {
+        let mut favs = PortFavorites::default();
+        favs.add_port(47811);
+        favs.add_port(47811);
+        assert_eq!(
+            favs.items,
+            [PortFavorite {
+                label: String::new(),
+                addr: None,
+                port: 47811,
+            }]
+        );
+    }
+
+    #[test]
+    fn number_and_address_entries_are_independent() {
+        let localhost: IpAddr = "127.0.0.1".parse().unwrap();
+        let mut both = PortFavorites::default();
+        both.add(localhost, 3000, "a".into());
+        both.add_port(3000);
+        assert_eq!(both.items.len(), 2);
+
+        let mut without_number = both.clone();
+        without_number.remove_port(3000);
+        assert_eq!(without_number.items.len(), 1);
+        assert_eq!(without_number.items[0].addr, Some(localhost));
+
+        both.remove(localhost, 3000);
+        assert_eq!(both.items.len(), 1);
+        assert_eq!(both.items[0].addr, None);
+        assert!(!both.contains(localhost, 3000));
+    }
+
+    #[test]
+    fn toml_round_trip_keeps_both_kinds_in_order() {
+        let mut favs = PortFavorites::default();
+        favs.add_port(47811);
+        favs.add("::1".parse().unwrap(), 3000, "v6".into());
+        favs.add_port(47812);
+        let text = toml::to_string(&favs).unwrap();
+        assert_eq!(text.matches("addr").count(), 1, "{text}");
+        let read: PortFavorites = toml::from_str(&text).unwrap();
+        assert_eq!(read.items, favs.items);
+    }
+
+    #[test]
+    fn an_entry_with_an_address_reads_as_an_address_entry() {
+        let read: PortFavorites =
+            toml::from_str("[[favorite]]\nlabel = \"x\"\naddr = \"127.0.0.1\"\nport = 47812\n")
+                .unwrap();
+        assert_eq!(read.items[0].addr, Some("127.0.0.1".parse().unwrap()));
     }
 
     #[test]
