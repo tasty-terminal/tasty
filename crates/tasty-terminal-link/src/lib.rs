@@ -24,9 +24,9 @@ pub struct LinkSegment {
     pub end_col: usize,
 }
 
-/// 검출된 링크 1건. 단일 행이면 `segments`가 원소 1개, wrap 으로 여러 화면
-/// 행에 걸치면 화면 순서(위→아래)대로 여러 개 — 각 세그먼트는 그 행 안에서의
-/// 정확한 컬럼 범위를 담는다.
+/// 검출된 링크 1건. 단일 행이면 `segments`가 원소 1개, wrap 이나 명시적 개행으로 나뉜
+/// 같은 OSC 8 링크가 여러 화면 행에 걸치면 화면 순서(위→아래)대로 여러 개 — 각 세그먼트는
+/// 그 행 안에서의 정확한 컬럼 범위를 담는다.
 #[derive(Debug, Clone)]
 pub struct LinkSpan {
     pub segments: Vec<LinkSegment>,
@@ -286,6 +286,10 @@ struct RowReader<'a, 'v> {
 /// history 행을 처음 읽을 때 함께 읽는 위아래 행 수.
 const HISTORY_WINDOW: usize = 2;
 
+/// 링크 하나를 찾으려고 이어 볼 최대 행 수. OSC 8 체인은 위아래 방향마다 시작 행을 포함해 센다.
+/// 긴 출력에서 조회 한 번의 비용을 제한한다.
+const MAX_CHAIN_ROWS: usize = 64;
+
 impl<'a, 'v> RowReader<'a, 'v> {
     fn new(terminal: &'a tasty_terminal::TerminalReadView<'v>) -> Self {
         Self {
@@ -371,7 +375,7 @@ fn wrapped_path(
     let mut first = row;
     while first > rows.terminal.first_row() && row_wrapped(rows, first - 1) == Some(true) {
         first -= 1;
-        if row - first >= 64 {
+        if row - first >= MAX_CHAIN_ROWS {
             return None;
         }
     }
@@ -381,7 +385,7 @@ fn wrapped_path(
     let mut cells = Vec::new();
     let mut ranges = Vec::new();
     let mut offset = 0;
-    for r in first..first + 64 {
+    for r in first..first + MAX_CHAIN_ROWS {
         let start = cells.len();
         if r < rows.scrollback_len {
             cells.extend(rows.history(r)?.to_cells());
@@ -401,7 +405,7 @@ fn wrapped_path(
         if row_wrapped(rows, r) != Some(true) {
             break;
         }
-        if ranges.len() == 64 {
+        if ranges.len() == MAX_CHAIN_ROWS {
             return None;
         }
     }
@@ -432,50 +436,98 @@ fn wrapped_path(
     })
 }
 
-/// OSC8 wrap 체인을 아래 방향으로 병합한다. `span`의 마지막 행이 wrapped 이고
-/// 다음 행이 col 0 부터 동일 `uri`의 OSC8 링크로 시작하면 그 행의 세그먼트를
-/// 이어붙이고, 그 행도 wrapped 면 계속 내려간다(3행 이상 체인 대응).
+/// `seg`가 `uri`의 OSC 8 링크일 때 그 행에서 링크 앞과 뒤가 각각 비어 있는지 반환한다.
+/// 정규식으로 찾은 링크이거나 행을 읽지 못하면 `None`이다. 끝 공백이 잘린 scrollback 행은
+/// 뒤에 셀이 없으므로 비어 있다고 본다.
+fn osc8_edges(rows: &mut RowReader<'_, '_>, seg: &LinkSegment, uri: &str) -> Option<(bool, bool)> {
+    let mut is_osc8 = false;
+    let mut blank_before = true;
+    let mut blank_after = true;
+    let mut visit = |col: usize, text: &str, attrs: &CellAttributes| {
+        if col == seg.start_col {
+            is_osc8 = attrs.hyperlink().is_some_and(|h| h.uri() == uri);
+        }
+        if !text.trim().is_empty() {
+            blank_before &= col >= seg.start_col;
+            blank_after &= col <= seg.end_col;
+        }
+    };
+    if seg.absolute_row < rows.scrollback_len {
+        let mut col = 0;
+        for (text, attrs) in rows.history(seg.absolute_row)?.cells() {
+            visit(col, text, attrs);
+            col += unicode_width(text.chars().next().unwrap_or(' '));
+        }
+    } else {
+        let screen_row = seg.absolute_row - rows.scrollback_len;
+        for cell in rows.screen_line(screen_row)?.visible_cells() {
+            visit(cell.cell_index(), cell.str(), cell.attrs());
+        }
+    }
+    is_osc8.then_some((blank_before, blank_after))
+}
+
+/// 같은 `uri`의 링크를 아래 행으로 잇는다. 다음 중 하나면 잇는다.
+///
+/// - 현재 행이 소프트 wrap이고 다음 행의 링크가 col 0에서 시작한다.
+/// - 두 행 모두 OSC 8 링크이고, 현재 행의 링크 뒤와 다음 행의 링크 앞에 공백만 있다.
+///   행마다 커서를 옮겨 쓰는 TUI의 출력은 wrap 표시 없이 들여쓰기만 있다.
+///
+/// URI가 같아야 하므로 별개의 두 링크를 이어도 클릭 대상은 같고 하이라이트 범위만 넓어진다.
+/// 시작 행을 포함해 `MAX_CHAIN_ROWS`행에서 멈추며, 그때까지 이은 범위를 그대로 쓴다.
 fn merge_wrap_chain_down(
     rows: &mut RowReader<'_, '_>,
     cwd: Option<&Path>,
     mirror: bool,
     span: &mut LinkSpan,
 ) {
-    while let Some(last) = span.segments.last() {
-        let last_row = last.absolute_row;
-        if row_wrapped(rows, last_row) != Some(true) {
+    for _ in 1..MAX_CHAIN_ROWS {
+        let Some(&last) = span.segments.last() else {
+            break;
+        };
+        let Some(wrapped) = row_wrapped(rows, last.absolute_row) else {
+            break;
+        };
+        let open_end = matches!(osc8_edges(rows, &last, &span.uri), Some((_, true)));
+        if !wrapped && !open_end {
             break;
         }
-        let next_row = last_row + 1;
-        let Some(next_spans) = detect_row_links(rows, next_row, cwd, mirror) else {
+        let Some(next_spans) = detect_row_links(rows, last.absolute_row + 1, cwd, mirror) else {
             break;
         };
         let next = next_spans.into_iter().find(|s| {
             s.uri == span.uri
-                && s.segments
-                    .first()
-                    .is_some_and(|seg| seg.absolute_row == next_row && seg.start_col == 0)
+                && s.segments.first().is_some_and(|seg| {
+                    (wrapped && seg.start_col == 0)
+                        || (open_end && matches!(osc8_edges(rows, seg, &s.uri), Some((true, _))))
+                })
         });
         let Some(next) = next else { break };
         span.segments.extend(next.segments);
     }
 }
 
-/// OSC8 wrap 체인을 위 방향으로 병합한다 — `merge_wrap_chain_down`과 대칭.
-/// `span`의 첫 행 바로 위 행이 wrapped(그 행이 현재 행으로 이어짐)이고 동일
-/// `uri`의 OSC8 링크로 끝나면 그 행의 세그먼트를 앞에 붙이고 계속 올라간다.
+/// 같은 `uri`의 링크를 위 행으로 잇는다. 조건과 상한은 `merge_wrap_chain_down`과 대칭이다.
+/// 소프트 wrap이면 윗행의 링크가 그 행의 마지막 칸에서 끝나야 하고, 아니면 두 행 모두
+/// OSC 8 링크이면서 윗행의 링크 뒤와 현재 행의 링크 앞에 공백만 있어야 한다.
 fn merge_wrap_chain_up(
     rows: &mut RowReader<'_, '_>,
     cwd: Option<&Path>,
     mirror: bool,
     span: &mut LinkSpan,
 ) {
-    while let Some(first) = span.segments.first() {
-        let first_row = first.absolute_row;
-        let Some(prev_row) = first_row.checked_sub(1) else {
+    for _ in 1..MAX_CHAIN_ROWS {
+        let Some(&first) = span.segments.first() else {
             break;
         };
-        if row_wrapped(rows, prev_row) != Some(true) {
+        let Some(prev_row) = first.absolute_row.checked_sub(1) else {
+            break;
+        };
+        let Some(wrapped) = row_wrapped(rows, prev_row) else {
+            break;
+        };
+        let open_start = matches!(osc8_edges(rows, &first, &span.uri), Some((true, _)));
+        if !wrapped && !open_start {
             break;
         }
         let Some(prev_spans) = detect_row_links(rows, prev_row, cwd, mirror) else {
@@ -486,9 +538,10 @@ fn merge_wrap_chain_up(
         };
         let prev = prev_spans.into_iter().find(|s| {
             s.uri == span.uri
-                && s.segments
-                    .iter()
-                    .any(|seg| seg.absolute_row == prev_row && seg.end_col + 1 == prev_cols)
+                && s.segments.last().is_some_and(|seg| {
+                    (wrapped && seg.end_col + 1 == prev_cols)
+                        || (open_start && matches!(osc8_edges(rows, seg, &s.uri), Some((_, true))))
+                })
         });
         let Some(prev) = prev else { break };
         let mut merged = prev.segments;
@@ -497,7 +550,8 @@ fn merge_wrap_chain_up(
     }
 }
 
-/// 해당 위치의 링크를 찾는다. 인접 행의 wrap 표시와 URI가 같으면 위아래로 합친다.
+/// 해당 위치의 링크를 찾는다. 인접 행이 wrap이나 명시적 개행으로 나뉜 같은 URI의
+/// 링크이면 위아래로 합친다.
 /// 일반 텍스트 경로도 자동 줄바꿈을 이은 뒤 검사한다.
 pub fn link_at(
     terminal: &tasty_terminal::Terminal,
@@ -532,9 +586,9 @@ pub fn link_at_view(
     Some(found)
 }
 
-/// 렌더러에 전달하는 링크 하이라이트 정보. hovered된 단일 링크를(wrap 으로
-/// 여러 화면 행에 걸치면 그 모든 행을) 해당 셀 범위에 대해 fg/bg 색으로
-/// 오버라이드한다.
+/// 렌더러에 전달하는 링크 하이라이트 정보. hovered된 단일 링크를(wrap 이나 명시적
+/// 개행으로 나뉜 같은 OSC 8 링크가 여러 화면 행에 걸치면 그 모든 행을) 해당 셀 범위에
+/// 대해 fg/bg 색으로 오버라이드한다.
 #[derive(Debug, Clone)]
 pub struct LinkHighlight {
     pub epoch: tasty_terminal::ContentEpoch,
@@ -712,6 +766,106 @@ mod tests {
                 .ends_with("/lib/b.rs")
         );
     }
+    /// One row of OSC 8 text that ends with an explicit newline.
+    fn osc8_row(indent: &str, uri: &str, text: &str) -> String {
+        format!("{indent}\x1b]8;;{uri}\x1b\\{text}\x1b]8;;\x1b\\\r\n")
+    }
+
+    const SPLIT_URI: &str = "https://auth.example/authorize?a=1&b=2&c=3";
+
+    fn feed_split_link(t: &mut tasty_terminal::Terminal) {
+        for text in ["https://auth.example/au", "thorize?a=1&b=2&c", "=3"] {
+            t.feed_bytes(osc8_row("  ", SPLIT_URI, text).as_bytes());
+        }
+    }
+
+    /// Every row of the split link finds all three rows, without indent or trailing blanks.
+    fn assert_split_link(view: &tasty_terminal::TerminalReadView<'_>, top: usize) {
+        for r in 0..3 {
+            let span = link_at_view(view, 2, top + r, None, false).expect("link");
+            assert_eq!(span.uri, SPLIT_URI);
+            let segments: Vec<_> = span
+                .segments
+                .iter()
+                .map(|s| (s.absolute_row - top, s.start_col, s.end_col))
+                .collect();
+            assert_eq!(
+                segments,
+                vec![(0, 2, 24), (1, 2, 18), (2, 2, 3)],
+                "hover on row {r}"
+            );
+        }
+    }
+
+    #[test]
+    fn osc8_link_split_by_hard_newlines_highlights_every_row() {
+        let mut t = tasty_terminal::Terminal::new_detached(30, 6);
+        feed_split_link(&mut t);
+        t.feed_bytes(b"  not a link\r\n");
+        t.with_content(|view| {
+            let top = view.screen_start();
+            assert_split_link(&view, top);
+            assert!(link_at_view(&view, 2, top + 3, None, false).is_none());
+        });
+    }
+
+    #[test]
+    fn osc8_hard_newline_chain_joins_in_scrollback() {
+        let mut t = tasty_terminal::Terminal::new_detached(30, 4);
+        feed_split_link(&mut t);
+        t.feed_bytes("\r\n".repeat(8).as_bytes());
+        t.with_content(|view| {
+            assert!(view.screen_start() >= 3, "link rows are in scrollback");
+            assert_split_link(&view, 0);
+        });
+    }
+
+    #[test]
+    fn osc8_rows_with_trailing_text_do_not_join() {
+        let mut t = tasty_terminal::Terminal::new_detached(40, 4);
+        let uri = "https://same.example/x";
+        t.feed_bytes(format!("\x1b]8;;{uri}\x1b\\{uri}\x1b]8;;\x1b\\ (copy)\r\n").as_bytes());
+        t.feed_bytes(osc8_row("", uri, uri).as_bytes());
+        t.with_content(|view| {
+            let top = view.screen_start();
+            for r in 0..2 {
+                let span = link_at_view(&view, 0, top + r, None, false).expect("link");
+                assert_eq!(span.segments.len(), 1, "hover on row {r}");
+            }
+        });
+    }
+
+    #[test]
+    fn osc8_rows_with_different_uris_do_not_join() {
+        let mut t = tasty_terminal::Terminal::new_detached(40, 4);
+        for uri in ["https://same.example/x", "https://same.example/y"] {
+            t.feed_bytes(osc8_row("  ", uri, "label").as_bytes());
+        }
+        t.with_content(|view| {
+            let top = view.screen_start();
+            for r in 0..2 {
+                let span = link_at_view(&view, 2, top + r, None, false).expect("link");
+                assert_eq!(span.segments.len(), 1, "hover on row {r}");
+            }
+        });
+    }
+
+    #[test]
+    fn osc8_chain_stops_at_the_row_limit() {
+        let mut t = tasty_terminal::Terminal::new_detached(40, 4);
+        t.set_scrollback_limit(1000);
+        let rows = MAX_CHAIN_ROWS + 10;
+        for _ in 0..rows {
+            t.feed_bytes(osc8_row("", "https://same.example/x", "label").as_bytes());
+        }
+        t.with_content(|view| {
+            for row in [0, rows - 1] {
+                let span = link_at_view(&view, 0, row, None, false).expect("link");
+                assert_eq!(span.segments.len(), MAX_CHAIN_ROWS, "hover on row {row}");
+            }
+        });
+    }
+
     #[test]
     fn link_hit_test_uses_the_anchored_row_after_front_trim() {
         let mut terminal = tasty_terminal::Terminal::new_detached(40, 3);
