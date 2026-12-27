@@ -40,6 +40,8 @@
 - 설정을 [가져올 때](docs/features/settings/index.md#가져오기--내보내기) 파일의 섹션에 없어서 기본값으로 돌아가는 값의 수와, 다른 동작이 같은 키를 써서 기본 단축키를 받지 못하는 동작의 수를 미리보기와 결과에 보인다. `settings.import_document`의 [응답](docs/reference/api.md)에는 `changes`·`reset`·`default_taken`이 생겼다. 언어 코드가 없는 언어 섹션을 가져오면 지금 언어를 바꾸지 않는다.
 - Tasty가 꺼지는 중이라 실행하지 않은 IPC 요청의 오류(`-32000`, `host is shutting down`)에 [`data.outcome: "not_run"`](docs/architecture/shutdown-sequence.md)이 붙는다. 코드와 문구는 그대로다.
 - workflow의 [`reduce` task](docs/dev-guide/agent-runner.md#reduce-task)가 custom 전략의 셸을 실행하는 중에 Tasty가 꺼지거나 러너가 멈추면, 그 회차는 다시 켜도 자동으로 다시 실행되지 않고 결과 불명(`unknown`)으로 끝난다. 전에는 셸을 처음부터 다시 실행했다. 셸의 효과를 확인한 뒤 `tasty agent task-retry`나 `task-cancel`로 정한다.
+- [workflow 목록](docs/features/agent-collaboration/screens/workflow-list-popup.md)에서 취소한 실행이 건너뜀이 아니라 취소로 보이고, 상태 필터에 취소가 생겼다. workflow 화면의 선택 목록도 같은 기호를 쓴다.
+- workflow 목록의 행이 좁으면 이름은 120px을 지키고 오른쪽 요약이 [정해진 순서로](docs/features/agent-collaboration/screens/workflow-list-popup.md#목록-행) 빠진다. 요약에 마우스를 올리면 전체 문구가 나온다. 모든 행에 붙던 `run` 태그는 없앴다.
 
 ### Fixed
 

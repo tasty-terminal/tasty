@@ -2417,6 +2417,16 @@ pub mod transfer {
     pub const WELL_PAD_Y: LogicalPx = crate::generated::semantic::SPACE_SM;
 }
 
+pub mod tree {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.tree-specimen-padding-y` → `{primitive.size-6}` = 6px
+    pub const SPECIMEN_PADDING_Y: LogicalPx = crate::generated::primitive::SIZE_6;
+
+    /// `component.tree-specimen-width` → `{primitive.size-320}` = 320px
+    pub const SPECIMEN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_320;
+}
+
 pub mod tree_row {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -2622,6 +2632,9 @@ pub mod workflow {
 
     /// `component.workflow-row-height` → `{component.listctrl-row-min-height}` = 36px
     pub const ROW_HEIGHT: LogicalPx = super::listctrl::ROW_MIN_HEIGHT;
+
+    /// `component.workflow-row-name-min-width` → `{primitive.size-120}` = 120px
+    pub const ROW_NAME_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_120;
 
     /// `component.workflow-row-summary-gap` → `{semantic.space-sm}` = 8px
     pub const ROW_SUMMARY_GAP: LogicalPx = crate::generated::semantic::SPACE_SM;

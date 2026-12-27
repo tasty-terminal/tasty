@@ -421,7 +421,7 @@ fn run_state(run: &WorkflowRun, cards: &Cards) -> RunState {
         WorkflowStatus::Running => RunState::Running,
         WorkflowStatus::Succeeded => RunState::Succeeded,
         WorkflowStatus::Failed | WorkflowStatus::PartiallyFailed => RunState::Failed,
-        // 대표 상태는 취소를 건너뜀으로 보인다.
+        // 앞 자리 때문에 돌지 않은 실행도 취소로 보인다.
         WorkflowStatus::Cancelled | WorkflowStatus::Skipped => RunState::Cancelled,
         WorkflowStatus::Unknown => RunState::Unknown,
     }

@@ -435,6 +435,9 @@ pub use lists::tree_row::{
     tree_row_with_tail, tree_row_with_tail_fg,
 };
 pub use lists::two_depth::{two_depth_layout, two_depth_layout_filtered};
+pub use lists::workflow_row_summary::{
+    WorkflowRowNeeds, WorkflowRowSummaryView, draw_workflow_row_summary,
+};
 
 pub use chrome::notifications::{
     NotificationAction, NotificationJump, NotificationLabels, NotificationPanelState,

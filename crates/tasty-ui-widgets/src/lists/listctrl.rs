@@ -87,6 +87,8 @@ pub struct ListCtrl<'a> {
     active: Option<usize>,
     /// 목록이 놓인 바탕. disabled 행의 표지 테두리가 따른다.
     ground: Ground,
+    /// 글자 열의 최소 폭. 없으면 trailing이 쓰고 남은 폭을 글자에 준다.
+    text_min_width: Option<LogicalPx>,
 }
 
 impl Default for ListCtrl<'_> {
@@ -98,6 +100,7 @@ impl Default for ListCtrl<'_> {
             width: None,
             active: None,
             ground: Ground::Panel,
+            text_min_width: None,
         }
     }
 }
@@ -116,6 +119,13 @@ impl<'a> ListCtrl<'a> {
     /// 목록이 놓인 바탕. 기본 `Panel`.
     pub fn ground(mut self, ground: Ground) -> Self {
         self.ground = ground;
+        self
+    }
+
+    /// 글자 열의 최소 폭. trailing이 받는 가용 폭을 그만큼 줄인다. 무엇을 뺄지는 trailing이 정하고, 줄인
+    /// 폭을 넘겨 그리면 글자 열이 이 폭보다 좁아진다.
+    pub fn text_min_width(mut self, width: LogicalPx) -> Self {
+        self.text_min_width = Some(width);
         self
     }
 
@@ -319,8 +329,14 @@ impl<'a> ListCtrl<'a> {
             right -= glyph + theme.spacing_sm.value();
         }
         if let Some(trailing) = item.trailing {
+            // 글자 폭은 아래에서 trailing의 왼쪽 끝에서 spacing-sm과 gap을 뺀 값이다. 같은 항으로 되돌려
+            // trailing이 칸을 꽉 채울 때 글자 폭이 최소 폭과 같게 한다.
+            let trail_left = match self.text_min_width {
+                Some(floor) => (x + floor.value() + gap + theme.spacing_sm.value()).min(right),
+                None => rect.left() + pad_x,
+            };
             let trail_rect = egui::Rect::from_min_max(
-                egui::pos2(rect.left() + pad_x, rect.top()),
+                egui::pos2(trail_left, rect.top()),
                 egui::pos2(right, rect.bottom()),
             );
             let mut child = ui.new_child(
@@ -549,6 +565,60 @@ mod tests {
                 theme.tag_disabled_fg().to_egui()
             ]
         );
+    }
+
+    /// 폭 300인 행에서 trailing이 받은 가용 폭과 글자 열의 폭. trailing은 받은 폭보다 `over`만큼 넓게 그린다.
+    fn widths(floor: Option<LogicalPx>, over: f32) -> (f32, f32) {
+        let theme = tasty_themes::mocha_fallback();
+        let available = std::cell::Cell::new(0.0);
+        let trailing = |ui: &mut egui::Ui, _: &Theme| {
+            available.set(ui.available_width());
+            ui.allocate_exact_size(
+                egui::vec2(ui.available_width() + over, 10.0),
+                egui::Sense::hover(),
+            );
+        };
+        let items = [ListCtrlItem::new("name").trailing(&trailing)];
+        let ctx = tasty_egui_theme::new_context();
+        let mut output = ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|ui| {
+                let mut list = ListCtrl::new().width(300.0);
+                if let Some(floor) = floor {
+                    list = list.text_min_width(floor);
+                }
+                list.show(ui, &theme, &items, None);
+            });
+        });
+        output.textures_delta.clear();
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|clipped| match &clipped.shape {
+                egui::Shape::Text(t) if t.galley.job.text == "name" => {
+                    Some(t.galley.job.wrap.max_width)
+                }
+                _ => None,
+            })
+            .expect("the label is drawn");
+        (available.get(), text)
+    }
+
+    /// 최소 폭이 있으면 trailing이 받는 폭이 줄고, 없으면 trailing이 행 전체를 받는다.
+    #[test]
+    fn text_min_width_takes_its_room_from_the_trailing_slot() {
+        let theme = tasty_themes::mocha_fallback();
+        let slot = 300.0
+            - theme.listctrl_row_padding_x().value() * 2.0
+            - theme.icon_glyph_size_sm.value()
+            - theme.spacing_sm.value();
+        let between = theme.listctrl_row_gap().value() + theme.spacing_sm.value();
+        assert_eq!(widths(None, 0.0), (slot, 0.0));
+        assert_eq!(
+            widths(Some(LogicalPx(120.0)), 0.0),
+            (slot - 120.0 - between, 120.0)
+        );
+        // 더 줄일 수 없는 trailing이 넘치면 그만큼 글자 열이 줄어든다.
+        assert_eq!(widths(Some(LogicalPx(120.0)), 30.0).1, 90.0);
     }
 
     #[test]

@@ -6848,6 +6848,18 @@ impl crate::theme::Theme {
         self.text_on_active()
     }
 
+    /// `component.tree-specimen-padding-y` → `{primitive.size-6}` = 6px
+    #[inline]
+    pub fn tree_specimen_padding_y(&self) -> LogicalPx {
+        LogicalPx((6.0 * self.ui_zoom).round())
+    }
+
+    /// `component.tree-specimen-width` → `{primitive.size-320}` = 320px
+    #[inline]
+    pub fn tree_specimen_width(&self) -> LogicalPx {
+        LogicalPx((320.0 * self.ui_zoom).round())
+    }
+
     /// `component.trigger-menu-max-height` → `{semantic.dropdown-max-height}` = 220px
     #[inline]
     pub fn trigger_menu_max_height(&self) -> LogicalPx {
@@ -7380,6 +7392,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn workflow_row_height(&self) -> LogicalPx {
         self.listctrl_row_min_height()
+    }
+
+    /// `component.workflow-row-name-min-width` → `{primitive.size-120}` = 120px
+    #[inline]
+    pub fn workflow_row_name_min_width(&self) -> LogicalPx {
+        LogicalPx((120.0 * self.ui_zoom).round())
     }
 
     /// `component.workflow-row-summary-gap` → `{semantic.space-sm}` = 8px

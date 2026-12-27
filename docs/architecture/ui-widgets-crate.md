@@ -27,7 +27,7 @@ tasty-ui-widgets     layout / 위젯 primitive (본 문서)
 | `horizontal_tab_bar_with_arrows(ui, id_salt, tabs, active)` | 가로 ScrollArea + chevron overlay(콘텐츠 폭 > viewport 시) |
 | `tab_content_frame(ui, content)` | 탭 콘텐츠 4면 inner_margin wrapper |
 | `DrillDown::show(ui, theme, list, detail, actions)` | master→detail content-swap idiom — controlled `view`, 디테일 back bar(←+제목+actions) + 내부 스크롤 |
-| `ListCtrl::show(ui, theme, items, selected)` | 행 선택형 내비게이션 리스트 — DrillDown 과 짝 (`clicked` 인덱스 반환) |
+| `ListCtrl::show(ui, theme, items, selected)` | 행 선택형 내비게이션 리스트 — DrillDown 과 짝 (`clicked` 인덱스 반환). `text_min_width` 를 주면 글자 열이 그 폭을 지키고 trailing 이 먼저 줄어든다 |
 
 사용 사이트: `DrillDown`/`ListCtrl` — 본체 settings Keybindings(프리셋·import/export)와 workflow 목록 popup, 갤러리 데모. 나머지 넷 — 갤러리 데모만.
 

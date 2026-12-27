@@ -12,8 +12,8 @@ use tasty_model::WorkflowDirection;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, DrillDown, DrillDownView, Input, ListCtrl, ListCtrlItem,
-    MultiSelectLabels, TagVariant, checkbox, hspace, margin_sym, multi_select,
-    multi_select_popup_id, tag,
+    MultiSelectLabels, WorkflowRowNeeds, WorkflowRowSummaryView, checkbox,
+    draw_workflow_row_summary, hspace, margin_sym, multi_select, multi_select_popup_id,
 };
 
 use super::super::PopupAction;
@@ -437,7 +437,7 @@ fn draw_list(
                     .width(search_w)
                     .show(ui, theme, &mut workflow.query);
                 hspace(ui, theme.spacing_sm);
-                // workflow 집계 상태만 표시한다. 개별 task 전용 cancelled/unknown은 제외한다.
+                // workflow 집계 상태만 표시한다. 개별 task 전용 unknown은 제외한다.
                 let labels: Vec<&str> = WorkflowStatus::ROLLUP_ALL
                     .iter()
                     .map(|s| s.label())
@@ -545,7 +545,8 @@ fn draw_list(
                             .trailing(&**trailing)
                     })
                     .collect();
-                if let Some(hit) = ListCtrl::new().show(ui, theme, &items, None).clicked {
+                let list = ListCtrl::new().text_min_width(theme.workflow_row_name_min_width());
+                if let Some(hit) = list.show(ui, theme, &items, None).clicked {
                     picked = visible.get(hit).copied();
                 }
             });
@@ -606,68 +607,46 @@ fn times_text(time: &Timing) -> String {
     text
 }
 
-/// 종류·상태와 정확한 완료/전체 job 수, 실행의 상태 값을 표시한다.
+/// 조치 필요 수·대표 상태·완료/전체 job 수와 실행의 상태 값을 표시한다. 좁은 행에서 무엇을 뺄지는 공용 위젯이
+/// 정한다.
 fn draw_row_trailing(ui: &mut egui::Ui, theme: &Theme, row: &WorkflowRow) {
-    // trailing 영역은 오른쪽부터 채우므로 화면 순서의 역순으로 그린다.
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme.workflow_row_summary_gap().value();
-        let RunSummary {
-            rollup,
-            jobs,
-            attention,
-            awaiting,
-            ..
-        } = &row.summary;
-        let count = format!(
-            "{}{}",
-            t_fmt2(
+    let RunSummary {
+        rollup,
+        jobs,
+        attention,
+        awaiting,
+        ..
+    } = &row.summary;
+    let needs_text = if attention != awaiting {
+        format!("{} {}", t("workflow_list.attention"), attention)
+    } else {
+        t_count(
+            "workflow_list.awaiting",
+            *awaiting as u64,
+            &[&awaiting.to_string()],
+        )
+    };
+    // 작은 글자의 대비를 확보하는 상태별 label 색을 사용한다.
+    let (_, _, label_fg) = status_colors(theme, *rollup);
+    draw_workflow_row_summary(
+        ui,
+        theme,
+        &WorkflowRowSummaryView {
+            needs: (*attention > 0).then_some(WorkflowRowNeeds {
+                count: *attention,
+                text: &needs_text,
+            }),
+            rollup_glyph: rollup.glyph(),
+            rollup_word: rollup.label(),
+            rollup_fg: label_fg,
+            count: &t_fmt2(
                 "workflow_list.job_count",
                 &jobs.done.to_string(),
-                &jobs.total.to_string()
+                &jobs.total.to_string(),
             ),
-            run_count_suffix(jobs.not_started, jobs.open)
-        );
-        ui.label(
-            egui::RichText::new(count)
-                .family(tasty_ui_widgets::label_font_family())
-                .size(theme.workflow_row_count_font_size().value())
-                .color(theme.workflow_row_count_fg().to_egui()),
-        );
-        // 작은 글자의 대비를 확보하는 상태별 label 색을 사용한다.
-        let (_, _, label_fg) = status_colors(theme, *rollup);
-        ui.label(
-            egui::RichText::new(format!("{} {}", rollup.glyph(), rollup.label()))
-                .family(tasty_ui_widgets::label_font_family())
-                .size(theme.font_size_caption.value())
-                .color(label_fg.to_egui()),
-        );
-        if *attention > 0 {
-            ui.label(
-                egui::RichText::new(format!(
-                    "! {}",
-                    if attention != awaiting {
-                        format!("{} {}", t("workflow_list.attention"), attention)
-                    } else {
-                        t_count(
-                            "workflow_list.awaiting",
-                            *awaiting as u64,
-                            &[&awaiting.to_string()],
-                        )
-                    }
-                ))
-                .family(tasty_ui_widgets::label_font_family())
-                .size(theme.font_size_caption.value())
-                .color(theme.workflow_phase_awaiting_label().to_egui()),
-            );
-        }
-        tag(
-            ui,
-            theme,
-            t("workflow_list.kind.run"),
-            TagVariant::Default,
-            false,
-        );
-    });
+            tail: &run_count_suffix(jobs.not_started, jobs.open),
+        },
+    );
 }
 
 /// workflow가 없는 경우와 필터 결과가 없는 경우를 구분해 목록 영역 가운데에 안내한다.
@@ -879,6 +858,7 @@ mod tests {
         for s in [
             WorkflowStatus::Succeeded,
             WorkflowStatus::Failed,
+            WorkflowStatus::Cancelled,
             WorkflowStatus::Skipped,
         ] {
             assert!(!status_matches(&unfinished, s), "{s:?} 가 통과했다");
@@ -887,11 +867,11 @@ mod tests {
 
     /// `rollup()` 은 카운터를 `> 0` / `== 0` 와 skipped·not_selected, failed·recovered,
     /// waiting·blocked 의 대소로만 보므로, 8 개 카운터와 not_selected(skipped 의 부분)·
-    /// recovered(failed 의 부분)·blocked(waiting 의 부분)·succeeded_ends 를 각각 0/1 로 둔 4096
-    /// 조합이 도달 가능한 분기를 **전부** 훑는다.
+    /// recovered(failed 의 부분)·blocked(waiting 의 부분)·succeeded_ends·cancelled_jobs 를 각각 0/1 로 둔
+    /// 8192 조합이 도달 가능한 분기를 **전부** 훑는다.
     fn all_rollup_outputs() -> Vec<WorkflowStatus> {
         let mut out = Vec::new();
-        for bits in 0u32..4096 {
+        for bits in 0u32..8192 {
             let c = crate::runtime::workflow_query::summary::SlotCounts {
                 waiting: usize::from(bits & 1 != 0) + usize::from(bits & 1024 != 0),
                 ready: usize::from(bits & 2 != 0),
@@ -905,6 +885,7 @@ mod tests {
                 recovered: usize::from(bits & 512 != 0),
                 blocked: usize::from(bits & 1024 != 0),
                 succeeded_ends: usize::from(bits & 2048 != 0),
+                cancelled_jobs: usize::from(bits & 4096 != 0),
             };
             if !out.contains(&c.rollup()) {
                 out.push(c.rollup());

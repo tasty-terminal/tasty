@@ -1519,7 +1519,7 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 `workflow-graph` · `workflow-phase` · `workflow-jobs` · `workflow-input` · `workflow-budget` · `workflow-shell` · `workflow-list` 일곱 섹션).
 예산 대기는 디자인 `gallery/workflow/budget-wait.jsx` + `budget_copy.js` 에서 왔다.
 실행의 job 층과 답 대기 출처는 디자인 `gallery/workflow/run-jobs.jsx` + `workflow_run_copy.js` 에서 왔다.
-부분 실패 rollup(`◒`·`workflow-status-partially-failed*`·필터 7번째),
+부분 실패 rollup(`◒`·`workflow-status-partially-failed*`·필터 5번째),
 실행 중 세부 단계와 이유 줄(`nodeLook`·`nodeTitle`·상세의 입력 대기 알림과 `Why unknown`·목록 행의
 `! n needs input`), 탭 머리글 숫자(고정폭 caption·`workflow-header-count-fg`)도 갤러리 spec 과 본체가 함께 그린다.
 
@@ -1549,9 +1549,10 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | job 선(needs · `from_job`) | `WorkflowPainter::frame_edge_ink` + `model::run::RunData::needs_blocked`, `WorkflowRelation::FromJob` | `SamplePainter::frame_edge_ink` + `Run::needs_blocked`, `run::FROM_JOB_DASH` (`job-result-edge-from-job` spec) |
 | `JobDetailBody` | `detail/job.rs::draw_job_detail` | `workflow/run.rs::draw_job_body` (`job-drawer-start-condition-and-why` · `tasks-of-a-pending-job-and-of-a-job-that-did-not-start` spec) |
 | `InputWaitBlock` (질문 · 선택지 · 기한 · 답 명령) · 닫힌 대기 | `detail/input.rs::input_wait_block`, 데이터는 `model::wait::{InputWaitData, WaitClosedWhy}` | `workflow/input.rs::wait_block` (`input-wait-three-sources` · `input-wait-deadline-and-closed` · `input-wait-hover-lines` spec) |
-| 실행의 헤더 집계 · 목록 행 종류 태그와 job 집계 | `chrome::draw_header`(`RunData::header_count`) · `popup::workflow_list`(`WorkflowRow::{kind, jobs}`) | `workflow/surface.rs` · `workflow/rows.rs` (`run-row-and-header` spec) |
+| 실행의 헤더 집계 · 목록 행 job 집계 | `chrome::draw_header`(`RunData::header_count`) · `popup::workflow_list`(`RunSummary::jobs`) | `workflow/surface.rs` · `workflow/rows.rs` (`run-row-and-header` spec) |
 | `budgetWaiting` / `BudgetWhy` (예산 대기 라벨 · 이유 · 몫이 잡힌 요청) | `model::budget::{BudgetWaitData, apply_budget_waits}` + `detail/budget.rs::budget_why`. 데이터는 `tasty_agent::budget::task_waits` 가 장부 조회에서 줄인다 | `workflow/budget.rs::{Budget, why_block}` (`budget-wait-card-and-reasons` · `budget-wait-drawer` spec) |
-| `workflowRowItems` (workflow 목록 행) | `popup::workflow_list::draw_row_trailing` | `workflow/rows.rs::trailing` (`workflow-rows` spec) |
+| `WorkflowRowSummary` (목록 행 오른쪽 요약과 빠지는 순서) | `popup::workflow_list::draw_row_trailing` → 공통 `tasty_ui_widgets::draw_workflow_row_summary` | `workflow/rows.rs::trailing` → 같은 `draw_workflow_row_summary` (`workflow-rows` · `row-narrow-the-name-keeps-120` spec) |
+| `WorkflowList` (이름 열 최소 폭이 있는 목록) | `popup::workflow_list::draw_list` 의 `ListCtrl::text_min_width(workflow_row_name_min_width())` | `workflow/rows.rs::list` 의 같은 설정 |
 | `WorkflowWindow` (워크스페이스 popup) | `popup::workflow_list::draw_workflow_list_popup` | `workflow/window.rs::paint` (`workflow-window` · `workflow-window-detail` spec) |
 
 **공통 뷰와 남은 미러**: 캔버스·카드·미니맵·줌 클러스터·LOD 칩·Drawer 틀은

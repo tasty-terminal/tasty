@@ -16,6 +16,8 @@ impl Graph {
             JobState::Active
         } else if self.nodes.iter().any(|n| n.status == Status::Failed) {
             JobState::Failed
+        } else if self.nodes.iter().any(|n| n.status == Status::Cancelled) {
+            JobState::Cancelled
         } else {
             JobState::Succeeded
         };

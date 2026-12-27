@@ -129,7 +129,7 @@ fn list_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entries: &[Entr
                 .width(search_w)
                 .show(ui, theme, &mut query);
             hspace(ui, theme.spacing_sm);
-            // 본체 popup 과 같은 위젯·같은 어휘 — rollup 6 종(취소/알 수 없음 없음).
+            // 본체 popup 과 같은 위젯·같은 어휘 — rollup 8 종(알 수 없음 없음).
             let mut picked = [false; super::ROLLUP_ORDER.len()];
             let labels: Vec<&str> = super::ROLLUP_ORDER.iter().map(|s| s.label()).collect();
             let summary = MultiSelectLabels {

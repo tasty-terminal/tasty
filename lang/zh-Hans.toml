@@ -3479,9 +3479,6 @@ awaiting = "{} 个待输入"
 # 자리표시자는 종결한 job 수와 전체 job 수다.
 job_count = "{}/{} 个作业"
 
-[workflow_list.kind]
-run = "运行实例"
-
 [fullscreen.blank]
 title = "全屏"
 

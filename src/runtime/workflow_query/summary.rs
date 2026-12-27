@@ -57,6 +57,8 @@ pub(crate) struct SlotCounts {
     /// 뒤에 이어지는 자리가 없는 자리 가운데 성공했거나 대신할 자리가 성공한 수. 대신하는 자리 자신은
     /// 끝으로 세지 않는다.
     pub succeeded_ends: usize,
+    /// 취소로 끝난 job 의 수. 엔진이 기록한 job 상태이며 자리의 상태에서 계산하지 않는다.
+    pub cancelled_jobs: usize,
 }
 
 impl SlotCounts {
@@ -80,10 +82,10 @@ impl SlotCounts {
     /// 실행의 대표 상태. 판정 순서는 화면의 상태 표시와 직결되므로 고정이다.
     ///
     /// 저절로 진행할 수 있는 자리가 있으면 실패가 섞여 있어도 진행 상태다: 실행 중 → 준비 → 막히지 않은
-    /// 대기. 더 진행할 수 없으면 대신하지 못한 실패가 있을 때 부분 실패(끝까지 성공한 갈래가 있음) 또는
-    /// 실패다. 실패 없이 막힌 대기나 결과를 모르는 자리가 남으면 대기다(끝난 것으로 보이면 개입이 필요한
-    /// 자리가 가려진다). 나머지는 모두 끝났으며, 성공과 선택되지 않은 경로뿐이면 성공이고 아니면
-    /// 건너뜀이다.
+    /// 대기. 더 진행할 수 없으면 취소로 끝난 job 이 있을 때 취소다. 그다음 대신하지 못한 실패가 있으면 부분
+    /// 실패(끝까지 성공한 갈래가 있음) 또는 실패다. 취소도 실패도 없이 막힌 대기나 결과를 모르는 자리가
+    /// 남으면 대기다(끝난 것으로 보이면 개입이 필요한 자리가 가려진다). 나머지는 모두 끝났으며, 성공과
+    /// 선택되지 않은 경로뿐이면 성공이고 아니면 건너뜀이다.
     pub(crate) fn rollup(&self) -> WorkflowStatus {
         if self.running > 0 {
             WorkflowStatus::Running
@@ -91,6 +93,8 @@ impl SlotCounts {
             WorkflowStatus::Ready
         } else if self.waiting > self.blocked {
             WorkflowStatus::Waiting
+        } else if self.cancelled_jobs > 0 {
+            WorkflowStatus::Cancelled
         } else if self.failed > self.recovered {
             if self.succeeded_ends > 0 {
                 WorkflowStatus::PartiallyFailed
@@ -180,7 +184,14 @@ pub(crate) fn slot_counts(run: &WorkflowRun, cards: &Cards) -> SlotCounts {
             _ => {}
         }
     }
-    let mut counts = SlotCounts::default();
+    let mut counts = SlotCounts {
+        cancelled_jobs: run
+            .jobs
+            .iter()
+            .filter(|job| job.state == JobState::Cancelled)
+            .count(),
+        ..SlotCounts::default()
+    };
     for slot in slots() {
         counts.add(slot, slot_status(slot, cards));
         let end = !stand_ins.contains(slot.id.as_str()) && !continued.contains(slot.id.as_str());

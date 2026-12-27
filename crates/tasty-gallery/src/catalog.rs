@@ -1816,8 +1816,8 @@ pub fn pages() -> Vec<Page> {
                             Some("열리지 않은 job 의 task 는 waiting 그대로 · 미시작 job 의 task 는 JOB NOT STARTED");
                         "job-result-edge-from-job", "Job result — from_job, job to task", components::viewers::workflow::run::draw_from_job =>
                             Some("job 틀에서 task 로 · binding 색 · 파선 8 2 2 2 2 2");
-                        "run-row-and-header", "List row and header — a run's kind and its jobs", components::viewers::workflow::run::draw_rows_and_header =>
-                            Some("모든 행에 종류 태그 · 실행은 job 수와 실행 상태 값");
+                        "run-row-and-header", "List row and header — a run's jobs", components::viewers::workflow::run::draw_rows_and_header =>
+                            Some("행에 종류 태그 없음 · 실행은 job 수와 실행 상태 값");
                     },
                 ),
                 section(
@@ -1895,7 +1895,9 @@ pub fn pages() -> Vec<Page> {
                     "Workflows · list rows & workspace popup",
                     specs!{
                         "workflow-rows", "Workflow list rows", components::viewers::workflow::rows::draw =>
-                            Some("출처 태그 · rollup 상태 · mono done/total — 진행 막대는 없다");
+                            Some("조치 필요 · rollup 상태 · mono done/total — 진행 막대는 없다");
+                        "row-narrow-the-name-keeps-120", "Narrow row — the name keeps 120px", components::viewers::workflow::rows::draw_narrow =>
+                            Some("이름 열은 120 아래로 줄지 않는다 · 오른쪽 요약이 조각째 정해진 순서로 빠진다");
                         "workflow-window", "Workspace popup — list ⇄ single workflow", components::viewers::workflow::window::draw =>
                             "560 × 460, 목록에서 workflow로 이동하고 선택한 노드의 상세를 오른쪽에 표시";
                         "workflow-window-detail", "Detail view — the header keeps the runner badge only", components::viewers::workflow::window::draw_detail =>

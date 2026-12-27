@@ -37,15 +37,15 @@ impl WorkflowStatus {
         WorkflowStatus::Unknown,
     ];
 
-    /// workflow 집계에서 반환하는 일곱 상태와 목록 필터 순서. Cancelled는 Skipped로, Unknown은
-    /// Waiting으로 집계되므로 목록 필터에서는 두 개별 상태를 제외한다.
-    pub const ROLLUP_ALL: [WorkflowStatus; 7] = [
+    /// workflow 집계에서 반환하는 여덟 상태와 목록 필터 순서. Unknown은 Waiting으로 집계되므로 제외한다.
+    pub const ROLLUP_ALL: [WorkflowStatus; 8] = [
         WorkflowStatus::Waiting,
         WorkflowStatus::Ready,
         WorkflowStatus::Running,
         WorkflowStatus::Succeeded,
         WorkflowStatus::PartiallyFailed,
         WorkflowStatus::Failed,
+        WorkflowStatus::Cancelled,
         WorkflowStatus::Skipped,
     ];
 

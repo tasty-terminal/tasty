@@ -55,6 +55,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         &[
             ("row", "min-height 36 + desc"),
             ("selected", "surface-active + 2px bar"),
+            (
+                "text floor",
+                "off by default · the text column keeps this width and the trailing slot gives way first, as in the workflow list row",
+            ),
             ("divided", "separator hairline"),
             (
                 "disabled",

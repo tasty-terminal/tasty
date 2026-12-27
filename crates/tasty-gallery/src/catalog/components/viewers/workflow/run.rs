@@ -241,13 +241,12 @@ impl Run {
         )
     }
 
-    /// 목록 행의 집계.
+    /// 목록 행의 집계. 꼬리([`Self::count_suffix`])는 좁은 행에서 먼저 빠지므로 따로 둔다.
     pub fn row_count(&self) -> String {
-        format!(
-            "{}/{} jobs{}",
-            self.counts().0,
-            self.jobs.len(),
-            self.count_suffix()
+        crate::i18n::t_fmt2(
+            "workflow_list.job_count",
+            &self.counts().0.to_string(),
+            &self.jobs.len().to_string(),
         )
     }
 }
@@ -826,7 +825,7 @@ pub fn draw_from_job(ui: &mut egui::Ui, theme: &Theme) {
 /// job 결과를 읽는 선의 파선. 토큰 `workflow-edge-dash-from-job` 와 같아야 하며 `dash_tokens` 시험이 대조한다.
 pub const FROM_JOB_DASH: &[f32] = &[8.0, 2.0, 2.0, 2.0, 2.0, 2.0];
 
-/// `jobs` 섹션 Spec 6 — 목록 행과 헤더: 실행의 종류와 job 수.
+/// `jobs` 섹션 Spec 6 — 목록 행과 헤더: 실행의 job 수.
 pub fn draw_rows_and_header(ui: &mut egui::Ui, theme: &Theme) {
     let entries = super::rows::entries();
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
@@ -858,7 +857,6 @@ pub fn draw_rows_and_header(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         &[
-            ("kind tag", "Tag · run · every row"),
             (
                 "run counter",
                 "row: {done}/{total} jobs · header: {done} / {total} jobs done · + “ · {n} not started” when n > 0",
@@ -947,7 +945,8 @@ mod tests {
             run.header_count(),
             "3 / 7 jobs done \u{b7} 1 not started \u{b7} open"
         );
-        assert_eq!(run.row_count(), "3/7 jobs \u{b7} 1 not started \u{b7} open");
+        assert_eq!(run.row_count(), "3/7 jobs");
+        assert_eq!(run.count_suffix(), " \u{b7} 1 not started \u{b7} open");
         let closed = closed_run_workflow();
         assert_eq!(
             closed.run.header_count(),

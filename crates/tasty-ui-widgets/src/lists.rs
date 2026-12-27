@@ -16,3 +16,4 @@ pub(super) mod tab_content_frame;
 pub(super) mod table;
 pub(super) mod tree_row;
 pub(super) mod two_depth;
+pub(super) mod workflow_row_summary;

@@ -1,7 +1,7 @@
 # workflow 목록 popup
 
 - **부모 기획**: [../index.md](../index.md)
-- **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/workflow_surfaces.jsx` 의 `WorkflowWindow` · `workflowRowItems`
+- **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/workflow_surfaces.jsx` 의 `WorkflowWindow` · `WorkflowList` · `WorkflowRowSummary`
 - **popup id**: `workflow_list` · **스코프**: `PopupScope::Workspace`
 
 workflow 를 **잠깐 확인하고 닫는** 관측 창이다. 탭 하나를 통째로 점유하는
@@ -30,7 +30,7 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 | 영역 | 요소 |
 |------|------|
 | 타이틀바 | gitTree 아이콘 · "Workflows" · 닫기. 드래그 핸들 |
-| 검색·필터 줄 | 검색 입력(실행 이름 / 도는 곳의 이름) · 상태 **다중선택** 드롭다운(rollup 7 종) |
+| 검색·필터 줄 | 검색 입력(실행 이름 / 도는 곳의 이름) · 상태 **다중선택** 드롭다운(rollup 8 종) |
 | 토글 줄 | "조치 필요" 체크박스. 검색·상태 필터와 함께 적용한다. |
 | 목록 | workflow 행(스크롤). 비면 빈 상태 3 종 |
 | 푸터 | `보이는 수 of 전체 수 workflows`(caption) · 닫기 버튼 |
@@ -43,13 +43,24 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 trailing 클러스터. 도는 곳은 이 호스트면 workflow workspace 의 이름, 원격 Tasty 면 그것을 보여 주는 mirror workspace 의 이름이다.
 시간은 실행을 만든 때부터 끝난 때(아직이면 지금)까지를 하위 실행까지 합쳐 센다. 병렬로 겹친 실행 시간은 한 번만 세고, 측정할 수 없는 구간이 있으면 그 시간도 붙인다.
 
-- **종류 태그** — 모든 행이 `run` 이다.
 - **조치 필요 수** — 입력 대기, 결과 불명, 진행이 막힌 대기, 폴백으로 복구되지 않은 실패를 모은다. 모두 입력 대기면 입력 대기 수로 표시한다. 조치 필요 필터는 해당 작업이 속한 행을 남긴다. 하위 실행의 작업은 하위 실행 행에 표시한다. 일반 순서 대기와 하위 실행을 기다리는 부모는 제외한다.
 - **rollup 상태** — 노드와 같은 글리프·상태 이름을 쓴다. workflow의 대표 상태는 아래의
-  7종이다. 작은 글자의 대비를 4.5:1로 유지하도록 라벨 색은 상태 accent 대신
+  8종이다. 작은 글자의 대비를 4.5:1로 유지하도록 라벨 색은 상태 accent 대신
   `-label` 색상에서 읽는다.
 - **`완료/전체`** — job 을 세어 `{done}/{total} jobs` 로 적고 뒤에 시작하지 않은 job 이 있으면 그 수, 이어서 실행의 상태(`open`·`closed`)를 붙인다. 진행 막대는 쓰지 않는다.
   완료 수에는 성공뿐 아니라 실패·취소·시작하지 않음으로 끝난 job 도 포함한다.
+
+이름 열은 `workflow-row-name-min-width`(120px)보다 좁아지지 않는다. 이름의 최소 폭과 trailing 클러스터가 한 행에
+들어가지 않으면 클러스터의 조각을 다음 순서로 하나씩 뺀다. 행마다 자기 폭과 문구로 따로 정한다.
+
+1. 집계의 꼬리(시작하지 않은 job 수와 실행의 상태)
+2. 집계 `완료/전체`
+3. rollup 의 단어. 글리프는 남는다.
+4. 조치 필요의 단어. `! n` 은 남는다.
+
+조각은 통째로 빠지고 말줄임하지 않는다. 이름은 120px 와 끝까지 남는 조각(rollup 글리프·`! n`·chevron)이 함께 들어가지
+않을 때만 더 좁아진다. 클러스터에 마우스를 올리면 폭과 무관하게 전체 문구가 툴팁으로 나온다. 이름과 설명은 이름 열
+안에서 말줄임한다. 요약은 공용 위젯 `draw_workflow_row_summary`, 최소 폭은 `ListCtrl::text_min_width` 가 맡는다.
 
 ### 상태 필터
 
@@ -59,7 +70,7 @@ trailing 클러스터. 도는 곳은 이 호스트면 workflow workspace 의 이
 
 - **아무것도 안 켜면 전체 통과.** 기본값이 이것이라 "모든 상태" 를 따로 고르는 항목이 없다.
   트리거는 켜진 개수에 따라 세 갈래로 읽힌다(0 개 / N 개 / 전부). 위젯이 제공하는 일괄
-  토글 행("전부 선택 / 전부 해제")도 이 화면에서는 **끈다** — 켜야 할 어휘가 7 종뿐이라
+  토글 행("전부 선택 / 전부 해제")도 이 화면에서는 **끈다** — 켜야 할 어휘가 8 종뿐이라
   아껴 주는 클릭이 거의 없고, 전체를 보는 방법이 이미 "아무것도 안 켜기" 로 있다.
 - **하나 이상 켜면 OR 매칭** — 켜진 것 중 하나와만 같아도 보인다.
 - popup 을 닫으면 다른 상태와 함께 기본값으로 되돌아간다.
@@ -67,9 +78,10 @@ trailing 클러스터. 도는 곳은 이 호스트면 workflow workspace 의 이
   로 행을 옮기고, `Space`/`Enter` 로 토글하고(메뉴는 안 닫힌다), `Esc` 로 닫는다. 위젯 쪽
   규약이라 상세는 `crates/tasty-ui-widgets/src/controls/multi_select.rs`.
 
-필터에는 rollup의 7종을 대기·준비·실행중·성공·부분 실패·실패·건너뜀 순서로 표시한다.
-개별 task의 취소·알 수 없음은 workflow의 대표 상태로 나오지 않는다. 취소가 섞이면 건너뜀으로,
-알 수 없음이 남으면 대기로 집계한다. 필터 값과 실제 rollup 값이 일치하는지는 시험으로 확인한다.
+필터에는 rollup의 8종을 대기·준비·실행중·성공·부분 실패·실패·취소·건너뜀 순서로 표시한다.
+더 진행할 자리가 없고 취소로 끝난 job이 있는 실행은 취소다. 다른 job이 실패했어도 취소로 보이고, 조치 필요 수에는 그 실패가 남는다.
+개별 task의 알 수 없음은 workflow의 대표 상태로 나오지 않는다. 취소로 끝난 job이 없고 알 수 없음이 남으면 대기로 집계한다.
+판정 순서는 [작업·workflow 조회](../index.md#작업workflow-조회)에 있다. 필터 값과 실제 rollup 값이 일치하는지는 시험으로 확인한다.
 
 부분 실패(`partially_failed`)는 더 진행할 수 없고 복구되지 않은 실패가 있지만 끝까지 성공한
 갈래도 있는 workflow 다. workflow 요약 전용 상태라 task 하나의 상태로는 나오지 않는다. 글리프 `◒`,
@@ -154,7 +166,7 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 
 ## 시각 소스
 
-`ui_kits/terminal/overlays/workflow_surfaces.jsx` 의 `WorkflowWindow` / `workflowRowItems` — 픽셀·토큰·
+`ui_kits/terminal/overlays/workflow_surfaces.jsx` 의 `WorkflowWindow` / `WorkflowList` — 픽셀·토큰·
 레이아웃 수치의 단일 출처. 크기 560 × 460 은 `component.workflow-popup-width` / `-height` 토큰이다.
 
 디테일 뷰의 배치는 시안과 같다 — 헤더 없음, back bar actions 슬롯이 줌 클러스터와 러너
@@ -164,4 +176,4 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 ## 갤러리 specimen
 
 `cargo run -p tasty-gallery` → **Layouts** 페이지의 `Workflows · list rows & workspace popup`
-섹션. 목록 행(`workflow-rows`, 부분 실패 `docs-publish` 와 입력 대기 표시 포함), 560 × 460 popup 목록 뷰(`workflow-window`), 목록·디테일 두 뷰를 나란히 놓은 Detail view(`workflow-window-detail`)를 전시한다.
+섹션. 목록 행(`workflow-rows`, 부분 실패 `docs-publish` · 취소한 실행 `migrate-store` · 입력 대기 표시 포함), 다섯 폭의 좁은 행(`row-narrow-the-name-keeps-120`), 560 × 460 popup 목록 뷰(`workflow-window`), 목록·디테일 두 뷰를 나란히 놓은 Detail view(`workflow-window-detail`)를 전시한다.

@@ -4652,6 +4652,14 @@
       "$type": "color",
       "$value": "{component.status-dot-idle}"
     },
+    "tree-specimen-padding-y": {
+      "$type": "dimension",
+      "$value": "{primitive.size-6}"
+    },
+    "tree-specimen-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-320}"
+    },
     "plugins-list-width": {
       "$type": "dimension",
       "$value": "{primitive.size-240}"
@@ -6342,6 +6350,10 @@
     "workflow-row-summary-gap": {
       "$type": "dimension",
       "$value": "{semantic.space-sm}"
+    },
+    "workflow-row-name-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-120}"
     },
     "workflow-row-count-fg": {
       "$type": "color",

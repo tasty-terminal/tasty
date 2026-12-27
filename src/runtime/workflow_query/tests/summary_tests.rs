@@ -74,6 +74,48 @@ fn a_blocked_slot_is_not_progress() {
     assert_eq!((summary.attention, summary.awaiting), (2, 0));
 }
 
+/// 취소로 끝난 job 이 있는 실행은 취소다. 진행이 먼저이고, 다른 job 의 실패보다는 취소가 먼저다.
+#[test]
+fn a_run_with_a_cancelled_job_is_cancelled_once_it_stops() {
+    let cancelled = || {
+        let slots = vec![
+            slot_in("a", SlotState::Succeeded),
+            slot_in("b", SlotState::Cancelled),
+        ];
+        job("migrate", JobState::Cancelled, &[], slots)
+    };
+    let beside = |state: JobState, slot: SlotState| {
+        let other = job("other", state, &[], vec![slot_in("c", slot)]);
+        summarize(&run_of("r1", vec![cancelled(), other]), &Cards::new())
+    };
+    let alone = summarize(&run_of("r1", vec![cancelled()]), &Cards::new());
+    assert_eq!(alone.rollup, WorkflowStatus::Cancelled);
+    for (slot, shown) in [
+        (SlotState::Requested, WorkflowStatus::Running),
+        (SlotState::Requesting, WorkflowStatus::Ready),
+        (SlotState::Pending, WorkflowStatus::Waiting),
+    ] {
+        assert_eq!(beside(JobState::Active, slot).rollup, shown, "{slot:?}");
+    }
+    let failed = beside(JobState::Failed, SlotState::Failed);
+    assert_eq!(failed.rollup, WorkflowStatus::Cancelled);
+    assert_eq!(failed.attention, 1);
+}
+
+/// 실행의 취소는 job 의 기록으로 정한다. 실패로 끝난 job 안의 취소한 자리는 실행을 취소로 만들지 않는다.
+#[test]
+fn a_cancelled_slot_in_a_failed_job_leaves_the_run_failed() {
+    let slots = vec![
+        slot_in("a", SlotState::Failed),
+        slot_in("b", SlotState::Cancelled),
+    ];
+    let run = run_of("r1", vec![job("build", JobState::Failed, &[], slots)]);
+    assert_eq!(
+        summarize(&run, &Cards::new()).rollup,
+        WorkflowStatus::Failed
+    );
+}
+
 #[test]
 fn the_summary_counts_jobs_waits_and_the_last_change() {
     let mut asking = card("tr-1", TaskState::Running);

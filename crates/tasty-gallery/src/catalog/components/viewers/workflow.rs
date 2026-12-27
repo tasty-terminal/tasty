@@ -54,15 +54,16 @@ pub const STATUS_ORDER: [Status; 8] = [
     Status::Unknown,
 ];
 
-/// workflow 요약 상태 일곱 가지 — 시안 `WORKFLOW_ROLLUP_ORDER` 와 같은 필터 순서.
+/// workflow 요약 상태 여덟 가지 — 시안 `WORKFLOW_ROLLUP_ORDER` 와 같은 필터 순서.
 /// 노드 전체 상태는 STATUS_ORDER를 사용한다.
-pub const ROLLUP_ORDER: [Status; 7] = [
+pub const ROLLUP_ORDER: [Status; 8] = [
     Status::Waiting,
     Status::Ready,
     Status::Running,
     Status::Succeeded,
     Status::PartiallyFailed,
     Status::Failed,
+    Status::Cancelled,
     Status::Skipped,
 ];
 
@@ -753,6 +754,54 @@ pub fn partial_workflow() -> Graph {
         ],
         runner: Runner {
             running: true,
+            crashed: false,
+            ready: 0,
+            active: 0,
+        },
+        run: run::Run::default(),
+    }
+    .in_one_job()
+}
+
+/// 디자인 `WORKFLOW_CANCELLED` — 취소한 실행. 더 진행할 task 가 없다.
+pub fn cancelled_workflow() -> Graph {
+    use Kind::*;
+    use Rel::*;
+    use Status::*;
+    Graph {
+        id: "migrate-store".into(),
+        name: "migrate-store".into(),
+        workspace: "tasty-lab".into(),
+        updated: "22m ago".into(),
+        nodes: vec![
+            Node::new(
+                "backup",
+                "backup:store",
+                Run,
+                Succeeded,
+                "cp -a store store.bak",
+            )
+            .ran("14s", "10:08:20", 0),
+            Node::new(
+                "migrate",
+                "migrate:store",
+                Run,
+                Cancelled,
+                "store-migrate --to 7",
+            )
+            .running_for("37s", "10:08:34")
+            .dep("backup", DependsOn),
+            Node::new(
+                "verify",
+                "verify:store",
+                Run,
+                Cancelled,
+                "store-migrate --verify",
+            )
+            .dep("migrate", DependsOn),
+        ],
+        runner: Runner {
+            running: false,
             crashed: false,
             ready: 0,
             active: 0,

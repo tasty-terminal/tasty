@@ -188,6 +188,7 @@ fn 공통_그래프_뷰_상태_specimen_은_헤드리스로_렌더된다() {
 fn workflow_rows_와_window_specimen_은_헤드리스로_렌더된다() {
     let theme = tasty_themes::mocha_fallback();
     run_frames(|ui| workflow::rows::draw(ui, &theme));
+    run_frames(|ui| workflow::rows::draw_narrow(ui, &theme));
     run_frames(|ui| workflow::window::draw(ui, &theme));
     run_frames(|ui| workflow::window::draw_detail(ui, &theme));
 }

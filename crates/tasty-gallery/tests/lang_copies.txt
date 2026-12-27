@@ -252,7 +252,7 @@ src/catalog/components/popups/preset_view.rs	Edit	explorer.props.perm.edit,prese
 src/catalog/components/popups/preset_view.rs	Pane	preset.tab.pane,settings.keybindings.subtab.pane,tutorial.step_pane_title
 src/catalog/components/popups/preset_view.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
 src/catalog/components/popups/preset_view.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
-src/catalog/components/popups/preset_view.rs	run	command_palette.hint_run,workflow_list.kind.run
+src/catalog/components/popups/preset_view.rs	run	command_palette.hint_run
 src/catalog/components/popups/preset_view.rs	{} presets	preset.header.count
 src/catalog/components/popups/quit_modal.rs	Close Tasty	quit_modal.title
 src/catalog/components/popups/quit_modal.rs	Minimize	menu.macos.minimize,quit_modal.minimize_button,titlebar.minimize
@@ -623,7 +623,7 @@ src/catalog/components/viewers/workflow.rs	Waiting	workflow.detail.waiting,workf
 src/catalog/components/viewers/workflow.rs	binds input	workflow.rel.binding
 src/catalog/components/viewers/workflow.rs	depends on	workflow.rel.depends_on
 src/catalog/components/viewers/workflow.rs	fallback	workflow.rel.fallback
-src/catalog/components/viewers/workflow.rs	run	command_palette.hint_run,workflow_list.kind.run
+src/catalog/components/viewers/workflow.rs	run	command_palette.hint_run
 src/catalog/components/viewers/workflow.rs	transition	workflow.rel.transition
 src/catalog/components/viewers/workflow.rs	unknown	remote_tool.filter_unknown
 src/catalog/components/viewers/workflow.rs	{}s	attach.pending.seconds,notification_panel.elapsed_seconds,workflow.duration.seconds
@@ -666,7 +666,7 @@ src/catalog/components/viewers/workflow/input.rs	The deadline passed at {}. Answ
 src/catalog/components/viewers/workflow/input.rs	The {} session requested an answer · {}	workflow.why.input_declared_agent
 src/catalog/components/viewers/workflow/input.rs	Waiting for your answer · {}	workflow.why.input_node
 src/catalog/components/viewers/workflow/input.rs	closed	workflow.run_state.closed
-src/catalog/components/viewers/workflow/node.rs	run	command_palette.hint_run,workflow_list.kind.run
+src/catalog/components/viewers/workflow/node.rs	run	command_palette.hint_run
 src/catalog/components/viewers/workflow/phase.rs	Budget wait	workflow.budget.label
 src/catalog/components/viewers/workflow/phase.rs	Deadline passed	workflow.phase.deadline_passed,workflow.tooltip.deadline_passed
 src/catalog/components/viewers/workflow/phase.rs	Job not started	workflow.status.job_not_started,workflow.tooltip.job_not_started
