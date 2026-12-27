@@ -124,6 +124,8 @@ mod tests {
                 tasty_type_geometry::length::LogicalPx(100.0),
                 tasty_type_geometry::length::LogicalPx(50.0),
             ),
+            marked: None,
+            pointer: None,
         };
         crate::intent::popup::reopen_for_test(
             state,

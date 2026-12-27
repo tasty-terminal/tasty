@@ -1,5 +1,6 @@
 //! 직접 그리는 메뉴의 키. 도구 메뉴와 우클릭 메뉴가 같은 바인딩 판정([`BasicKey`])으로 누름을 고르고, 공용
-//! 본문(`tasty_ui_widgets::MenuBody`)에는 판정한 결과만 넘긴다.
+//! 본문(`tasty_ui_widgets::MenuBody`)에는 판정한 결과만 넘긴다. 배너 더보기 메뉴(`mouse_capture_menu`)는 본문을 따로
+//! 그리고 바인딩 판정([`step`])과 egui 포커스 고정([`holds_egui_focus`])만 함께 쓴다.
 
 use tasty_ui_widgets::{MenuBody, MenuMark, MenuPress, MenuRoom, MenuStep};
 
@@ -19,7 +20,11 @@ const STEPS: [(BasicKey, MenuStep); 7] = [
     (BasicKey::Left, MenuStep::Back),
 ];
 
-fn step(key: egui::Key, modifiers: egui::Modifiers, super_held: bool) -> Option<MenuStep> {
+pub(crate) fn step(
+    key: egui::Key,
+    modifiers: egui::Modifiers,
+    super_held: bool,
+) -> Option<MenuStep> {
     STEPS
         .iter()
         .find(|(basic, _)| basic.matches_egui(key, modifiers, super_held))
@@ -87,6 +92,20 @@ pub(crate) fn is_menu(popups: &PopupManager, node: PopupNode) -> bool {
     popups
         .instance(instance)
         .is_some_and(|popup| is_menu_popup(popup.id))
+}
+
+/// 이 팝업이 받는 키가 egui 포커스를 움직이지 않는지. 직접 그리는 메뉴와, 고른 행을 스스로 기억하는 배너 더보기
+/// 메뉴다. 더보기 메뉴의 Esc 규칙은 일반 팝업과 같아서 [`is_menu_popup`]에는 넣지 않는다.
+pub(crate) fn holds_egui_focus(popups: &PopupManager, node: PopupNode) -> bool {
+    if is_menu(popups, node) {
+        return true;
+    }
+    let PopupNode::Host(instance) = node else {
+        return false;
+    };
+    popups.instance(instance).is_some_and(|popup| {
+        popup.id == super::mouse_capture_menu::MOUSE_CAPTURE_BANNER_MENU_POPUP_ID
+    })
 }
 
 /// `popup` 선언이 직접 그리는 메뉴인지.

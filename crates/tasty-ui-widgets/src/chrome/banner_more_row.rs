@@ -211,7 +211,7 @@ pub fn banner_more_row_height(
     row_height(theme, &laid)
 }
 
-/// 행 하나를 가용 폭에 그린다. `active` 는 키보드 active(`surface-active`), `force_hover` 는 포인터
+/// 행 하나를 가용 폭에 그린다. `active` 는 메뉴가 고른 행(`surface-active`), `force_hover` 는 포인터
 /// 없이 호버 모습을 보이는 상태 견본이다. `danger` 는 기록용으로 남긴 기각 변형이다. 이름을 줄였으면
 /// 행 툴팁으로 전체 이름을 보인다.
 pub fn banner_more_row(
@@ -226,7 +226,8 @@ pub fn banner_more_row(
     let width = ui.available_width();
     // 높이는 색과 무관하므로 먼저 재고, 호버를 안 뒤 색을 넣어 다시 배치한다.
     let height = banner_more_row_height(ui.ctx(), theme, label, width);
-    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::click());
+    // 포인터만 받는다. `Sense::click()`은 키보드 정지점(FOCUSABLE)도 만든다. 키로 고른 행은 메뉴가 정한다.
+    let (rect, resp) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::CLICK);
     resp.widget_info(|| {
         let text = format!("{}{}{}", label.prefix, label.app, label.suffix);
         egui::WidgetInfo::labeled(egui::Role::Button, ui.is_enabled(), text)
@@ -449,6 +450,43 @@ mod tests {
             };
             // en 은 뒤 문구가 비어 앞 문구와 이름 두 조각이다.
             assert_eq!(colors, vec![fixed.to_egui(), app.to_egui()]);
+        }
+    }
+
+    /// 행은 Tab을 눌러도 egui 포커스를 받지 않는다. 포커스 이동은 다음 프레임에 반영되므로 Tab마다 빈 프레임을 둔다.
+    #[test]
+    fn the_rows_never_take_focus() {
+        let th = theme();
+        let ctx = tasty_egui_theme::new_context();
+        let tab = egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        for pressed in [false, true, false, true, false, true, false] {
+            let input = egui::RawInput {
+                events: pressed.then(|| tab.clone()).into_iter().collect(),
+                ..Default::default()
+            };
+            ctx.run_pass(input, |ctx| {
+                egui::Area::new(egui::Id::unique("rows")).show(ctx, |ui| {
+                    ui.set_width(max_row_width(&th));
+                    for app in ["vim", "htop"] {
+                        let label = BannerMoreLabel {
+                            prefix: "Disable mouse capture for ",
+                            app,
+                            suffix: "",
+                        };
+                        let row =
+                            banner_more_row(ui, &th, &|_, _, _| {}, label, false, false, false);
+                        assert!(!row.has_focus(), "a row took focus");
+                    }
+                });
+            })
+            .textures_delta
+            .clear();
         }
     }
 }

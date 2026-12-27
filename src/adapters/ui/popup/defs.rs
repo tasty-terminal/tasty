@@ -833,7 +833,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(crate::adapters::ui::menus::mouse_capture_menu::menu_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| crate::adapters::ui::menus::mouse_capture_menu::draw_menu(ui, cx.payload, |id| engine.foreground_name(id))
+                draw_fn: |ui, state, engine, cx| crate::adapters::ui::menus::mouse_capture_menu::draw_menu(ui, cx.payload, &mut cx.keys, |id| engine.foreground_name(id))
                     .finish(|choice| choice.apply(state)),
                 // 대상·크기는 인스턴스 데이터라 닫으면 함께 사라진다.
                 #[cfg(debug_assertions)]

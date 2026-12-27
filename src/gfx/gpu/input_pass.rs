@@ -110,7 +110,7 @@ impl InputPassState for MainViewState {
     fn keys_leave_focus(&self) -> bool {
         self.popups.frame_key_owner_closed()
             || matches!(self.segment_focus, Some(crate::state::focusing::focus_node::FocusNode::Popup(node))
-                if crate::adapters::ui::menus::menu_keys::is_menu(&self.popups, node))
+                if crate::adapters::ui::menus::menu_keys::holds_egui_focus(&self.popups, node))
     }
 
     fn fullscreen_stage_id(&self) -> Option<StageId> {

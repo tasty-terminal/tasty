@@ -833,125 +833,125 @@ fn opened_more_menu(program: Option<&str>, by_key: bool) -> Window {
     w
 }
 
-/// 포커스가 더보기 메뉴의 몇째 행에 있는지.
-fn focused_more_row(w: &Window) -> Option<usize> {
-    let focus = w.focused_rect()?;
-    let rows = w.rows();
+/// 더보기 메뉴가 고른(`surface-active`로 칠한) 행.
+fn marked_more_row(w: &Window) -> Option<usize> {
+    let at = w.row_center(&w.active()?);
     [
         "popup.mouse_capture_banner_menu.suppress_prefix",
         "popup.mouse_capture_banner_menu.disable_prefix",
     ]
     .iter()
-    .position(|label| {
-        let label = crate::i18n::t(label);
-        rows.iter()
-            .any(|(text, at)| text == label && focus.contains(at.center()))
+    .position(|prefix| {
+        let prefix = crate::i18n::t(prefix);
+        w.rows()
+            .iter()
+            .any(|(text, rect)| text == prefix && rect.contains(at))
     })
 }
 
-/// 더보기 메뉴가 열린 동안 Tab과 Shift+Tab은 메뉴에 갇히지 않고 창의 위젯을 돌며, 이름을 알 때는 두 행도 지난다.
+/// 더보기 메뉴가 열린 동안 Tab·Shift+Tab·↑↓는 메뉴의 두 행만 돈다. 메뉴를 키로 열었든 마우스로 열었든 같고, egui
+/// 포커스는 열 때의 자리에 그대로 있다. 이름을 모르면 고를 행이 없다.
 #[test]
-fn tab_goes_around_the_window_while_the_more_menu_is_open() {
-    for (program, rows) in [(Some("vim"), [Some(0), Some(1)].as_slice()), (None, &[])] {
-        let around = |step: Ev| {
-            let mut w = opened_more_menu(program, true);
-            let button = w.focused();
-            let mut seen = Vec::new();
-            let mut outside = BEHIND.to_vec();
-            let seen = loop {
-                w.run([step.clone()]);
-                w.passes(2);
-                assert!(w.more_menu_open() && seen.len() < 30, "{step:?}: {seen:?}");
-                if w.focused() == button {
-                    break seen;
+fn tab_and_arrows_move_only_the_rows_while_the_more_menu_is_open() {
+    let mut failed = Vec::new();
+    for by_key in [true, false] {
+        for (step, order) in [
+            (key(Key::Tab), [0, 1, 0]),
+            (key(Key::ArrowDown), [0, 1, 0]),
+            (BACK_TAB, [1, 0, 1]),
+            (key(Key::ArrowUp), [1, 0, 1]),
+        ] {
+            for program in [Some("vim"), None] {
+                let mut w = opened_more_menu(program, by_key);
+                let focus = w.focused();
+                w.watch();
+                let mut seen = Vec::new();
+                for _ in order {
+                    w.run([step.clone()]);
+                    w.passes(2);
+                    seen.push(marked_more_row(&w));
                 }
-                seen.push((w.focused_rect(), focused_more_row(&w)));
-                outside.retain(|name| w.focused() != Some(Id::unique(*name)));
-            };
-            assert!(outside.is_empty(), "{step:?} skips {outside:?}");
-            seen
-        };
-        let forward = around(key(Key::Tab));
-        let mut back = around(BACK_TAB);
-        back.reverse();
-        assert_eq!(forward, back, "{program:?}");
-        let visited: Vec<_> = forward
-            .iter()
-            .map(|at| at.1)
-            .filter(Option::is_some)
-            .collect();
-        assert_eq!(visited, rows, "{program:?}");
+                let expected = order.map(|row| program.map(|_| row));
+                let disturbed = w.disturbed(focus);
+                if seen != expected || disturbed.is_some() || !w.more_menu_open() {
+                    failed.push(format!(
+                        "by_key={by_key} {step:?} {program:?}: {seen:?}, {disturbed:?}"
+                    ));
+                }
+            }
+        }
     }
+    assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-/// 화살표는 포커스가 있는 위젯에서 그 방향의 위젯으로 옮긴다. 포커스가 없으면 화살표·Enter·Space는 아무 일도 하지 않는다.
+/// ←·→는 더보기 메뉴에서 행을 고르지도 egui 포커스를 옮기지도 않는다. 고른 행도 ⋯의 포커스도 없으면 Enter·Space는
+/// 아무 일도 하지 않는다.
 #[test]
-fn arrows_move_from_the_focused_widget_while_the_more_menu_is_open() {
-    let mut w = opened_more_menu(Some("vim"), true);
-    let button = w.focused_rect().expect("the more button");
-    for row in [0, 1] {
-        w.run([key(Key::ArrowDown)]);
-        w.passes(2);
-        assert_eq!(focused_more_row(&w), Some(row));
-    }
-    let mut w = opened_more_menu(Some("vim"), true);
-    w.run([key(Key::ArrowRight)]);
-    w.passes(2);
-    let close = w.focused_rect().expect("the close button");
-    assert!(close.left() > button.right() && close.y_range() == button.y_range());
-    for press in [
-        Key::ArrowDown,
-        Key::ArrowUp,
-        Key::ArrowLeft,
-        Key::ArrowRight,
-        Key::Enter,
-        Key::Space,
+fn keys_without_a_use_leave_the_more_menu_as_it_is() {
+    for (by_key, press) in [
+        (true, Key::ArrowLeft),
+        (true, Key::ArrowRight),
+        (false, Key::ArrowLeft),
+        (false, Key::ArrowRight),
+        (false, Key::Enter),
+        (false, Key::Space),
     ] {
-        let mut w = opened_more_menu(Some("vim"), false);
+        let mut w = opened_more_menu(Some("vim"), by_key);
+        let focus = w.focused();
+        w.watch();
         w.run([key(press)]);
         w.passes(2);
-        assert_eq!(w.focused(), None, "{press:?}");
-        assert!(w.state.take_pending_intents().is_empty(), "{press:?}");
-        assert!(w.more_menu_open(), "{press:?}");
+        let case = format!("by_key={by_key} {press:?}");
+        assert_eq!(w.disturbed(focus), None, "{case}");
+        assert_eq!(marked_more_row(&w), None, "{case}");
+        assert!(w.state.take_pending_intents().is_empty(), "{case}");
+        assert!(w.more_menu_open(), "{case}");
     }
 }
 
-/// 포커스가 있는 행에서는 Enter와 Space가 그 행을 실행한다.
+/// Enter와 Space는 고른 행을 실행한다. ⋯에 포커스가 있어도 메뉴를 토글하지 않는다.
 #[test]
-fn enter_and_space_run_the_focused_row_of_the_more_menu() {
+fn enter_and_space_run_the_marked_row_of_the_more_menu() {
     use crate::app::engine_action::SettingsPatch;
     use crate::intent::Intent;
-    for press in [Key::Enter, Key::Space] {
-        for row in [0, 1] {
-            let mut w = opened_more_menu(Some("vim"), true);
-            for _ in 0..=row {
-                w.run([key(Key::ArrowDown)]);
-                w.passes(2);
-            }
-            assert_eq!(focused_more_row(&w), Some(row));
-            w.run([key(press)]);
-            let ran: Vec<_> = w
-                .state
-                .take_pending_intents()
-                .into_iter()
-                .filter_map(|intent| match intent.body {
-                    Intent::PatchSettings(SettingsPatch::SuppressMouseHint(app)) => Some((0, app)),
-                    Intent::PatchSettings(SettingsPatch::DisableMouseCapture(app)) => {
-                        Some((1, app))
+    for by_key in [true, false] {
+        for press in [Key::Enter, Key::Space] {
+            for step in [Key::ArrowDown, Key::Tab] {
+                for row in [0, 1] {
+                    let case = format!("by_key={by_key} {press:?} {step:?} {row}");
+                    let mut w = opened_more_menu(Some("vim"), by_key);
+                    for _ in 0..=row {
+                        w.run([key(step)]);
+                        w.passes(2);
                     }
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(ran, [(row, "vim".to_owned())], "{press:?}");
-            assert!(!w.more_menu_open(), "{press:?}");
+                    assert_eq!(marked_more_row(&w), Some(row), "{case}");
+                    w.run([key(press)]);
+                    let ran: Vec<_> = w
+                        .state
+                        .take_pending_intents()
+                        .into_iter()
+                        .map(|intent| match intent.body {
+                            Intent::PatchSettings(SettingsPatch::SuppressMouseHint(app)) => {
+                                (Some(0), app)
+                            }
+                            Intent::PatchSettings(SettingsPatch::DisableMouseCapture(app)) => {
+                                (Some(1), app)
+                            }
+                            _ => (None, "another request".to_owned()),
+                        })
+                        .collect();
+                    assert_eq!(ran, [(Some(row), "vim".to_owned())], "{case}");
+                    assert!(!w.more_menu_open(), "{case}");
+                }
+            }
         }
     }
 }
 
-/// Esc는 egui 포커스가 ⋯ 버튼이나 행에 있든 없든 더보기 메뉴를 닫는다. ⋯ 버튼의 포커스는 남는다.
+/// Esc는 ⋯ 버튼에 포커스가 있든 없든, 행을 골랐든 아니든 더보기 메뉴를 닫는다. ⋯ 버튼의 포커스는 남는다.
 #[test]
-fn escape_closes_the_more_menu_wherever_the_focus_is() {
-    for (by_key, downs) in [(false, 0), (true, 0), (true, 1)] {
+fn escape_closes_the_more_menu_whether_or_not_a_row_is_marked() {
+    for (by_key, downs) in [(false, 0), (false, 1), (true, 0), (true, 1)] {
         let mut w = opened_more_menu(Some("vim"), by_key);
         let button = w.focused();
         for _ in 0..downs {
@@ -961,9 +961,7 @@ fn escape_closes_the_more_menu_wherever_the_focus_is() {
         w.run([Ev::Escape]);
         assert!(!w.more_menu_open(), "by_key={by_key} downs={downs}");
         w.passes(2);
-        if downs == 0 {
-            assert_eq!(w.focused(), button, "by_key={by_key}");
-        }
+        assert_eq!(w.focused(), button, "by_key={by_key} downs={downs}");
     }
 }
 

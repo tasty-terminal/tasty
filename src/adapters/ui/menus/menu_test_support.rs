@@ -957,13 +957,6 @@ impl Window {
         self.ctx.memory(|m| m.focused())
     }
 
-    /// egui 포커스를 가진 위젯을 직전 패스에 그린 자리.
-    pub(in super::super) fn focused_rect(&self) -> Option<Rect> {
-        let id = self.focused()?;
-        self.ctx
-            .viewport(|v| v.prev_pass.widgets.get(id).map(|w| w.rect))
-    }
-
     /// 지금부터 [`Self::disturbed`]가 볼 기록을 시작한다.
     pub(in super::super) fn watch(&mut self) {
         self.clicked.clear();

@@ -619,6 +619,8 @@ fn pressing_the_menu_trigger_leaves_the_toggle_to_the_release() {
             placed_at: trigger,
             unknown: false,
             size: Default::default(),
+            marked: None,
+            pointer: None,
         },
     );
     primary(&mut mgr, trigger.center(), R);

@@ -4,10 +4,13 @@
 //! 프로그램 이름을 모르면(첫 foreground 조회 전, 조회 실패, 원격 mirror의 첫 값 수신 전·구버전 서버) 같은 메뉴를
 //! 이름 미상 형태로 연다. mirror는 서버가 보낸 원격 foreground 이름을 쓴다.
 //! 사유 줄과 비활성 두 행이며(공용 `banner_more_unknown`), 행을 눌러도 저장·닫기 없이 메뉴와 배너가 남는다.
+//! Tab·Shift+Tab·↑↓는 메뉴의 행만 고르고 egui 포커스는 움직이지 않는다. Enter·Space는 고른 행을 실행하며, 고른 행이
+//! 없으면 입력에 남겨 포커스를 가진 ⋯ 버튼이 메뉴를 닫게 한다.
 
 use crate::adapters::ui::chrome::icons;
 use crate::adapters::ui::notices::banner::BannerScope;
 use crate::adapters::ui::popup::PopupChoice;
+use crate::adapters::ui::popup::key_input::keys::PopupKeys;
 use crate::i18n::t;
 use crate::intent::UiIntent;
 use crate::state::MainViewState;
@@ -15,8 +18,9 @@ use crate::theme::{self, Theme};
 use tasty_icons::Icon;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    BannerMoreLabel, BannerMoreUnknownCopy, banner_more_row, banner_more_row_height,
-    banner_more_row_natural_width, banner_more_unknown, banner_more_unknown_height,
+    BannerMoreLabel, BannerMoreUnknownCopy, MenuPress, MenuStep, banner_more_row,
+    banner_more_row_height, banner_more_row_natural_width, banner_more_unknown,
+    banner_more_unknown_height,
 };
 
 pub const MOUSE_CAPTURE_BANNER_MENU_POPUP_ID: crate::adapters::ui::popup::PopupId =
@@ -66,9 +70,22 @@ pub struct MenuPayload {
     pub unknown: bool,
     /// 열 때 잰 셸 크기(폭, 높이).
     pub size: (LogicalPx, LogicalPx),
+    /// 키나 움직인 포인터로 고른 행(0 알림, 1 캡처).
+    pub marked: Option<usize>,
+    /// 마지막으로 본 포인터 자리. 멈춰 있는 포인터 아래의 행은 고르지 않는다.
+    pub pointer: Option<egui::Pos2>,
 }
 
 fn payload_of(payload: &crate::adapters::ui::popup::PopupPayload) -> Option<&MenuPayload> {
+    match payload {
+        crate::adapters::ui::popup::PopupPayload::MouseCaptureMenu(m) => Some(m),
+        _ => None,
+    }
+}
+
+fn payload_of_mut(
+    payload: &mut crate::adapters::ui::popup::PopupPayload,
+) -> Option<&mut MenuPayload> {
     match payload {
         crate::adapters::ui::popup::PopupPayload::MouseCaptureMenu(m) => Some(m),
         _ => None,
@@ -219,6 +236,8 @@ pub fn open(
         placed_at: trigger_rect,
         unknown: app_name.is_none(),
         size: (width, height),
+        marked: None,
+        pointer: ctx.input(|i| i.pointer.latest_pos()),
     };
     let pos = place(&th, trigger_rect, menu.size, ctx.viewport_rect());
 
@@ -245,22 +264,66 @@ pub(crate) enum MenuChoice {
     DisableCapture(String),
 }
 
+/// 이번 프레임의 키가 메뉴에 한 일.
+#[derive(Default)]
+struct KeyOutcome {
+    /// 고른 행이 옮겨졌는지.
+    moved: bool,
+    /// 실행할 행.
+    run: Option<usize>,
+}
+
+/// 이번 프레임의 메뉴 조작 누름을 도착한 순서로 소비해 고른 행을 옮긴다. 키 주인이 아니면 아무 일도 하지 않는다.
+///
+/// 이름 미상 형태(`unknown`)에는 고를 행이 없어 이동 키를 소비만 한다. 고른 행이 없을 때의 Enter·Space는 소비하지 않고
+/// ⋯ 버튼의 몫으로 남긴다. 되풀이된 Enter·Space는 행을 실행하지 않는다.
+fn take_keys(keys: &mut PopupKeys, marked: &mut Option<usize>, unknown: bool) -> KeyOutcome {
+    let super_held = keys.super_held();
+    let mut outcome = KeyOutcome::default();
+    keys.take_presses_with_repeat(
+        |modifiers, key, repeat| {
+            super::menu_keys::step(key, modifiers, super_held)
+                .map(|step| MenuPress { step, repeat })
+        },
+        |press| {
+            match press.step {
+                MenuStep::Next | MenuStep::Previous if unknown => {}
+                // 행이 둘이라 다음 행과 앞 행이 같다. 고른 행이 없을 때만 방향이 첫 행을 가른다.
+                MenuStep::Next | MenuStep::Previous => {
+                    let first = usize::from(press.step == MenuStep::Previous);
+                    *marked = Some(marked.map_or(first, |row| 1 - row));
+                    outcome.moved = true;
+                }
+                MenuStep::Run => {
+                    let Some(row) = *marked else {
+                        return false;
+                    };
+                    if !press.repeat {
+                        outcome.run.get_or_insert(row);
+                    }
+                }
+                MenuStep::Into | MenuStep::Back | MenuStep::Fold => return false,
+            }
+            true
+        },
+    );
+    outcome
+}
+
 /// 열린 메뉴의 행에서 고른 설정만 돌려준다.
 pub(crate) fn draw_menu<'a>(
     ui: &mut egui::Ui,
-    payload: &crate::adapters::ui::popup::PopupPayload,
+    payload: &mut crate::adapters::ui::popup::PopupPayload,
+    keys: &mut PopupKeys,
     foreground_name: impl FnOnce(u32) -> Option<&'a str>,
 ) -> PopupChoice<MenuChoice> {
-    let Some(&MenuPayload {
-        surface_id,
-        unknown,
-        ..
-    }) = payload_of(payload)
-    else {
+    let Some(menu) = payload_of_mut(payload) else {
         return PopupChoice::Close;
     };
+    let surface_id = menu.surface_id;
     let th = theme::theme();
-    if unknown {
+    let KeyOutcome { moved, run } = take_keys(keys, &mut menu.marked, menu.unknown);
+    if menu.unknown {
         // 비활성 행은 클릭을 받지 않는다. 저장·닫기 없이 메뉴를 유지하고 Esc·바깥 클릭으로만 닫는다.
         let _rows = draw_unknown_rows(ui, &th);
         return PopupChoice::Stay;
@@ -268,17 +331,24 @@ pub(crate) fn draw_menu<'a>(
     let app_name = foreground_name(surface_id)
         .map(tasty_utils::program_stem)
         .unwrap_or("");
-    let (suppress_resp, disable_resp) = draw_menu_rows(ui, &th, row_labels(app_name));
+    let rows = draw_menu_rows(ui, &th, row_labels(app_name), menu.marked);
 
-    if suppress_resp.clicked() {
-        PopupChoice::Submit(MenuChoice::SuppressHint {
+    let pointer = ui.ctx().input(|i| i.pointer.latest_pos());
+    let pointed = rows.iter().position(egui::Response::hovered);
+    if !moved && pointer != menu.pointer && pointed.is_some() && pointed != menu.marked {
+        menu.marked = pointed;
+        // 고른 행은 이미 그렸다. 다음 패스에 새 행을 칠한다.
+        ui.ctx().request_repaint();
+    }
+    menu.pointer = pointer;
+
+    match rows.iter().position(egui::Response::clicked).or(run) {
+        Some(0) => PopupChoice::Submit(MenuChoice::SuppressHint {
             surface: surface_id,
             app: app_name.to_owned(),
-        })
-    } else if disable_resp.clicked() {
-        PopupChoice::Submit(MenuChoice::DisableCapture(app_name.to_owned()))
-    } else {
-        PopupChoice::Stay
+        }),
+        Some(_) => PopupChoice::Submit(MenuChoice::DisableCapture(app_name.to_owned())),
+        None => PopupChoice::Stay,
     }
 }
 
@@ -306,16 +376,18 @@ impl MenuChoice {
     }
 }
 
-/// 두 행을 간격 없이 붙여 그린다. 셸 높이(`measured_size`)도 간격 없이 잰다.
+/// 두 행을 간격 없이 붙여 그린다. `marked`는 고른 행이다. 셸 높이(`measured_size`)도 간격 없이 잰다.
 fn draw_menu_rows(
     ui: &mut egui::Ui,
     th: &Theme,
     [suppress, disable]: [BannerMoreLabel<'_>; 2],
-) -> (egui::Response, egui::Response) {
+    marked: Option<usize>,
+) -> [egui::Response; 2] {
     ui.spacing_mut().item_spacing.y = 0.0;
-    let suppress = draw_menu_row(ui, th, icons::BELL, suppress);
-    let disable = draw_menu_row(ui, th, icons::MOUSE, disable);
-    (suppress, disable)
+    [
+        draw_menu_row(ui, th, icons::BELL, suppress, marked == Some(0)),
+        draw_menu_row(ui, th, icons::MOUSE, disable, marked == Some(1)),
+    ]
 }
 
 /// 이름 미상 형태 — 사유 줄, 구분선, 비활성 두 행(알림 bell, 캡처 mouse). 행 사이 간격은 없다.
@@ -335,13 +407,14 @@ fn draw_menu_row(
     th: &Theme,
     icon: Icon,
     label: BannerMoreLabel<'_>,
+    marked: bool,
 ) -> egui::Response {
     banner_more_row(
         ui,
         th,
         &|ui, rect, c| icon.image(rect.height(), c).paint_at(ui, rect),
         label,
-        false,
+        marked,
         false,
         false,
     )
@@ -406,23 +479,25 @@ mod tests {
         *payload_of(&state.popups.instance(instance).expect("instance").payload).expect("payload")
     }
 
-    /// 메뉴 데이터 `m` 으로 그리기 함수를 부른다.
+    /// 메뉴 데이터 `m` 으로 그리기 함수를 부른다. 고른 행과 포인터 자리는 `m`에 남는다.
     fn draw_with(
         ui: &mut egui::Ui,
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-        m: MenuPayload,
+        m: &mut MenuPayload,
         focused: bool,
     ) -> PopupAction {
-        let payload = crate::adapters::ui::popup::PopupPayload::MouseCaptureMenu(m);
-        crate::adapters::ui::popup::key_input::body_keys::with_body_keys(
-            &ui.ctx().clone(),
-            focused,
-            || {
-                draw_menu(ui, &payload, |id| engine.foreground_name(id))
+        use crate::adapters::ui::popup::{PopupKeyboard, PopupPayload};
+        let mut payload = PopupPayload::MouseCaptureMenu(*m);
+        let ctx = ui.ctx().clone();
+        let mut keys = PopupKeys::new(&ctx, focused, PopupKeyboard::Keys, &Default::default());
+        let action =
+            crate::adapters::ui::popup::key_input::body_keys::with_body_keys(&ctx, focused, || {
+                draw_menu(ui, &mut payload, &mut keys, |id| engine.foreground_name(id))
                     .finish(|choice| choice.apply(state))
-            },
-        )
+            });
+        *m = *payload_of(&payload).expect("payload");
+        action
     }
 
     /// 테두리까지 포함한 바깥 폭. 셸 폭에 바깥으로 그리는 테두리 두 줄을 더한다.
@@ -440,7 +515,7 @@ mod tests {
             ctx.root_ui(|root_ui| {
                 egui::CentralPanel::default().show(root_ui, |ui| {
                     assert!(ui.spacing().item_spacing.y > 0.0);
-                    let (a, b) = draw_menu_rows(ui, &th, row_labels("vim"));
+                    let [a, b] = draw_menu_rows(ui, &th, row_labels("vim"), None);
                     rows = Some((a.rect, b.rect));
                 })
             });
@@ -531,7 +606,7 @@ mod tests {
     ) -> Vec<crate::intent::DispatchedIntent> {
         let th = theme::theme();
         let width = th.banner_more_menu_max_width().value();
-        let m = MenuPayload {
+        let mut m = MenuPayload {
             surface_id,
             trigger_rect: egui::Rect::NOTHING,
             placed_at: egui::Rect::NOTHING,
@@ -540,6 +615,8 @@ mod tests {
                 LogicalPx(width),
                 LogicalPx(th.menu_item_height().value() * 2.0),
             ),
+            marked: None,
+            pointer: None,
         };
         let h = th.menu_item_height().value();
         let at = egui::pos2(width * 0.5, h * (row as f32 + 0.5));
@@ -572,7 +649,7 @@ mod tests {
                     .show(ctx, |ui| {
                         ui.set_width(width);
                         ui.set_max_width(width);
-                        let _action = draw_with(ui, state, engine, m, true);
+                        let _action = draw_with(ui, state, engine, &mut m, true);
                     });
             })
             .textures_delta
@@ -675,7 +752,7 @@ mod tests {
         frames: Vec<Vec<egui::Event>>,
         focused: bool,
     ) -> (Vec<crate::intent::DispatchedIntent>, bool, bool) {
-        let m = menu(state, surface_id);
+        let mut m = menu(state, surface_id);
         let (width, _) = m.size;
         let ctx = tasty_egui_theme::new_context();
         let mut closed = false;
@@ -691,7 +768,7 @@ mod tests {
                     .show(ctx, |ui| {
                         ui.set_width(width.value());
                         ui.set_max_width(width.value());
-                        closed |= match draw_with(ui, state, engine, m, focused) {
+                        closed |= match draw_with(ui, state, engine, &mut m, focused) {
                             PopupAction::Close => true,
                             PopupAction::CloseBy(reason) => {
                                 escaped =
@@ -854,6 +931,167 @@ mod tests {
         assert!(!menu(&state, 42).unknown);
     }
 
+    /// 이름을 아는 메뉴 `m`을 그리고 `events` 프레임을 차례로 보낸다. 프레임마다 본문을 그린 뒤의 고른 행과, 입력에
+    /// 남은 키 누름을 돌려준다.
+    fn marks(
+        m: &mut MenuPayload,
+        frames: Vec<Vec<egui::Event>>,
+        focused: bool,
+    ) -> Vec<(Option<usize>, Vec<egui::Key>)> {
+        let (mut state, mut session) = crate::state::tests::test_state();
+        let e = session.borrow_mut();
+        e.live
+            .foreground_names
+            .insert(m.surface_id, "vimtest".into());
+        let width = m.size.0.value();
+        let ctx = tasty_egui_theme::new_context();
+        let mut seen = Vec::new();
+        for events in frames {
+            let input = egui::RawInput {
+                events,
+                ..Default::default()
+            };
+            ctx.run_pass(input, |ctx| {
+                egui::Area::new(egui::Id::unique("mouse_capture_menu_test"))
+                    .fixed_pos(egui::Pos2::ZERO)
+                    .show(ctx, |ui| {
+                        ui.set_width(width);
+                        ui.set_max_width(width);
+                        let _action = draw_with(ui, &mut state, &e.read(), m, focused);
+                    });
+                let left = ctx.input(|i| {
+                    i.events
+                        .iter()
+                        .filter_map(|event| match event {
+                            egui::Event::Key { key, .. } => Some(*key),
+                            _ => None,
+                        })
+                        .collect()
+                });
+                seen.push((m.marked, left));
+            })
+            .textures_delta
+            .clear();
+        }
+        seen
+    }
+
+    /// 포인터가 `pointer`에 있을 때 연, 이름을 아는 메뉴의 데이터.
+    fn known_menu(pointer: Option<egui::Pos2>) -> MenuPayload {
+        let th = theme::theme();
+        MenuPayload {
+            surface_id: 42,
+            trigger_rect: egui::Rect::NOTHING,
+            placed_at: egui::Rect::NOTHING,
+            unknown: false,
+            size: (
+                th.banner_more_menu_max_width(),
+                LogicalPx(th.menu_item_height().value() * 2.0),
+            ),
+            marked: None,
+            pointer,
+        }
+    }
+
+    /// 연 직후 포인터 아래의 행은 고르지 않는다. 실제로 움직인 포인터가 행을 고르고, 행을 벗어나도 고른 행은 남는다.
+    /// 멈춘 포인터는 키로 고른 행을 되돌리지 않는다.
+    #[test]
+    fn only_a_pointer_that_moved_marks_a_row() {
+        let h = theme::theme().menu_item_height().value();
+        let first = egui::pos2(50.0, h * 0.5);
+        let second = egui::pos2(50.0, h * 1.5);
+        let to = |pos| vec![egui::Event::PointerMoved(pos)];
+        let mut m = known_menu(Some(first));
+        let seen = marks(
+            &mut m,
+            vec![
+                vec![],
+                to(first),
+                vec![],
+                to(second),
+                key(egui::Key::ArrowDown),
+                vec![],
+                to(second + egui::vec2(1.0, 0.0)),
+                to(egui::pos2(50.0, h * 10.0)),
+            ],
+            true,
+        );
+        let rows: Vec<_> = seen.into_iter().map(|(row, _)| row).collect();
+        assert_eq!(
+            rows,
+            [
+                None,
+                None,
+                None,
+                Some(1),
+                Some(0),
+                Some(0),
+                Some(1),
+                Some(1)
+            ]
+        );
+    }
+
+    /// 고른 행이 없으면 Enter·Space를 소비하지 않는다. ⋯ 버튼이 그 누름으로 메뉴를 닫는다.
+    #[test]
+    fn enter_and_space_without_a_marked_row_stay_in_the_input() {
+        for press in [egui::Key::Enter, egui::Key::Space] {
+            let seen = marks(&mut known_menu(None), vec![vec![], key(press)], true);
+            assert_eq!(seen[1], (None, vec![press]));
+            let seen = marks(
+                &mut known_menu(None),
+                vec![vec![], key(egui::Key::Tab), key(press)],
+                true,
+            );
+            assert_eq!(seen[1], (Some(0), vec![]));
+            assert_eq!(seen[2], (Some(0), vec![]), "the marked row takes {press:?}");
+        }
+    }
+
+    /// 누르고 있어 되풀이된 Enter·Space는 고른 행을 실행하지 않고, ⋯ 버튼에도 가지 않는다.
+    #[test]
+    fn a_repeated_enter_runs_nothing() {
+        for (repeat, expected) in [(true, None), (false, Some(1))] {
+            let ctx = tasty_egui_theme::new_context();
+            let input = egui::RawInput {
+                events: vec![egui::Event::Key {
+                    key: egui::Key::Enter,
+                    physical_key: None,
+                    pressed: true,
+                    repeat,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+                ..Default::default()
+            };
+            ctx.run_pass(input, |ctx| {
+                // egui는 눌린 적 없는 키의 되풀이 표시를 지운다. 되풀이를 그대로 본문에 준다.
+                ctx.input_mut(|i| {
+                    for event in &mut i.events {
+                        if let egui::Event::Key { repeat: r, .. } = event {
+                            *r = repeat;
+                        }
+                    }
+                });
+                let keyboard = crate::adapters::ui::popup::PopupKeyboard::Keys;
+                let mut keys = PopupKeys::new(ctx, true, keyboard, &Default::default());
+                let outcome = take_keys(&mut keys, &mut Some(1), false);
+                assert_eq!(outcome.run, expected, "repeat={repeat}");
+                assert!(ctx.input(|i| i.events.is_empty()), "repeat={repeat}");
+            })
+            .textures_delta
+            .clear();
+        }
+    }
+
+    /// 키 포커스가 없는 메뉴는 Tab·↓로 행을 고르지 않는다.
+    #[test]
+    fn an_unfocused_menu_marks_no_row_with_keys() {
+        for press in [egui::Key::Tab, egui::Key::ArrowDown] {
+            let seen = marks(&mut known_menu(None), vec![vec![], key(press)], false);
+            assert_eq!(seen[1], (None, vec![press]));
+        }
+    }
+
     /// 이름 미상 형태에서 화살표·Tab·Enter·Space 는 저장도 닫기도 하지 않고, Esc 만 평소처럼 닫는다.
     /// 비활성 행이 포커스를 받지 않는다는 근거는 위젯 시험 `the_disabled_rows_never_take_focus` 다.
     #[test]
@@ -931,7 +1169,7 @@ mod tests {
                 egui::Area::new(egui::Id::unique("menu")).show(ctx, |ui| {
                     ui.set_width(row_width(&th, width));
                     ui.set_max_width(row_width(&th, width));
-                    let (a, b) = draw_menu_rows(ui, &th, labels);
+                    let [a, b] = draw_menu_rows(ui, &th, labels, None);
                     drawn = Some(b.rect.bottom() - a.rect.top());
                 });
             })
