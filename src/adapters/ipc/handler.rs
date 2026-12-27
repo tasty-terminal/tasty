@@ -610,6 +610,7 @@ fn route_engine_handler(
         // Surface에 연결하지 않은 백그라운드 PTY.
         "pty.spawn" => pty::handle_spawn(core, engine, caller, id, &request.params),
         "pty.write" => pty::handle_write(engine, id, &request.params),
+        "pty.send_key" => pty::handle_send_key(engine, id, &request.params),
         "pty.read" => pty::handle_read(engine, id, &request.params),
         "pty.wait" => pty::handle_wait(engine, id, &request.params),
         "pty.kill" => pty::handle_kill(engine, id, &request.params),

@@ -33,7 +33,7 @@ const EXPECTED: &[(&str, usize)] = &[
     ("plugin", 17),
     ("popup", 3),
     ("preset", 7),
-    ("pty", 7),
+    ("pty", 8),
     ("recent", 1),
     ("remote", 20),
     ("run", 1),

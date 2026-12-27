@@ -1294,7 +1294,7 @@ fn headless_pty_spawn_write_wait_kill() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p["id"].as_u64() == Some(pty_id)),
+            .any(|p| p["pty_id"].as_u64() == Some(pty_id)),
         "pty.list 가 방금 spawn 한 pty 를 빠뜨림: {listed:?}"
     );
 
@@ -1359,7 +1359,7 @@ fn headless_pty_spawn_write_wait_kill() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|p| p["id"].as_u64() != Some(pty_id)),
+            .all(|p| p["pty_id"].as_u64() != Some(pty_id)),
         "kill 후 pty.list 에 남아있으면 안 됨: {listed2:?}"
     );
 }
@@ -1393,7 +1393,7 @@ fn headless_pty_attach_surface_promotes_to_a_tab() {
             .as_array()
             .unwrap()
             .iter()
-            .all(|p| p["id"].as_u64() != Some(promo_id)),
+            .all(|p| p["pty_id"].as_u64() != Some(promo_id)),
         "승격된 pty 는 headless 목록에서 빠져야 함: {listed:?}"
     );
 }

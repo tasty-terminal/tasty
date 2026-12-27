@@ -1442,6 +1442,12 @@ mod tests {
         assert_eq!(w.params["id"].as_u64(), Some(2_147_483_648));
         assert_eq!(w.params["text"].as_str(), Some("hello"));
 
+        let key = command_to_request(&cmd_from(&[
+            "tasty", "pty", "send-key", "--id", "42", "enter",
+        ]));
+        assert_eq!(key.method, "pty.send_key");
+        assert_eq!(key.params, serde_json::json!({ "id": 42, "key": "enter" }));
+
         let wait = command_to_request(&cmd_from(&["tasty", "pty", "wait", "--id", "42"]));
         assert_eq!(wait.method, "pty.wait");
         assert_eq!(wait.params["id"].as_u64(), Some(42));

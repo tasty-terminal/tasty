@@ -15,7 +15,7 @@ fn pty_listed(instance: &TastyInstance, pty_id: u64) -> bool {
         .as_array()
         .expect("ptys array")
         .iter()
-        .any(|p| p["id"].as_u64() == Some(pty_id))
+        .any(|p| p["pty_id"].as_u64() == Some(pty_id))
 }
 
 fn surface_entry(instance: &TastyInstance, surface_id: u64) -> Option<Value> {

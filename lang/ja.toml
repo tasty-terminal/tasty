@@ -3564,9 +3564,11 @@ about = "新しいリソースを作成する（ウィンドウ、ワークス�
 
 [cli.help._root.new.window]
 about = "新しいウィンドウを作成する"
+long = "新しいウィンドウを作成する。\n\n出力: JSON オブジェクト。ウィンドウ ID は `window_id` にあります。"
 
 [cli.help._root.new.workspace]
 about = "新しいワークスペースを作成する"
+long = "新しいワークスペースを作成する。\n\n出力: JSON オブジェクト。ワークスペース ID は `id`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.new.workspace.arg.name]
 help = "新しいワークスペースの名前"
@@ -3594,6 +3596,7 @@ help = "このサーフェスが属するウィンドウにワークスペース
 
 [cli.help._root.new.tab]
 about = "指定したペインに新しいタブを作成する"
+long = "指定したペインに新しいタブを作成する。\n\n出力: JSON オブジェクト。ペイン ID は `pane_id`、新しいサーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.new.tab.arg.pane]
 help = "対象ペイン ID（必須）"
@@ -3618,112 +3621,132 @@ about = "リソースを閉じる（タブ、ペイン、サーフェス、ワ�
 
 [cli.help._root.close.tab]
 about = "ID を指定してタブを閉じる"
+long = "ID を指定してタブを閉じる。\n\n出力: JSON オブジェクト。結果は `closed` にあります。"
 
 [cli.help._root.close.tab.arg.tab]
 help = "対象タブ ID（必須）"
 
 [cli.help._root.close.pane]
 about = "指定したペインを閉じる（分割解除）"
+long = "指定したペインを閉じる（分割解除）。\n\n出力: JSON オブジェクト。結果は `closed` にあります。"
 
 [cli.help._root.close.pane.arg.pane]
 help = "対象ペイン ID（必須）"
 
 [cli.help._root.close.surface]
 about = "タブ内の指定したサーフェスを閉じる"
+long = "タブ内の指定したサーフェスを閉じる。\n\n出力: JSON オブジェクト。結果は `closed` にあります。"
 
 [cli.help._root.close.surface.arg.surface]
 help = "対象サーフェス ID（必須）"
 
 [cli.help._root.close.workspace]
 about = "ID を指定してワークスペースをまるごと閉じる — 中のペイン・タブ・サーフェスもすべて"
-long = "ID で指定したワークスペースと、その中のすべてのペイン、タブ、サーフェスを閉じます。\n\nこの操作は取り消せません。ワークスペース内のターミナルをすべて終了し、再オープン履歴やスクロールバックには残しません。再オープンできるのは、ユーザーが画面で直接閉じた項目だけです。\n\n対象の ID は `--workspace` で指定してください (`tasty list workspaces` を参照)。現在の画面から対象を選ぶことはありません。別のワークスペースを閉じても、現在表示中のワークスペースは変わりません。呼び出したサーフェスが属するワークスペース、リモート attach セッションをミラーリングするワークスペース、最後の 1 つのワークスペースは閉じられません。ウィンドウを閉じるには `tasty close window` を使ってください。"
+long = "ID で指定したワークスペースと、その中のすべてのペイン、タブ、サーフェスを閉じます。\n\nこの操作は取り消せません。ワークスペース内のターミナルをすべて終了し、再オープン履歴やスクロールバックには残しません。再オープンできるのは、ユーザーが画面で直接閉じた項目だけです。\n\n対象の ID は `--workspace` で指定してください (`tasty list workspaces` を参照)。現在の画面から対象を選ぶことはありません。別のワークスペースを閉じても、現在表示中のワークスペースは変わりません。呼び出したサーフェスが属するワークスペース、リモート attach セッションをミラーリングするワークスペース、最後の 1 つのワークスペースは閉じられません。ウィンドウを閉じるには `tasty close window` を使ってください。\n\n出力: JSON オブジェクト。結果は `closed`、ワークスペース ID は `id` にあります。"
 
 [cli.help._root.close.workspace.arg.id]
 help = "対象ワークスペース ID（必須）"
 
 [cli.help._root.close.window]
 about = "ID を指定してウィンドウを閉じる"
-long = "ID で指定したウィンドウを閉じます。\n\n対象の ID は `--window` で指定してください (`tasty list windows` を参照)。最後のメインウィンドウは閉じられません。アプリの終了はユーザーが直接行う必要があります。"
+long = "ID で指定したウィンドウを閉じます。\n\n対象の ID は `--window` で指定してください (`tasty list windows` を参照)。最後のメインウィンドウは閉じられません。アプリの終了はユーザーが直接行う必要があります。\n\n出力: JSON オブジェクト。結果は `closed`、ウィンドウ ID は `id` にあります。"
 
 [cli.help._root.close.window.arg.id]
 help = "対象ウィンドウ ID（必須）"
 
 [cli.help._root.close.self]
 about = "呼び出したサーフェス自身を閉じる（TASTY_SURFACE_ID を使う）"
+long = "呼び出したサーフェス自身を閉じる（TASTY_SURFACE_ID を使う）。\n\n出力: JSON オブジェクト。結果は `closed` にあります。"
 
 [cli.help._root.list]
 about = "リソースの一覧・照会（ワークスペース、ウィンドウ、ツリー、サーフェス、ペイン、情報、フックなど）"
 
 [cli.help._root.list.workspaces]
 about = "ワークスペース一覧"
+long = "ワークスペース一覧。\n\n出力: テキスト。項目ごとに ID を含む 1 行です。"
 
 [cli.help._root.list.windows]
 about = "すべてのウィンドウ一覧"
+long = "すべてのウィンドウ一覧。\n\n出力: JSON 配列。各項目の ID は `id` にあります。"
 
 [cli.help._root.list.pins]
 about = "ディスプレイウィンドウの固定一覧を表示"
+long = "ディスプレイウィンドウの固定一覧を表示。\n\n出力: JSON 配列。各項目の固定対象の ID は `main_id`、タブ ID は `tab_id` にあります。"
 
 [cli.help._root.list.pins.arg.window]
 help = "ディスプレイウィンドウ ID"
 
 [cli.help._root.list.tree]
 about = "ワークスペース・ペイン・タブをツリー表示する"
+long = "ワークスペース・ペイン・タブをツリー表示する。\n\n出力: テキスト。各項目の ID を含む字下げしたツリーです。"
 
 [cli.help._root.list.tree.arg.all]
 help = "すべてのウィンドウと保存したレイアウトを含める"
 
 [cli.help._root.list.surfaces]
 about = "全ワークスペースのサーフェス（ターミナル）一覧"
+long = "全ワークスペースのサーフェス（ターミナル）一覧。\n\n出力: JSON 配列。各項目の ID は `id` にあります。所属先は `pane_id` と `workspace_id` にあります。"
 
 [cli.help._root.list.surface-kinds]
 about = "現在ホストに登録されているsurfaceの種類を一覧表示します"
-long = "現在ホストに登録されているsurfaceの種類を一覧表示します。\n\n組み込みの種類と起動済みプラグインの種類を含みます。マニフェストへの宣言だけでは登録済みとはみなしません。"
+long = "現在ホストに登録されているsurfaceの種類を一覧表示します。\n\n組み込みの種類と起動済みプラグインの種類を含みます。マニフェストへの宣言だけでは登録済みとはみなしません。\n\n出力: JSON オブジェクト。一覧は `kinds` にあり、各項目の名前は `kind` にあります。"
 
 [cli.help._root.list.panes]
 about = "全ワークスペースのペイン一覧"
+long = "全ワークスペースのペイン一覧。\n\n出力: テキスト。項目ごとに ID を含む 1 行です。"
 
 [cli.help._root.list.tabs]
 about = "ペイン内のタブ一覧"
+long = "ペイン内のタブ一覧。\n\n出力: JSON オブジェクト。一覧は `tabs` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.list.tabs.arg.pane]
 help = "ペイン ID（必須）"
 
 [cli.help._root.list.info]
 about = "システム情報を表示する"
+long = "システム情報を表示する。\n\n出力: JSON オブジェクト。バージョンは `version`、ワークスペース ID は `workspace_ids` にあります。"
 
 [cli.help._root.list.gpu-stats]
 about = "GPU リソース数を表示する（wgpu レポート + ウィンドウ別レンダラー統計）"
+long = "GPU リソース数を表示する（wgpu レポート + ウィンドウ別レンダラー統計）。\n\n出力: JSON オブジェクト。一覧は `windows` にあり、各項目の ID は `window_id` にあります。"
 
 [cli.help._root.list.pressure]
 about = "インスタンス起動後のIPC負荷と診断統計を表示します"
-long = "インスタンス起動後のIPC負荷と診断統計を表示します。\n\n各ブロックの測定対象は異なるため、互いに差し引いて比較しないでください。queue_before_gateは後で権限検査に拒否された要求も含み、handler_after_gateは処理された要求、plugin_round_tripは応答のあったプラグイン呼び出し、dbは成功したDBコミットを測定します。権限検査を通過しても、ハンドラの測定前に応答する要求があります。\n\nconnectionsはattach・meshストリームを含むTCP接続を数えます。liveは現在数、limitは上限、refused_saturatedは要求を送る前に接続上限で拒否された数です。累計は減りませんが、liveと派生平均は減ることがあります。accept_waitsはaccepted + refused_saturatedです。accept_wait_bound_us_sum/max/meanは、acceptキューが最後に空と観測されてからの経過時間を使った、OSキュー待ち時間の上限です。実測した待ち時間ではありません。キューが空のときは100 ms待機します。\n\nqueue_before_gate、handler_after_gate、plugin_round_tripにはヒストグラムもあります。bounds_usは区間境界で、countsは最上限を超えた区間を含むため1要素多くなります。countsは累積値ではなく、合計が観測数です。分位数は計算せず、dbとconnectionsにはヒストグラムがありません。queue_before_gate.waitsはwait_us_meanの分母であり、wait_us_hist.countsの合計です。commandsは処理ラウンドの最後に更新するため、この照会を含むラウンドの途中ではwaitsより小さくなることがあります。\n\ndb_pragmasはmemory_dbとstate_dbの要求設定と実際の設定を比較します。degradedは設定の不一致、またはmemory_dbを開けずメモリDBに切り替えた状態です。init_failureはその失敗理由で、なければnullです。代替DBは引き続き使用されます。state_dbが開かれていなければnullで、ヘッドレスも該当します。\n\nstream_pushはattach・meshフレームを数えます。frames_droppedは接続を維持したまま満杯のキューで捨てたフレーム数、clients_lagged_outは遅延により切断した接続数です。backlogは現在全接続のキューにあるフレーム数、sink_capacityは1接続のキュー上限です。\n\nqueue_admissionは現在のバイト数・コマンド数・注入コマンド数、最大バイト数、limit_bytesとlimit_injected_depthを示します。refused_bytesとrefused_depthはキューに入る前に拒否した要求数で、他のブロックには含まれません。IPCサーバーがなければこのブロックはnullです。queue_dispatchは処理ラウンド、コマンド数/時間予算による中断、expired_before_run、開始したコマンド数、現在/最大のin_flightを記録します。開始済みの要求は、コマンドと応答待機側の両方が共有状態を手放すまでin_flightに含まれます。\n\nkeyed_requestsは冪等キー付き要求を1回ずつ数えます。executedは実行、replayedは保存済み応答の再利用、conflictedは競合による未実行、discardedは応答を保持しなかった場合、in_flightは実行中の要求に合流した場合です。このin_flightは累積判定数で、queue_dispatchの現在数とは異なります。\n\nslow_requestsはキュー待ち + ホスト処理 + プラグイン待ちがthreshold_us（100 ms）以上の要求を、古い順にcapacity件まで保持します。request_seqはJSON-RPC IDやtrace IDではなく独自の要求番号です。行にはmethod、caller、queue_wait_us、host_us、plugin_hopsがあり、各hopにはプラグイン、host_request_id、待ち時間、結果が入ります。admittedはこれまで保持した行数で、現在の行数を引くと押し出された数になります。この照会自身は保持しません。hostのoutcomeはok/error、error_codeはJSON-RPCエラーコードで、期限切れ（-32067）、拒否（-32001）、成功を区別します。まだ応答していなければ両方nullです。\n\ngate_refusals.judgedはLocalとプラグイン呼び出しを含め、権限検査に達した要求数です。permission_denied（-32001）、cap_blocked（-32007）、throttled（-32010）の順で検査し、1要求を最大1つの拒否項目に数えます。権限不足、存在しないメソッド、呼び出し側に禁止されたメソッドはいずれも権限拒否になりえますが、権限追加で解決するのは最初の場合だけです。トークンなしのLocal呼び出しはこの検査を通過します。不正・期限切れ・失効済みトークンはjudgedより前に拒否され、検査通過後の-32001は通過側に数えます。不正な冪等キーは含みません。この累計は再起動で初期化され、バケット別に永続化されるagent rate-limit-statusのthrottled_countとは異なります。\n\n観測のない平均は0ではなくnullです。"
+long = "インスタンス起動後のIPC負荷と診断統計を表示します。\n\n各ブロックの測定対象は異なるため、互いに差し引いて比較しないでください。queue_before_gateは後で権限検査に拒否された要求も含み、handler_after_gateは処理された要求、plugin_round_tripは応答のあったプラグイン呼び出し、dbは成功したDBコミットを測定します。権限検査を通過しても、ハンドラの測定前に応答する要求があります。\n\nconnectionsはattach・meshストリームを含むTCP接続を数えます。liveは現在数、limitは上限、refused_saturatedは要求を送る前に接続上限で拒否された数です。累計は減りませんが、liveと派生平均は減ることがあります。accept_waitsはaccepted + refused_saturatedです。accept_wait_bound_us_sum/max/meanは、acceptキューが最後に空と観測されてからの経過時間を使った、OSキュー待ち時間の上限です。実測した待ち時間ではありません。キューが空のときは100 ms待機します。\n\nqueue_before_gate、handler_after_gate、plugin_round_tripにはヒストグラムもあります。bounds_usは区間境界で、countsは最上限を超えた区間を含むため1要素多くなります。countsは累積値ではなく、合計が観測数です。分位数は計算せず、dbとconnectionsにはヒストグラムがありません。queue_before_gate.waitsはwait_us_meanの分母であり、wait_us_hist.countsの合計です。commandsは処理ラウンドの最後に更新するため、この照会を含むラウンドの途中ではwaitsより小さくなることがあります。\n\ndb_pragmasはmemory_dbとstate_dbの要求設定と実際の設定を比較します。degradedは設定の不一致、またはmemory_dbを開けずメモリDBに切り替えた状態です。init_failureはその失敗理由で、なければnullです。代替DBは引き続き使用されます。state_dbが開かれていなければnullで、ヘッドレスも該当します。\n\nstream_pushはattach・meshフレームを数えます。frames_droppedは接続を維持したまま満杯のキューで捨てたフレーム数、clients_lagged_outは遅延により切断した接続数です。backlogは現在全接続のキューにあるフレーム数、sink_capacityは1接続のキュー上限です。\n\nqueue_admissionは現在のバイト数・コマンド数・注入コマンド数、最大バイト数、limit_bytesとlimit_injected_depthを示します。refused_bytesとrefused_depthはキューに入る前に拒否した要求数で、他のブロックには含まれません。IPCサーバーがなければこのブロックはnullです。queue_dispatchは処理ラウンド、コマンド数/時間予算による中断、expired_before_run、開始したコマンド数、現在/最大のin_flightを記録します。開始済みの要求は、コマンドと応答待機側の両方が共有状態を手放すまでin_flightに含まれます。\n\nkeyed_requestsは冪等キー付き要求を1回ずつ数えます。executedは実行、replayedは保存済み応答の再利用、conflictedは競合による未実行、discardedは応答を保持しなかった場合、in_flightは実行中の要求に合流した場合です。このin_flightは累積判定数で、queue_dispatchの現在数とは異なります。\n\nslow_requestsはキュー待ち + ホスト処理 + プラグイン待ちがthreshold_us（100 ms）以上の要求を、古い順にcapacity件まで保持します。request_seqはJSON-RPC IDやtrace IDではなく独自の要求番号です。行にはmethod、caller、queue_wait_us、host_us、plugin_hopsがあり、各hopにはプラグイン、host_request_id、待ち時間、結果が入ります。admittedはこれまで保持した行数で、現在の行数を引くと押し出された数になります。この照会自身は保持しません。hostのoutcomeはok/error、error_codeはJSON-RPCエラーコードで、期限切れ（-32067）、拒否（-32001）、成功を区別します。まだ応答していなければ両方nullです。\n\ngate_refusals.judgedはLocalとプラグイン呼び出しを含め、権限検査に達した要求数です。permission_denied（-32001）、cap_blocked（-32007）、throttled（-32010）の順で検査し、1要求を最大1つの拒否項目に数えます。権限不足、存在しないメソッド、呼び出し側に禁止されたメソッドはいずれも権限拒否になりえますが、権限追加で解決するのは最初の場合だけです。トークンなしのLocal呼び出しはこの検査を通過します。不正・期限切れ・失効済みトークンはjudgedより前に拒否され、検査通過後の-32001は通過側に数えます。不正な冪等キーは含みません。この累計は再起動で初期化され、バケット別に永続化されるagent rate-limit-statusのthrottled_countとは異なります。\n\n観測のない平均は0ではなくnullです。\n\n出力: JSON オブジェクト。上で説明したブロックごとにフィールドが 1 つあります。"
 
 [cli.help._root.list.notifications]
 about = "通知一覧"
+long = "通知一覧。\n\n出力: テキスト。項目ごとに ID を含む 1 行です。"
 
 [cli.help._root.list.timers]
 about = "登録済みタイマーと、現在のインスタンスの待機を解除する要因を表示"
+long = "登録済みタイマーと、現在のインスタンスの待機を解除する要因を表示。\n\n出力: 表と要約 1 行。"
 
 [cli.help._root.list.hooks]
 about = "フック一覧"
+long = "フック一覧。\n\n出力: JSON 配列。各項目の ID は `id` にあります。"
 
 [cli.help._root.list.hooks.arg.surface]
 help = "サーフェス ID で絞り込む"
 
 [cli.help._root.list.global-hooks]
 about = "グローバルフックをすべて一覧表示する"
+long = "グローバルフックをすべて一覧表示する。\n\n出力: JSON 配列。各項目の ID は `id` にあります。"
 
 [cli.help._root.list.theme]
 about = "解決済みのグローバルテーマのスナップショットを表示する（色・フォントサイズ・UI 倍率）"
+long = "解決済みのグローバルテーマのスナップショットを表示する（色・フォントサイズ・UI 倍率）。\n\n出力: JSON オブジェクト。色は `colors` にあります。"
 
 [cli.help._root.list.recent]
 about = "あるサーフェス種別で最近開いたファイルの一覧"
+long = "あるサーフェス種別で最近開いたファイルの一覧。\n\n出力: JSON オブジェクト。一覧は `recent` にあり、各項目のファイルパスは `path` にあります。"
 
 [cli.help._root.list.recent.arg.kind]
 help = "照会するサーフェスの種類 (例: `markdown`)。ホストは種類名を選ばないため、呼び出し側で指定してください。"
 
 [cli.help._root.list.queue]
 about = "キューの状態を表示する（保留メッセージ数 + プレビュー）"
+long = "キューの状態を表示する（保留メッセージ数 + プレビュー）。\n\n出力: JSON オブジェクト。件数は `count` にあります。"
 
 [cli.help._root.list.queue.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -3733,6 +3756,7 @@ about = "リソースの設定・更新（フック、マーク、ワークス�
 
 [cli.help._root.set.hook]
 about = "サーフェスにフックを設定する"
+long = "サーフェスにフックを設定する。\n\n出力: JSON オブジェクト。フック ID は `hook_id` にあります。"
 
 [cli.help._root.set.hook.arg.surface]
 help = "フックを設定するサーフェス ID (既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス)"
@@ -3751,12 +3775,14 @@ help = "イベントが一度発生したらフックを削除します。"
 
 [cli.help._root.set.mark]
 about = "サーフェスに読み取りマークを設定する"
+long = "サーフェスに読み取りマークを設定する。\n\n出力: JSON オブジェクト。結果は `ok`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.set.mark.arg.surface]
 help = "サーフェス ID (既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス)"
 
 [cli.help._root.set.workspace]
 about = "ワークスペースの名前・サブタイトル・説明、またはカテゴリを更新する"
+long = "ワークスペースの名前・サブタイトル・説明、またはカテゴリを更新する。\n\n出力: JSON オブジェクト。ワークスペース ID は `id` にあります。"
 
 [cli.help._root.set.workspace.arg.id]
 help = "ワークスペース ID (必須)"
@@ -3775,6 +3801,7 @@ help = "このワークスペースを別のカテゴリへ移す (名前また�
 
 [cli.help._root.set.cwd]
 about = "リモートサーフェスがホストへ報告する作業ディレクトリを設定する"
+long = "リモートサーフェスがホストへ報告する作業ディレクトリを設定する。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.set.cwd.arg.surface]
 help = "対象サーフェスの id"
@@ -3784,6 +3811,7 @@ help = "ディレクトリのパス。省略すると消える"
 
 [cli.help._root.set.url]
 about = "webview 種別のサーフェスの URL を設定する"
+long = "webview 種別のサーフェスの URL を設定する。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.set.url.arg.surface]
 help = "対象サーフェスの id"
@@ -3796,6 +3824,7 @@ help = "WebView が隠れている間にホストが表示するページ名。�
 
 [cli.help._root.set.global-hook]
 about = "サーフェスに関係なく、スケジュールに従って実行するグローバルフックを設定"
+long = "サーフェスに関係なく、スケジュールに従って実行するグローバルフックを設定。\n\n出力: JSON オブジェクト。フック ID は `hook_id` にあります。"
 
 [cli.help._root.set.global-hook.arg.condition]
 help = "条件: interval:SECS, once:SECS"
@@ -3811,6 +3840,7 @@ about = "リソースの移動・並べ替え（タブ、ワークスペース�
 
 [cli.help._root.move.tab]
 about = "同じペイン内でタブを別の位置へ移動する"
+long = "同じペイン内でタブを別の位置へ移動する。\n\n出力: JSON オブジェクト。結果は `moved` にあります。"
 
 [cli.help._root.move.tab.arg.pane]
 help = "ペイン ID"
@@ -3823,7 +3853,7 @@ help = "移動先の位置（0 起点）"
 
 [cli.help._root.move.workspace]
 about = "ワークスペースを別の位置へ移動する"
-long = "ワークスペースの順序を変えます。\n\n`--id` を使うと、フォーカスに関係なく指定したワークスペースが属するウィンドウ内で移動します。`--from` はフォーカス中の 1 つのウィンドウ内の位置を指定するため、現在のフォーカスによって対象が変わります。"
+long = "ワークスペースの順序を変えます。\n\n`--id` を使うと、フォーカスに関係なく指定したワークスペースが属するウィンドウ内で移動します。`--from` はフォーカス中の 1 つのウィンドウ内の位置を指定するため、現在のフォーカスによって対象が変わります。\n\n出力: JSON オブジェクト。結果は `moved` にあります。"
 
 [cli.help._root.move.workspace.arg.id]
 help = "移動するワークスペース ID（推奨、--from とは併用不可）"
@@ -3836,6 +3866,7 @@ help = "移動先の位置（0 起点）"
 
 [cli.help._root.split]
 about = "ペイングループまたはサーフェスを分割する"
+long = "ペイングループまたはサーフェスを分割する。\n\n出力: JSON オブジェクト。新しいサーフェス ID は `new_surface_id` にあります。ペインの分割では `new_pane_id` もあります。"
 
 [cli.help._root.split.arg.level]
 help = "分割の階層: pane（上位レイアウト）または surface（下位レイアウト）"
@@ -3872,12 +3903,14 @@ about = "SSH経由でリモートtastyインスタンスを操作。ワークス
 
 [cli.help._root.remote.offer-trust]
 about = "終了まで許可した相手を表示または削除します"
+long = "終了まで許可した相手を表示または削除します。\n\n出力: JSON オブジェクト。一覧は `profiles` にあります。"
 
 [cli.help._root.remote.offer-trust.arg.remove]
 help = "削除するプロファイル"
 
 [cli.help._root.remote.request-offer]
 about = "接続相手に一覧または共有を要求"
+long = "接続相手に一覧または共有を要求。\n\n出力: JSON オブジェクト。要求するとその番号だけが `run` にあり、`--cancel` では取り消した番号が `cancelled` にあります。相手の応答は `tasty file-handler result --run <run>` で読み取ります。一覧の要求が成功していれば、その結果の最上位に `workspaces` と `terminals` があります。"
 
 [cli.help._root.remote.request-offer.arg.client]
 help = "attach.list の占有者 ID"
@@ -3893,6 +3926,7 @@ help = "取り消す要求番号"
 
 [cli.help._root.remote.release-marker]
 about = "親子関係を維持して個別の占有表示を消します"
+long = "親子関係を維持して個別の占有表示を消します。\n\n出力: JSON オブジェクト。結果は `released`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.remote.release-marker.arg.surface]
 help = "ローカルサーフェス ID"
@@ -3902,6 +3936,7 @@ help = "attach.list に表示される現在の占有番号"
 
 [cli.help._root.remote.control]
 about = "占有中のレイアウト編集を共有します。端末入力は占有者のみ可能です"
+long = "占有中のレイアウト編集を共有します。端末入力は占有者のみ可能です。\n\n出力: JSON オブジェクト。ワークスペース ID は `workspace_id`、付与番号は `granted_seq` にあります。"
 
 [cli.help._root.remote.control.arg.workspace]
 help = "ローカルワークスペース ID"
@@ -3914,12 +3949,14 @@ help = "true の場合は双方のレイアウト編集を許可"
 
 [cli.help._root.remote.occupy]
 about = "フォーカスや入力権限を変えずにワークスペースを占有中と表示します"
+long = "フォーカスや入力権限を変えずにワークスペースを占有中と表示します。\n\n出力: JSON オブジェクト。ワークスペース ID は `workspace_id`、付与番号は `granted_seq` にあります。"
 
 [cli.help._root.remote.occupy.arg.workspace]
 help = "ローカルワークスペース ID"
 
 [cli.help._root.remote.release]
 about = "接続を保ったままワークスペースの占有表示を消します"
+long = "接続を保ったままワークスペースの占有表示を消します。\n\n出力: JSON オブジェクト。結果は `released`、ワークスペース ID は `workspace_id` にあります。"
 
 [cli.help._root.remote.release.arg.workspace]
 help = "ローカルワークスペース ID"
@@ -3929,7 +3966,7 @@ help = "保存済みの相手にローカルのワークスペースまたは端
 
 [cli.help._root.remote.attach]
 about = "保存済みのプロファイルでリモートのサーフェスまたはワークスペースに接続します"
-long = "保存済みのプロファイルでリモートのサーフェスまたはワークスペースに接続します\n\n--profile <NAME> で保存済みの tasty-attach プロファイルを選択します。接続とポート検出の設定はプロファイルから読み込みます。"
+long = "保存済みのプロファイルでリモートのサーフェスまたはワークスペースに接続します\n\n--profile <NAME> で保存済みの tasty-attach プロファイルを選択します。接続とポート検出の設定はプロファイルから読み込みます。\n\n出力: テキストで、対象ターミナルの出力ストリームまたは画面の内容。`--reverse` なしで `--into-gui` を使うと JSON オブジェクトで、リモートワークスペース ID は `remote_workspace` にあります。既存のワークスペースへの接続では、最終結果が 2 つ目の JSON オブジェクトとして出ます。`--into-gui --reverse` では、最初の JSON オブジェクトに `offering` があり、要求番号は `run` にあって `remote_workspace` はありません。最終結果は 2 つ目の JSON オブジェクトとして出ます。"
 
 [cli.help._root.remote.attach.arg.surface]
 help = "対象サーフェスID（明示指定。フォーカスから推測しません）。`--workspace` と併用不可"
@@ -3975,14 +4012,14 @@ help = "`--new-workspace` で作成するワークスペースの作業ディレ
 
 [cli.help._root.remote.check]
 about = "SSH経由でリモートtastyインスタンスの稼働を確認"
-long = "SSH 経由でリモートの tasty インスタンスに接続できるか確認します。\n\n`tasty port --record` またはレコードファイルでリモートの接続レコードを探し、`ssh -L` トンネルを開いて `workspace.overview` を要求します。成功応答を受け取ると接続可能と判断します。接続失敗、タイムアウト、不正な応答、エラー応答は確認に失敗したことを示しますが、それだけでサーバーの終了を意味するわけではありません。リモートが古いバージョンのようにポート番号だけを公開している場合も確認は失敗します。引数名は `remote attach` と同じです。"
+long = "SSH 経由でリモートの tasty インスタンスに接続できるか確認します。\n\n`tasty port --record` またはレコードファイルでリモートの接続レコードを探し、`ssh -L` トンネルを開いて `workspace.overview` を要求します。成功応答を受け取ると接続可能と判断します。接続失敗、タイムアウト、不正な応答、エラー応答は確認に失敗したことを示しますが、それだけでサーバーの終了を意味するわけではありません。リモートが古いバージョンのようにポート番号だけを公開している場合も確認は失敗します。引数名は `remote attach` と同じです。\n\n出力: テキスト 1 行。"
 
 [cli.help._root.remote.check.arg.profile]
 help = "保存済みの tasty-attach プロファイル名"
 
 [cli.help._root.remote.workspaces]
 about = "SSHまたはループバックポート経由でリモートtastyインスタンスのワークスペースを一覧表示"
-long = "SSH またはループバックポート経由でリモート tasty インスタンスのワークスペースを一覧表示します。\n\nattach プロファイルで接続してリモートに `workspace.overview` を要求し、ワークスペースごとに ID、名前、ペイン数、処理中のサーフェス数、別のクライアントが占有しているかどうかを出力します。ループバックのプロファイル（`127.0.0.1:PORT`、`localhost:PORT`、`[::1]:PORT`）では SSH トンネルを使わずにそのポートへ直接接続し、それ以外のプロファイルでは SSH で接続します。`remote attach --workspace` に指定するワークスペース ID を調べるときに使います。読み取り専用で、ローカルユーザーの状態（フォーカスなど）は変わりません。\n\n--profile <NAME> で保存済みの tasty-attach プロファイルを選択します。接続とポート検出の設定はプロファイルから読み込みます。\n\nローカルの IPC メソッド `remote.workspaces` も同じ機能を提供します。"
+long = "SSH またはループバックポート経由でリモート tasty インスタンスのワークスペースを一覧表示します。\n\nattach プロファイルで接続してリモートに `workspace.overview` を要求し、ワークスペースごとに ID、名前、ペイン数、処理中のサーフェス数、別のクライアントが占有しているかどうかを出力します。ループバックのプロファイル（`127.0.0.1:PORT`、`localhost:PORT`、`[::1]:PORT`）では SSH トンネルを使わずにそのポートへ直接接続し、それ以外のプロファイルでは SSH で接続します。`remote attach --workspace` に指定するワークスペース ID を調べるときに使います。読み取り専用で、ローカルユーザーの状態（フォーカスなど）は変わりません。\n\n--profile <NAME> で保存済みの tasty-attach プロファイルを選択します。接続とポート検出の設定はプロファイルから読み込みます。\n\nローカルの IPC メソッド `remote.workspaces` も同じ機能を提供します。\n\n出力: 既定はテキストで、ワークスペースごとに ID を含む 1 行。`--json` では JSON 配列で、各項目の ID は `id` にあります。"
 
 [cli.help._root.remote.workspaces.arg.profile]
 help = "保存済みの tasty-attach プロファイル名"
@@ -3992,7 +4029,7 @@ help = "人向けのテキストの代わりにJSON配列を出力（スクリ�
 
 [cli.help._root.remote.new-workspace]
 about = "SSHまたはループバックポート経由でリモートtastyインスタンスに新しいワークスペースを作成"
-long = "SSHまたはループバックポート経由でリモートtastyインスタンスに新しいワークスペースを作成します。`remote workspaces` に対応する書き込みコマンドです。ループバックのプロファイル（`127.0.0.1:PORT`、`localhost:PORT`、`[::1]:PORT`）では SSH トンネルを使わずにそのポートへ直接接続し、それ以外のプロファイルでは SSH で接続します。出力されたIDを `tasty remote attach --workspace <id>` に渡すと、リモートで作成後にattachできます。リモートのアクティブワークスペースは変わりません。ローカルGUIにミラーするには `tasty remote attach --into-gui --new-workspace` を使います。"
+long = "SSHまたはループバックポート経由でリモートtastyインスタンスに新しいワークスペースを作成します。`remote workspaces` に対応する書き込みコマンドです。ループバックのプロファイル（`127.0.0.1:PORT`、`localhost:PORT`、`[::1]:PORT`）では SSH トンネルを使わずにそのポートへ直接接続し、それ以外のプロファイルでは SSH で接続します。出力されたIDを `tasty remote attach --workspace <id>` に渡すと、リモートで作成後にattachできます。リモートのアクティブワークスペースは変わりません。ローカルGUIにミラーするには `tasty remote attach --into-gui --new-workspace` を使います。\n\n出力: 既定は新しいワークスペース ID を含むテキスト。`--json` では JSON オブジェクトで、ワークスペース ID は `id` にあります。"
 
 [cli.help._root.remote.new-workspace.arg.profile]
 help = "保存済みの tasty-attach プロファイル名"
@@ -4008,25 +4045,25 @@ help = "人向けのテキストの代わりにJSONオブジェクトを出力�
 
 [cli.help._root.remote.refusals]
 about = "このインスタンス自身を対象にしたため拒否した最近のattach試行を一覧表示します"
-long = "このインスタンス自身を対象にしたため拒否した最近のattach試行を一覧表示します。\n\nエンドポイントの解決後に判定した拒否を表示します。attachプロファイルがこのインスタンスを指す保存済みのリモートワークスペース行と、自身のポートを指すループバックのプロファイル、またはホスト名やLAN IPを使うSSH経由でこのインスタンスに到達する既存ワークスペースへの `remote.attach` が対象です（応答は `attaching` で、拒否は非同期に続きます）。各項目には、試行番号（`attempt`、`remote.attach` の応答に含まれます）、保存済みの行のローカルワークスペース（手動リクエストの場合はnull）、リモートワークスペースID、ポート、SSHで判定したかどうかが含まれます。インスタンスが終了するまで最新の拒否を最大32件保持します。その他の接続失敗は表示しません。読み取り専用です。"
+long = "このインスタンス自身を対象にしたため拒否した最近のattach試行を一覧表示します。\n\nエンドポイントの解決後に判定した拒否を表示します。attachプロファイルがこのインスタンスを指す保存済みのリモートワークスペース行と、自身のポートを指すループバックのプロファイル、またはホスト名やLAN IPを使うSSH経由でこのインスタンスに到達する既存ワークスペースへの `remote.attach` が対象です（応答は `attaching` で、拒否は非同期に続きます）。各項目には、試行番号（`attempt`、`remote.attach` の応答に含まれます）、保存済みの行のローカルワークスペース（手動リクエストの場合はnull）、リモートワークスペースID、ポート、SSHで判定したかどうかが含まれます。インスタンスが終了するまで最新の拒否を最大32件保持します。その他の接続失敗は表示しません。読み取り専用です。\n\n出力: JSON オブジェクト。一覧は `refusals` にあります。"
 
 [cli.help._root.remote.disconnect]
 about = "ローカル GUI からミラーを切断し、リモートのワークスペースの実行を維持"
-long = "ローカル GUI からミラーを切断し、リモートのワークスペースは実行したままにします。\n\nミラーカードのメニュー項目「ワークスペースの接続を切る」と同じ動作をします。ローカルのミラーワークスペース、その attach セッション、再接続の試行を削除し、リモートのワークスペースとそのプロセスは実行を継続します。後で `tasty remote attach --into-gui --workspace <remote id>` を使って再度 attach できます。保存済みのリモートワークスペース行は一覧に残ります。`tasty remote connect --workspace <local id>` で再接続できます。応答には、そのリモート ID が含まれます。切る接続も取り消す試行もない保存済みの行（すでに接続が切れている行、失敗した行、まだ接続していない行）は `disconnected: false`、`already_disconnected: true` で成功し、stderr に案内を出力します。ワークスペースが存在しないか、保存済みの行でも attach セッションを持つミラーでもなければ、`data.reason` `workspace_not_found` または `not_a_mirror` で失敗します。エージェントのミラーは接続を切ると消えます。リモートのワークスペースも閉じる場合にのみ `tasty close surface` を使用してください。"
+long = "ローカル GUI からミラーを切断し、リモートのワークスペースは実行したままにします。\n\nミラーカードのメニュー項目「ワークスペースの接続を切る」と同じ動作をします。ローカルのミラーワークスペース、その attach セッション、再接続の試行を削除し、リモートのワークスペースとそのプロセスは実行を継続します。後で `tasty remote attach --into-gui --workspace <remote id>` を使って再度 attach できます。保存済みのリモートワークスペース行は一覧に残ります。`tasty remote connect --workspace <local id>` で再接続できます。応答には、そのリモート ID が含まれます。切る接続も取り消す試行もない保存済みの行（すでに接続が切れている行、失敗した行、まだ接続していない行）は `disconnected: false`、`already_disconnected: true` で成功し、stderr に案内を出力します。ワークスペースが存在しないか、保存済みの行でも attach セッションを持つミラーでもなければ、`data.reason` `workspace_not_found` または `not_a_mirror` で失敗します。エージェントのミラーは接続を切ると消えます。リモートのワークスペースも閉じる場合にのみ `tasty close surface` を使用してください。\n\n出力: JSON オブジェクト。結果は `disconnected`、リモートワークスペース ID は `remote_workspace` にあります。"
 
 [cli.help._root.remote.disconnect.arg.workspace]
 help = "ミラーワークスペースのローカル ID（`tasty list workspaces` の `[mirror]` 項目）。リモート ID ではありません"
 
 [cli.help._root.remote.connect]
 about = "ユーザーが切断した行も含め、保存済みのリモートワークスペース行に接続"
-long = "ユーザーが切断した行も含め、保存済みのリモートワークスペース行に接続します。\n\nその行に対するユーザーの切断状態を解除し、フォーカスを移動せずに接続します。受け付けたことを示す応答を出力した後、最終結果を待ち、2行目に出力します。接続済みの行は即座に成功し、接続中の行は進行中の試行に合流します。結果が成功でない場合、または90秒以内に届かない場合は終了コード1で終了します。ワークスペースが保存済みのリモートワークスペース行でない場合、そのリモートワークスペースがなくなっている場合、またはそのウィンドウが閉じられている場合は即座に失敗します。"
+long = "ユーザーが切断した行も含め、保存済みのリモートワークスペース行に接続します。\n\nその行に対するユーザーの切断状態を解除し、フォーカスを移動せずに接続します。受け付けたことを示す応答を出力した後、最終結果を待ち、2行目に出力します。接続済みの行は即座に成功し、接続中の行は進行中の試行に合流します。結果が成功でない場合、または90秒以内に届かない場合は終了コード1で終了します。ワークスペースが保存済みのリモートワークスペース行でない場合、そのリモートワークスペースがなくなっている場合、またはそのウィンドウが閉じられている場合は即座に失敗します。\n\n出力: JSON オブジェクト 2 つ。先に受付の応答、次に `state` を含む最終結果です。"
 
 [cli.help._root.remote.connect.arg.workspace]
 help = "保存済みのリモートワークスペース行のローカル ID（`tasty list workspaces` の該当項目）。リモート ID ではありません"
 
 [cli.help._root.remote.detach]
 about = "このインスタンスを使用中のリモートクライアントを強制切断"
-long = "このインスタンスを使用中のリモートクライアントを強制切断します。\n\n使用中であることを示す枠の「強制切断」ボタンを押すか、サイドバーで強制切断を確定したときと同じ動作をします。対象の使用状態を解除し、サーバーは使用していたクライアントの接続の送信キューに強制切断の通知を入れようとします。通知を処理したクライアントは再接続せずにミラーを終了し、そのクライアントに保存済みのリモートワークスペース行は、クライアントを再起動しても、明示的に接続するまで切断されたままです。`--workspace` は `attach.force_detach_workspace` を呼び出し、`--surface` は `attach.force_detach` を呼び出します。どちらも呼び出しの応答を出力し、対象を使用中のクライアントがいなければ `force_detached: false` が返ります。使用中のワークスペースに属するサーフェスを指定すると、そのワークスペース全体の使用状態が解除され、応答の `workspace_id` にそのワークスペースの ID が入ります。`notified: true` は、使用していたクライアントの接続の送信キューに通知を入れたことを示します。先行する書き込みが失敗またはタイムアウトすると、通知を書き込む前に接続が終了するため、通知が届く保証はありません。`notified: false` になるのは、対象を使用中のクライアントがいないため閉じる接続がない場合、使用状態は解除されたものの接続がすでに失われていた場合、または送信キューがいっぱいだった場合の3つです。送信キューがいっぱいの場合、サーバーは進行中の書き込みが完了するか書き込みタイムアウトに達した時点で、通知を送らずにその接続を閉じます。通知を受け取らなかったクライアントは、接続が失われたときと同様に再接続することがあります。`--all` は `attach.list` を読み取り、使用中のワークスペースをすべて切断した後、引き続き使用中のサーフェスをすべて切断します。呼び出しごとの応答をまとめて `{\"workspaces\": [...], \"surfaces\": [...]}` を出力します。切断に失敗した対象の項目には、その ID と `error` が残ります。他の対象の切断は続行され、コマンドは終了コード 1 で終了します。ワークスペースを切断した後に一覧を再取得できなかった場合は、`list_error` にエラーが入り、それまでの結果が出力され、コマンドは終了コード 1 で終了します。IPC メソッド `attach.list` は、単独で使用中のサーフェスも含め、このインスタンスで使用中の対象を一覧表示します。こちら側のミラーの接続を切るには `tasty remote disconnect` を使用してください。"
+long = "このインスタンスを使用中のリモートクライアントを強制切断します。\n\n使用中であることを示す枠の「強制切断」ボタンを押すか、サイドバーで強制切断を確定したときと同じ動作をします。対象の使用状態を解除し、サーバーは使用していたクライアントの接続の送信キューに強制切断の通知を入れようとします。通知を処理したクライアントは再接続せずにミラーを終了し、そのクライアントに保存済みのリモートワークスペース行は、クライアントを再起動しても、明示的に接続するまで切断されたままです。`--workspace` は `attach.force_detach_workspace` を呼び出し、`--surface` は `attach.force_detach` を呼び出します。どちらも呼び出しの応答を出力し、対象を使用中のクライアントがいなければ `force_detached: false` が返ります。使用中のワークスペースに属するサーフェスを指定すると、そのワークスペース全体の使用状態が解除され、応答の `workspace_id` にそのワークスペースの ID が入ります。`notified: true` は、使用していたクライアントの接続の送信キューに通知を入れたことを示します。先行する書き込みが失敗またはタイムアウトすると、通知を書き込む前に接続が終了するため、通知が届く保証はありません。`notified: false` になるのは、対象を使用中のクライアントがいないため閉じる接続がない場合、使用状態は解除されたものの接続がすでに失われていた場合、または送信キューがいっぱいだった場合の3つです。送信キューがいっぱいの場合、サーバーは進行中の書き込みが完了するか書き込みタイムアウトに達した時点で、通知を送らずにその接続を閉じます。通知を受け取らなかったクライアントは、接続が失われたときと同様に再接続することがあります。`--all` は `attach.list` を読み取り、使用中のワークスペースをすべて切断した後、引き続き使用中のサーフェスをすべて切断します。呼び出しごとの応答をまとめて `{\"workspaces\": [...], \"surfaces\": [...]}` を出力します。切断に失敗した対象の項目には、その ID と `error` が残ります。他の対象の切断は続行され、コマンドは終了コード 1 で終了します。ワークスペースを切断した後に一覧を再取得できなかった場合は、`list_error` にエラーが入り、それまでの結果が出力され、コマンドは終了コード 1 で終了します。IPC メソッド `attach.list` は、単独で使用中のサーフェスも含め、このインスタンスで使用中の対象を一覧表示します。こちら側のミラーの接続を切るには `tasty remote disconnect` を使用してください。\n\n出力: JSON オブジェクト。結果は `force_detached` にあります。`--all` を使うと、応答は `workspaces` と `surfaces` にあります。"
 
 [cli.help._root.remote.detach.arg.workspace]
 help = "このインスタンスで使用中のワークスペースの ID"
@@ -4042,6 +4079,7 @@ about = "テキスト、キー、キューメッセージを送信する"
 
 [cli.help._root.send.text]
 about = "ターミナルサーフェスにテキストを送る"
+long = "ターミナルサーフェスにテキストを送る。\n\n出力: JSON オブジェクト。結果は `sent`、サーフェス ID は `surface_id` にあります。`--wait-idle` を使うと `sent` だけで、送らなかった場合は `reason` が加わります。"
 
 [cli.help._root.send.text.arg.text]
 help = "送るテキスト"
@@ -4054,15 +4092,17 @@ help = "入力中かどうかの確認と送信を同じ処理内で行います
 
 [cli.help._root.send.key]
 about = "ターミナルサーフェスにキーを送る（enter, tab, escape, up, down など）"
+long = "ターミナルサーフェスにキーを送る（enter, tab, escape, up, down など）。\n\n出力: JSON オブジェクト。結果は `sent`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.send.key.arg.key]
-help = "キー名"
+help = "キー名: enter, tab, escape (esc), backspace, up, down, left, right, home, end, pageup, pagedown, delete, insert, f1～f12。組み合わせ: ctrl+ の後に英字・`[`・`\\`・`]`、alt+ の後に 1 文字。それ以外の値はテキストとして送ります"
 
 [cli.help._root.send.key.arg.surface]
 help = "対象サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
 
 [cli.help._root.send.queue]
 about = "サーフェスのキューにメッセージを送る"
+long = "サーフェスのキューにメッセージを送る。\n\n出力: JSON オブジェクト。メッセージ ID は `id` にあります。"
 
 [cli.help._root.send.queue.arg.to]
 help = "対象サーフェス ID"
@@ -4078,6 +4118,7 @@ about = "サーフェスまたはキューから読み取る"
 
 [cli.help._root.read.since-mark]
 about = "最後のマーク以降の出力を読む"
+long = "最後のマーク以降の出力を読む。\n\n出力: JSON オブジェクト。テキストは `text`、次に読む位置は `next_cursor` にあります。"
 
 [cli.help._root.read.since-mark.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -4096,6 +4137,7 @@ help = "今回読み取る生の出力の最大バイト数です。サーバー
 
 [cli.help._root.read.parse-since-mark]
 about = "最後のマーク以降の出力を組み込みパーサーで解析する（path/url/prompt_boundary/exit_code）"
+long = "最後のマーク以降の出力を組み込みパーサーで解析する（path/url/prompt_boundary/exit_code）。\n\n出力: JSON オブジェクト。一覧は `items` にあります。"
 
 [cli.help._root.read.parse-since-mark.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -4105,6 +4147,7 @@ help = "カンマ区切りのパーサー id。既定 = 組み込みすべて"
 
 [cli.help._root.read.queue]
 about = "サーフェスのメッセージキューから最も古いメッセージを読み取り、取り除きます。"
+long = "サーフェスのメッセージキューから最も古いメッセージを読み取り、取り除きます。\n\n出力: JSON オブジェクト。一覧は `messages` にあり、各項目の ID は `id` にあります。`--clear` を使うと、代わりに結果が `cleared` にあります。"
 
 [cli.help._root.read.queue.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -4120,6 +4163,7 @@ help = "読まずにメッセージをすべて消す"
 
 [cli.help._root.read.screen]
 about = "サーフェスの現在の画面テキストを読む"
+long = "サーフェスの現在の画面テキストを読む。\n\n出力: JSON オブジェクト。テキストは `text` にあります。"
 
 [cli.help._root.read.screen.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -4132,6 +4176,7 @@ help = "淡色で表示されたセルも含めます (例: Claude Code の補�
 
 [cli.help._root.read.commands]
 about = "サーフェスに記録されたシェルコマンドの一覧（OSC 133）"
+long = "サーフェスに記録されたシェルコマンドの一覧（OSC 133）。\n\n出力: JSON オブジェクト。コマンドの記録は `commands` にあります。"
 
 [cli.help._root.read.commands.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -4144,12 +4189,14 @@ help = "この unix-ms 時刻以降に終了した記録だけを含める"
 
 [cli.help._root.read.last-command]
 about = "サーフェスに記録された最新のコマンド"
+long = "サーフェスに記録された最新のコマンド。\n\n出力: JSON オブジェクト。コマンドの記録は `command` にあります。"
 
 [cli.help._root.read.last-command.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
 
 [cli.help._root.read.command-at]
 about = "指定位置に記録されたコマンド（負数 = 末尾から）"
+long = "指定位置に記録されたコマンド（負数 = 末尾から）。\n\n出力: JSON オブジェクト。コマンドの記録は `command` にあります。"
 
 [cli.help._root.read.command-at.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -4159,6 +4206,7 @@ help = "0 起点の位置。負数は末尾から数える"
 
 [cli.help._root.notify]
 about = "通知を作成する"
+long = "通知を作成する。\n\n出力: JSON オブジェクト。結果は `created` にあります。"
 
 [cli.help._root.notify.arg.body]
 help = "通知本文"
@@ -4171,12 +4219,14 @@ about = "リソースを削除する（フック、グローバルフック）"
 
 [cli.help._root.unset.hook]
 about = "フックを削除する"
+long = "フックを削除する。\n\n出力: JSON オブジェクト。結果は `removed` にあります。"
 
 [cli.help._root.unset.hook.arg.hook]
 help = "削除するフックの ID"
 
 [cli.help._root.unset.global-hook]
 about = "ID を指定してグローバルフックを削除する"
+long = "ID を指定してグローバルフックを削除する。\n\n出力: JSON オブジェクト。結果は `removed` にあります。"
 
 [cli.help._root.unset.global-hook.arg.hook]
 help = "削除するフックの ID"
@@ -4186,6 +4236,7 @@ about = "サーフェスごとのメタデータを管理する"
 
 [cli.help._root.surface-meta.set]
 about = "サーフェスにメタデータのキーと値を設定"
+long = "サーフェスにメタデータのキーと値を設定。\n\n出力: JSON オブジェクト。結果は `ok`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface-meta.set.arg.key]
 help = "キー名"
@@ -4198,6 +4249,7 @@ help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサ�
 
 [cli.help._root.surface-meta.get]
 about = "キーでメタデータ値を取得"
+long = "キーでメタデータ値を取得。\n\n出力: JSON オブジェクト。値は `value` にあります。"
 
 [cli.help._root.surface-meta.get.arg.key]
 help = "キー名"
@@ -4207,6 +4259,7 @@ help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサ�
 
 [cli.help._root.surface-meta.unset]
 about = "メタデータキーを削除"
+long = "メタデータキーを削除。\n\n出力: JSON オブジェクト。結果は `ok`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface-meta.unset.arg.key]
 help = "キー名"
@@ -4216,6 +4269,7 @@ help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサ�
 
 [cli.help._root.surface-meta.list]
 about = "サーフェスの全メタデータを一覧表示"
+long = "サーフェスの全メタデータを一覧表示。\n\n出力: JSON オブジェクト。キーと値は `data` にあります。"
 
 [cli.help._root.surface-meta.list.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -4225,7 +4279,7 @@ about = "サーフェスの操作（完了シグナル、照会など）"
 
 [cli.help._root.surface.completion]
 about = "サーフェスの作業完了または入力待ちを通知し、注意表示を有効化"
-long = "サーフェスの作業完了または入力待ちを通知し、注意表示を有効化します。対象は必ず --surface で指定し、フォーカスから推測しません。"
+long = "サーフェスの作業完了または入力待ちを通知し、注意表示を有効化します。対象は必ず --surface で指定し、フォーカスから推測しません。\n\n出力: JSON オブジェクト。結果は `ok`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.completion.arg.surface]
 help = "サーフェスID（必須）"
@@ -4235,27 +4289,28 @@ help = "注意の種類：\"completion\"（既定値）または \"needs_input\"
 
 [cli.help._root.surface.cursor-position]
 about = "ターミナルサーフェスのカーソル位置を列・行で出力"
-long = "ターミナルサーフェスのカーソル位置を列・行で出力します。対象は必ず --surface で指定し、フォーカスから推測しません。"
+long = "ターミナルサーフェスのカーソル位置を列・行で出力します。対象は必ず --surface で指定し、フォーカスから推測しません。\n\n出力: JSON オブジェクト。列は `x`、行は `y` にあります。"
 
 [cli.help._root.surface.cursor-position.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.mouse-tracking]
 about = "ターミナル内プログラムのマウス入力捕捉状態とレベルを出力"
-long = "ターミナル内プログラムのマウス入力捕捉状態とレベルを出力します。マウスシーケンス送信やドラッグ選択の前に確認してください。追跡が有効ならプログラムが入力を消費し、無効ならシーケンスが画面に不要な文字として表示されます。対象は必ず --surface で指定します。"
+long = "ターミナル内プログラムのマウス入力捕捉状態とレベルを出力します。マウスシーケンス送信やドラッグ選択の前に確認してください。追跡が有効ならプログラムが入力を消費し、無効ならシーケンスが画面に不要な文字として表示されます。対象は必ず --surface で指定します。\n\n出力: JSON オブジェクト。状態は `terminal_mode` にあります。"
 
 [cli.help._root.surface.mouse-tracking.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.foreground-process]
 about = "ターミナルサーフェスの現在のフォアグラウンドプロセスを出力"
-long = "ターミナルサーフェスの現在のフォアグラウンドプロセスを出力します。シェルが待機中か処理中かの判別に使います。対象は必ず --surface で指定します。"
+long = "ターミナルサーフェスの現在のフォアグラウンドプロセスを出力します。シェルが待機中か処理中かの判別に使います。対象は必ず --surface で指定します。\n\n出力: JSON オブジェクト。プロセス名は `name`、プロセス ID は `pid`、シェルかどうかは `is_shell` にあります。"
 
 [cli.help._root.surface.foreground-process.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.set-busy]
 about = "サーフェスの作業状況を報告"
+long = "サーフェスの作業状況を報告。\n\n出力: JSON オブジェクト。状態は `busy`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.set-busy.arg.surface]
 help = "サーフェス ID"
@@ -4265,13 +4320,14 @@ help = "作業中は true、終了時は false"
 
 [cli.help._root.surface.locate]
 about = "サーフェスの所属ペインとツリー内に残っているかを出力"
-long = "サーフェスの所属ペインとツリー内に残っているかを出力します。作成した、または待機中のサーフェスが閉じられていないかの確認に使います。対象は必ず --surface で指定します。"
+long = "サーフェスの所属ペインとツリー内に残っているかを出力します。作成した、または待機中のサーフェスが閉じられていないかの確認に使います。対象は必ず --surface で指定します。\n\n出力: JSON オブジェクト。ペイン ID は `pane_id`、サーフェスが残っているかは `exists` にあります。"
 
 [cli.help._root.surface.locate.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.power]
 about = "ローカル画面を同じ位置で停止または再起動します"
+long = "ローカル画面を同じ位置で停止または再起動します。\n\n出力: JSON オブジェクト。結果は `ok`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.power.arg.surface]
 help = "対象の画面 ID"
@@ -4281,6 +4337,7 @@ help = "電源状態"
 
 [cli.help._root.surface.open-file]
 about = "登録した種類で既存のサーフェスにファイルを開きます"
+long = "登録した種類で既存のサーフェスにファイルを開きます。\n\n出力: JSON オブジェクト。結果は `ok`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.open-file.arg.surface]
 help = "対象のサーフェス ID"
@@ -4293,20 +4350,21 @@ help = "ファイルパス"
 
 [cli.help._root.surface.list-files]
 about = "すべてのウィンドウで指定した種類のサーフェスが開いているファイルを一覧表示します"
+long = "すべてのウィンドウで指定した種類のサーフェスが開いているファイルを一覧表示します。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目のサーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.list-files.arg.kind]
 help = "ファイルを開くサーフェスの種類"
 
 [cli.help._root.surface.script-gate]
 about = "htmlサーフェスのスクリプト・リモートコンテンツの状態を出力：現在の文書の検出結果、スクリプト実行とリモートコンテンツ読み込みの許可の有無、案内の状態"
-long = "htmlサーフェスのスクリプト・リモートコンテンツの状態を出力します。現在の文書の検出結果、スクリプト実行とリモートコンテンツ読み込みの許可の有無、案内の状態を表示します。照会のみのため、バナーを表示したりユーザーが文書を見たと記録したりしません。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。"
+long = "htmlサーフェスのスクリプト・リモートコンテンツの状態を出力します。現在の文書の検出結果、スクリプト実行とリモートコンテンツ読み込みの許可の有無、案内の状態を表示します。照会のみのため、バナーを表示したりユーザーが文書を見たと記録したりしません。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\n出力: JSON オブジェクト。`--url` と `--fingerprint` に渡す値は `document.url` と `document.fingerprint` にあります。"
 
 [cli.help._root.surface.script-gate.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.script-gate-allow]
 about = "バナーのボタンと同様に、htmlサーフェスが表示する文書のスクリプトを許可して再読み込み"
-long = "バナーのボタンと同様に、htmlサーフェスが表示する文書のスクリプトを許可して再読み込みします。[file://] script-gate が出力した url と fingerprint を渡すと、照会後に置き換わった文書は許可せず拒否します。結果フィールドは \"allowed\" または \"already_allowed\" です。拒否した場合は document_changed、loading、no_document、no_fingerprint のいずれかで理由を示します。フォーカス、選択、アクティブなタブは変わりません。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed"
+long = "バナーのボタンと同様に、htmlサーフェスが表示する文書のスクリプトを許可して再読み込みします。[file://] script-gate が出力した url と fingerprint を渡すと、照会後に置き換わった文書は許可せず拒否します。結果フィールドは \"allowed\" または \"already_allowed\" です。拒否した場合は document_changed、loading、no_document、no_fingerprint のいずれかで理由を示します。フォーカス、選択、アクティブなタブは変わりません。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed\n\n出力: JSON オブジェクト。結果は `result`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.script-gate-allow.arg.surface]
 help = "サーフェスID（必須）"
@@ -4319,7 +4377,7 @@ help = "script-gate が出力した文書の fingerprint。異なれば拒否"
 
 [cli.help._root.surface.html-remote-allow]
 about = "リモートコンテンツの案内ボタンと同様に、htmlサーフェスが表示する文書にリモートコンテンツ（ネットワークのスタイルシート、画像、フォント、フレーム、スクリプト）を許可して再読み込み"
-long = "リモートコンテンツの案内ボタンと同様に、htmlサーフェスが表示する文書にリモートコンテンツ（ネットワークのスタイルシート、画像、フォント、フレーム、スクリプト）を許可して再読み込みします。許可はこの文書にのみ適用され、スクリプトの許可とは別です。[file://] script-gate が出力した url と fingerprint を渡すと、照会後に置き換わった文書は許可せず拒否します。結果フィールドは \"allowed\" または \"already_allowed\" です。拒否した場合は unsupported_view、globally_allowed、document_changed、loading、no_document、no_fingerprint のいずれかで理由を示します。フォーカス、選択、アクティブなタブ、案内は変わりません。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed"
+long = "リモートコンテンツの案内ボタンと同様に、htmlサーフェスが表示する文書にリモートコンテンツ（ネットワークのスタイルシート、画像、フォント、フレーム、スクリプト）を許可して再読み込みします。許可はこの文書にのみ適用され、スクリプトの許可とは別です。[file://] script-gate が出力した url と fingerprint を渡すと、照会後に置き換わった文書は許可せず拒否します。結果フィールドは \"allowed\" または \"already_allowed\" です。拒否した場合は unsupported_view、globally_allowed、document_changed、loading、no_document、no_fingerprint のいずれかで理由を示します。フォーカス、選択、アクティブなタブ、案内は変わりません。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed\n\n出力: JSON オブジェクト。結果は `result`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.html-remote-allow.arg.surface]
 help = "サーフェスID（必須）"
@@ -4332,42 +4390,42 @@ help = "script-gate が出力した文書の fingerprint。異なれば拒否"
 
 [cli.help._root.surface.html-nav]
 about = "html サーフェスが表示している文書のアドレスと、履歴で戻る・進むができるかを出力"
-long = "html サーフェスが表示している文書のアドレスと、履歴で戻る・進むができるかを出力します。アドレスは最後に commit されたものです。リダイレクト後は最終アドレス、#fragment 移動後はその fragment 付きのアドレスで、読み込み中や読み込み失敗後は前の文書のアドレスです。照会のみです。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。"
+long = "html サーフェスが表示している文書のアドレスと、履歴で戻る・進むができるかを出力します。アドレスは最後に commit されたものです。リダイレクト後は最終アドレス、#fragment 移動後はその fragment 付きのアドレスで、読み込み中や読み込み失敗後は前の文書のアドレスです。照会のみです。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\n出力: JSON オブジェクト。アドレスは `url`、移動できるかは `can_go_back` と `can_go_forward` にあります。"
 
 [cli.help._root.surface.html-nav.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.html-back]
 about = "html サーフェスの履歴で一つ戻る"
-long = "html サーフェスの履歴で一つ戻ります。移動は次の再描画でホストが開始した読み込みとして適用されるため、スクリプトバナーはユーザーがそのサーフェスを選択するまで保留されます。戻る先がなければ何も起きません。結果は html-nav で確認します。フォーカスと選択はそのままです。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。"
+long = "html サーフェスの履歴で一つ戻ります。移動は次の再描画でホストが開始した読み込みとして適用されるため、スクリプトバナーはユーザーがそのサーフェスを選択するまで保留されます。戻る先がなければ何も起きません。結果は html-nav で確認します。フォーカスと選択はそのままです。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\n出力: JSON オブジェクト。結果は `queued`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.html-back.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.html-forward]
 about = "html サーフェスの履歴で一つ進む"
-long = "html サーフェスの履歴で一つ進みます。移動は次の再描画でホストが開始した読み込みとして適用されるため、スクリプトバナーはユーザーがそのサーフェスを選択するまで保留されます。進む先がなければ何も起きません。結果は html-nav で確認します。フォーカスと選択はそのままです。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。"
+long = "html サーフェスの履歴で一つ進みます。移動は次の再描画でホストが開始した読み込みとして適用されるため、スクリプトバナーはユーザーがそのサーフェスを選択するまで保留されます。進む先がなければ何も起きません。結果は html-nav で確認します。フォーカスと選択はそのままです。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\n出力: JSON オブジェクト。結果は `queued`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.html-forward.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.html-reload]
 about = "html サーフェスが表示している文書を再読み込み"
-long = "html サーフェスが表示している文書を再読み込みします。再読み込みは次の再描画でホストが開始した読み込みとして適用されるため、スクリプトバナーはユーザーがそのサーフェスを選択するまで保留されます。サーフェスに文書がなければ何も起きません。結果は html-nav で確認します。フォーカスと選択はそのままです。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。"
+long = "html サーフェスが表示している文書を再読み込みします。再読み込みは次の再描画でホストが開始した読み込みとして適用されるため、スクリプトバナーはユーザーがそのサーフェスを選択するまで保留されます。サーフェスに文書がなければ何も起きません。結果は html-nav で確認します。フォーカスと選択はそのままです。対象は必ず --surface で指定します。ヘッドレスビルドでは使用できません。\n\n出力: JSON オブジェクト。結果は `queued`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.html-reload.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.respawn-terminal]
 about = "サーフェス・タブ・位置を維持してターミナルサーフェスのシェルを再起動"
-long = "サーフェス・タブ・位置を維持してターミナルサーフェスのシェルを再起動します。対象は必ず --surface で指定します。"
+long = "サーフェス・タブ・位置を維持してターミナルサーフェスのシェルを再起動します。対象は必ず --surface で指定します。\n\n出力: JSON オブジェクト。結果は `ok`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.respawn-terminal.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.fire-hook]
 about = "イベントが発生した場合と同様に、名前でサーフェスフックを実行"
-long = "イベントが発生した場合と同様に、名前でサーフェスフックを実行します。対象は必ず --surface で指定します。"
+long = "イベントが発生した場合と同様に、名前でサーフェスフックを実行します。対象は必ず --surface で指定します。\n\n出力: JSON オブジェクト。結果は `fired` にあります。"
 
 [cli.help._root.surface.fire-hook.arg.surface]
 help = "サーフェスID（必須）"
@@ -4381,14 +4439,14 @@ long = "サーフェスの注意表示を照会または解除します。`compl
 
 [cli.help._root.surface.attention.get]
 about = "サーフェスに記録された注意の種類を出力：\"completion\"、\"needs_input\"、未設定ならnull"
-long = "サーフェスに記録された注意の種類を出力します：\"completion\"、\"needs_input\"、未設定ならnull。対象は必ず --surface で指定し、フォーカスから推測しません。読み取り専用のため、リモートattachセッションが占有中でも許可されます。"
+long = "サーフェスに記録された注意の種類を出力します：\"completion\"、\"needs_input\"、未設定ならnull。対象は必ず --surface で指定し、フォーカスから推測しません。読み取り専用のため、リモートattachセッションが占有中でも許可されます。\n\n出力: JSON オブジェクト。注意の種類は `kind` にあります。"
 
 [cli.help._root.surface.attention.get.arg.surface]
 help = "サーフェスID（必須）"
 
 [cli.help._root.surface.attention.clear]
 about = "サーフェスの注意表示を解除"
-long = "サーフェスの注意表示を解除します。対象は --surface で指定し、フォーカスからは選びません。注意表示がなければ成功応答に \"cleared\": false を返します。リモート attach セッションが占有するサーフェスと、リモートワークスペースのミラーサーフェスは拒否されます。"
+long = "サーフェスの注意表示を解除します。対象は --surface で指定し、フォーカスからは選びません。注意表示がなければ成功応答に \"cleared\": false を返します。リモート attach セッションが占有するサーフェスと、リモートワークスペースのミラーサーフェスは拒否されます。\n\n出力: JSON オブジェクト。結果は `cleared`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.surface.attention.clear.arg.surface]
 help = "サーフェスID（必須）"
@@ -4401,7 +4459,7 @@ about = "エージェントセッショントークン（発行、失効、一�
 
 [cli.help._root.session.issue]
 about = "使用可能な権限を明示して子エージェントのセッショントークンを発行"
-long = "使用可能な権限を明示して子エージェントのセッショントークンを発行します。子はトークンをTASTY_SESSION_TOKENに設定します。権限ごとに --permission を一度指定してください。権限なしのトークンでも、権限不要のメソッドは呼び出せます。"
+long = "使用可能な権限を明示して子エージェントのセッショントークンを発行します。子はトークンをTASTY_SESSION_TOKENに設定します。権限ごとに --permission を一度指定してください。権限なしのトークンでも、権限不要のメソッドは呼び出せます。\n\n出力: JSON オブジェクト。トークンは `token`、エージェント ID は `agent_id` にあります。"
 
 [cli.help._root.session.issue.arg.agent_id]
 help = "トークンを発行するエージェント識別子（必須、最大64文字）"
@@ -4414,19 +4472,21 @@ help = "有効期間（ms）。省略時はサーバーの既定値"
 
 [cli.help._root.session.revoke]
 about = "セッショントークンを失効させ、保持するエージェントの信頼を解除"
+long = "セッショントークンを失効させ、保持するエージェントの信頼を解除。\n\n出力: JSON オブジェクト。結果は `revoked` にあります。"
 
 [cli.help._root.session.revoke.arg.token]
 help = "失効させるトークン文字列（必須）"
 
 [cli.help._root.session.list]
 about = "このインスタンスが現在保持するセッショントークンを一覧表示"
+long = "このインスタンスが現在保持するセッショントークンを一覧表示。\n\n出力: JSON オブジェクト。一覧は `sessions` にあり、各項目のエージェント ID は `agent_id` にあります。"
 
 [cli.help._root.terminal]
 about = "子ターミナルを管理します（spawn、tell、children、kill）"
 
 [cli.help._root.terminal.spawn]
 about = "ワークスペースに子ターミナルを作成してコマンドを実行"
-long = "ワークスペースに子ターミナルを作成してコマンドを実行します。子は親サーフェスの下に登録され、弱い占有（緑の枠線）で表示されます。即時に戻り、完了（idle / needs_input / exited）はここで待機せず `terminal set-state` に接続されたエージェントフックで報告します。"
+long = "ワークスペースに子ターミナルを作成してコマンドを実行します。子は親サーフェスの下に登録され、弱い占有（緑の枠線）で表示されます。即時に戻り、完了（idle / needs_input / exited）はここで待機せず `terminal set-state` に接続されたエージェントフックで報告します。\n\n出力: JSON オブジェクト。子のサーフェス ID は `child_surface_id`、子の番号は `child_index` にあります。"
 
 [cli.help._root.terminal.spawn.arg.surface]
 help = "親サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
@@ -4454,7 +4514,7 @@ help = "タブに表示するニックネーム"
 
 [cli.help._root.terminal.tell]
 about = "子ターミナルにメッセージを送信（改行を維持し末尾で確定）"
-long = "子ターミナルにメッセージを送信します（改行を維持し末尾で確定）。即時に戻ります。"
+long = "子ターミナルにメッセージを送信します（改行を維持し末尾で確定）。即時に戻ります。\n\n出力: JSON オブジェクト。結果は `sent`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.terminal.tell.arg.text]
 help = "送信するメッセージ。改行を維持し自動で確定"
@@ -4464,6 +4524,7 @@ help = "対象サーフェス ID (既定値: 呼び出し元の TASTY_SURFACE_ID
 
 [cli.help._root.terminal.children]
 about = "指定した親サーフェスの子を一覧表示"
+long = "指定した親サーフェスの子を一覧表示。\n\n出力: 既定は表で、子ごとにサーフェス ID で始まる 1 行。`--format json` では JSON オブジェクトで、一覧は `children`、各項目のサーフェス ID は `surface_id`、子の番号は `index` にあります。"
 
 [cli.help._root.terminal.children.arg.surface]
 help = "親サーフェスID（既定値：既知の親が一つならその親）"
@@ -4479,7 +4540,7 @@ help = "形式: table | json。デフォルト: table（親 ID 表）"
 
 [cli.help._root.terminal.tree]
 about = "基準サーフェスの祖先とすべての子孫を含む子ツリーを表示"
-long = "基準サーフェスの祖先とすべての子孫を表示します。\n\n`--full-tree` を指定すると、同じルートの兄弟も表示します。Codex スレッドなどサーフェス以外の親は１行で表示し、その先はたどりません。双方の Tasty がグラフ照会に対応していれば、接続先のマシンの親子関係もたどります。JSON の `gaps` には到達できないリモート接続を、`diagnostics` には省略したローカルの親子関係を記録します。親サーフェスが閉じている子はルートとして表示します。"
+long = "基準サーフェスの祖先とすべての子孫を表示します。\n\n`--full-tree` を指定すると、同じルートの兄弟も表示します。Codex スレッドなどサーフェス以外の親は１行で表示し、その先はたどりません。双方の Tasty がグラフ照会に対応していれば、接続先のマシンの親子関係もたどります。JSON の `gaps` には到達できないリモート接続を、`diagnostics` には省略したローカルの親子関係を記録します。親サーフェスが閉じている子はルートとして表示します。\n\n出力: 既定は表で、ノードごとに ID で始まる 1 行。`--format json` では JSON オブジェクトで、一覧は `nodes`、各項目の ID は `id` にあります。"
 
 [cli.help._root.terminal.tree.arg.surface]
 help = "基準サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
@@ -4498,19 +4559,21 @@ help = "形式: table | json。デフォルト: table（親 ID 表）"
 
 [cli.help._root.terminal.parent]
 about = "指定した子サーフェスの親サーフェスIDを返す"
+long = "指定した子サーフェスの親サーフェスIDを返す。\n\n出力: JSON オブジェクト。親のサーフェス ID は `parent_surface_id` にあります。"
 
 [cli.help._root.terminal.parent.arg.surface]
 help = "親を照会する子サーフェスID"
 
 [cli.help._root.terminal.state]
 about = "子一つの状態を返す：idle、needs_input、active、exited"
-long = "子一つの状態を返します：idle、needs_input、active、exited。エージェントフックがidle/needs_inputを報告する `set-state` と異なり、現在の状態を読み取ります。生存するサーフェスと照合し、閉じた子は古い `active` ではなく `exited` と報告します。"
+long = "子一つの状態を返します：idle、needs_input、active、exited。エージェントフックがidle/needs_inputを報告する `set-state` と異なり、現在の状態を読み取ります。生存するサーフェスと照合し、閉じた子は古い `active` ではなく `exited` と報告します。\n\n出力: JSON オブジェクト。状態は `state`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.terminal.state.arg.surface]
 help = "照会する子サーフェスID"
 
 [cli.help._root.terminal.kill]
 about = "子インデックスでターミナルを終了（タブを閉じ占有を解除）"
+long = "子インデックスでターミナルを終了（タブを閉じ占有を解除）。\n\n出力: JSON オブジェクト。子のサーフェス ID は `killed_surface_id`、子の番号は `child_index` にあります。"
 
 [cli.help._root.terminal.kill.arg.surface]
 help = "親サーフェスID（既定値：既知の親が一つならその親）"
@@ -4526,6 +4589,7 @@ help = "終了する子の番号 (`terminal children` の番号で、サーフ�
 
 [cli.help._root.terminal.respawn]
 about = "子ターミナルを再生成（PTYの置換またはコマンド再実行）"
+long = "子ターミナルを再生成（PTYの置換またはコマンド再実行）。\n\n出力: JSON オブジェクト。子のサーフェス ID は `child_surface_id`、子の番号は `child_index` にあります。"
 
 [cli.help._root.terminal.respawn.arg.surface]
 help = "親サーフェスID（既定値：既知の親が一つならその親）"
@@ -4551,6 +4615,10 @@ help = "子の役割ラベルを置換"
 [cli.help._root.terminal.respawn.arg.nickname]
 help = "子の表示ニックネームを置換"
 
+[cli.help._root.terminal.set-nickname]
+about = "実行中の子を再起動せずにニックネームを設定または削除"
+long = "実行中の子を再起動せずにニックネームを設定または削除します。\n\n`terminal children` に表示されるニックネームだけを変更します。子のターミナル、コマンド、状態はそのままです。ニックネームを削除するには `--clear` を指定してください。応答には親、子の番号、子のサーフェス ID、新しいニックネーム（削除した場合は null）が含まれます。リモートのミラーワークスペースにある子の場合は、このインスタンスの記録だけが変わります。\n\n出力: JSON オブジェクト。子のサーフェス ID は `child_surface_id`、子の番号は `child_index` にあります。"
+
 [cli.help._root.terminal.set-nickname.arg.surface]
 help = "親サーフェスID（既定値：既知の親が一つならその親）"
 
@@ -4560,8 +4628,18 @@ help = "親サーフェスの代わりに使う外部親キー（`spawn --parent
 [cli.help._root.terminal.set-nickname.arg.workspace]
 help = "子があるワークスペース（IDまたは名前）。複数のウィンドウが開いている場合は --parent-external と一緒に指定する必要があります"
 
+[cli.help._root.terminal.set-nickname.arg.child]
+help = "ニックネームを変更する子の番号（`terminal children` の番号で、サーフェス ID ではない）"
+
+[cli.help._root.terminal.set-nickname.arg.nickname]
+help = "新しいニックネーム（1〜256バイト、制御文字不可）"
+
+[cli.help._root.terminal.set-nickname.arg.clear]
+help = "ニックネームを設定せずに削除"
+
 [cli.help._root.terminal.broadcast]
 about = "親サーフェスの全ての子にテキストを一斉送信"
+long = "親サーフェスの全ての子にテキストを一斉送信。\n\n出力: JSON オブジェクト。送った子の数は `sent_count`、その一覧は `children` にあります。"
 
 [cli.help._root.terminal.broadcast.arg.text]
 help = "一斉送信するテキスト（そのまま送信）"
@@ -4580,6 +4658,7 @@ help = "この役割ラベルの子だけに送信"
 
 [cli.help._root.terminal.set-state]
 about = "子のidle/needs_input/active状態を設定（エージェントフックから呼び出し）"
+long = "子のidle/needs_input/active状態を設定（エージェントフックから呼び出し）。\n\n出力: JSON オブジェクト。結果は `ok`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.terminal.set-state.arg.surface]
 help = "子サーフェスID"
@@ -4589,6 +4668,7 @@ help = "新しい状態：idle、needs_input、active"
 
 [cli.help._root.terminal.adopt]
 about = "新しいタブを作らずに既存のサーフェスを子として登録し、ソフト占有として表示します。既に子として登録されている場合は、先に登録を解除してください。リモート attach が占有中のサーフェスは登録できません。"
+long = "新しいタブを作らずに既存のサーフェスを子として登録し、ソフト占有として表示します。既に子として登録されている場合は、先に登録を解除してください。リモート attach が占有中のサーフェスは登録できません。\n\n出力: JSON オブジェクト。子のサーフェス ID は `child_surface_id`、子の番号は `child_index` にあります。"
 
 [cli.help._root.terminal.adopt.arg.surface]
 help = "親サーフェスID（既定値：呼び出し元のTASTY_SURFACE_ID）"
@@ -4607,6 +4687,7 @@ help = "タブに表示するニックネーム"
 
 [cli.help._root.terminal.release]
 about = "サーフェスを閉じずに子ターミナルの登録を解除（親子関係と弱い占有を削除）"
+long = "サーフェスを閉じずに子ターミナルの登録を解除（親子関係と弱い占有を削除）。\n\n出力: JSON オブジェクト。子のサーフェス ID は `released_surface_id`、子の番号は `child_index` にあります。"
 
 [cli.help._root.terminal.release.arg.surface]
 help = "親サーフェスID（既定値：既知の親が一つならその親）"
@@ -4625,19 +4706,20 @@ about = "サーフェスやタブのないバックグラウンド PTY を管理
 
 [cli.help._root.pty.spawn]
 about = "サーフェスやタブのないヘッドレス PTY を作成し、PTY ID を返します。"
-long = "サーフェスやタブのないヘッドレス PTY を作成し、PTY ID を返します。コマンドを指定すると PTY のシェルですぐに実行します。省略するとシェルだけを起動するため、`pty write` で入力を送ってください。"
+long = "サーフェスやタブのないヘッドレス PTY を作成し、PTY ID を返します。コマンドを指定すると PTY のシェルですぐに実行します。省略するとシェルだけを起動するため、`pty write` で入力を送ってください。\n\n出力: JSON オブジェクト。PTY ID は `pty_id` にあります。"
 
 [cli.help._root.pty.spawn.arg.cwd]
 help = "PTYの作業ディレクトリ"
 
 [cli.help._root.pty.spawn.arg.idle_timeout]
-help = "この秒数の間 `pty read`・`write`・`state` の呼び出しがなければプロセスを終了します。指定しない場合、実行中の PTY をアイドル時間で終了しません"
+help = "この秒数の間 `pty read`・`write`・`send-key`・`state` の呼び出しがなければプロセスを終了します。指定しない場合、実行中の PTY をアイドル時間で終了しません"
 
 [cli.help._root.pty.spawn.arg.command]
 help = "作成時に実行するコマンドトークン（例：`pty spawn -- echo hi`）"
 
 [cli.help._root.pty.write]
 about = "実行中のヘッドレス PTY に入力をそのまま送ります。コマンドを実行するには改行を含めてください。"
+long = "実行中のヘッドレス PTY に入力をそのまま送ります。コマンドを実行するには改行を含めてください。\n\nenter や ctrl+c などのキーを名前で送るには `pty send-key` を使います。\n\n出力: JSON オブジェクト。書き込んだバイト数は `written` にあります。"
 
 [cli.help._root.pty.write.arg.id]
 help = "対象PTY ID"
@@ -4645,8 +4727,19 @@ help = "対象PTY ID"
 [cli.help._root.pty.write.arg.text]
 help = "PTYのstdinに送るテキスト"
 
+[cli.help._root.pty.send-key]
+about = "実行中のヘッドレス PTY にキーを名前で 1 つ送る（enter, up, ctrl+c など）"
+long = "実行中のヘッドレス PTY にキーを名前で 1 つ送る（enter, up, ctrl+c など）。\n\nキー名は `send key` と同じです。未知の名前は拒否され、何も送られません。\n\n出力: JSON オブジェクト。結果は `sent`、PTY ID は `pty_id` にあります。"
+
+[cli.help._root.pty.send-key.arg.id]
+help = "対象PTY ID"
+
+[cli.help._root.pty.send-key.arg.key]
+help = "キー名: enter, tab, escape (esc), backspace, up, down, left, right, home, end, pageup, pagedown, delete, insert, f1～f12。組み合わせ: ctrl+ の後に英字・`[`・`\\`・`]`、alt+ の後に 1 文字"
+
 [cli.help._root.pty.read]
 about = "ヘッドレス PTY の現在の画面テキストを表示"
+long = "ヘッドレス PTY の現在の画面テキストを表示。\n\n出力: JSON オブジェクト。テキストは `text` にあります。"
 
 [cli.help._root.pty.read.arg.id]
 help = "対象PTY ID"
@@ -4659,22 +4752,25 @@ help = "淡色で表示されたセルも含めます (例: Claude Code の補�
 
 [cli.help._root.pty.state]
 about = "ヘッドレス PTY の終了状態を今すぐ取得します。すぐに返り、プロセスの終了は待ちません。"
-long = "ヘッドレス PTY の終了状態を今すぐ取得します。すぐに返り、プロセスの終了は待ちません。\n\n実行中は `exited: false`、終了後は `exited: true` と `exit_code`、`success` を返します。待つには再度呼び出します。`wait` はこのコマンドの旧名で、動作は同じです。"
+long = "ヘッドレス PTY の終了状態を今すぐ取得します。すぐに返り、プロセスの終了は待ちません。\n\n実行中は `exited: false`、終了後は `exited: true` と `exit_code`、`success` を返します。待つには再度呼び出します。`wait` はこのコマンドの旧名で、動作は同じです。\n\n出力: JSON オブジェクト。`exited` があり、プロセスの終了後は `exit_code` と `success` もあります。"
 
 [cli.help._root.pty.state.arg.id]
 help = "対象PTY ID"
 
 [cli.help._root.pty.kill]
 about = "headless PTYのプロセスを終了し一覧から項目を削除"
+long = "headless PTYのプロセスを終了し一覧から項目を削除。\n\n出力: JSON オブジェクト。結果は `killed`、PTY ID は `pty_id` にあります。"
 
 [cli.help._root.pty.kill.arg.id]
 help = "対象PTY ID"
 
 [cli.help._root.pty.list]
 about = "フォーカスに関係なく、登録済みのすべてのヘッドレス PTY を一覧表示します。終了済みの項目も含みます。"
+long = "フォーカスに関係なく、登録済みのすべてのヘッドレス PTY を一覧表示します。終了済みの項目も含みます。\n\n出力: JSON オブジェクト。一覧は `ptys` にあり、各項目の PTY ID は `pty_id` にあります。"
 
 [cli.help._root.pty.attach-surface]
 about = "ヘッドレス PTY をペイン内の新しいサーフェスとタブに移します。同じプロセスとスクロールバックを保持し、PTY ID はヘッドレス一覧から除きます。"
+long = "ヘッドレス PTY をペイン内の新しいサーフェスとタブに移します。同じプロセスとスクロールバックを保持し、PTY ID はヘッドレス一覧から除きます。\n\n出力: JSON オブジェクト。サーフェス ID は `surface_id`、タブ ID は `tab_id`、ペイン ID は `pane_id` にあります。"
 
 [cli.help._root.pty.attach-surface.arg.pty_id]
 help = "サーフェスへ移す PTY ID"
@@ -4684,13 +4780,14 @@ help = "ターミナルを新しいバックグラウンドタブとして追加
 
 [cli.help._root.is-typing]
 about = "サーフェスが現在タイピング中かを確認する（直近 5 秒以内のキー入力・貼り付けの有無）"
+long = "サーフェスが現在タイピング中かを確認する（直近 5 秒以内のキー入力・貼り付けの有無）。\n\n出力: JSON オブジェクト。状態は `typing` にあります。"
 
 [cli.help._root.is-typing.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
 
 [cli.help._root.wake]
 about = "遅延サーフェスの PTY を起動する（すでに実行中なら何もしない）"
-long = "起動を保留していたサーフェスの PTY を起動します。既に実行中なら何もしません。入力を送るコマンドは PTY を自動起動するため、入力なしで PTY だけを起動したい場合に使ってください。"
+long = "起動を保留していたサーフェスの PTY を起動します。既に実行中なら何もしません。入力を送るコマンドは PTY を自動起動するため、入力なしで PTY だけを起動したい場合に使ってください。\n\n出力: JSON オブジェクト。結果は `woke`、サーフェス ID は `surface_id` にあります。"
 
 [cli.help._root.wake.arg.surface]
 help = "サーフェス ID（既定: $TASTY_SURFACE_ID、呼び出し元のサーフェス）"
@@ -5431,6 +5528,7 @@ about = "内部ツール（SSH 接続プロファイル、パスキーなど）"
 
 [cli.help._root.tool.ssh]
 about = "保存済み SSH プロファイルの認証鍵とポートを使って対話型 SSH セッションを開きます。ローカルで実行し、IPC は使いません。"
+long = "保存済み SSH プロファイルの認証鍵とポートを使って対話型 SSH セッションを開きます。ローカルで実行し、IPC は使いません。\n\n出力: `--command` がある場合はテキスト。リモートコマンドの出力がそのまま表示され、終了コードは ssh の終了コードです。`--command` がない場合はなし。ターミナルに対話型 ssh セッションが表示され、tasty 自身は何も出力しません。"
 
 [cli.help._root.tool.ssh.arg.profile]
 help = "接続に使う ssh プロファイル名"
@@ -5443,6 +5541,7 @@ about = "ssh と tasty-attach の 2 種類のリモート接続プロファイ�
 
 [cli.help._root.tool.remote-profile.list]
 about = "保存済みプロファイルの一覧 (ssh と tasty-attach)"
+long = "保存済みプロファイルの一覧 (ssh と tasty-attach)。\n\n出力: 既定は表。`--json` では JSON 配列で、各項目の名前は `name` にあります。"
 
 [cli.help._root.tool.remote-profile.list.arg.json]
 help = "表の代わりに JSON で出力する"
@@ -5452,6 +5551,7 @@ help = "種類で絞り込む: ssh | tasty-attach"
 
 [cli.help._root.tool.remote-profile.show]
 about = "プロファイル 1 件の詳細を表示する"
+long = "プロファイル 1 件の詳細を表示する。\n\n出力: 既定はフィールドごとに 1 行のテキスト。`--json` では JSON オブジェクトで、名前は `name` にあります。"
 
 [cli.help._root.tool.remote-profile.show.arg.name]
 help = "表示するプロファイル名"
@@ -5461,7 +5561,7 @@ help = "表の代わりに JSON で出力する"
 
 [cli.help._root.tool.remote-profile.add-ssh]
 about = "ssh 接続プロファイルを追加する (接続情報のみで attach の指定は持たない)"
-long = "SSH 接続情報を持つプロファイルを作成します。attach 設定は含みません。\n\nこのプロファイルを `attach` に直接使うことはできません。このホストに attach するには、`--ssh-ref` でこの名前を参照する tasty-attach プロファイルを別に作成してください。"
+long = "SSH 接続情報を持つプロファイルを作成します。attach 設定は含みません。\n\nこのプロファイルを `attach` に直接使うことはできません。このホストに attach するには、`--ssh-ref` でこの名前を参照する tasty-attach プロファイルを別に作成してください。\n\n出力: テキスト。"
 
 [cli.help._root.tool.remote-profile.add-ssh.arg.name]
 help = "プロファイルの一意な識別子"
@@ -5489,6 +5589,7 @@ help = "UI に表示するラベル (任意)"
 
 [cli.help._root.tool.remote-profile.add-attach]
 about = "tasty-attach プロファイルを作成します。`--ssh-ref <name>` で既存の SSH プロファイルを指定するか、host などの接続情報を直接入力してください。"
+long = "tasty-attach プロファイルを作成します。`--ssh-ref <name>` で既存の SSH プロファイルを指定するか、host などの接続情報を直接入力してください。\n\n出力: テキスト。"
 
 [cli.help._root.tool.remote-profile.add-attach.arg.name]
 help = "プロファイルの一意な識別子"
@@ -5525,6 +5626,7 @@ help = "UI に表示するラベル (任意)"
 
 [cli.help._root.tool.remote-profile.edit]
 about = "既存のプロファイルのうち、指定したフィールドだけを変更します。プロファイルの種類は変えません。"
+long = "既存のプロファイルのうち、指定したフィールドだけを変更します。プロファイルの種類は変えません。\n\n出力: テキスト。"
 
 [cli.help._root.tool.remote-profile.edit.arg.name]
 help = "更新するプロファイル名"
@@ -5564,24 +5666,28 @@ help = "UI に表示するラベル"
 
 [cli.help._root.tool.remote-profile.remove]
 about = "プロファイルを削除します。Passkey は他のプロファイルでも使われる可能性があるため残します。"
+long = "プロファイルを削除します。Passkey は他のプロファイルでも使われる可能性があるため残します。\n\n出力: テキスト。"
 
 [cli.help._root.tool.remote-profile.remove.arg.name]
 help = "削除するプロファイル名"
 
 [cli.help._root.tool.remote-profile.detect]
 about = "SSH で接続してプロファイルを再確認します。ssh プロファイルはリモートのシェルを、tasty-attach プロファイルはリモートポートを確認します。"
+long = "SSH で接続してプロファイルを再確認します。ssh プロファイルはリモートのシェルを、tasty-attach プロファイルはリモートポートを確認します。\n\n出力: テキスト。"
 
 [cli.help._root.tool.remote-profile.detect.arg.name]
 help = "再検出するプロファイル名"
 
 [cli.help._root.tool.remote-profile.list-local]
 about = "ローカル SSH 設定 (`~/.ssh/config` と Include ファイル) の Host エイリアスを一覧表示します。リモートへの接続は行いません。"
+long = "ローカル SSH 設定 (`~/.ssh/config` と Include ファイル) の Host エイリアスを一覧表示します。リモートへの接続は行いません。\n\n出力: 既定は表。`--json` では JSON 配列で、各項目の名前は `name` にあります。"
 
 [cli.help._root.tool.remote-profile.list-local.arg.json]
 help = "表の代わりに JSON で出力する"
 
 [cli.help._root.tool.remote-profile.import]
 about = "ローカル SSH 設定のエイリアスをプロファイルに取り込みます。保存するのはエイリアスだけで、実際の接続値は SSH が設定ファイルから読み取ります。"
+long = "ローカル SSH 設定のエイリアスをプロファイルに取り込みます。保存するのはエイリアスだけで、実際の接続値は SSH が設定ファイルから読み取ります。\n\n出力: テキスト。"
 
 [cli.help._root.tool.remote-profile.import.arg.from]
 help = "取り込む ssh config のエイリアス (`list-local` の ALIAS 列)"
@@ -5594,6 +5700,7 @@ help = "UI に表示するラベル (任意)"
 
 [cli.help._root.tool.attach]
 about = "tasty-attach プロファイルでリモートのサーフェスやワークスペースに接続します。ローカルコマンドとして実行し、`--list` を指定すると接続せずにプロファイル一覧だけを表示します。"
+long = "tasty-attach プロファイルでリモートのサーフェスやワークスペースに接続します。ローカルコマンドとして実行し、`--list` を指定すると接続せずにプロファイル一覧だけを表示します。\n\n出力: テキストで、対象ターミナルの出力ストリームまたは画面の内容。`--list` を使うとプロファイル一覧のテキストです。"
 
 [cli.help._root.tool.attach.arg.name]
 help = "接続に使う tasty-attach プロファイル名です。名前を省略して `--list` を指定すると、一覧だけを表示します。"
@@ -5627,6 +5734,7 @@ about = "プロファイルが名前で参照する認証情報を管理しま�
 
 [cli.help._root.tool.passkey.add]
 about = "Passkey を追加または置き換えます。`--path <file>` で既存の鍵ファイルを指定するか、`--inline` で秘密の値を直接入力してください。"
+long = "Passkey を追加または置き換えます。`--path <file>` で既存の鍵ファイルを指定するか、`--inline` で秘密の値を直接入力してください。\n\n出力: テキスト 1 行。"
 
 [cli.help._root.tool.passkey.add.arg.name]
 help = "プロファイルが参照する一意の識別子。英数字、'-'、'_' だけを使用できます。"
@@ -5642,12 +5750,14 @@ help = "直接保存する値。省略すると stdin から読み取ります�
 
 [cli.help._root.tool.passkey.list]
 about = "保存済み Passkey の一覧 (名前と種別のみ。値は決して表示しない)"
+long = "保存済み Passkey の一覧 (名前と種別のみ。値は決して表示しない)。\n\n出力: 既定は表。`--json` では JSON 配列で、各項目の名前は `name` にあります。"
 
 [cli.help._root.tool.passkey.list.arg.json]
 help = "表の代わりに JSON で出力する"
 
 [cli.help._root.tool.passkey.show]
 about = "Passkey 1 件の名前と種別を表示する (値は決して表示しない)"
+long = "Passkey 1 件の名前と種別を表示する (値は決して表示しない)。\n\n出力: 既定はフィールドごとに 1 行のテキスト。`--json` では JSON オブジェクトで、名前は `name` にあります。"
 
 [cli.help._root.tool.passkey.show.arg.name]
 help = "表示する Passkey 名"
@@ -5657,6 +5767,7 @@ help = "表の代わりに JSON で出力する"
 
 [cli.help._root.tool.passkey.remove]
 about = "Passkey を削除します。inline 種別の場合は管理中の秘密ファイルも削除します。"
+long = "Passkey を削除します。inline 種別の場合は管理中の秘密ファイルも削除します。\n\n出力: テキスト 1 行。"
 
 [cli.help._root.tool.passkey.remove.arg.name]
 help = "削除する Passkey 名"
@@ -5666,6 +5777,7 @@ about = "この Tasty がリクエストを送れるマシンの一覧(`~/.tasty
 
 [cli.help._root.tool.machine.add]
 about = "マシンを名前で登録する。他のマシンは保存済みの tasty-attach プロファイルで、このマシン自身は `--this` で登録する"
+long = "マシンを名前で登録する。他のマシンは保存済みの tasty-attach プロファイルで、このマシン自身は `--this` で登録する。\n\n出力: テキスト 1 行。"
 
 [cli.help._root.tool.machine.add.arg.name]
 help = "マシン名: 英小文字、数字、'_'、'-' の 1〜64 文字"
@@ -5678,15 +5790,18 @@ help = "このマシン自身を登録し、一覧に送るリクエストがこ
 
 [cli.help._root.tool.machine.list]
 about = "登録済みのマシンを JSON で出力する"
+long = "登録済みのマシンを JSON で出力する。\n\n出力: JSON 配列。各項目の名前は `name` にあります。"
 
 [cli.help._root.tool.machine.remove]
 about = "一覧からマシンを外す。プロファイルは残す"
+long = "一覧からマシンを外す。プロファイルは残す。\n\n出力: テキスト 1 行。"
 
 [cli.help._root.tool.machine.remove.arg.name]
 help = "外すマシンの名前"
 
 [cli.help._root.tool.machine.status]
 about = "各マシンに接続し、予算の上限と現在の使用量を JSON で出力する"
+long = "各マシンに接続し、予算の上限と現在の使用量を JSON で出力する。\n\n出力: JSON 配列。各項目の名前は `name` にあります。"
 
 [cli.help._root.tool.machine.status.arg.name]
 help = "問い合わせるマシン 1 台の名前(既定: 登録済みのすべてのマシン)"
@@ -5696,21 +5811,25 @@ about = "このマシンのネットワークノードの役割とラベル、�
 
 [cli.help._root.tool.network.role]
 about = "このマシンのネットワーク上の役割を表示する。役割を指定するとその役割に変更する"
+long = "このマシンのネットワーク上の役割を表示する。役割を指定するとその役割に変更する。\n\n出力: JSON オブジェクト。役割は `role` にあります。"
 
 [cli.help._root.tool.network.role.arg.role]
 help = "設定する役割: `master` は構成を開始してグラフを保存し、ネットワーク task を実行するマシンを選ぶ。`hub` は配下にマシンを持つ。`leaf` は受けたリクエストに答えるだけ"
 
 [cli.help._root.tool.network.labels]
 about = "このマシンのラベルを表示する。`set` でラベルを置き換える"
+long = "このマシンのラベルを表示する。`set` でラベルを置き換える。\n\n出力: JSON オブジェクト。一覧は `labels` にあります。"
 
 [cli.help._root.tool.network.labels.set]
 about = "このマシンのラベルを指定したラベルに置き換える。ラベルを指定しなければすべて消す"
+long = "このマシンのラベルを指定したラベルに置き換える。ラベルを指定しなければすべて消す。\n\n出力: JSON オブジェクト。一覧は `labels` にあります。"
 
 [cli.help._root.tool.network.labels.set.arg.labels]
 help = "ラベル: 小文字、数字、'_'、'-'、'.' からなる 1〜64 文字"
 
 [cli.help._root.tool.network.configure]
 about = "マスター専用: マシン一覧のすべてのマシンに構成リクエストを送り、応答を待ってグラフを保存する。結果を JSON で出力する"
+long = "マスター専用: マシン一覧のすべてのマシンに構成リクエストを送り、応答を待ってグラフを保存する。結果を JSON で出力する。\n\n出力: JSON オブジェクト。状態は `state`、構成 ID は `config_id` にあります。"
 
 [cli.help._root.tool.network.configure.arg.timeout]
 help = "応答を待つ秒数(既定値 10)"
@@ -5723,45 +5842,55 @@ help = "このノードの配下だけを再構成する。接続済みノード
 
 [cli.help._root.tool.network.labels.refresh]
 about = "マスター専用: ノードにラベルを問い合わせ直してグラフに書き込む。結果を JSON で出力する"
+long = "マスター専用: ノードにラベルを問い合わせ直してグラフに書き込む。結果を JSON で出力する。\n\n出力: JSON オブジェクト。状態は `state` にあります。"
 
 [cli.help._root.tool.network.labels.refresh.arg.node]
 help = "問い合わせるノードのデバイス ID。省略すると接続済みのすべてのノードに問い合わせる"
 
 [cli.help._root.tool.network.membership]
 about = "このマシンの所属情報を JSON で出力する: ネットワークのマスター、上位ノード、depth。どのネットワークにも属していなければ `null`。`leave` で所属を外す"
+long = "このマシンの所属情報を JSON で出力する: ネットワークのマスター、上位ノード、depth。どのネットワークにも属していなければ `null`。`leave` で所属を外す。\n\n出力: JSON オブジェクト。所属は `membership` にあり、なければ `null` です。"
 
 [cli.help._root.tool.network.membership.leave]
 about = "このマシンが属するネットワークから抜ける: 所属を消し、下位ノードに解除を送る。マスターは次に取得するときに知る。結果を JSON で出力する"
+long = "このマシンが属するネットワークから抜ける: 所属を消し、下位ノードに解除を送る。マスターは次に取得するときに知る。結果を JSON で出力する。\n\n出力: JSON オブジェクト。結果は `left` にあります。"
 
 [cli.help._root.tool.network.reject]
 about = "このマシンが編入を拒否するマスターのデバイス ID の一覧を表示する。`add` と `remove` で変更する"
+long = "このマシンが編入を拒否するマスターのデバイス ID の一覧を表示する。`add` と `remove` で変更する。\n\n出力: JSON オブジェクト。一覧は `reject_masters` にあります。"
 
 [cli.help._root.tool.network.reject.list]
 about = "拒否リストを表示する"
+long = "拒否リストを表示する。\n\n出力: JSON オブジェクト。一覧は `reject_masters` にあります。"
 
 [cli.help._root.tool.network.reject.add]
 about = "拒否リストにマスターのデバイス ID を追加する。このマシンはそのマスターの構成リクエストに拒否で答え、そのネットワークに属していれば抜ける"
+long = "拒否リストにマスターのデバイス ID を追加する。このマシンはそのマスターの構成リクエストに拒否で答え、そのネットワークに属していれば抜ける。\n\n出力: JSON オブジェクト。一覧は `reject_masters` にあります。"
 
 [cli.help._root.tool.network.reject.add.arg.device_id]
 help = "マスターのデバイス ID。`tool network membership` に表示される値"
 
 [cli.help._root.tool.network.reject.remove]
 about = "拒否リストからデバイス ID を削除する。そのマスターが次に構成するときに再び編入される"
+long = "拒否リストからデバイス ID を削除する。そのマスターが次に構成するときに再び編入される。\n\n出力: JSON オブジェクト。一覧は `reject_masters` にあります。"
 
 [cli.help._root.tool.network.reject.remove.arg.device_id]
 help = "削除するデバイス ID"
 
 [cli.help._root.tool.network.decline-new]
 about = "このマシンがネットワークの新しい作業を断っているかを表示する。`on` と `off` で切り替える。オンの間は、どのマスターからの作業でも新しいものは受け取らない。すでに引き受けた作業は最後まで実行し、ネットワークへの所属もそのまま。Tasty の起動時は常にオフ。特定のマスターを拒否し続けるには `reject` を使う"
+long = "このマシンがネットワークの新しい作業を断っているかを表示する。`on` と `off` で切り替える。オンの間は、どのマスターからの作業でも新しいものは受け取らない。すでに引き受けた作業は最後まで実行し、ネットワークへの所属もそのまま。Tasty の起動時は常にオフ。特定のマスターを拒否し続けるには `reject` を使う。\n\n出力: JSON オブジェクト。状態は `decline_new` にあります。"
 
 [cli.help._root.tool.network.decline-new.arg.state]
 help = "`on` は新しい作業を断り、`off` は再び受け取る。省略すると現在の状態を表示する"
 
 [cli.help._root.tool.network.pending]
 about = "このノードが上位へ送る項目の一覧を JSON で出力する: 項目ごとの定期通信の応答に載せた回数と時刻、上位が最後に取りに来た時刻。マスターでは受け取った項目も出力する。引き渡した提出は定義と入力の代わりに `name` と `request_key` を表示する。ローカル実行の記録も同じように短く表示する。`run-local` は提出を一覧から外し、このマシンで実行する"
+long = "このノードが上位へ送る項目の一覧を JSON で出力する: 項目ごとの定期通信の応答に載せた回数と時刻、上位が最後に取りに来た時刻。マスターでは受け取った項目も出力する。引き渡した提出は定義と入力の代わりに `name` と `request_key` を表示する。ローカル実行の記録も同じように短く表示する。`run-local` は提出を一覧から外し、このマシンで実行する。\n\n出力: JSON オブジェクト。一覧は `items` にあります。提出を指す送信元と番号は `origin` と `seq` にあります。"
 
 [cli.help._root.tool.network.pending.run-local]
 about = "まだ上位へ送っていない提出を一覧から外し、このマシンで実行する。その後はネットワークへ送られない。このマシンに合わせて書いた workflow ではないため、拒否または失敗することがある。すでに上位へ送った提出と、下位ノードから受け取った提出は拒否する"
+long = "まだ上位へ送っていない提出を一覧から外し、このマシンで実行する。その後はネットワークへ送られない。このマシンに合わせて書いた workflow ではないため、拒否または失敗することがある。すでに上位へ送った提出と、下位ノードから受け取った提出は拒否する。\n\n出力: JSON オブジェクト。提出を指す送信元と番号は `origin` と `seq` にあります。"
 
 [cli.help._root.tool.network.pending.run-local.arg.item]
 help = "提出の番号(`seq`)。`tool network pending` が表示する"
@@ -5771,36 +5900,43 @@ help = "項目を作ったノードのデバイス ID(`origin`)。省略する�
 
 [cli.help._root.tool.network.handed-over]
 about = "このマシンがネットワークへ引き渡した workflow を、マスターの最後の回答とともに JSON で出力する。項目を指定すると、マスターに状態と結果も問い合わせる。回答は後の定期通信で届くため、`expected_at_ms` の後にもう一度実行する"
+long = "このマシンがネットワークへ引き渡した workflow を、マスターの最後の回答とともに JSON で出力する。項目を指定すると、マスターに状態と結果も問い合わせる。回答は後の定期通信で届くため、`expected_at_ms` の後にもう一度実行する。\n\n出力: JSON オブジェクト。一覧は `items` にあります。項目を指定すると、その提出そのもののオブジェクトです。"
 
 [cli.help._root.tool.network.handed-over.arg.item]
 help = "項目の番号(`seq`)。`tool network handed-over` が表示する"
 
 [cli.help._root.tool.network.record-add]
 about = "`tool network pending run-local` で始めて終了した実行の記録をマスターへ送る。マスターはそれを終了した実行として表示する。`\"local\": true` の workflow は拒否する"
+long = "`tool network pending run-local` で始めて終了した実行の記録をマスターへ送る。マスターはそれを終了した実行として表示する。`\"local\": true` の workflow は拒否する。\n\n出力: JSON オブジェクト。実行 ID は `run_id` にあります。"
 
 [cli.help._root.tool.network.record-add.arg.run]
 help = "このマシンで終了した workflow 実行の ID"
 
 [cli.help._root.tool.network.exclude]
 about = "マスター専用: すべての構成から外すデバイス ID の一覧を表示する。`add` と `remove` で変更する"
+long = "マスター専用: すべての構成から外すデバイス ID の一覧を表示する。`add` と `remove` で変更する。\n\n出力: JSON オブジェクト。一覧は `exclude` にあります。"
 
 [cli.help._root.tool.network.exclude.list]
 about = "除外リストを表示する"
+long = "除外リストを表示する。\n\n出力: JSON オブジェクト。一覧は `exclude` にあります。"
 
 [cli.help._root.tool.network.exclude.add]
 about = "除外リストにデバイス ID を追加する。そのマシンには構成リクエストを送らず、その下もその経路では探索しない"
+long = "除外リストにデバイス ID を追加する。そのマシンには構成リクエストを送らず、その下もその経路では探索しない。\n\n出力: JSON オブジェクト。一覧は `exclude` にあります。"
 
 [cli.help._root.tool.network.exclude.add.arg.device_id]
 help = "デバイス ID。`tool network show` に表示される値"
 
 [cli.help._root.tool.network.exclude.remove]
 about = "除外リストからデバイス ID を削除する"
+long = "除外リストからデバイス ID を削除する。\n\n出力: JSON オブジェクト。一覧は `exclude` にあります。"
 
 [cli.help._root.tool.network.exclude.remove.arg.device_id]
 help = "削除するデバイス ID"
 
 [cli.help._root.tool.network.show]
 about = "マスター専用: 保存されたグラフを JSON で出力する"
+long = "マスター専用: 保存されたグラフを JSON で出力する。\n\n出力: JSON オブジェクト。一覧は `nodes` にあります。"
 
 [cli.help._root.tool.network.show.arg.failed]
 help = "最後に失敗した構成の地図を出力する"
@@ -5824,16 +5960,18 @@ about = "プラグインの管理 (一覧、インストール、削除、有効
 
 [cli.help._root.plugin.list]
 about = "インストール済みの plugin を並べる（id、バージョン、有効か、動作中か）"
+long = "インストール済みの plugin を並べる（id、バージョン、有効か、動作中か）。\n\n出力: JSON オブジェクト。一覧は `plugins` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.plugin.show]
 about = "plugin のマニフェスト全文、コマンド、実行状態を出す"
+long = "plugin のマニフェスト全文、コマンド、実行状態を出す。\n\n出力: JSON オブジェクト。"
 
 [cli.help._root.plugin.show.arg.id]
 help = "プラグイン ID"
 
 [cli.help._root.plugin.install]
 about = "tasty-plugin.toml のあるディレクトリから plugin をインストールする"
-long = "tasty-plugin.toml のあるディレクトリからプラグインをインストールします。\n\n追加の確認なしで、その ID の無効化設定が残っていなければ有効化して起動します。インストール前に `tasty-plugin.toml` を確認してください。\n\nTasty が信頼済みの鍵で署名を確認できないプラグインは未検証です。`--allow-unverified` を指定しない限りインストールせず、その理由を表示します。この選択は保存されないため、インストールのたびに指定してください。"
+long = "tasty-plugin.toml のあるディレクトリからプラグインをインストールします。\n\n追加の確認なしで、その ID の無効化設定が残っていなければ有効化して起動します。インストール前に `tasty-plugin.toml` を確認してください。\n\nTasty が信頼済みの鍵で署名を確認できないプラグインは未検証です。`--allow-unverified` を指定しない限りインストールせず、その理由を表示します。この選択は保存されないため、インストールのたびに指定してください。\n\n出力: JSON オブジェクト。プラグイン ID は `installed` にあります。"
 
 [cli.help._root.plugin.install.arg.path]
 help = "plugin ディレクトリのパス（tasty-plugin.toml が必要）"
@@ -5843,14 +5981,14 @@ help = "未検証のプラグインでもインストールします。プラグ
 
 [cli.help._root.plugin.remove]
 about = "インストール済みの plugin を id で削除する"
-long = "ID でプラグインを削除します。\n\nプラグインのディレクトリ全体を削除するため、中に保存されたファイルも消えます。組み込みプラグインは削除した状態を記録し、次回起動時にも再インストールしません。`plugin upgrade-builtins --restore-removed <id>` で復元すると、有効な状態でインストールします。"
+long = "ID でプラグインを削除します。\n\nプラグインのディレクトリ全体を削除するため、中に保存されたファイルも消えます。組み込みプラグインは削除した状態を記録し、次回起動時にも再インストールしません。`plugin upgrade-builtins --restore-removed <id>` で復元すると、有効な状態でインストールします。\n\n出力: JSON オブジェクト。プラグイン ID は `removed` にあります。"
 
 [cli.help._root.plugin.remove.arg.id]
 help = "plugin id（例: com.example.explorer）"
 
 [cli.help._root.plugin.upgrade-builtins]
 about = "組み込み plugin を全てバンドルから同期し直す"
-long = "バンドルの組み込みプラグインをインストール先へ反映します。\n\nバンドルのバージョンが高ければディレクトリを置き換えます。同じバージョンなら内容の異なるファイルだけを変更します。インストール済みのバージョンが高ければ内容を読まずにスキップします。この場合も上書きするには `--force` を指定してください。"
+long = "バンドルの組み込みプラグインをインストール先へ反映します。\n\nバンドルのバージョンが高ければディレクトリを置き換えます。同じバージョンなら内容の異なるファイルだけを変更します。インストール済みのバージョンが高ければ内容を読まずにスキップします。この場合も上書きするには `--force` を指定してください。\n\n出力: JSON オブジェクト。一覧は `items` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.plugin.upgrade-builtins.arg.force]
 help = "インストール済みのバージョンがバンドル以上でも上書きする"
@@ -5866,7 +6004,7 @@ help = "実行ファイルを置き換える組み込みプラグインを再起
 
 [cli.help._root.plugin.enable]
 about = "無効化された plugin を有効にして起動する"
-long = "無効化されたプラグインを有効にして起動します。\n\nプラグインが接続する、起動に失敗する、または取り消されるまで待ちます。接続しなかった場合は 0 以外の状態で終了します。応答には起動の世代と最終状態が入ります。 待っている間は --response-timeout-ms を受け付けません。--no-wait を指定すると要求を一度だけ送ります。"
+long = "無効化されたプラグインを有効にして起動します。\n\nプラグインが接続する、起動に失敗する、または取り消されるまで待ちます。接続しなかった場合は 0 以外の状態で終了します。応答には起動の世代と最終状態が入ります。 待っている間は --response-timeout-ms を受け付けません。--no-wait を指定すると要求を一度だけ送ります。\n\n出力: JSON オブジェクト。プラグイン ID は `enabled`、起動状態は `start` にあります。"
 
 [cli.help._root.plugin.enable.arg.id]
 help = "プラグイン ID"
@@ -5876,13 +6014,14 @@ help = "受け付けた起動を出力し、結果を待たずに終了します
 
 [cli.help._root.plugin.disable]
 about = "plugin を無効化する（動作中なら正常終了させる）"
-long = "プラグインを無効化し、実行中なら正常終了を要求します。\n\n無効化設定はディスクに保存されます。再起動や同じ ID の `plugin install` でも自動的には有効になりません。インストール先とコマンド名前空間は残るため、`tasty <名前空間> ...` は不明なメソッドではなく `plugin ... is not running` を返します。\n\nプラグインが提供したファイルディテクターとハンドラー、フックハンドラー、完了判定方法、設定ページは登録から外れます。そのプラグインで開いていたファイルは別の処理方法を使います。"
+long = "プラグインを無効化し、実行中なら正常終了を要求します。\n\n無効化設定はディスクに保存されます。再起動や同じ ID の `plugin install` でも自動的には有効になりません。インストール先とコマンド名前空間は残るため、`tasty <名前空間> ...` は不明なメソッドではなく `plugin ... is not running` を返します。\n\nプラグインが提供したファイルディテクターとハンドラー、フックハンドラー、完了判定方法、設定ページは登録から外れます。そのプラグインで開いていたファイルは別の処理方法を使います。\n\n出力: JSON オブジェクト。プラグイン ID は `disabled` にあります。"
 
 [cli.help._root.plugin.disable.arg.id]
 help = "プラグイン ID"
 
 [cli.help._root.plugin.logs]
 about = "plugin のログファイルの中身を表示する"
+long = "plugin のログファイルの中身を表示する。\n\n出力: テキスト。"
 
 [cli.help._root.plugin.logs.arg.id]
 help = "プラグイン ID"
@@ -5892,12 +6031,14 @@ help = "新しい出力を追い続ける（止めるには Ctrl-C）"
 
 [cli.help._root.plugin.doctor]
 about = "プラグインのマニフェストを検査します。提供するディテクターとハンドラー、現在のホストが対応しないルール種別を表示します。"
+long = "プラグインのマニフェストを検査します。提供するディテクターとハンドラー、現在のホストが対応しないルール種別を表示します。\n\n出力: テキスト。"
 
 [cli.help._root.plugin.doctor.arg.id]
 help = "plugin id（例: com.example.foo）"
 
 [cli.help._root.plugin.grant-agent-permission]
 about = "有効なエージェントセッションに一時的な権限を付与します。TTL が切れるか明示的に取り消すまで有効です。session.issue で付与した基本権限は変わりません。"
+long = "有効なエージェントセッションに一時的な権限を付与します。TTL が切れるか明示的に取り消すまで有効です。session.issue で付与した基本権限は変わりません。\n\n出力: JSON オブジェクト。有効期限は `expires_at_ms` にあります。"
 
 [cli.help._root.plugin.grant-agent-permission.arg.agent]
 help = "エージェント id（例: `claude_s42`）"
@@ -5910,6 +6051,7 @@ help = "有効期間（秒）。省略すると取り消すまで無期限"
 
 [cli.help._root.plugin.revoke-agent-permission]
 about = "エージェントセッションに与えていた一時的な権限を取り消す。発行時に決まった基本権限には影響しない"
+long = "エージェントセッションに与えていた一時的な権限を取り消す。発行時に決まった基本権限には影響しない。\n\n出力: JSON オブジェクト。結果は `removed` にあります。"
 
 [cli.help._root.plugin.revoke-agent-permission.arg.agent]
 help = "エージェント id"
@@ -5919,12 +6061,14 @@ help = "権限トークン"
 
 [cli.help._root.plugin.list-agent-permissions]
 about = "動作中のエージェントセッションの基本権限と一時的な権限を並べる"
+long = "動作中のエージェントセッションの基本権限と一時的な権限を並べる。\n\n出力: JSON オブジェクト。一覧は `agents` にあり、各項目のエージェント ID は `agent_id` にあります。"
 
 [cli.help._root.plugin.list-agent-permissions.arg.agent]
 help = "特定のエージェントだけを見る。省略すると動作中のセッション全部"
 
 [cli.help._root.plugin.request-permission]
 about = "権限の承認を手動で要求します。エージェントの最初の呼び出し前に権限を付与したい場合に使えます。permission_denied 時の自動要求と同じ承認ポップアップを表示します。"
+long = "権限の承認を手動で要求します。エージェントの最初の呼び出し前に権限を付与したい場合に使えます。permission_denied 時の自動要求と同じ承認ポップアップを表示します。\n\n出力: JSON オブジェクト。承認 ID は `approval_id` にあります。"
 
 [cli.help._root.plugin.request-permission.arg.agent]
 help = "承認されたら権限を受け取るエージェント id"
@@ -5940,9 +6084,11 @@ about = "プラグインの拡張宣言 (extends ブロック) を照会"
 
 [cli.help._root.plugin.extension.list]
 about = "登録済みの全拡張と現在の状態を表示"
+long = "登録済みの全拡張と現在の状態を表示。\n\n出力: JSON オブジェクト。一覧は `extensions` にあります。"
 
 [cli.help._root.plugin.audit-query]
 about = "IPC 監査ログを照会します。条件に一致する記録と allow/deny の結果を返します。"
+long = "IPC 監査ログを照会します。条件に一致する記録と allow/deny の結果を返します。\n\n出力: JSON オブジェクト。一覧は `records` にあります。"
 
 [cli.help._root.plugin.audit-query.arg.caller_kind]
 help = "呼び出し元の種類で絞り込む: local | internal | plugin | agent"
@@ -5967,6 +6113,7 @@ help = "返す記録数の上限"
 
 [cli.help._root.plugin.audit-summary]
 about = "監査記録の合計と、呼び出しの多い呼び出し元やメソッドを集計します。"
+long = "監査記録の合計と、呼び出しの多い呼び出し元やメソッドを集計します。\n\n出力: JSON オブジェクト。合計は `total`、`allow`、`deny` にあります。"
 
 [cli.help._root.plugin.audit-summary.arg.caller_kind]
 help = "呼び出し元の種類で絞り込む: local | internal | plugin | agent"
@@ -5991,12 +6138,14 @@ help = "by_caller / by_method 一覧の上位 N の上限。デフォルト: 10"
 
 [cli.help._root.plugin.audit-clear]
 about = "`before_ms` より古い監査記録を削除します。省略するとすべて削除します。"
+long = "`before_ms` より古い監査記録を削除します。省略するとすべて削除します。\n\n出力: JSON オブジェクト。結果は `removed` にあります。"
 
 [cli.help._root.plugin.audit-clear.arg.before_ms]
 help = "ts が before_ms より小さい記録を削除する。省略すると全件削除"
 
 [cli.help._root.plugin.audit-follow]
 about = "`interval_ms` ミリ秒ごとに新しい監査記録を取得して表示します。Ctrl-C で停止します。フィルターは `audit-query` と同じです。"
+long = "`interval_ms` ミリ秒ごとに新しい監査記録を取得して表示します。Ctrl-C で停止します。フィルターは `audit-query` と同じです。\n\n出力: テキストで、届くたびに 1 行に JSON オブジェクト 1 つ。"
 
 [cli.help._root.plugin.audit-follow.arg.caller_kind]
 help = "呼び出し元の種類で絞り込む: local | internal | plugin | agent"
@@ -6021,6 +6170,7 @@ about = "キーと値を保存するエージェントのメモリストア (~/.
 
 [cli.help._root.memory.put]
 about = "指定した scope/key に値を保存します。既定の content type は文字列なら text/plain、JSON リテラルなら application/json です。"
+long = "指定した scope/key に値を保存します。既定の content type は文字列なら text/plain、JSON リテラルなら application/json です。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.put.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6063,6 +6213,7 @@ help = "CAS バージョン（今の項目と一致すること。合わなけ�
 
 [cli.help._root.memory.get]
 about = "項目を 1 つ読む"
+long = "項目を 1 つ読む。\n\n出力: JSON オブジェクト（なければ `null`）。値は `value` にあります。"
 
 [cli.help._root.memory.get.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6087,6 +6238,7 @@ help = "指定した範囲の項目キー"
 
 [cli.help._root.memory.delete]
 about = "キーを削除する"
+long = "キーを削除する。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.memory.delete.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6114,6 +6266,7 @@ help = "CAS バージョン。与えて一致しなければ cas_conflict を返
 
 [cli.help._root.memory.exists]
 about = "存在するか確認する"
+long = "存在するか確認する。\n\n出力: JSON オブジェクト。結果は `exists` にあります。"
 
 [cli.help._root.memory.exists.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6138,6 +6291,7 @@ help = "指定した範囲の項目キー"
 
 [cli.help._root.memory.list]
 about = "scope の項目を並べる（prefix + since/until/limit/offset）"
+long = "scope の項目を並べる（prefix + since/until/limit/offset）。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目のキーは `key` にあります。"
 
 [cli.help._root.memory.list.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6174,6 +6328,7 @@ help = "条件に一致する先頭 N 件をスキップします。--limit と�
 
 [cli.help._root.memory.query]
 about = "ドットで区切ったパスの値が一致する JSON 項目を取得します (`--path a.b --equals <json>`)。"
+long = "ドットで区切ったパスの値が一致する JSON 項目を取得します (`--path a.b --equals <json>`)。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目のキーは `key` にあります。"
 
 [cli.help._root.memory.query.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6216,6 +6371,7 @@ help = "条件に一致する先頭 N 件をスキップします。--limit と�
 
 [cli.help._root.memory.export]
 about = "通常の項目を JSON へ書き出します。`--scope` で範囲を指定できます。secret 領域は書き出しません。"
+long = "通常の項目を JSON へ書き出します。`--scope` で範囲を指定できます。secret 領域は書き出しません。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目のキーは `key` にあります。"
 
 [cli.help._root.memory.export.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6237,6 +6393,7 @@ help = "別名: `--global` → `global`"
 
 [cli.help._root.memory.import]
 about = "`memory export` で作った JSON から通常の項目を読み込みます。既存のキーはスキップします。上書きするには `--replace` を指定してください。"
+long = "`memory export` で作った JSON から通常の項目を読み込みます。既存のキーはスキップします。上書きするには `--replace` を指定してください。\n\n出力: JSON オブジェクト。保存した数とスキップした数は `applied` と `skipped` にあります。"
 
 [cli.help._root.memory.import.arg.file]
 help = "JSON ファイルの経路（項目の配列、または `{ \"entries\": [...] }`）"
@@ -6246,6 +6403,7 @@ help = "既にあるキーを上書きする（デフォルト: 飛ばす）"
 
 [cli.help._root.memory.count]
 about = "scope の項目数を数える（prefix は任意）"
+long = "scope の項目数を数える（prefix は任意）。\n\n出力: JSON オブジェクト。件数は `count` にあります。"
 
 [cli.help._root.memory.count.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6270,9 +6428,11 @@ help = "この接頭辞で始まるキーだけ"
 
 [cli.help._root.memory.scopes]
 about = "今使われている scope を並べる"
+long = "今使われている scope を並べる。\n\n出力: JSON オブジェクト。一覧は `scopes` にあります。"
 
 [cli.help._root.memory.stats]
 about = "統計: 全体の項目数とバイト数（scope ごと、または合計）"
+long = "統計: 全体の項目数とバイト数（scope ごと、または合計）。\n\n出力: JSON オブジェクト。項目数は `entries`、サイズは `bytes` にあります。"
 
 [cli.help._root.memory.stats.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6294,6 +6454,7 @@ help = "別名: `--global` → `global`"
 
 [cli.help._root.memory.gc]
 about = "期限切れの通常項目と secret 項目を削除し、保存領域と割り当て量を回収します。期限切れの項目は削除前でも照会から除外されます。Local 呼び出し元だけが使用できます。"
+long = "期限切れの通常項目と secret 項目を削除し、保存領域と割り当て量を回収します。期限切れの項目は削除前でも照会から除外されます。Local 呼び出し元だけが使用できます。\n\n出力: JSON オブジェクト。削除した数は `regular` と `secret` にあります。"
 
 [cli.help._root.memory.secret]
 about = "secret メモリストア。CLI は `_host` の所有者として動き、--owner フラグは無い。plugin の secret 領域は設計上 CLI からは触れない"
@@ -6301,6 +6462,7 @@ long = "所有者ごとにアクセスを制限する secret ストアです。C
 
 [cli.help._root.memory.secret.put]
 about = "その scope/key に secret の値を保存する"
+long = "その scope/key に secret の値を保存する。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.secret.put.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6343,6 +6505,7 @@ help = "CAS バージョン（今の項目のバージョンと一致するこ�
 
 [cli.help._root.memory.secret.get]
 about = "secret の項目を 1 つ読む"
+long = "secret の項目を 1 つ読む。\n\n出力: JSON オブジェクト（なければ `null`）。値は `value` にあります。"
 
 [cli.help._root.memory.secret.get.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6367,6 +6530,7 @@ help = "指定した範囲の secret キー"
 
 [cli.help._root.memory.secret.delete]
 about = "secret を削除する（idempotent）"
+long = "secret を削除する（idempotent）。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.memory.secret.delete.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6394,6 +6558,7 @@ help = "CAS バージョン（今の項目のバージョンと一致するこ�
 
 [cli.help._root.memory.secret.exists]
 about = "その scope/key に secret があるか確認する"
+long = "その scope/key に secret があるか確認する。\n\n出力: JSON オブジェクト。結果は `exists` にあります。"
 
 [cli.help._root.memory.secret.exists.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6418,6 +6583,7 @@ help = "指定した範囲の secret キー"
 
 [cli.help._root.memory.secret.list]
 about = "scope の secret の項目を並べる"
+long = "scope の secret の項目を並べる。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目のキーは `key` にあります。"
 
 [cli.help._root.memory.secret.list.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6454,6 +6620,7 @@ help = "条件に一致する先頭 N 件をスキップします。--limit と�
 
 [cli.help._root.memory.secret.count]
 about = "scope の secret の数を数える"
+long = "scope の secret の数を数える。\n\n出力: JSON オブジェクト。件数は `count` にあります。"
 
 [cli.help._root.memory.secret.count.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6478,9 +6645,11 @@ help = "この接頭辞で始まるキーだけ"
 
 [cli.help._root.memory.secret.scopes]
 about = "secret が 1 つでもある scope を並べる"
+long = "secret が 1 つでもある scope を並べる。\n\n出力: JSON オブジェクト。一覧は `scopes` にあります。"
 
 [cli.help._root.memory.secret.stats]
 about = "secret ストアの統計。必要に応じて対象範囲を指定できます。"
+long = "secret ストアの統計。必要に応じて対象範囲を指定できます。\n\n出力: JSON オブジェクト。項目数は `entries`、サイズは `bytes` にあります。"
 
 [cli.help._root.memory.secret.stats.arg.scope]
 help = "scope トークン（`global`, `surface:3`, `workspace:7`, …）"
@@ -6505,6 +6674,7 @@ about = "Blackboard — ワークスペース単位のキーと値の集まり�
 
 [cli.help._root.memory.bb.create]
 about = "新しい blackboard を作る。schema（JSON）は任意だ"
+long = "新しい blackboard を作る。schema（JSON）は任意だ。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.bb.create.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6517,6 +6687,7 @@ help = "schema の JSON リテラル。そのまま保存し、検証はしな�
 
 [cli.help._root.memory.bb.put]
 about = "フィールドの値を書く"
+long = "フィールドの値を書く。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.bb.put.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6541,6 +6712,7 @@ help = "CAS バージョン（今のフィールドのバージョンと一致�
 
 [cli.help._root.memory.bb.get]
 about = "フィールドを 1 つ読む"
+long = "フィールドを 1 つ読む。\n\n出力: JSON オブジェクト（なければ `null`）。値は `value` にあります。"
 
 [cli.help._root.memory.bb.get.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6553,6 +6725,7 @@ help = "フィールド名"
 
 [cli.help._root.memory.bb.get-all]
 about = "blackboard の全てのフィールドを読む（`_meta` は除く）"
+long = "blackboard の全てのフィールドを読む（`_meta` は除く）。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目のキーは `key` にあります。"
 
 [cli.help._root.memory.bb.get-all.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6562,6 +6735,7 @@ help = "ブラックボード名"
 
 [cli.help._root.memory.bb.get-meta]
 about = "`_meta` の項目を読む（schema/created_by/…）"
+long = "`_meta` の項目を読む（schema/created_by/…）。\n\n出力: JSON オブジェクト（なければ `null`）。値は `value` にあります。"
 
 [cli.help._root.memory.bb.get-meta.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6571,6 +6745,7 @@ help = "ブラックボード名"
 
 [cli.help._root.memory.bb.delete-field]
 about = "フィールドを 1 つ削除する"
+long = "フィールドを 1 つ削除する。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.memory.bb.delete-field.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6586,7 +6761,7 @@ help = "CAS バージョン（今のフィールドのバージョンと一致�
 
 [cli.help._root.memory.bb.delete]
 about = "blackboard を丸ごと削除する（`_meta` + 全てのフィールド）"
-long = "ブラックボードの `_meta` と全フィールドを削除します。\n\nスナップショットも同じキー接頭辞の下に保存されるため、同時に削除します。スナップショットはブラックボードが残っている間の復元用であり、ボード削除後にも残る別のバックアップではありません。"
+long = "ブラックボードの `_meta` と全フィールドを削除します。\n\nスナップショットも同じキー接頭辞の下に保存されるため、同時に削除します。スナップショットはブラックボードが残っている間の復元用であり、ボード削除後にも残る別のバックアップではありません。\n\n出力: JSON オブジェクト。削除した項目数は `removed` にあります。"
 
 [cli.help._root.memory.bb.delete.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6596,12 +6771,14 @@ help = "ブラックボード名"
 
 [cli.help._root.memory.bb.list]
 about = "ワークスペースの blackboard 名を並べる"
+long = "ワークスペースの blackboard 名を並べる。\n\n出力: JSON オブジェクト。名前は `names` にあります。"
 
 [cli.help._root.memory.bb.list.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
 
 [cli.help._root.memory.bb.exists]
 about = "blackboard があるか確認する（= `_meta` があるか）"
+long = "blackboard があるか確認する（= `_meta` があるか）。\n\n出力: JSON オブジェクト。結果は `exists` にあります。"
 
 [cli.help._root.memory.bb.exists.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6611,6 +6788,7 @@ help = "ブラックボード名"
 
 [cli.help._root.memory.bb.snapshot]
 about = "今の bb の状態をスナップショットとして取る（`tasty.bb.<name>.snapshots.<id>`）"
+long = "今の bb の状態をスナップショットとして取る（`tasty.bb.<name>.snapshots.<id>`）。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.bb.snapshot.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6623,6 +6801,7 @@ help = "スナップショット ID"
 
 [cli.help._root.memory.bb.snapshot-get]
 about = "スナップショットの JSON を読む"
+long = "スナップショットの JSON を読む。\n\n出力: JSON オブジェクト（なければ `null`）。保存されたフィールドは `fields` にあります。"
 
 [cli.help._root.memory.bb.snapshot-get.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6635,6 +6814,7 @@ help = "スナップショット ID"
 
 [cli.help._root.memory.bb.snapshot-list]
 about = "その bb のスナップショット id を並べる"
+long = "その bb のスナップショット id を並べる。\n\n出力: JSON オブジェクト。スナップショット ID は `snapshot_ids` にあります。"
 
 [cli.help._root.memory.bb.snapshot-list.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6644,6 +6824,7 @@ help = "ブラックボード名"
 
 [cli.help._root.memory.bb.snapshot-delete]
 about = "スナップショットを削除する"
+long = "スナップショットを削除する。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.memory.bb.snapshot-delete.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6656,7 +6837,7 @@ help = "スナップショット ID"
 
 [cli.help._root.memory.bb.snapshot-restore]
 about = "スナップショットから bb のフィールドを復元する（今のフィールドを置き換える）"
-long = "スナップショットのフィールドで現在のブラックボードのフィールドを置き換えます。\n\n現在の全フィールドを削除してから復元するため、スナップショット後に追加したフィールドは消えます。`_meta` は既にあれば保持し、なければスナップショットから復元します。そのため、既存の `_meta` の schema は保存時の値には戻りません。"
+long = "スナップショットのフィールドで現在のブラックボードのフィールドを置き換えます。\n\n現在の全フィールドを削除してから復元するため、スナップショット後に追加したフィールドは消えます。`_meta` は既にあれば保持し、なければスナップショットから復元します。そのため、既存の `_meta` の schema は保存時の値には戻りません。\n\n出力: JSON オブジェクト。復元したフィールド数は `restored` にあります。"
 
 [cli.help._root.memory.bb.snapshot-restore.arg.workspace]
 help = "ブラックボードが属するワークスペース ID"
@@ -6672,6 +6853,7 @@ about = "ワークスペースごとの作業計画 (`tasty.plan.<plan_id>`)"
 
 [cli.help._root.memory.plan.create]
 about = "新しい plan を作る。`--steps` はステップオブジェクトの JSON 配列を受ける"
+long = "新しい plan を作る。`--steps` はステップオブジェクトの JSON 配列を受ける。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.plan.create.arg.workspace]
 help = "計画が属するワークスペース ID"
@@ -6687,6 +6869,7 @@ help = "ステップの JSON 配列（例: `'[{\"id\":\"a\",\"title\":\"first\"}
 
 [cli.help._root.memory.plan.get]
 about = "plan 全体を JSON で読む"
+long = "plan 全体を JSON で読む。\n\n出力: JSON オブジェクト（なければ `null`）。plan の ID は `id` に、ステップは `steps` にあります。"
 
 [cli.help._root.memory.plan.get.arg.workspace]
 help = "計画が属するワークスペース ID"
@@ -6696,12 +6879,14 @@ help = "計画 ID"
 
 [cli.help._root.memory.plan.list]
 about = "ワークスペースの plan id を並べる"
+long = "ワークスペースの plan id を並べる。\n\n出力: JSON オブジェクト。計画 ID は `plans` にあります。"
 
 [cli.help._root.memory.plan.list.arg.workspace]
 help = "計画が属するワークスペース ID"
 
 [cli.help._root.memory.plan.delete]
 about = "plan を削除する"
+long = "plan を削除する。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.memory.plan.delete.arg.workspace]
 help = "計画が属するワークスペース ID"
@@ -6711,6 +6896,7 @@ help = "計画 ID"
 
 [cli.help._root.memory.plan.add-step]
 about = "ステップを末尾に足すか途中に挟む"
+long = "ステップを末尾に足すか途中に挟む。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.plan.add-step.arg.workspace]
 help = "計画が属するワークスペース ID"
@@ -6729,6 +6915,7 @@ help = "現在の計画のバージョンと一致する CAS バージョン"
 
 [cli.help._root.memory.plan.remove-step]
 about = "ステップを削除します。他のステップの `depends_on` から参照されていれば拒否します。"
+long = "ステップを削除します。他のステップの `depends_on` から参照されていれば拒否します。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.plan.remove-step.arg.workspace]
 help = "計画が属するワークスペース ID"
@@ -6744,6 +6931,7 @@ help = "現在の計画のバージョンと一致する CAS バージョン"
 
 [cli.help._root.memory.plan.update-step]
 about = "ステップの状態や notes を変える"
+long = "ステップの状態や notes を変える。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.plan.update-step.arg.workspace]
 help = "計画が属するワークスペース ID"
@@ -6771,6 +6959,7 @@ about = "Cache — ワークスペース単位の TTL キャッシュ（`tasty.c
 
 [cli.help._root.memory.cache.put]
 about = "値を保存する。TTL（秒）は必須だ"
+long = "値を保存する。TTL（秒）は必須だ。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.cache.put.arg.workspace]
 help = "キャッシュ項目が属するワークスペース ID"
@@ -6792,6 +6981,7 @@ help = "TTL（秒、必須、0 より大きいこと）"
 
 [cli.help._root.memory.cache.get]
 about = "cache の項目を読む（無いか期限切れなら null）"
+long = "cache の項目を読む（無いか期限切れなら null）。\n\n出力: JSON オブジェクト（なければ `null`）。値は `value` にあります。"
 
 [cli.help._root.memory.cache.get.arg.workspace]
 help = "キャッシュ項目が属するワークスペース ID"
@@ -6801,6 +6991,7 @@ help = "キャッシュキー"
 
 [cli.help._root.memory.cache.invalidate]
 about = "cache の項目を 1 つ削除する（idempotent）"
+long = "cache の項目を 1 つ削除する（idempotent）。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.memory.cache.invalidate.arg.workspace]
 help = "キャッシュ項目が属するワークスペース ID"
@@ -6810,12 +7001,14 @@ help = "キャッシュキー"
 
 [cli.help._root.memory.cache.clear]
 about = "ワークスペースの cache の項目を全て削除する"
+long = "ワークスペースの cache の項目を全て削除する。\n\n出力: JSON オブジェクト。削除した項目数は `removed` にあります。"
 
 [cli.help._root.memory.cache.clear.arg.workspace]
 help = "キャッシュ項目が属するワークスペース ID"
 
 [cli.help._root.memory.cache.list]
 about = "ワークスペースの cache キーを並べる"
+long = "ワークスペースの cache キーを並べる。\n\n出力: JSON オブジェクト。キーは `keys` にあります。"
 
 [cli.help._root.memory.cache.list.arg.workspace]
 help = "キャッシュ項目が属するワークスペース ID"
@@ -6826,6 +7019,7 @@ long = "サーフェスごとに目標文を 1 つ保存します (`tasty.goal`)
 
 [cli.help._root.memory.goal.set]
 about = "その surface の goal を決める（既にあれば上書きする）。空の goal は拒否する"
+long = "その surface の goal を決める（既にあれば上書きする）。空の goal は拒否する。\n\n出力: JSON オブジェクト。結果は `ok`、バージョンは `version` にあります。"
 
 [cli.help._root.memory.goal.set.arg.goal]
 help = "目標の文"
@@ -6835,12 +7029,14 @@ help = "対象の surface ID（デフォルト: 呼び出し元の TASTY_SURFACE
 
 [cli.help._root.memory.goal.get]
 about = "その surface の goal を読む（無ければ null）"
+long = "その surface の goal を読む（無ければ null）。\n\n出力: JSON オブジェクト（なければ `null`）。値は `value` にあります。"
 
 [cli.help._root.memory.goal.get.arg.surface]
 help = "対象の surface ID（デフォルト: 呼び出し元の TASTY_SURFACE_ID）"
 
 [cli.help._root.memory.goal.clear]
 about = "その surface の goal を削除する（idempotent）"
+long = "その surface の goal を削除する（idempotent）。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.memory.goal.clear.arg.surface]
 help = "対象の surface ID（デフォルト: 呼び出し元の TASTY_SURFACE_ID）"
@@ -6850,9 +7046,11 @@ about = "グローバル設定：ターミナル入力規則、リモート転�
 
 [cli.help._root.settings.get-remote-transfer]
 about = "リモート転送（大容量ファイルチャネル）の受信保存フォルダーと容量上限を表示"
+long = "リモート転送（大容量ファイルチャネル）の受信保存フォルダーと容量上限を表示。\n\n出力: JSON オブジェクト。フォルダーは `dir`、容量上限は `max_mb` にあります。"
 
 [cli.help._root.settings.set-remote-transfer]
 about = "リモート転送の保存フォルダーまたは容量上限を設定。一つ以上が必須"
+long = "リモート転送の保存フォルダーまたは容量上限を設定。一つ以上が必須。\n\n出力: JSON オブジェクト。保存した値は `remote_transfer` にあります。"
 
 [cli.help._root.settings.set-remote-transfer.arg.dir]
 help = "保存フォルダーのパス（空文字列＝既定値 `~/.tasty/transfers/`）"
@@ -6862,6 +7060,7 @@ help = "フォルダーの最大サイズ（MiB）"
 
 [cli.help._root.settings.export]
 about = "現在の設定を設定ドキュメントファイル（TOML）に書き出します"
+long = "現在の設定を設定ドキュメントファイル（TOML）に書き出します。\n\n出力: JSON オブジェクト。ファイルパスは `path` にあります。"
 
 [cli.help._root.settings.export.arg.path]
 help = "書き込むファイル"
@@ -6877,6 +7076,7 @@ help = "ファイルが既にある場合は置き換えます"
 
 [cli.help._root.settings.import]
 about = "設定ドキュメントファイルを読み込みます。読み込んだセクションは現在の値を置き換えます。このデバイスにインストールされていないプラグインの値は破棄して知らせます"
+long = "設定ドキュメントファイルを読み込みます。読み込んだセクションは現在の値を置き換えます。このデバイスにインストールされていないプラグインの値は破棄して知らせます。\n\n出力: JSON オブジェクト。取り込んだセクションは `sections`、破棄した値は `dropped`、再起動が必要な設定は `restart_required` にあります。"
 
 [cli.help._root.settings.import.arg.path]
 help = "読み込む設定ドキュメントファイル"
@@ -6889,6 +7089,7 @@ help = "何も変更せず、変更される内容だけを表示します"
 
 [cli.help._root.settings.import-recovery]
 about = "中断された読み込みを、このインスタンスの起動時に元に戻したかどうかを表示します"
+long = "中断された読み込みを、このインスタンスの起動時に元に戻したかどうかを表示します。\n\n出力: JSON オブジェクト。復旧の記録は `recovery` にあります。"
 
 [cli.help._root.output]
 about = "構造化出力オブザーバ（パーサ + シンクのファンアウト）"
@@ -6898,6 +7099,7 @@ about = "オブザーバー管理サブコマンド"
 
 [cli.help._root.output.observe.start]
 about = "新しいオブザーバーを登録"
+long = "新しいオブザーバーを登録。\n\n出力: JSON オブジェクト。オブザーバー ID は `observer_id` にあります。"
 
 [cli.help._root.output.observe.start.arg.surface]
 help = "監視するサーフェスID（省略＝全サーフェス）"
@@ -6919,15 +7121,18 @@ help = "メモリ出力先のリングバッファー上限（--sink memoryの�
 
 [cli.help._root.output.observe.stop]
 about = "IDでオブザーバーを停止"
+long = "IDでオブザーバーを停止。\n\n出力: JSON オブジェクト。オブザーバー ID は `observer_id` にあります。"
 
 [cli.help._root.output.observe.stop.arg.observer]
 help = "オブザーバーID（`output observe list` で確認）"
 
 [cli.help._root.output.observe.list]
 about = "全アクティブオブザーバーを一覧表示"
+long = "全アクティブオブザーバーを一覧表示。\n\n出力: JSON オブジェクト。一覧は `observers` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.output.observe.info]
 about = "一つのオブザーバーの統計を表示"
+long = "一つのオブザーバーの統計を表示。\n\n出力: JSON オブジェクト。オブザーバー ID は `id` にあります。"
 
 [cli.help._root.output.observe.info.arg.observer]
 help = "オブザーバーID（`output observe list` で確認）"
@@ -6938,7 +7143,7 @@ long = "ユーザーへの承認要求と応答を管理します (request/respo
 
 [cli.help._root.approval.request]
 about = "承認を要求し、作成されたIDを出力します"
-long = "承認を要求し、作成されたIDを出力します。\n\nタイムアウトはapproval awaitで処理します。応答を待つ呼び出しがなければ、pendingの要求は自動では期限切れになりません。"
+long = "承認を要求し、作成されたIDを出力します。\n\nタイムアウトはapproval awaitで処理します。応答を待つ呼び出しがなければ、pendingの要求は自動では期限切れになりません。\n\n出力: JSON オブジェクト。承認 ID は `id` にあります。"
 
 [cli.help._root.approval.request.arg.title]
 help = "ポップアップや通知に出す題名"
@@ -6969,6 +7174,7 @@ help = "自由形式の JSON メタデータ（文字列をそのまま渡す。
 
 [cli.help._root.approval.respond]
 about = "応答を提出する"
+long = "応答を提出する。\n\n出力: JSON オブジェクト。状態は `state`、承認 ID は `request.id` にあります。"
 
 [cli.help._root.approval.respond.arg.id]
 help = "承認 id（`req_...`）"
@@ -6981,12 +7187,14 @@ help = "任意のコメント"
 
 [cli.help._root.approval.cancel]
 about = "待機中の承認をキャンセルする（終端状態だ）"
+long = "待機中の承認をキャンセルする（終端状態だ）。\n\n出力: JSON オブジェクト。状態は `state`、承認 ID は `request.id` にあります。"
 
 [cli.help._root.approval.cancel.arg.id]
 help = "キャンセルする承認 id（`req_...`）"
 
 [cli.help._root.approval.await]
 about = "応答、タイムアウト、キャンセルのいずれかまで待ち、結果を JSON で表示します。"
+long = "応答、タイムアウト、キャンセルのいずれかまで待ち、結果を JSON で表示します。\n\n出力: JSON オブジェクト。結果は `outcome` にあります。"
 
 [cli.help._root.approval.await.arg.id]
 help = "待つ承認 id（`req_...`）"
@@ -6996,12 +7204,14 @@ help = "要求の `timeout_ms` を上書きする。0 なら要求の値を使�
 
 [cli.help._root.approval.get]
 about = "承認の記録を 1 つ表示する"
+long = "承認の記録を 1 つ表示する。\n\n出力: JSON オブジェクト（なければ `null`）。状態は `state`、承認 ID は `request.id` にあります。"
 
 [cli.help._root.approval.get.arg.id]
 help = "表示する承認 id（`req_...`）"
 
 [cli.help._root.approval.list]
 about = "承認を並べる。状態とワークスペースで絞れる"
+long = "承認を並べる。状態とワークスペースで絞れる。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目の承認 ID は `request.id` にあります。"
 
 [cli.help._root.approval.list.arg.state]
 help = "状態で絞り込む: pending | responded | timed_out | cancelled | terminal"
@@ -7014,6 +7224,7 @@ about = "ワークスペースのマークダウン要約を手動で保存ま�
 
 [cli.help._root.approval.summary.set]
 about = "ワークスペースの要約を `content`（または `@file`）で上書きする"
+long = "ワークスペースの要約を `content`（または `@file`）で上書きする。\n\n出力: JSON オブジェクト。ワークスペース ID は `workspace_id` にあります。"
 
 [cli.help._root.approval.summary.set.arg.workspace_id]
 help = "要約を上書きするワークスペース（フォーカス非依存 — 必須）"
@@ -7023,12 +7234,14 @@ help = "インラインの内容、またはファイルから読む `@path`"
 
 [cli.help._root.approval.summary.get]
 about = "ワークスペースの要約を表示する"
+long = "ワークスペースの要約を表示する。\n\n出力: JSON オブジェクト。テキストは `content` にあります。"
 
 [cli.help._root.approval.summary.get.arg.workspace_id]
 help = "要約を表示するワークスペース（フォーカス非依存 — 必須）"
 
 [cli.help._root.approval.history]
 about = "memory store に保存された承認履歴を照会"
+long = "memory store に保存された承認履歴を照会。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目の承認 ID は `request.id` にあります。"
 
 [cli.help._root.approval.history.arg.since]
 help = "memory の `updated_at >= since` の項目だけ（unix ms）"
@@ -7057,7 +7270,7 @@ long = "位置を指定してホストのイベントを読み取ります (fetc
 
 [cli.help._root.events.fetch]
 about = "ある位置からイベントを読む。応答を 1 つの JSON オブジェクトとして出力する"
-long = "指定した位置からイベントを読み、1つのJSONオブジェクトで出力します。\n\nイベントはevents配列に、次の読み取り位置と世代はnext_offsetとepochに入ります。イベントを1行ずつ出力するにはfollowを使います。\n\n前の応答のnext_offsetを渡して読み進めます。読み取りによってホスト側の消費者別カーソルが動いたり、遅い消費者用のキューが作られたりはしません。フィードの更新や保持範囲の変更により、同じ要求の結果が変わることがあります。\n\nイベントはメモリにのみ保存されます。再起動で消去され、位置も最初から始まります。応答のepochが元の位置の世代と異なる場合、その位置を新しい世代にそのまま適用しないでください。"
+long = "指定した位置からイベントを読み、1つのJSONオブジェクトで出力します。\n\nイベントはevents配列に、次の読み取り位置と世代はnext_offsetとepochに入ります。イベントを1行ずつ出力するにはfollowを使います。\n\n前の応答のnext_offsetを渡して読み進めます。読み取りによってホスト側の消費者別カーソルが動いたり、遅い消費者用のキューが作られたりはしません。フィードの更新や保持範囲の変更により、同じ要求の結果が変わることがあります。\n\nイベントはメモリにのみ保存されます。再起動で消去され、位置も最初から始まります。応答のepochが元の位置の世代と異なる場合、その位置を新しい世代にそのまま適用しないでください。\n\n出力: JSON オブジェクト。イベントは `events`、次の呼び出しに使う位置は `next_offset` にあります。"
 
 [cli.help._root.events.fetch.arg.offset]
 help = "読み始める位置。既定は 0、まだ残っているうち最も古い位置"
@@ -7073,7 +7286,7 @@ help = "答える前に何か届くのをこれだけ待つ。既定は 0、今�
 
 [cli.help._root.events.follow]
 about = "フィードを追う: ある位置から long-poll し、イベントごとに JSON 1 行を出し続ける。中断するまで動く"
-long = "指定した位置から long-poll でイベントを受け取り、1 行に JSON を一つずつ出力します。中断するまで実行します。\n\n最後の位置で呼び直すと続きから読めます。その位置が保持範囲外なら、欠落の通知を stderr に出力します。イベント JSON を受け取る stdout の `while read` 処理に通知は混ざりません。\n\ntasty の再起動で位置も初期化されます。再接続時には元の offset の `--epoch` も指定してください。世代が変わっていれば stderr に通知し、新しい世代の先頭から読みます。epoch がなくても位置が現在の末尾を超えていれば同様に処理します。切断時は再接続用の `--offset` と `--epoch` を表示して終了します。`--reconnect` を指定すると終了せず再接続を試みます。"
+long = "指定した位置から long-poll でイベントを受け取り、1 行に JSON を一つずつ出力します。中断するまで実行します。\n\n最後の位置で呼び直すと続きから読めます。その位置が保持範囲外なら、欠落の通知を stderr に出力します。イベント JSON を受け取る stdout の `while read` 処理に通知は混ざりません。\n\ntasty の再起動で位置も初期化されます。再接続時には元の offset の `--epoch` も指定してください。世代が変わっていれば stderr に通知し、新しい世代の先頭から読みます。epoch がなくても位置が現在の末尾を超えていれば同様に処理します。切断時は再接続用の `--offset` と `--epoch` を表示して終了します。`--reconnect` を指定すると終了せず再接続を試みます。\n\n出力: テキストで、届くたびに 1 行に JSON オブジェクト 1 つ。"
 
 [cli.help._root.events.follow.arg.offset]
 help = "開始する位置。既定は 0、まだ残っているうち最も古い位置"
@@ -7099,12 +7312,14 @@ long = "エージェントの指標を記録し、集計、時系列、上位 N 
 
 [cli.help._root.telemetry.record-batch]
 about = "複数のイベントを一度に記録する — 同じタイムスタンプを共有するので順序が保たれる。イベント間の順序が重要なときは `record` を繰り返す代わりにこれを使う"
+long = "複数のイベントを一度に記録する — 同じタイムスタンプを共有するので順序が保たれる。イベント間の順序が重要なときは `record` を繰り返す代わりにこれを使う。\n\n出力: JSON オブジェクト。記録した数は `recorded`、保存キーは `keys` にあります。"
 
 [cli.help._root.telemetry.record-batch.arg.events]
 help = "イベントを並べた JSON 配列。各要素は `record` と同じフィールドを取る (`metric`, `value`, `op`, `tags`, …)"
 
 [cli.help._root.telemetry.record]
 about = "メトリクスイベントを 1 件記録する"
+long = "メトリクスイベントを 1 件記録する。\n\n出力: JSON オブジェクト。保存キーは `key` にあります。"
 
 [cli.help._root.telemetry.record.arg.metric]
 help = "メトリクス名 (小文字 `[a-z][a-z0-9_]*`、最大 64 文字)"
@@ -7126,6 +7341,7 @@ help = "タグを入れた JSON オブジェクト (例: `{\"model\":\"opus\",\"
 
 [cli.help._root.telemetry.summary]
 about = "イベントの集計結果。metric、agent、workspace_id、since/until で対象を指定します。"
+long = "イベントの集計結果。metric、agent、workspace_id、since/until で対象を指定します。\n\n出力: JSON オブジェクト。一覧は `entries` にあります。"
 
 [cli.help._root.telemetry.summary.arg.metric]
 help = "このメトリクスだけを集計する (省略すると全部)"
@@ -7144,6 +7360,7 @@ help = "unix ms の上限 (未満)"
 
 [cli.help._root.telemetry.timeseries]
 about = "区間ごとにまとめた時系列。`--metric` が必須"
+long = "区間ごとにまとめた時系列。`--metric` が必須。\n\n出力: JSON オブジェクト。一覧は `buckets` にあります。"
 
 [cli.help._root.telemetry.timeseries.arg.metric]
 help = "区間にまとめるメトリクス名 (必須)"
@@ -7165,6 +7382,7 @@ help = "unix ms の上限 (未満)"
 
 [cli.help._root.telemetry.top]
 about = "合計の大きい順に上位 N 件のエージェントまたはワークスペース"
+long = "合計の大きい順に上位 N 件のエージェントまたはワークスペース。\n\n出力: JSON オブジェクト。一覧は `entries` にあります。"
 
 [cli.help._root.telemetry.top.arg.by]
 help = "まとめる基準: agent | workspace"
@@ -7192,6 +7410,7 @@ about = "コスト上限に達したときの動作設定 (stop/pause/approval/n
 
 [cli.help._root.telemetry.cap.set]
 about = "上限を新しく定義する。生成された cap id を出力する"
+long = "上限を新しく定義する。生成された cap id を出力する。\n\n出力: JSON オブジェクト。上限 ID は `id` にあります。"
 
 [cli.help._root.telemetry.cap.set.arg.agent]
 help = "この上限を適用するエージェント id (必須 — 呼び出し元の既定は無い)"
@@ -7210,24 +7429,28 @@ help = "動作: stop | pause | require_approval | notify"
 
 [cli.help._root.telemetry.cap.list]
 about = "上限の一覧。`--agent` で絞り込める"
+long = "上限の一覧。`--agent` で絞り込める。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.telemetry.cap.list.arg.agent]
 help = "このエージェント id に適用される上限だけを出す"
 
 [cli.help._root.telemetry.cap.remove]
 about = "id を指定して上限を削除する"
+long = "id を指定して上限を削除する。\n\n出力: JSON オブジェクト。結果は `removed`、上限 ID は `id` にあります。"
 
 [cli.help._root.telemetry.cap.remove.arg.id]
 help = "cap id。`cap set` や `cap list` が出力した値"
 
 [cli.help._root.telemetry.cap.status]
 about = "上限の現在の累計値としきい値を表示する。`--agent` で絞り込める"
+long = "上限の現在の累計値としきい値を表示する。`--agent` で絞り込める。\n\n出力: JSON オブジェクト。一覧は `entries` にあります。"
 
 [cli.help._root.telemetry.cap.status.arg.agent]
 help = "このエージェント id に適用される上限だけを報告する"
 
 [cli.help._root.telemetry.cap.reset]
 about = "`--id` または `--agent` で指定したコスト上限の発動状態をリセットします。"
+long = "`--id` または `--agent` で指定したコスト上限の発動状態をリセットします。\n\n出力: JSON オブジェクト。リセットした上限 ID は `reset_ids` にあります。"
 
 [cli.help._root.telemetry.cap.reset.arg.id]
 help = "この cap id だけを戻す"
@@ -7240,6 +7463,7 @@ about = "異常の記録 — 検出された異常なパターン (呼び出し�
 
 [cli.help._root.telemetry.anomaly.list]
 about = "保存された異常記録の一覧。絞り込み条件は任意"
+long = "保存された異常記録の一覧。絞り込み条件は任意。\n\n出力: JSON オブジェクト。一覧は `entries` にあります。"
 
 [cli.help._root.telemetry.anomaly.list.arg.agent]
 help = "このエージェント id に帰属する異常だけを出す"
@@ -7255,6 +7479,7 @@ help = "検出時刻の上限 (unix ms、未満)"
 
 [cli.help._root.telemetry.session-summary]
 about = "セッションの総合要約 (メトリクス + 承認 + 異常)"
+long = "セッションの総合要約 (メトリクス + 承認 + 異常)。\n\n出力: JSON オブジェクト。要約は `summary` にあり、既定は Markdown テキスト、`--format json` では JSON です。"
 
 [cli.help._root.telemetry.session-summary.arg.workspace_id]
 help = "ワークスペース 1 つに限定する (既定: 全部)"
@@ -7276,7 +7501,7 @@ about = "エージェントのタスク、barrier、リソースプール、redu
 
 [cli.help._root.agent.task-create]
 about = "タスクを 1 つ実行します。保存したタスク定義、またはここに書いたコマンドを使います"
-long = "タスクを 1 つ実行します。保存したタスク定義、またはここに書いたコマンドを使います。\n\nタスクは job 1 つとタスク 1 つからなるワークフロー実行になり、どちらも名前は `task` です。そのため、ほかの実行と同じように一覧に表示され、やり直しも削除もできます。応答は実行 id を返し、タスクが開始していれば `task-get` と `task-await` が受け取るタスク実行 id も返します。タスクをネットワークに引き渡した場合、応答には実行の代わりに `handed_over` があり、stderr に案内を出力します。\n\n`task-run --action start`でタスクrunnerを明示的に起動してください。ホストの起動だけではrunnerは開始されません。runnerがないとReadyのタスクは待機したままとなり、task-awaitがタイムアウトすることがあります。"
+long = "タスクを 1 つ実行します。保存したタスク定義、またはここに書いたコマンドを使います。\n\nタスクは job 1 つとタスク 1 つからなるワークフロー実行になり、どちらも名前は `task` です。そのため、ほかの実行と同じように一覧に表示され、やり直しも削除もできます。応答は実行 id を返し、タスクが開始していれば `task-get` と `task-await` が受け取るタスク実行 id も返します。タスクをネットワークに引き渡した場合、応答には実行の代わりに `handed_over` があり、stderr に案内を出力します。\n\n`task-run --action start`でタスクrunnerを明示的に起動してください。ホストの起動だけではrunnerは開始されません。runnerがないとReadyのタスクは待機したままとなり、task-awaitがタイムアウトすることがあります。\n\n出力: JSON オブジェクト。ワークフロー実行 ID は `run_id`、タスク実行 ID は `task_run` にあります。タスク実行がまだ作成されていない間 `task_run` は null で、後から `workflow-get --id <run_id>` で読み取ります。保存されたタスク定義の ID は `task_id` にあり、以後の `task-create --task` に渡せます。ネットワークへ引き渡した場合は、実行の代わりに `handed_over` が入ります。"
 
 [cli.help._root.agent.task-create.arg.name]
 help = "表示名"
@@ -7316,6 +7541,7 @@ help = "保存したタスク定義の id。現在のバージョンを実行す
 
 [cli.help._root.agent.task-list]
 about = "このホストのタスク実行を一覧します"
+long = "このホストのタスク実行を一覧します。\n\n出力: 既定はテキストで、タスク実行ごとに ID を含む 1 行。`--json` では JSON オブジェクトで、一覧は `tasks`、各項目のタスク実行 ID は `run_id` にあります。"
 
 [cli.help._root.agent.task-list.arg.state]
 help = "この状態だけを表示する（カンマ区切り）。複数の状態を与えると、そのいずれかであるタスク実行をすべて表示する（`--state ready,running,unknown` = まだ終わっていないタスク実行）"
@@ -7325,6 +7551,7 @@ help = "テキストの代わりに IPC 応答を JSON で出力する"
 
 [cli.help._root.agent.task-get]
 about = "タスク実行を 1 つ取得する"
+long = "タスク実行を 1 つ取得する。\n\n出力: 既定はフィールドごとに 1 行のテキスト。`--json` では JSON オブジェクトです。"
 [cli.help._root.agent.task-get.arg.id]
 help = "タスク実行 id"
 
@@ -7333,7 +7560,7 @@ help = "テキストの代わりに IPC 応答を JSON で出力する"
 
 [cli.help._root.agent.task-await]
 about = "タスク実行が終端状態に達するまで待つ（ブロッキング）。応答の `outcome` を確認する: 終了コード 0 はタスクの成功を意味しない"
-long = "タスク実行が終端状態に達するまで待つ（ブロッキング）。応答の `outcome` を確認する: 終了コード 0 はタスクの成功を意味しない。\n\n`--timeout-ms` を省略すると最大 10 分待つ（暫定のデフォルト）。`--timeout-ms 0` は無期限に待つ。応答の `outcome` は `terminal`（`state` に succeeded・failed など）、`timed_out`、`not_found` のいずれか。いずれも終了コード 0 なので、まず `outcome`、次に `state` を読む。ルートの `--response-timeout-ms` は CLI がサーバーの応答を待つ上限であり、タスクのタイムアウトではない。"
+long = "タスク実行が終端状態に達するまで待つ（ブロッキング）。応答の `outcome` を確認する: 終了コード 0 はタスクの成功を意味しない。\n\n`--timeout-ms` を省略すると最大 10 分待つ（暫定のデフォルト）。`--timeout-ms 0` は無期限に待つ。応答の `outcome` は `terminal`（`state` に succeeded・failed など）、`timed_out`、`not_found` のいずれか。いずれも終了コード 0 なので、まず `outcome`、次に `state` を読む。ルートの `--response-timeout-ms` は CLI がサーバーの応答を待つ上限であり、タスクのタイムアウトではない。\n\n出力: JSON オブジェクト。結果は `outcome` にあります。`state` は `outcome` が `terminal` の場合にのみあります。"
 [cli.help._root.agent.task-await.arg.id]
 help = "待つタスク実行 id"
 
@@ -7342,16 +7569,19 @@ help = "このミリ秒を過ぎたら待つのをやめる。`0` = 無期限に
 
 [cli.help._root.agent.task-cancel]
 about = "タスク実行を 1 つキャンセルします。それを待つワークフロー実行は定義のとおりに続きます"
+long = "タスク実行を 1 つキャンセルします。それを待つワークフロー実行は定義のとおりに続きます。\n\n出力: JSON オブジェクト。実行 ID は `run_id` にあります。"
 [cli.help._root.agent.task-cancel.arg.id]
 help = "キャンセルするタスク実行 id"
 
 [cli.help._root.agent.task-retry]
 about = "このタスク実行が属するワークフロー実行のタスクを、後続のすべてのタスクとともにやり直す"
+long = "このタスク実行が属するワークフロー実行のタスクを、後続のすべてのタスクとともにやり直す。\n\n出力: JSON オブジェクト。実行 ID は `run_id` にあります。"
 [cli.help._root.agent.task-retry.arg.id]
 help = "やり直すタスク実行 id"
 
 [cli.help._root.agent.workflow-list]
 about = "このホストのワークフロー実行を一覧します。ワークフローの呼び出しや `task-create` が作った実行も含みます"
+long = "このホストのワークフロー実行を一覧します。ワークフローの呼び出しや `task-create` が作った実行も含みます。\n\n出力: JSON オブジェクト。一覧は `workflows` にあり、各項目の実行 ID は `run_id` にあります。"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "実行ごとの入力、job の結果、タスクが開始したタスク実行（`task_runs`）も一緒に出す"
@@ -7361,6 +7591,7 @@ help = "このリクエストキーで提出したワークフロー実行だけ
 
 [cli.help._root.agent.workflow-get]
 about = "ワークフロー実行を 1 つ、job とタスクの親 ID 表、JSON または Graphviz dot で出力します"
+long = "ワークフロー実行を 1 つ、job とタスクの親 ID 表、JSON または Graphviz dot で出力します。\n\n出力: 既定は表で、実行 ID と job・タスクを ID で示します。`--format json` では JSON オブジェクトで、実行は `workflow` にあります。`--format dot` では Graphviz のテキストです。"
 
 [cli.help._root.agent.workflow-get.arg.id]
 help = "`workflow-list` が出した実行 id"
@@ -7370,7 +7601,7 @@ help = "形式: `table` | `json` | `dot`. デフォルト: `table` (親 ID 表).
 
 [cli.help._root.agent.workflow-submit]
 about = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます"
-long = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます。\n\n定義に直接書いたタスクは先にタスク定義として保存し、実行はその時点の各タスクのバージョンを使います。その後、実行全体を検証し、1 回のアトミックな書き込みで保存します。検証に失敗した定義は何も開始しません。前の job がない job は保存直後に開きます。\n\nネットワークのマスターではないマシンで `\"local\": true` のないワークフローを提出すると、実行を作らずネットワークに引き渡します。応答に `handed_over` があり、stderr に案内を出力し、終了コードは 0 です。"
+long = "保存されるワークフロー実行を提出します。実行は複数の job からなり、job 1 つは task グラフ 1 つで、必要な job がすべて終わり開始条件が真になると開きます。\n\n定義に直接書いたタスクは先にタスク定義として保存し、実行はその時点の各タスクのバージョンを使います。その後、実行全体を検証し、1 回のアトミックな書き込みで保存します。検証に失敗した定義は何も開始しません。前の job がない job は保存直後に開きます。\n\nネットワークのマスターではないマシンで `\"local\": true` のないワークフローを提出すると、実行を作らずネットワークに引き渡します。応答に `handed_over` があり、stderr に案内を出力し、終了コードは 0 です。\n\n出力: JSON オブジェクト。実行 ID は `run_id` にあります。ネットワークへ引き渡した場合は、実行の代わりに `handed_over` が入ります。`--dry-run` では実行を作らず、`agent.workflow_validate` の応答をそのまま出力します。JSON オブジェクトで `valid`、`warnings`、`jobs` があり、`run_id` はありません。"
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "ワークフローを実行せず、検証のみ行います"
@@ -7401,6 +7632,7 @@ help = "Tasty がデータをメモリだけに置いているときも実行を
 
 [cli.help._root.agent.workflow-run]
 about = "保存したワークフロー定義を実行します。`workflow-def-save` が保存したファイルで `workflow-submit` を行うのと同じです"
+long = "保存したワークフロー定義を実行します。`workflow-def-save` が保存したファイルで `workflow-submit` を行うのと同じです。\n\n出力: JSON オブジェクト。実行 ID は `run_id` にあります。ネットワークへ引き渡した場合は、実行の代わりに `handed_over` が入ります。`--dry-run` では実行を作らず、`agent.workflow_validate` の応答をそのまま出力します。JSON オブジェクトで `valid`、`warnings`、`jobs` があり、`run_id` はありません。"
 
 [cli.help._root.agent.workflow-run.arg.dry_run]
 help = "ワークフローを実行せず、検証のみ行います"
@@ -7431,6 +7663,7 @@ help = "Tasty がデータをメモリだけに置いているときも実行を
 
 [cli.help._root.agent.workflow-def-save]
 about = "ワークフロー定義ファイルを名前とバージョンで保存し、後で `workflow-run` で実行できるようにします。定義は Tasty データフォルダーの `workflows` フォルダーにファイルとして保管し、同じ名前とバージョンで保存し直すと置き換えます。定義に直接書かれたタスクはタスク定義として別に保存し、保存した定義はそのタスクを id で参照します"
+long = "ワークフロー定義ファイルを名前とバージョンで保存し、後で `workflow-run` で実行できるようにします。定義は Tasty データフォルダーの `workflows` フォルダーにファイルとして保管し、同じ名前とバージョンで保存し直すと置き換えます。定義に直接書かれたタスクはタスク定義として別に保存し、保存した定義はそのタスクを id で参照します。\n\n出力: JSON オブジェクト。名前は `name`、ファイルパスは `path` にあります。"
 
 [cli.help._root.agent.workflow-def-save.arg.file]
 help = "ワークフロー JSON ファイル。`-` は標準入力"
@@ -7443,9 +7676,11 @@ help = "保存するバージョン。省略すると定義の `version`、そ�
 
 [cli.help._root.agent.workflow-def-list]
 about = "保存したワークフロー定義をバージョンとファイルとともに一覧します"
+long = "保存したワークフロー定義をバージョンとファイルとともに一覧します。\n\n出力: JSON オブジェクト。一覧は `definitions` にあり、各項目の名前は `name` にあります。"
 
 [cli.help._root.agent.workflow-def-delete]
 about = "保存したワークフロー定義を削除します"
+long = "保存したワークフロー定義を削除します。\n\n出力: JSON オブジェクト。結果は `deleted` にあります。"
 
 [cli.help._root.agent.workflow-def-delete.arg.definition]
 help = "保存した定義を `NAME@VERSION` で指定する。`--all` と併用するときは `NAME` だけ"
@@ -7455,6 +7690,7 @@ help = "その名前の保存済みバージョンをすべて削除する"
 
 [cli.help._root.agent.task-def-save]
 about = "タスク定義ファイルを保存し、ワークフロー定義から id で参照できるようにします。タスク定義は Tasty データフォルダーの `tasks` フォルダーにファイルとして保管します。同じ id で異なる内容を保存するとバージョンが増え、ワークフローは最後に保存したバージョンを使います"
+long = "タスク定義ファイルを保存し、ワークフロー定義から id で参照できるようにします。タスク定義は Tasty データフォルダーの `tasks` フォルダーにファイルとして保管します。同じ id で異なる内容を保存するとバージョンが増え、ワークフローは最後に保存したバージョンを使います。\n\n出力: JSON オブジェクト。タスク ID は `id`、バージョンは `version` にあります。"
 
 [cli.help._root.agent.task-def-save.arg.file]
 help = "タスク JSON ファイル。`-` は標準入力"
@@ -7464,21 +7700,25 @@ help = "保存する id（英小文字、数字、`_`、`-`）。省略すると
 
 [cli.help._root.agent.task-def-list]
 about = "保存したタスク定義をバージョンとともに一覧します"
+long = "保存したタスク定義をバージョンとともに一覧します。\n\n出力: JSON オブジェクト。一覧は `tasks` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.agent.task-def-get]
 about = "保存したタスク定義を出力します"
+long = "保存したタスク定義を出力します。\n\n出力: JSON オブジェクトで、定義そのもの。"
 
 [cli.help._root.agent.task-def-get.arg.task]
 help = "保存したタスクを `ID` で指定する。現在以外のバージョンは `ID@VERSION`"
 
 [cli.help._root.agent.task-def-delete]
 about = "保存したタスク定義をすべてのバージョンごと削除します。保存済みのワークフロー定義、またはこのホストのワークフロー実行がそのタスクを使っている間は拒否します。動作中のホストがなければ、保存済みのワークフロー定義だけを確認します"
+long = "保存したタスク定義をすべてのバージョンごと削除します。保存済みのワークフロー定義、またはこのホストのワークフロー実行がそのタスクを使っている間は拒否します。動作中のホストがなければ、保存済みのワークフロー定義だけを確認します。\n\n出力: JSON オブジェクト。結果は `deleted` にあります。"
 
 [cli.help._root.agent.task-def-delete.arg.task]
 help = "保存したタスクの id"
 
 [cli.help._root.agent.workflow-delete]
 about = "終わったワークフロー実行をまとめて削除します。その実行が呼び出した実行と、タスクのタスク実行も一緒に削除します"
+long = "終わったワークフロー実行をまとめて削除します。その実行が呼び出した実行と、タスクのタスク実行も一緒に削除します。\n\n出力: JSON オブジェクト。結果は `deleted`、実行 ID は `run_id` にあります。"
 [cli.help._root.agent.workflow-delete.arg.run_id]
 help = "`workflow-list` が出した実行 id"
 
@@ -7487,6 +7727,7 @@ help = "削除対象を報告するだけ。何も削除しない"
 
 [cli.help._root.agent.workflow-cancel]
 about = "ワークフロー実行の全体、またはそのタスクを 1 つキャンセルします。タスクの id を指定するとそのタスクだけをキャンセルし、実行は定義のとおりに続きます"
+long = "ワークフロー実行の全体、またはそのタスクを 1 つキャンセルします。タスクの id を指定するとそのタスクだけをキャンセルし、実行は定義のとおりに続きます。\n\n出力: JSON オブジェクト。実行 ID は `run_id` にあります。"
 
 [cli.help._root.agent.workflow-cancel.arg.run_id]
 help = "`workflow-list` が出した実行 id"
@@ -7496,6 +7737,7 @@ help = "実行の中でのそのタスクの id。`workflow-get` が一覧する
 
 [cli.help._root.agent.workflow-retry]
 about = "ワークフロー実行を選んだタスクからやり直します。そのタスクと後続のタスクをすべてやり直し、前のタスクはそのまま残します。後続のタスクがまだ実行中なら拒否します"
+long = "ワークフロー実行を選んだタスクからやり直します。そのタスクと後続のタスクをすべてやり直し、前のタスクはそのまま残します。後続のタスクがまだ実行中なら拒否します。\n\n出力: JSON オブジェクト。実行 ID は `run_id` にあります。"
 
 [cli.help._root.agent.workflow-retry.arg.outputs]
 help = "やり直すタスクが、成功した前のタスクの出力の代わりに読む値。`TASK=JSON` で書く。省略すると記録された出力を読む。タスクが複数なら繰り返す"
@@ -7508,6 +7750,7 @@ help = "実行の中でのそのタスクの id。`workflow-get` が一覧する
 
 [cli.help._root.agent.workflow-report]
 about = "ワークフロー実行の report を出す — task ごとに保存された状態から作る自動項目と、試行ごとの custom 記録だ。`--include-raw` を付けなければ標準出力・エラーは含まない"
+long = "ワークフロー実行の report を出す — task ごとに保存された状態から作る自動項目と、試行ごとの custom 記録だ。`--include-raw` を付けなければ標準出力・エラーは含まない。\n\n出力: JSON オブジェクト。実行は `workflow`、タスクごとの報告は `tasks` にあります。"
 
 [cli.help._root.agent.workflow-report.arg.task]
 help = "このタスクだけ。実行の中でのそのタスクの id。`workflow-get` が一覧する"
@@ -7526,6 +7769,7 @@ about = "実行中のタスク試行の report に custom 記録を残す"
 
 [cli.help._root.agent.report.append]
 about = "試行の report ブロックにテキスト記録を 1 つ追加する。`--address` がなければタスクランナーが起動したプロセスに渡す `TASTY_TASK_REPORT` からアドレスを読む。上限を超える記録は拒否せず切り詰めるか数える"
+long = "試行の report ブロックにテキスト記録を 1 つ追加する。`--address` がなければタスクランナーが起動したプロセスに渡す `TASTY_TASK_REPORT` からアドレスを読む。上限を超える記録は拒否せず切り詰めるか数える。\n\n出力: なし。"
 
 [cli.help._root.agent.report.append.arg.address]
 help = "report アドレス (`TASTY_TASK_REPORT` の値または agent の指示文にある値)"
@@ -7535,15 +7779,17 @@ help = "記録。プレーンテキストで、1 回の呼び出しが 1 項目�
 
 [cli.help._root.agent.report.usage]
 about = "report の書き方を出力する"
+long = "report の書き方を出力する。\n\n出力: テキスト。"
 
 [cli.help._root.agent.task-run]
 about = "このホストのタスクrunnerを起動・停止し、状態を確認します。runnerはすべてのワークスペースに対して 1 つです。startを繰り返しても重複起動しません。ホスト起動時に保存済みの状態は復元されますが、runnerは停止したままです"
-long = "このホストのタスクrunnerを起動・停止し、状態を確認します。runnerはすべてのワークスペースに対して 1 つです。startを繰り返しても重複起動しません。ホスト起動時に保存済みの状態は復元されますが、runnerは停止したままです。\n\nrunnerを停止しても、開始済みのプロセスは実行を続け、タスクはRunningのまま残ります。ただし実行中の後処理は終了してキャンセルとして記録し、そのタスクはrunnerを再起動したときに失敗します。再起動するとハンドルを復元し、プロセスが動いているか、終了結果が保存されているかを確認します。"
+long = "このホストのタスクrunnerを起動・停止し、状態を確認します。runnerはすべてのワークスペースに対して 1 つです。startを繰り返しても重複起動しません。ホスト起動時に保存済みの状態は復元されますが、runnerは停止したままです。\n\nrunnerを停止しても、開始済みのプロセスは実行を続け、タスクはRunningのまま残ります。ただし実行中の後処理は終了してキャンセルとして記録し、そのタスクはrunnerを再起動したときに失敗します。再起動するとハンドルを復元し、プロセスが動いているか、終了結果が保存されているかを確認します。\n\n出力: テキスト 1 行。"
 [cli.help._root.agent.task-run.arg.action]
 help = "start | stop | status。デフォルト: status"
 
 [cli.help._root.agent.task-set-result]
 about = "task の終端の結果を手で報告する（succeeded | failed）。runner スレッドが dispatch していない外部・手動の task の完了を知らせるためのものだ"
+long = "task の終端の結果を手で報告する（succeeded | failed）。runner スレッドが dispatch していない外部・手動の task の完了を知らせるためのものだ。\n\n出力: JSON オブジェクト。"
 [cli.help._root.agent.task-set-result.arg.id]
 help = "結果を報告するタスク実行 id"
 
@@ -7564,6 +7810,7 @@ help = "任意の typed task 実行回の id。別の実行回の報告は拒否
 
 [cli.help._root.agent.task-submit]
 about = "agent タスクの現在の試行に構造化された結果を提出します。値はその場でタスクの出力型と照合し、agent のターンが終わったときに結果になります。提出に成功してもタスクは終わりません。同じ値は再提出でき、同じ試行に別の値を出すと拒否されます"
+long = "agent タスクの現在の試行に構造化された結果を提出します。値はその場でタスクの出力型と照合し、agent のターンが終わったときに結果になります。提出に成功してもタスクは終わりません。同じ値は再提出でき、同じ試行に別の値を出すと拒否されます。\n\n出力: JSON オブジェクト。結果は `accepted` にあります。"
 
 [cli.help._root.agent.task-submit.arg.id]
 help = "指示に書かれたタスク実行 id"
@@ -7579,6 +7826,7 @@ help = "結果 JSON。インライン JSON または `@path/to/file.json`"
 
 [cli.help._root.agent.task-answer]
 about = "タスクの開いている入力待ちに回答します。`human_input` タスクは回答を出力として終わります。開いている待ちとその id、選択肢は `task-get` に出ます。待ちが受け取る回答は一つで、二つ目は記録済みの回答とともに拒否されます"
+long = "タスクの開いている入力待ちに回答します。`human_input` タスクは回答を出力として終わります。開いている待ちとその id、選択肢は `task-get` に出ます。待ちが受け取る回答は一つで、二つ目は記録済みの回答とともに拒否されます。\n\n出力: JSON オブジェクト。入力待ちの ID は `wait_id` にあります。"
 [cli.help._root.agent.task-answer.arg.id]
 help = "タスク実行 id"
 
@@ -7599,6 +7847,7 @@ help = "プレーンテキストの回答（JSON 文字列）。選択肢のな�
 
 [cli.help._root.agent.task-await-input]
 about = "実行中のタスクの中から入力待ちを開き、`--wait` なら誰かが回答するまで待ちます。タスクランナーは `run` タスクにアドレスを `TASTY_TASK_INPUT` で渡します。`--wait` では回答を標準出力に JSON で書き、終了コードは 0 です。待ちが回答なしで閉じた場合は理由を標準エラーに書き、終了コードは 3 です。agent タスクはアドレスの代わりに指示に書かれた `--id`・`--attempt-id`・`--token` で試行を指し、ターンを終えたあと回答を次のプロンプトとして受け取ります"
+long = "実行中のタスクの中から入力待ちを開き、`--wait` なら誰かが回答するまで待ちます。タスクランナーは `run` タスクにアドレスを `TASTY_TASK_INPUT` で渡します。`--wait` では回答を標準出力に JSON で書き、終了コードは 0 です。待ちが回答なしで閉じた場合は理由を標準エラーに書き、終了コードは 3 です。agent タスクはアドレスの代わりに指示に書かれた `--id`・`--attempt-id`・`--token` で試行を指し、ターンを終えたあと回答を次のプロンプトとして受け取ります。\n\n出力: JSON オブジェクト。入力待ちの ID は `wait_id` にあります。`--wait` を使うと、回答が 1 行の JSON で出ます。"
 
 [cli.help._root.agent.task-await-input.arg.address]
 help = "入力待ちのアドレス（`TASTY_TASK_INPUT` の値）。省略すると環境から読みます"
@@ -7626,7 +7875,7 @@ help = "待ちが閉じるまで待ちます（`run` タスク用。agent タス
 
 [cli.help._root.agent.barrier-create]
 about = "N個の信号を受け取ると完了するbarrierを作成します"
-long = "N個の信号を受け取ると完了するbarrierを作成します。\n\n期限はタイマーではなく、次のbarrier-signal、barrier-state、barrier-listの呼び出しで確認します。期限切れのbarrierは信号を拒否し、barrier-deleteで削除するまで残ります。"
+long = "N個の信号を受け取ると完了するbarrierを作成します。\n\n期限はタイマーではなく、次のbarrier-signal、barrier-state、barrier-listの呼び出しで確認します。期限切れのbarrierは信号を拒否し、barrier-deleteで削除するまで残ります。\n\n出力: JSON オブジェクト。状態は `state`、名前は `name` にあります。"
 
 [cli.help._root.agent.barrier-create.arg.name]
 help = "barrier 名（このホスト内で一意）"
@@ -7639,34 +7888,39 @@ help = "作成時刻から測る任意の timeout（ミリ秒）。省略する�
 
 [cli.help._root.agent.barrier-signal]
 about = "barrier に signal を送る（count_signaled++）"
+long = "barrier に signal を送る（count_signaled++）。\n\n出力: JSON オブジェクト。状態は `state`、名前は `name` にあります。"
 
 [cli.help._root.agent.barrier-signal.arg.name]
 help = "signal を送る barrier 名"
 
 [cli.help._root.agent.barrier-await]
 about = "barrier の現在の状態を読む（barrier-state の旧名）。すぐに返り、待たない"
+long = "barrier の現在の状態を読む（barrier-state の旧名）。すぐに返り、待たない。\n\n出力: JSON オブジェクト。状態は `state`、名前は `name` にあります。"
 
 [cli.help._root.agent.barrier-await.arg.name]
 help = "ポーリングする barrier 名"
 
 [cli.help._root.agent.barrier-state]
 about = "barrier の現在の状態を読む。すぐに返り、barrier が閉じるのを待たない"
+long = "barrier の現在の状態を読む。すぐに返り、barrier が閉じるのを待たない。\n\n出力: JSON オブジェクト。状態は `state`、名前は `name` にあります。"
 
 [cli.help._root.agent.barrier-state.arg.name]
 help = "読む barrier 名"
 
 [cli.help._root.agent.barrier-list]
 about = "このホストの barrier を全て並べる"
+long = "このホストの barrier を全て並べる。\n\n出力: JSON オブジェクト。一覧は `barriers` にあり、各項目の名前は `name` にあります。"
 
 [cli.help._root.agent.barrier-delete]
 about = "barrier を削除する（無ければ no-op）"
+long = "barrier を削除する（無ければ no-op）。\n\n出力: JSON オブジェクト。結果は `deleted` にあります。"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "削除する barrier 名"
 
 [cli.help._root.agent.budget-reserve]
 about = "Tasty 外の作業のために、このマシンの予算から CPU とメモリを予約する"
-long = "Tasty 外の作業のために、このマシンの予算から CPU とメモリを予約する。\n\n予約を JSON で出力する。`--wait` がなければ `state` が waiting か granted のまますぐに戻る。`--wait` を付けると承認されるまで問い合わせを続け、承認された予約を出力する。予算全体より大きい要求はすぐに終了コード 1 で終わる。予約はコマンド終了後も残る。`--owner-pid`(既定ではこのコマンドを実行したプロセス)が所有者になるか `--ttl-ms` の間保たれ、`budget-release` で返却する。予算がなければすべての予約がすぐに承認される。"
+long = "Tasty 外の作業のために、このマシンの予算から CPU とメモリを予約する。\n\n予約を JSON で出力する。`--wait` がなければ `state` が waiting か granted のまますぐに戻る。`--wait` を付けると承認されるまで問い合わせを続け、承認された予約を出力する。予算全体より大きい要求はすぐに終了コード 1 で終わる。予約はコマンド終了後も残る。`--owner-pid`(既定ではこのコマンドを実行したプロセス)が所有者になるか `--ttl-ms` の間保たれ、`budget-release` で返却する。予算がなければすべての予約がすぐに承認される。\n\n出力: JSON オブジェクト。予約 ID は `id`、状態は `state` にあります。"
 
 [cli.help._root.agent.budget-reserve.arg.cpu]
 help = "CPU 量: コア数(\"2\", \"0.5\")またはミリコア(\"500m\")"
@@ -7688,22 +7942,25 @@ help = "予約が承認されるまで待つ"
 
 [cli.help._root.agent.budget-get]
 about = "予算の予約 1 件と待っている理由を表示する"
+long = "予算の予約 1 件と待っている理由を表示する。\n\n出力: JSON オブジェクト。予約 ID は `id`、状態は `state` にあります。"
 
 [cli.help._root.agent.budget-get.arg.id]
 help = "`budget-reserve` が出力した予約 id"
 
 [cli.help._root.agent.budget-release]
 about = "予算の予約を返却する。返却済みの id では何もしない"
+long = "予算の予約を返却する。返却済みの id では何もしない。\n\n出力: JSON オブジェクト。結果は `released` にあります。"
 
 [cli.help._root.agent.budget-release.arg.id]
 help = "`budget-reserve` が出力した予約 id"
 
 [cli.help._root.agent.budget-list]
 about = "このマシンの予算、使用中の量、待機中または承認済みのすべての項目を表示する"
+long = "このマシンの予算、使用中の量、待機中または承認済みのすべての項目を表示する。\n\n出力: JSON オブジェクト。一覧は `entries` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.agent.budget-set]
 about = "このマシンの予算(`agent.budget_*` 設定)を設定する"
-long = "このマシンの予算(`agent.budget_*` 設定)を設定する。\n\n軸ごとに設定する。値のない軸は無制限で、これが既定。値はミリコアと MiB 単位に切り捨てる。"
+long = "このマシンの予算(`agent.budget_*` 設定)を設定する。\n\n軸ごとに設定する。値のない軸は無制限で、これが既定。値はミリコアと MiB 単位に切り捨てる。\n\n出力: JSON オブジェクト。新しい予算は `budget` にあります。"
 
 [cli.help._root.agent.budget-set.arg.cpu]
 help = "CPU 予算: コア数(\"8\", \"0.5\")またはミリコア(\"500m\")"
@@ -7731,7 +7988,7 @@ help = "名前付きの上限を削除する。繰り返し指定できる"
 
 [cli.help._root.agent.pool-def-save]
 about = "リソースプール定義をこのマシンのプールフォルダーに保存する"
-long = "リソースプール定義をこのマシンのプールフォルダーに保存する。\n\nプールは、1 つずつ貸し出す要素(作業フォルダー、ポート、デバイスなど、スクリプトが名前を付けられるもの)の集まりである。定義は要素を直接列挙するか、要素を作成・読み取り・準備・削除するスクリプトを記述する。Tasty には何も送らない。Tasty はプールを使うたびに保存されたファイルを読むので、フォルダーのファイルを直接編集したりコピーして入れたりしても同じである。"
+long = "リソースプール定義をこのマシンのプールフォルダーに保存する。\n\nプールは、1 つずつ貸し出す要素(作業フォルダー、ポート、デバイスなど、スクリプトが名前を付けられるもの)の集まりである。定義は要素を直接列挙するか、要素を作成・読み取り・準備・削除するスクリプトを記述する。Tasty には何も送らない。Tasty はプールを使うたびに保存されたファイルを読むので、フォルダーのファイルを直接編集したりコピーして入れたりしても同じである。\n\n出力: JSON オブジェクト。名前は `name`、ファイルパスは `path` にあります。"
 
 [cli.help._root.agent.pool-def-save.arg.file]
 help = "プール定義の JSON ファイル。`-` は標準入力"
@@ -7741,22 +7998,25 @@ help = "プール名。省略すると定義の `name`"
 
 [cli.help._root.agent.pool-def-list]
 about = "このマシンに保存されたプール定義を一覧表示する"
+long = "このマシンに保存されたプール定義を一覧表示する。\n\n出力: JSON オブジェクト。一覧は `definitions` にあり、各項目の名前は `name` にあります。"
 
 [cli.help._root.agent.pool-def-delete]
 about = "保存されたプール定義を削除する"
+long = "保存されたプール定義を削除する。\n\n出力: JSON オブジェクト。結果は `deleted` にあります。"
 
 [cli.help._root.agent.pool-def-delete.arg.pool]
 help = "プール名。`pool-def-list` に表示される値"
 
 [cli.help._root.agent.pool-list]
 about = "プールごとに、要素、各要素の保持者と受け取った時刻、待っている要求の数を表示する"
+long = "プールごとに、要素、各要素の保持者と受け取った時刻、待っている要求の数を表示する。\n\n出力: JSON オブジェクト。一覧は `pools` にあり、各項目の名前は `name` にあります。"
 
 [cli.help._root.agent.pool-list.arg.pool]
 help = "このプールだけを表示する"
 
 [cli.help._root.agent.pool-acquire]
 about = "プールから要素を 1 つこの端末の分として受け取り、出力する"
-long = "プールから要素を 1 つこの端末の分として受け取り、出力する。\n\n受け取った要素は、このコマンドが終わった後も端末に残る。Tasty の端末ではその端末が閉じたときに戻り、Tasty の外ではこのコマンドを実行したシェルが終わったときに戻る。`pool-release` で返したとき、`--for` で指定した時間が過ぎたとき、タスクに渡したとき(`workflow-run --input-element`)にも端末を離れる。渡されたタスクがその要素の持ち主になる。\n\n`--wait` がなければ、空き要素のないプールはすぐに `acquired: false` と答える。 要素を受け取れなかったときは、その応答を出力して 0 以外の終了コードで終わる。"
+long = "プールから要素を 1 つこの端末の分として受け取り、出力する。\n\n受け取った要素は、このコマンドが終わった後も端末に残る。Tasty の端末ではその端末が閉じたときに戻り、Tasty の外ではこのコマンドを実行したシェルが終わったときに戻る。`pool-release` で返したとき、`--for` で指定した時間が過ぎたとき、タスクに渡したとき(`workflow-run --input-element`)にも端末を離れる。渡されたタスクがその要素の持ち主になる。\n\n`--wait` がなければ、空き要素のないプールはすぐに `acquired: false` と答える。 要素を受け取れなかったときは、その応答を出力して 0 以外の終了コードで終わる。\n\n出力: JSON オブジェクト。要素は `element`、要素 ID は `element.id` にあります。"
 
 [cli.help._root.agent.pool-acquire.arg.pool]
 help = "要素を受け取るプール"
@@ -7778,7 +8038,7 @@ help = "プールのスクリプトに要求の入力として渡す JSON 値。
 
 [cli.help._root.agent.pool-release]
 about = "端末が持っている要素をプールに返す"
-long = "端末が持っている要素をプールに返す。\n\nタスクにつながっている要素は、そのタスクが終わったときに戻る。"
+long = "端末が持っている要素をプールに返す。\n\nタスクにつながっている要素は、そのタスクが終わったときに戻る。\n\n出力: JSON オブジェクト。結果は `released` にあります。"
 
 [cli.help._root.agent.pool-release.arg.pool]
 help = "要素が属するプール"
@@ -7788,7 +8048,7 @@ help = "要素 id。`pool-acquire` と `pool-list` に表示された値"
 
 [cli.help._root.agent.pool-clear-fault]
 about = "プール要素の問題マークを消し、再び割り当てられるようにする"
-long = "プール要素の問題マークを消し、再び割り当てられるようにする。\n\n要素は準備スクリプトまたは削除スクリプトが失敗するとマークされ、マークを消すか Tasty を再起動するまで割り当てられない。"
+long = "プール要素の問題マークを消し、再び割り当てられるようにする。\n\n要素は準備スクリプトまたは削除スクリプトが失敗するとマークされ、マークを消すか Tasty を再起動するまで割り当てられない。\n\n出力: JSON オブジェクト。結果は `cleared` にあります。"
 
 [cli.help._root.agent.pool-clear-fault.arg.pool]
 help = "要素が属するプール"
@@ -7798,6 +8058,7 @@ help = "要素 id。`pool-list` に表示された値。省略するとプール
 
 [cli.help._root.agent.task-reduce]
 about = "N 個の task の結果を 1 つの値にまとめる（戦略: first_success | all | merge_json | concat_text | custom:<cmd>）"
+long = "N 個の task の結果を 1 つの値にまとめる（戦略: first_success | all | merge_json | concat_text | custom:<cmd>）。\n\n出力: JSON オブジェクト。値は `value` にあります。"
 
 [cli.help._root.agent.task-reduce.arg.inputs]
 help = "まとめるタスク実行 id。カンマで区切り、この順にまとめる"
@@ -7810,7 +8071,7 @@ help = "まとめる前に各入力の `output` から読む JSON Pointer です
 
 [cli.help._root.agent.rate-limit-set]
 about = "(agent, metric) に rate limit バケットを設定する — `per_ms` ミリ秒ごとに `limit` トークン"
-long = "(agent, metric) の呼び出しレートを制限し、`per_ms` ミリ秒ごとに `limit` トークンを補充します。\n\n実際の呼び出しでトークンを使う metric は 1 つ、`ipc_calls` だけです。他の名前のバケットは `rate-limit-list` に表示されますが、呼び出しを制限しません。\n\n対象の IPC 呼び出し 1 件ごとにトークンを 1 つ消費します。不足すると `-32010 throttled` を返し、監査ログに Deny を記録します。セッショントークンのない通常の CLI 呼び出し、ホスト自身の呼び出し、`telemetry.*`、`agent.rate_limit_*`、`system.info` は対象外です。そのため、制限されたエージェントも最後の 2 種類で自分の上限を確認して解除できます。"
+long = "(agent, metric) の呼び出しレートを制限し、`per_ms` ミリ秒ごとに `limit` トークンを補充します。\n\n実際の呼び出しでトークンを使う metric は 1 つ、`ipc_calls` だけです。他の名前のバケットは `rate-limit-list` に表示されますが、呼び出しを制限しません。\n\n対象の IPC 呼び出し 1 件ごとにトークンを 1 つ消費します。不足すると `-32010 throttled` を返し、監査ログに Deny を記録します。セッショントークンのない通常の CLI 呼び出し、ホスト自身の呼び出し、`telemetry.*`、`agent.rate_limit_*`、`system.info` は対象外です。そのため、制限されたエージェントも最後の 2 種類で自分の上限を確認して解除できます。\n\n出力: JSON オブジェクト。レート制限 ID は `id` にあります。"
 
 [cli.help._root.agent.rate-limit-set.arg.agent]
 help = "エージェント id"
@@ -7829,15 +8090,18 @@ help = "バケットの容量（デフォルトは `limit`）"
 
 [cli.help._root.agent.rate-limit-list]
 about = "設定された rate limit バケットを全て並べる（現在のトークン状態とともに）"
+long = "設定された rate limit バケットを全て並べる（現在のトークン状態とともに）。\n\n出力: JSON オブジェクト。一覧は `rate_limits` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.agent.rate-limit-remove]
 about = "rate limit バケットを id で削除する"
+long = "rate limit バケットを id で削除する。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.agent.rate-limit-remove.arg.id]
 help = "`rate-limit-list` が出したバケット id"
 
 [cli.help._root.agent.rate-limit-status]
 about = "rate limit の状態を見る。agent や metric で絞れる"
+long = "rate limit の状態を見る。agent や metric で絞れる。\n\n出力: JSON オブジェクト。一覧は `rate_limits` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.agent.rate-limit-status.arg.agent]
 help = "このエージェント id のバケットだけ報告する"
@@ -7850,13 +8114,15 @@ about = "ファイルハンドラ — ユーザー設定（`~/.tasty/file-handle
 
 [cli.help._root.file-handler.reload]
 about = "`~/.tasty/file-handlers.toml` を再読み込み。host・plugin項目は維持"
+long = "`~/.tasty/file-handlers.toml` を再読み込み。host・plugin項目は維持。\n\n出力: JSON オブジェクト。ファイルパスは `path` にあります。"
 
 [cli.help._root.file-handler.detectors]
 about = "ファイル形式 detector の現在のマージ結果（表示名・アイコン・有効状態・ルール）と出所（host・plugin・user）ごとの元の内容を一覧表示"
+long = "ファイル形式 detector の現在のマージ結果（表示名・アイコン・有効状態・ルール）と出所（host・plugin・user）ごとの元の内容を一覧表示。\n\n出力: JSON オブジェクト。一覧は `detectors` にあります。"
 
 [cli.help._root.file-handler.dispatch]
 about = "ファイルハンドラー経由でパスを開く（エクスプローラーのダブルクリックと同じ経路）"
-long = "ファイルハンドラー経由でパスを開きます（エクスプローラーのダブルクリックと同じ経路）。\n\n受付応答（`run` 番号を含む）を 1 行出力したあと、最終結果を待って 2 行目に出力します。`state` は `succeeded` または `failed` で、`result` に何を開いたか、または開けなかった理由が出ます。開いたタブは `surface_id` で示します。最終状態が `succeeded` でなければ終了コード 1 で終わります。"
+long = "ファイルハンドラー経由でパスを開きます（エクスプローラーのダブルクリックと同じ経路）。\n\n受付応答（`run` 番号を含む）を 1 行出力したあと、最終結果を待って 2 行目に出力します。`state` は `succeeded` または `failed` で、`result` に何を開いたか、または開けなかった理由が出ます。開いたタブは `surface_id` で示します。最終状態が `succeeded` でなければ終了コード 1 で終わります。\n\n出力: 2 行で、各行が JSON オブジェクト。1 行目は `run` 番号を含む受付の応答、2 行目は `state` と `result` を含む最終結果です。"
 
 [cli.help._root.file-handler.dispatch.arg.path]
 help = "開くパス"
@@ -7875,7 +8141,7 @@ help = "受付応答だけを出力し、待たずに戻ります。結果は後
 
 [cli.help._root.file-handler.result]
 about = "dispatch の進行状況または最終結果を `run` 番号で表示"
-long = "dispatch の進行状況または最終結果を `run` 番号で表示します。\n\n実行中は `done` が false です。フックハンドラーの dispatch と合わせて直近 128 件だけを保持し、それより古いか不明な run はエラーです。"
+long = "dispatch の進行状況または最終結果を `run` 番号で表示します。\n\n実行中は `done` が false です。フックハンドラーの dispatch と合わせて直近 128 件だけを保持し、それより古いか不明な run はエラーです。\n\n出力: JSON オブジェクト。状態は `state`、結果は `result` にあります。"
 
 [cli.help._root.file-handler.result.arg.run]
 help = "dispatch 受付応答の `run` 番号"
@@ -7885,6 +8151,7 @@ about = "クリップボード — ローカルのクリップボードを操作
 
 [cli.help._root.clipboard.set-text]
 about = "ローカルクリップボードにテキストを書き込む"
+long = "ローカルクリップボードにテキストを書き込む。\n\n出力: JSON オブジェクト。結果は `ok` にあります。"
 
 [cli.help._root.clipboard.set-text.arg.text]
 help = "クリップボードに書き込むテキスト"
@@ -7894,17 +8161,18 @@ about = "フックハンドラ — 共用のフック・Webhook ハンドラレ�
 
 [cli.help._root.hook-handler.list]
 about = "登録された全フックハンドラーを一覧表示（host/plugin/user、無効なものも含む）"
+long = "登録された全フックハンドラーを一覧表示（host/plugin/user、無効なものも含む）。\n\n出力: JSON オブジェクト。一覧は `handlers` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.hook-handler.get]
 about = "ハンドラを id で 1 件表示する — action 本文まで含めて"
-long = "ID でハンドラー 1 件の action 全体を取得します。\n\n`list` は IpcSequence のステップ数だけを示しますが、`get` は実際の呼び出し配列を出力します。出力した `action` は `upsert --action` と同じ形式なので、編集してから再適用できます。"
+long = "ID でハンドラー 1 件の action 全体を取得します。\n\n`list` は IpcSequence のステップ数だけを示しますが、`get` は実際の呼び出し配列を出力します。出力した `action` は `upsert --action` と同じ形式なので、編集してから再適用できます。\n\n出力: JSON オブジェクト。ハンドラー ID は `id` にあります。"
 
 [cli.help._root.hook-handler.get.arg.id]
 help = "表示する hook handler id（例: `host/notify`、`user/wh-...`）"
 
 [cli.help._root.hook-handler.upsert]
 about = "ユーザーハンドラを TOML を直接開かずにその場で作成・編集する"
-long = "TOML を直接編集せずにユーザーハンドラーを作成または変更します。\n\n指定したフィールドだけを変えるため、ID とその ID を参照する関連付けは保持します。フィールドを一つ以上指定する必要があり、変更は `~/.tasty/hook-handlers.toml` にすぐ保存します。\n\n登録済み webhook の IpcSequence は登録時の呼び出しを保持します。変更を反映するには webhook を再登録してください。"
+long = "TOML を直接編集せずにユーザーハンドラーを作成または変更します。\n\n指定したフィールドだけを変えるため、ID とその ID を参照する関連付けは保持します。フィールドを一つ以上指定する必要があり、変更は `~/.tasty/hook-handlers.toml` にすぐ保存します。\n\n登録済み webhook の IpcSequence は登録時の呼び出しを保持します。変更を反映するには webhook を再登録してください。\n\n出力: JSON オブジェクト。ハンドラー ID は `id` にあります。"
 
 [cli.help._root.hook-handler.upsert.arg.id]
 help = "`<owner>/<短い名前>` 形式の hook handler id（例: `user/my-handler`）"
@@ -7929,17 +8197,18 @@ help = "IpcSequenceの呼び出し配列です。例：[{\"method\":\"system.inf
 
 [cli.help._root.hook-handler.remove]
 about = "ハンドラのユーザー由来の部分だけを削除する。host・plugin の既定は残る"
-long = "ユーザーが設定したハンドラーの内容だけを削除します。ホストやプラグインの既定値は保持します。\n\n同じ ID のホストやプラグインの項目があれば、その既定値を再び使い、応答の `still_present` で通知します。"
+long = "ユーザーが設定したハンドラーの内容だけを削除します。ホストやプラグインの既定値は保持します。\n\n同じ ID のホストやプラグインの項目があれば、その既定値を再び使い、応答の `still_present` で通知します。\n\n出力: JSON オブジェクト。ハンドラー ID は `id` にあります。"
 
 [cli.help._root.hook-handler.remove.arg.id]
 help = "削除する hook handler id（例: `user/my-handler`）"
 
 [cli.help._root.hook-handler.reload]
 about = "`~/.tasty/hook-handlers.toml` を再読み込み（ユーザー項目のみ、host/pluginは維持）"
+long = "`~/.tasty/hook-handlers.toml` を再読み込み（ユーザー項目のみ、host/pluginは維持）。\n\n出力: JSON オブジェクト。ファイルパスは `path` にあります。"
 
 [cli.help._root.hook-handler.dispatch]
 about = "登録済みフックハンドラーをIDで手動実行（テスト・自動化の入口）"
-long = "登録済みフックハンドラーをIDで手動実行します（テスト・自動化の入口）。IpcSequenceハンドラーでは `--body`/`--header`/`--query` で `${body.x}`/`${header.x}`/`${query.x}` の値を埋めます。1行目に受付応答（`run` 番号付き）を出力し、最終結果を待って2行目に出力します。`state` は `succeeded`・`partial`・`failed`・`unknown` のいずれかで、`result` は何が起きたか、`steps` はステップごとの結果です。シェルコマンドハンドラーはプロセスが起動すれば成功で、`exit_code` は終了後に入り、判定には使いません。最終状態が `succeeded` でなければ終了コード 1 で終わります。ハンドラーを実行するキューがすでにいっぱいか（シェルコマンドはサーフェスフックおよびグローバルフックと同じ実行キューを共有します）、そのキューのワーカースレッドを起動できない場合は、実行要求がエラーで拒否され、何も実行されません。"
+long = "登録済みフックハンドラーをIDで手動実行します（テスト・自動化の入口）。IpcSequenceハンドラーでは `--body`/`--header`/`--query` で `${body.x}`/`${header.x}`/`${query.x}` の値を埋めます。1行目に受付応答（`run` 番号付き）を出力し、最終結果を待って2行目に出力します。`state` は `succeeded`・`partial`・`failed`・`unknown` のいずれかで、`result` は何が起きたか、`steps` はステップごとの結果です。シェルコマンドハンドラーはプロセスが起動すれば成功で、`exit_code` は終了後に入り、判定には使いません。最終状態が `succeeded` でなければ終了コード 1 で終わります。ハンドラーを実行するキューがすでにいっぱいか（シェルコマンドはサーフェスフックおよびグローバルフックと同じ実行キューを共有します）、そのキューのワーカースレッドを起動できない場合は、実行要求がエラーで拒否され、何も実行されません。\n\n出力: 2 行で、各行が JSON オブジェクト。1 行目は `run` 番号を含む受付の応答、2 行目は `state` と `result` を含む最終結果です。`--no-wait` を使うと 1 行目だけです。"
 
 [cli.help._root.hook-handler.dispatch.arg.id]
 help = "実行するフックハンドラーID（例：`host/notify`、`user/wh-...`）"
@@ -7958,7 +8227,7 @@ help = "受付応答だけを出力し、待たずに戻ります。結果は後
 
 [cli.help._root.hook-handler.result]
 about = "dispatch の進行状況または最終結果を `run` 番号で表示"
-long = "dispatch の進行状況または最終結果を `run` 番号で表示します。\n\n実行中は `done` が false です。ファイルハンドラーの要求と合わせて直近 128 件だけを保持し、それより古いか不明な run はエラーです。"
+long = "dispatch の進行状況または最終結果を `run` 番号で表示します。\n\n実行中は `done` が false です。ファイルハンドラーの要求と合わせて直近 128 件だけを保持し、それより古いか不明な run はエラーです。\n\n出力: JSON オブジェクト。状態は `state`、結果は `result` にあります。"
 
 [cli.help._root.hook-handler.result.arg.run]
 help = "dispatch 受付応答の `run` 番号"
@@ -7968,18 +8237,21 @@ about = "登録済みのタスク完了判定方法を一覧表示します"
 
 [cli.help._root.completion-strategy.list]
 about = "登録された全完了戦略を一覧表示（host/plugin/user、無効なものも含む）"
+long = "登録された全完了戦略を一覧表示（host/plugin/user、無効なものも含む）。\n\n出力: JSON オブジェクト。一覧は `strategies` にあります。"
 
 [cli.help._root.preset]
 about = "レイアウトプリセットを管理する（ワークスペース / タブ / ペイン）"
 
 [cli.help._root.preset.list]
 about = "指定種別のプリセットを一覧表示"
+long = "指定種別のプリセットを一覧表示。\n\n出力: JSON オブジェクト。名前は `presets` にあります。"
 
 [cli.help._root.preset.list.arg.kind]
 help = "種別: \"workspace\" | \"tab\" | \"pane\""
 
 [cli.help._root.preset.get]
 about = "プリセットのJSONを表示"
+long = "プリセットのJSONを表示。\n\n出力: JSON オブジェクト。プリセットの内容は `data` にあります。"
 
 [cli.help._root.preset.get.arg.kind]
 help = "プリセット種別：workspace | tab | pane"
@@ -7989,6 +8261,7 @@ help = "表示するプリセット名"
 
 [cli.help._root.preset.save]
 about = "JSONファイルからプリセットを保存（\"-\" はstdinを読み取り）"
+long = "JSONファイルからプリセットを保存（\"-\" はstdinを読み取り）。\n\n出力: JSON オブジェクト。名前は `name` にあります。"
 
 [cli.help._root.preset.save.arg.kind]
 help = "プリセット種別：workspace | tab | pane"
@@ -8004,6 +8277,7 @@ help = "既存プリセットの上書きを許可"
 
 [cli.help._root.preset.delete]
 about = "プリセットを削除"
+long = "プリセットを削除。\n\n出力: JSON オブジェクト。結果は `deleted` にあります。"
 
 [cli.help._root.preset.delete.arg.kind]
 help = "プリセット種別：workspace | tab | pane"
@@ -8013,6 +8287,7 @@ help = "削除するプリセット名"
 
 [cli.help._root.preset.rename]
 about = "プリセット名を変更"
+long = "プリセット名を変更。\n\n出力: JSON オブジェクト。結果は `renamed` にあります。"
 
 [cli.help._root.preset.rename.arg.kind]
 help = "プリセット種別：workspace | tab | pane"
@@ -8025,6 +8300,7 @@ help = "新しいプリセット名"
 
 [cli.help._root.preset.capture]
 about = "現在のワークスペース/タブ/ペインをプリセットとして保存"
+long = "現在のワークスペース/タブ/ペインをプリセットとして保存。\n\n出力: JSON オブジェクト。名前は `name` にあります。"
 
 [cli.help._root.preset.capture.arg.kind]
 help = "プリセット種別：workspace | tab | pane。`--source-id` の対象を決定"
@@ -8037,6 +8313,7 @@ help = "プリセット名。省略時は一意な名前を自動生成"
 
 [cli.help._root.preset.apply]
 about = "プリセットを適用。フォーカスは維持（フォーカス非依存CLI）"
+long = "プリセットを適用。フォーカスは維持（フォーカス非依存CLI）。\n\n出力: JSON オブジェクト。作成した項目の ID は、種類に応じて `workspace_id`、`tab_id`、`pane_id` のいずれかにあります。"
 
 [cli.help._root.preset.apply.arg.kind]
 help = "プリセット種別：workspace | tab | pane"
@@ -8055,15 +8332,18 @@ about = "ワークスペースカテゴリ（サイドバーのフォルダ）�
 
 [cli.help._root.workspace-category.list]
 about = "ワークスペースカテゴリ（サイドバーフォルダー）を一覧表示"
+long = "ワークスペースカテゴリ（サイドバーフォルダー）を一覧表示。\n\n出力: JSON 配列。各項目の ID は `id` にあります。"
 
 [cli.help._root.workspace-category.create]
 about = "新しいカテゴリを作成"
+long = "新しいカテゴリを作成。\n\n出力: JSON オブジェクト。カテゴリ ID は `id` にあります。"
 
 [cli.help._root.workspace-category.create.arg.name]
 help = "カテゴリ名（'normal' は予約済み。大文字・小文字を区別せず重複を拒否）"
 
 [cli.help._root.workspace-category.rename]
 about = "カテゴリ名を変更（'normal' は変更不可）"
+long = "カテゴリ名を変更（'normal' は変更不可）。\n\n出力: JSON オブジェクト。カテゴリ ID は `id` にあります。"
 
 [cli.help._root.workspace-category.rename.arg.id]
 help = "カテゴリID（必須）"
@@ -8073,13 +8353,14 @@ help = "新しい名前"
 
 [cli.help._root.workspace-category.delete]
 about = "カテゴリを削除し所属ワークスペースを 'normal' へ移動（'normal' は削除不可）"
+long = "カテゴリを削除し所属ワークスペースを 'normal' へ移動（'normal' は削除不可）。\n\n出力: JSON オブジェクト。結果は `deleted`、カテゴリ ID は `id` にあります。"
 
 [cli.help._root.workspace-category.delete.arg.id]
 help = "カテゴリID（必須）"
 
 [cli.help._root.workspace-category.move]
 about = "カテゴリの順序を変更（'normal' はインデックス0に固定、from/toは1以上）"
-long = "カテゴリの順序を変更します（'normal' はインデックス0に固定、from/toは1以上）。`--id` を推奨します。カテゴリIDは所有ウィンドウを識別するためフォーカスに関係なく同じ対象を指します。`--from` はウィンドウ内のインデックスのため、フォーカス中のウィンドウに適用されます。"
+long = "カテゴリの順序を変更します（'normal' はインデックス0に固定、from/toは1以上）。`--id` を推奨します。カテゴリIDは所有ウィンドウを識別するためフォーカスに関係なく同じ対象を指します。`--from` はウィンドウ内のインデックスのため、フォーカス中のウィンドウに適用されます。\n\n出力: JSON オブジェクト。結果は `moved` にあります。"
 
 [cli.help._root.workspace-category.move.arg.id]
 help = "移動するカテゴリID（推奨、--fromと併用不可）"
@@ -8095,7 +8376,7 @@ about = "受信 Webhook を管理する（登録/一覧/情報/解除） — HTT
 
 [cli.help._root.webhook.register]
 about = "インバウンド Webhook を登録し、発行された URL を出力する"
-long = "インバウンド Webhook を登録し、発行された URL を出力します。\n\n`--handler <id>` (登録済み hook handler を使用) と `--sequence <json>` (インライン IpcSequence を定義) のどちらか一つを指定します。外部 HTTP リクエストは `${body.x}` / `${header.x}` / `${query.x}` に入る値だけを渡します。\n\nこの起動の前に `tasty webhook allow-external on` を設定していなければ、リスナーは 127.0.0.1 だけで待ち受けます。設定していればすべての IPv4 インターフェースで待ち受け、表示される `127.0.0.1` の URL は curl で呼びやすい表記にすぎず、ポートに到達できる誰でもこの Webhook を呼び出せます。署名検証はありません。`--auth-token` は固定の共有シークレット 1 つで、`--auth-*` がなければ誰の要求でもシーケンスが実行されます。`--persistent` はそのトークンを `~/.tasty/webhooks.toml` に平文で書き込みます。\n\nHTTP 応答はシーケンスを実行する前に決まります。`200` はリクエストが一致して実行を引き渡したという意味で、実行成功を保証しません。ステップが失敗しても残りを実行し、応答も変わらないため、一部だけ適用されることがあります。実行失敗は通知とログに残ります。"
+long = "インバウンド Webhook を登録し、発行された URL を出力します。\n\n`--handler <id>` (登録済み hook handler を使用) と `--sequence <json>` (インライン IpcSequence を定義) のどちらか一つを指定します。外部 HTTP リクエストは `${body.x}` / `${header.x}` / `${query.x}` に入る値だけを渡します。\n\nこの起動の前に `tasty webhook allow-external on` を設定していなければ、リスナーは 127.0.0.1 だけで待ち受けます。設定していればすべての IPv4 インターフェースで待ち受け、表示される `127.0.0.1` の URL は curl で呼びやすい表記にすぎず、ポートに到達できる誰でもこの Webhook を呼び出せます。署名検証はありません。`--auth-token` は固定の共有シークレット 1 つで、`--auth-*` がなければ誰の要求でもシーケンスが実行されます。`--persistent` はそのトークンを `~/.tasty/webhooks.toml` に平文で書き込みます。\n\nHTTP 応答はシーケンスを実行する前に決まります。`200` はリクエストが一致して実行を引き渡したという意味で、実行成功を保証しません。ステップが失敗しても残りを実行し、応答も変わらないため、一部だけ適用されることがあります。実行失敗は通知とログに残ります。\n\n出力: JSON オブジェクト。Webhook ID は `id`、URL は `url` にあります。"
 
 [cli.help._root.webhook.register.arg.methods]
 help = "許可する HTTP メソッド(繰り返し可)。既定は POST"
@@ -8127,26 +8408,29 @@ help = "認証を通すために送信者が提示する固定の共有トーク
 
 [cli.help._root.webhook.list]
 about = "登録されている Webhook をすべて列挙する(URL・メソッド・ハンドラ・ステップ・寿命)"
+long = "登録されている Webhook をすべて列挙する(URL・メソッド・ハンドラ・ステップ・寿命)。\n\n出力: JSON オブジェクト。一覧は `webhooks` にあり、各項目の ID は `id` にあります。"
 
 [cli.help._root.webhook.info]
 about = "id で Webhook ひとつの詳細を表示する(残り回数・失効を含む)"
+long = "id で Webhook ひとつの詳細を表示する(残り回数・失効を含む)。\n\n出力: JSON オブジェクト。Webhook ID は `id`、URL は `url` にあります。"
 
 [cli.help._root.webhook.info.arg.id]
 help = "Webhook の opaque id(URL の `/{id}` パスセグメント)"
 
 [cli.help._root.webhook.unregister]
 about = "id で Webhook を解除する — 以後そのパスは 404 を返す"
+long = "id で Webhook を解除する — 以後そのパスは 404 を返す。\n\n出力: JSON オブジェクト。結果は `unregistered`、Webhook ID は `id` にあります。"
 
 [cli.help._root.webhook.unregister.arg.id]
 help = "Webhook の opaque id"
 
 [cli.help._root.webhook.sweep]
 about = "失効した Webhook をまとめて掃き出す(時間超過・回数消尽)"
-long = "期限切れの Webhook を一括削除します (時間超過または回数の消尽)。\n\nタイマーで削除しないため、期限切れでも登録は残ります。そのパスへのリクエストで削除し、`410` を一度返した後は `404` を返します。再起動時には期限切れの永続 Webhook を破棄します。このコマンドはリクエストや再起動を待たずに期限切れの項目をすべて削除します。"
+long = "期限切れの Webhook を一括削除します (時間超過または回数の消尽)。\n\nタイマーで削除しないため、期限切れでも登録は残ります。そのパスへのリクエストで削除し、`410` を一度返した後は `404` を返します。再起動時には期限切れの永続 Webhook を破棄します。このコマンドはリクエストや再起動を待たずに期限切れの項目をすべて削除します。\n\n出力: JSON オブジェクト。削除した数は `count`、削除した Webhook は `swept` にあります。"
 
 [cli.help._root.webhook.port]
 about = "実行中のリスナーのポートを表示するか、次回の起動で使うポートを保存する"
-long = "実行中のリスナーのポートを表示するか、次回の起動で使うポートを保存します。\n\n引数なしで実行すると、実行中の Tasty に、リスナーが実際に開いたアドレスとそのポートの決め方(`argument`、`config`、`probe`)、次回の起動で使う保存済みポートを問い合わせます。ポートを指定するとデータフォルダの webhooks.toml に保存し、`--unset` なら保存済みポートを削除します。Tasty が実行されていなければファイルを直接編集し、その旨を出力します。どちらの変更も次回の起動から適用されます。保存済みポートは明示指定なので、開けなければ Tasty はリスナーなしで実行し、警告通知を残します。保存済みポートも `--webhook-port` もなければ、28429 から続く 63 個のポートを順に試し、最初に空いているポートを使います。"
+long = "実行中のリスナーのポートを表示するか、次回の起動で使うポートを保存します。\n\n引数なしで実行すると、実行中の Tasty に、リスナーが実際に開いたアドレスとそのポートの決め方(`argument`、`config`、`probe`)、次回の起動で使う保存済みポートを問い合わせます。ポートを指定するとデータフォルダの webhooks.toml に保存し、`--unset` なら保存済みポートを削除します。Tasty が実行されていなければファイルを直接編集し、その旨を出力します。どちらの変更も次回の起動から適用されます。保存済みポートは明示指定なので、開けなければ Tasty はリスナーなしで実行し、警告通知を残します。保存済みポートも `--webhook-port` もなければ、28429 から続く 63 個のポートを順に試し、最初に空いているポートを使います。\n\n出力: JSON オブジェクト。次回起動で使うポートは `saved_port` にあります。"
 
 [cli.help._root.webhook.port.arg.port]
 help = "保存するポート(1-65535)"
@@ -8156,26 +8440,28 @@ help = "保存済みポートを削除し、次回の起動で空きポートを
 
 [cli.help._root.webhook.allow-external]
 about = "他のコンピューターが Webhook を呼び出せるかを表示または変更する"
-long = "他のコンピューターが Webhook を呼び出せるかを表示または変更します。\n\n既定はオフです。リスナーは 127.0.0.1 だけで待ち受けるため、このコンピューター上のプログラムだけが呼び出せます。`on` にすると次回の起動からリスナーがすべての IPv4 インターフェース(0.0.0.0)で待ち受け、ポートに到達できる誰でも登録済みの Webhook を呼び出せます。引数なしで実行すると、保存値と実行中のリスナーが実際に開いたアドレスを表示します。"
+long = "他のコンピューターが Webhook を呼び出せるかを表示または変更します。\n\n既定はオフです。リスナーは 127.0.0.1 だけで待ち受けるため、このコンピューター上のプログラムだけが呼び出せます。`on` にすると次回の起動からリスナーがすべての IPv4 インターフェース(0.0.0.0)で待ち受け、ポートに到達できる誰でも登録済みの Webhook を呼び出せます。引数なしで実行すると、保存値と実行中のリスナーが実際に開いたアドレスを表示します。\n\n出力: JSON オブジェクト。状態は `allow_external` にあります。"
 
 [cli.help._root.webhook.allow-external.arg.value]
 help = "`on` または `off`"
 
 [cli.help._root.webhook.config]
 about = "Deprecated: 代わりに `tasty webhook port` を使う。動作は変わらない"
+long = "Deprecated: 代わりに `tasty webhook port` を使う。動作は変わらない。\n\n出力: JSON オブジェクト。次回起動で使うポートは `saved_port` にあります。"
 
 [cli.help._root.webhook.config.arg.port]
 help = "リスナーのポートを保存する(1-65535)。次回の起動から適用される"
 
 [cli.help._root.port]
 about = "このインスタンスの IPC ポートを stdout に出力する（リモートポート自動発見チェーンの最初の一歩、`ssh host tasty port`）。ポートファイルのみを読み、IPC は使わない"
+long = "このインスタンスの IPC ポートを stdout に出力する（リモートポート自動発見チェーンの最初の一歩、`ssh host tasty port`）。ポートファイルのみを読み、IPC は使わない。\n\n出力: テキストで、ポート番号。`--record` を使うと 1 行の JSON オブジェクトです。"
 
 [cli.help._root.port.arg.record]
 help = "ポート番号だけを出力する代わりに、接続レコードを出力（ポート、トークン、インスタンスIDを含む1行のJSON）"
 
 [cli.help._root.screenshot]
 about = "スクリーンショットを PNG ファイルに取得する（フォーカスに依存しない）"
-long = "スクリーンショットをPNGファイルに保存します（フォーカス非依存）。`--surface` は対象ターミナルサーフェスを自身のグリッドサイズでオフスクリーン描画して撮影します。バックグラウンドのタブ/ワークスペースでも動作し、フォーカスや表示中のフレームは変更しません。それ以外はウィンドウ全体を撮影します。`--window` でIDを指定（`list windows` 参照）し、省略時に開いているウィンドウが一つならそれを使用します。明示的な `--window` は設定・pluginモーダルなど `list windows` にないウィンドウも指定できます。自動選択（--windowなし）だけがメインウィンドウに制限され、フォーカス中のウィンドウへはフォールバックしません。"
+long = "スクリーンショットをPNGファイルに保存します（フォーカス非依存）。`--surface` は対象ターミナルサーフェスを自身のグリッドサイズでオフスクリーン描画して撮影します。バックグラウンドのタブ/ワークスペースでも動作し、フォーカスや表示中のフレームは変更しません。それ以外はウィンドウ全体を撮影します。`--window` でIDを指定（`list windows` 参照）し、省略時に開いているウィンドウが一つならそれを使用します。明示的な `--window` は設定・pluginモーダルなど `list windows` にないウィンドウも指定できます。自動選択（--windowなし）だけがメインウィンドウに制限され、フォーカス中のウィンドウへはフォールバックしません。\n\n出力: JSON オブジェクト。ファイルパスは `path` にあります。"
 
 [cli.help._root.screenshot.arg.path]
 help = "出力先PNGパス"
@@ -8257,15 +8543,19 @@ suggestion = "候補: {}"
 
 [cli.help._root.settings.get-input-rules]
 about = "アプリごとのShift+Enter規則を一覧表示します"
+long = "アプリごとのShift+Enter規則を一覧表示します。\n\n出力: JSON オブジェクト。規則は `rules` にあります。"
 
 [cli.help._root.settings.initialize-input-rule]
 about = "存在しない入力規則を一度だけ追加し、その後のユーザーによる変更や削除を保持します"
+long = "存在しない入力規則を一度だけ追加し、その後のユーザーによる変更や削除を保持します。\n\n出力: JSON オブジェクト。結果は `changed` にあります。"
 
 [cli.help._root.settings.remove-input-rule]
 about = "アプリの入力規則を削除します"
+long = "アプリの入力規則を削除します。\n\n出力: JSON オブジェクト。結果は `changed` にあります。"
 
 [cli.help._root.settings.set-input-rule]
 about = "アプリのShift+Enterエンコーディングを設定します（true：LF、false：プラットフォームの既定値）"
+long = "アプリのShift+Enterエンコーディングを設定します（true：LF、false：プラットフォームの既定値）。\n\n出力: JSON オブジェクト。結果は `changed` にあります。"
 
 [cli.help._root.settings.initialize-input-rule.arg.app]
 help = "規則を適用するアプリ名です"
@@ -8338,12 +8628,14 @@ about = "通知の照会と既読処理"
 
 [cli.help._root.notification.counts]
 about = "全ウィンドウの未読通知をレベル別に集計"
+long = "全ウィンドウの未読通知をレベル別に集計。\n\n出力: JSON オブジェクト。件数は `error`、`warning`、`info`、`total` にあります。"
 
 [cli.help._root.notification.counts.arg.workspace]
 help = "閉じたワークスペースも含めて発信元ワークスペース ID で絞り込む"
 
 [cli.help._root.notification.read]
 about = "通知を既読にする"
+long = "通知を既読にする。\n\n出力: JSON オブジェクト。結果は `read` にあります。"
 
 [cli.help._root.notification.read.arg.id]
 help = "list notifications で取得した通知 ID"
@@ -8887,6 +9179,7 @@ create_failed_title = "このサーフェスを初期化できませんでした
 
 [cli.help._root.terminal.spawn-targets]
 about = "新しい子端末を作成できるワークスペース ID の表示・制限・解除"
+long = "新しい子端末を作成できるワークスペース ID の表示・制限・解除。\n\n出力: JSON オブジェクト。ワークスペース ID は `workspaces` にあります。"
 
 [cli.help._root.terminal.spawn-targets.arg.surface]
 help = "親サーフェス ID"

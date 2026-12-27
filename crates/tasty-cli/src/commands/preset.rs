@@ -5,12 +5,16 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum PresetCommands {
     /// List presets of a given kind.
+    ///
+    /// Output: JSON object; the names are in `presets`.
     List {
         /// "workspace" | "tab" | "pane"
         #[arg(long)]
         kind: String,
     },
     /// Show a preset's JSON.
+    ///
+    /// Output: JSON object; the preset itself is in `data`.
     Get {
         /// Preset kind: workspace | tab | pane.
         #[arg(long)]
@@ -20,6 +24,8 @@ pub enum PresetCommands {
         name: String,
     },
     /// Save a preset from a JSON file ("-" reads stdin).
+    ///
+    /// Output: JSON object; the name is in `name`.
     Save {
         /// Preset kind: workspace | tab | pane.
         #[arg(long)]
@@ -35,6 +41,8 @@ pub enum PresetCommands {
         overwrite: bool,
     },
     /// Delete a preset.
+    ///
+    /// Output: JSON object; the result is in `deleted`.
     Delete {
         /// Preset kind: workspace | tab | pane.
         #[arg(long)]
@@ -44,6 +52,8 @@ pub enum PresetCommands {
         name: String,
     },
     /// Rename a preset.
+    ///
+    /// Output: JSON object; the result is in `renamed`.
     Rename {
         /// Preset kind: workspace | tab | pane.
         #[arg(long)]
@@ -56,6 +66,8 @@ pub enum PresetCommands {
         to: String,
     },
     /// Capture current workspace / tab / pane into a preset.
+    ///
+    /// Output: JSON object; the name is in `name`.
     Capture {
         /// Preset kind: workspace | tab | pane. Decides what `--source-id` names.
         #[arg(long)]
@@ -69,6 +81,9 @@ pub enum PresetCommands {
         name: Option<String>,
     },
     /// Apply a preset. Focus is not changed (focus-independent CLI).
+    ///
+    /// Output: JSON object; the created item's ID is in `workspace_id`, `tab_id`
+    /// or `pane_id`, by kind.
     Apply {
         /// Preset kind: workspace | tab | pane.
         #[arg(long)]

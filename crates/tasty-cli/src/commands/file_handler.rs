@@ -6,10 +6,14 @@ use clap::Subcommand;
 pub enum FileHandlerCommands {
     /// Reload `~/.tasty/file-handlers.toml`. Host and plugin entries are
     /// unaffected.
+    ///
+    /// Output: JSON object; the file path is in `path`.
     Reload,
     /// List the file format detectors as they are merged now — display name,
     /// icon, enabled state and rules — together with what each source (host,
     /// plugin, user) contributed.
+    ///
+    /// Output: JSON object; the list is in `detectors`.
     Detectors,
     /// Open a path through the file-handler dispatch flow — the same route the
     /// explorer's double-click takes.
@@ -19,6 +23,9 @@ pub enum FileHandlerCommands {
     /// `succeeded` or `failed`, and `result` says what was opened or why it
     /// was not. An opened tab is reported in `surface_id`. Exits with code 1
     /// unless the final state is `succeeded`.
+    ///
+    /// Output: two lines, each a JSON object: the acceptance with the `run`
+    /// number, then the final result with `state` and `result`.
     Dispatch {
         /// Path to dispatch.
         path: String,
@@ -48,6 +55,8 @@ pub enum FileHandlerCommands {
     /// `done` is false while it is still running. The last 128 runs, counted
     /// together with hook handler dispatches, are kept; an older or unknown
     /// run is an error.
+    ///
+    /// Output: JSON object; the state is in `state` and the result in `result`.
     Result {
         /// The `run` number from the dispatch acceptance.
         #[arg(long)]

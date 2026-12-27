@@ -57,7 +57,7 @@ line = s.makefile('rb').readline()   # ✅ 줄 단위
 
 ## Windows Escape 전달 진단
 
-Windows에서 Esc로 콘솔 앱의 작업이 멈추지 않으면 GUI 키 라우팅, ConPTY의 바이트 해석, 앱의 작업 중단을 나누어 확인한다. `pty.write`는 GUI 키 라우팅을 거치지 않는다. 이 경로가 성공했다고 실제 키보드 입력을 검증했다고 보고하지 않는다.
+Windows에서 Esc로 콘솔 앱의 작업이 멈추지 않으면 GUI 키 라우팅, ConPTY의 바이트 해석, 앱의 작업 중단을 나누어 확인한다. `pty.write`와 `pty.send_key`는 GUI 키 라우팅을 거치지 않는다. 이 경로가 성공했다고 실제 키보드 입력을 검증했다고 보고하지 않는다.
 
 Tasty는 Windows PTY에서도 Escape를 bare `0x1B`로 보내고, Ctrl+J와 기본 인코딩의 Shift+Enter는 win32-input 시퀀스로 보낸다. 전경 앱에 앱별 LF 규칙이 적용되면 Shift+Enter는 win32-input 대신 bare LF를 보낸다(Claude Code 플러그인은 첫 활성화 때 `claude` 규칙을 등록한다)(`crates/tasty-view/src/terminal_key.rs`의 `decide_key_to_terminal`, `win32_key_press`. 형식은 [터미널 키보드 입력](../surfaces/terminal/index.md#키보드-입력)의 Windows 줄바꿈 키). ConPTY 입력 파서는 win32-input 시퀀스를 한 번 받으면 그 사실을 기록하고, 그 뒤로는 조각 끝의 단독 Esc를 바로 키로 확정하지 않고 미완성 시퀀스로 남길 수 있다(Microsoft Terminal의 `InputStateMachineEngine.cpp`, `stateMachine.cpp`의 `ProcessString`). 이 상태는 앱이 아니라 PTY에 남으므로 같은 PTY의 다음 작업에도 이어진다. 그래서 재현 조건에는 버퍼에 Esc가 몇 개 함께 들어갔는지보다 앞서 win32-input을 보냈는지가 들어가야 한다.
 

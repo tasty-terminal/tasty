@@ -11,6 +11,7 @@ use std::time::Instant;
 
 use serde_json::{Value, json};
 
+use super::super::structure::surface::key_bytes;
 use super::super::structure::surface::query::{ScreenDiag, with_screen_diagnostics};
 
 use crate::ipc::caller::CallerContext;
@@ -244,7 +245,42 @@ pub(crate) fn handle_write(
         .runtime
         .terminals
         .touch_standalone(pty_id, Instant::now());
-    JsonRpcResponse::success(id, json!({ "id": pty_id, "written": text.len() }))
+    JsonRpcResponse::success(id, json!({ "pty_id": pty_id, "written": text.len() }))
+}
+
+/// `pty.send_key` — 키 이름을 `surface.send_key`와 같은 표로 바이트로 바꿔 보낸다. 모르는 이름은
+/// 텍스트로 보내지 않고 거절한다. idle 시간을 갱신한다.
+pub(crate) fn handle_send_key(
+    engine: &mut EngineMut<'_>,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
+    let pty_id = match require_u32(params, "id", &id) {
+        Ok(v) => v,
+        Err(e) => return e,
+    };
+    let key = match require_str(params, "key", &id) {
+        Ok(k) => k,
+        Err(e) => return e,
+    };
+    let Some(bytes) = key_bytes(&key) else {
+        return JsonRpcResponse::invalid_params(id, format!("unknown key name '{key}'"));
+    };
+    if !engine.runtime.terminals.is_standalone(pty_id) {
+        return unknown_pty(engine, id, pty_id);
+    }
+    let Some(terminal) = engine.runtime.terminals.get_mut(pty_id) else {
+        return JsonRpcResponse::internal_error(
+            id,
+            format!("headless pty {pty_id} registry/store desync (terminal missing)"),
+        );
+    };
+    terminal.send_bytes(&bytes);
+    engine
+        .runtime
+        .terminals
+        .touch_standalone(pty_id, Instant::now());
+    JsonRpcResponse::success(id, json!({ "pty_id": pty_id, "sent": true }))
 }
 
 /// 현재 화면을 읽고 idle 시간을 갱신한다. lines는 하단 빈 줄을 빼고 마지막 N줄을 고르며
@@ -287,7 +323,7 @@ pub(crate) fn handle_read(
         .touch_standalone(pty_id, Instant::now());
     JsonRpcResponse::success(
         id,
-        with_screen_diagnostics(json!({ "id": pty_id, "text": text }), diag),
+        with_screen_diagnostics(json!({ "pty_id": pty_id, "text": text }), diag),
     )
 }
 
@@ -320,13 +356,13 @@ pub(crate) fn handle_wait(
         Some(exit) => JsonRpcResponse::success(
             id,
             json!({
-                "id": pty_id,
+                "pty_id": pty_id,
                 "exited": true,
                 "exit_code": exit.code,
                 "success": exit.success,
             }),
         ),
-        None => JsonRpcResponse::success(id, json!({ "id": pty_id, "exited": false })),
+        None => JsonRpcResponse::success(id, json!({ "pty_id": pty_id, "exited": false })),
     }
 }
 
@@ -349,7 +385,7 @@ pub(crate) fn handle_kill(
     if let Some(factory) = engine.runtime.waker_factory.as_ref() {
         factory.forget_surface(pty_id);
     }
-    JsonRpcResponse::success(id, json!({ "id": pty_id, "killed": true }))
+    JsonRpcResponse::success(id, json!({ "pty_id": pty_id, "killed": true }))
 }
 
 /// 회수 정책을 적용한 뒤 등록된 PTY 전체를 반환한다.
@@ -363,7 +399,7 @@ pub(crate) fn handle_list(engine: &mut EngineMut<'_>, id: Value) -> JsonRpcRespo
         .map(|(pty_id, pty)| {
             let e = pty.state().standalone().expect("standalone");
             json!({
-                "id": pty_id,
+                "pty_id": pty_id,
                 "owner_agent_id": e.owner_agent_id,
                 "cwd": e.cwd,
                 "command": e.command,
@@ -746,14 +782,17 @@ pub(crate) mod tests {
 
         let listed = ok(handle_list(&mut e, json!(2)));
         let arr = listed["ptys"].as_array().unwrap();
-        assert!(arr.iter().any(|p| p["id"].as_u64() == Some(pty_id as u64)));
+        assert!(
+            arr.iter()
+                .any(|p| p["pty_id"].as_u64() == Some(pty_id as u64))
+        );
 
         let w = ok(handle_write(
             &mut e,
             json!(3),
             &json!({ "id": pty_id, "text": "exit 3\n" }),
         ));
-        assert_eq!(w["id"].as_u64(), Some(pty_id as u64));
+        assert_eq!(w["pty_id"].as_u64(), Some(pty_id as u64));
 
         let exited = wait_for_exit(&mut e, pty_id, "exit 3\n");
         assert_eq!(exited["exit_code"].as_i64(), Some(3));
@@ -769,7 +808,7 @@ pub(crate) mod tests {
                 .as_array()
                 .unwrap()
                 .iter()
-                .all(|p| p["id"].as_u64() != Some(pty_id as u64))
+                .all(|p| p["pty_id"].as_u64() != Some(pty_id as u64))
         );
     }
 
@@ -814,7 +853,7 @@ pub(crate) mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .filter_map(|p| p["id"].as_u64())
+            .filter_map(|p| p["pty_id"].as_u64())
             .collect();
         assert!(ids.iter().all(|id| listed.contains(id)), "{listed:?}");
         for pid in ids {
@@ -908,6 +947,54 @@ pub(crate) mod tests {
         assert!(
             factory.forgotten().contains(&a),
             "lazy_sweep 은 회수하는 pty_id 의 waker 게이트를 정리해야 한다"
+        );
+    }
+
+    /// 쓴 명령이 Enter 키 이름으로 제출되고, 모르는 이름과 없는 PTY는 거절된다.
+    #[test]
+    fn send_key_submits_a_written_line_and_rejects_what_it_does_not_know() {
+        let mut e_session = engine();
+        let mut e = e_session.borrow_mut();
+        let (mut c, _home) = core();
+        let pty_id = spawn_with(&mut c, &mut e, json!({}));
+
+        let combo = ok(handle_send_key(
+            &mut e,
+            json!(2),
+            &json!({ "id": pty_id, "key": "ctrl+u" }),
+        ));
+        assert_eq!(combo, json!({ "pty_id": pty_id, "sent": true }));
+
+        let refused = handle_send_key(
+            &mut e,
+            json!(3),
+            &json!({ "id": pty_id, "key": "nosuchkey" }),
+        );
+        assert_eq!(error_message(refused), "unknown key name 'nosuchkey'");
+
+        ok(handle_write(
+            &mut e,
+            json!(4),
+            &json!({ "id": pty_id, "text": "exit 4" }),
+        ));
+        ok(handle_send_key(
+            &mut e,
+            json!(5),
+            &json!({ "id": pty_id, "key": "enter" }),
+        ));
+        let exited = wait_for_exit(&mut e, pty_id, "exit 4");
+        assert_eq!(exited["pty_id"].as_u64(), Some(u64::from(pty_id)));
+        assert_eq!(exited["exit_code"].as_i64(), Some(4));
+        ok(handle_kill(&mut e, json!(6), &json!({ "id": pty_id })));
+
+        let bogus = crate::runtime::terminals::terminal_store::PTY_ID_BASE + 999;
+        assert_eq!(
+            error_message(handle_send_key(
+                &mut e,
+                json!(7),
+                &json!({ "id": bogus, "key": "enter" }),
+            )),
+            format!("headless pty {bogus} not found")
         );
     }
 
@@ -1128,7 +1215,7 @@ pub(crate) mod tests {
             .as_array()
             .unwrap()
             .iter()
-            .find(|p| p["id"].as_u64() == Some(limited as u64))
+            .find(|p| p["pty_id"].as_u64() == Some(limited as u64))
             .cloned()
             .expect("listed");
         assert_eq!(row["idle_timeout_secs"].as_u64(), Some(LIMIT.as_secs()));

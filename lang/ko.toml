@@ -3566,9 +3566,11 @@ about = "새 리소스 생성 (윈도우, 워크스페이스, 탭)"
 
 [cli.help._root.new.window]
 about = "새 윈도우 만들기"
+long = "새 윈도우 만들기.\n\n출력: JSON 객체. 윈도우 ID는 `window_id`에 있습니다."
 
 [cli.help._root.new.workspace]
 about = "새 워크스페이스 만들기"
+long = "새 워크스페이스 만들기.\n\n출력: JSON 객체. 워크스페이스 ID는 `id`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.new.workspace.arg.name]
 help = "새 워크스페이스의 이름"
@@ -3596,6 +3598,7 @@ help = "이 서피스가 속한 윈도우에 워크스페이스를 만듭니다.
 
 [cli.help._root.new.tab]
 about = "지정한 페인에 새 탭 만들기"
+long = "지정한 페인에 새 탭 만들기.\n\n출력: JSON 객체. 페인 ID는 `pane_id`에, 새 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.new.tab.arg.pane]
 help = "대상 페인 ID (필수)"
@@ -3620,112 +3623,132 @@ about = "리소스 닫기 (탭, 페인, 서피스, 워크스페이스, 윈도우
 
 [cli.help._root.close.tab]
 about = "ID 로 특정 탭 닫기"
+long = "ID 로 특정 탭 닫기.\n\n출력: JSON 객체. 결과는 `closed`에 있습니다."
 
 [cli.help._root.close.tab.arg.tab]
 help = "대상 탭 ID (필수)"
 
 [cli.help._root.close.pane]
 about = "지정한 페인 닫기 (분할 해제)"
+long = "지정한 페인 닫기 (분할 해제).\n\n출력: JSON 객체. 결과는 `closed`에 있습니다."
 
 [cli.help._root.close.pane.arg.pane]
 help = "대상 페인 ID (필수)"
 
 [cli.help._root.close.surface]
 about = "탭 안의 지정한 서피스 닫기"
+long = "탭 안의 지정한 서피스 닫기.\n\n출력: JSON 객체. 결과는 `closed`에 있습니다."
 
 [cli.help._root.close.surface.arg.surface]
 help = "대상 서피스 ID (필수)"
 
 [cli.help._root.close.workspace]
 about = "ID 로 워크스페이스를 통째로 닫기 — 그 안의 모든 페인·탭·서피스까지"
-long = "ID로 지정한 워크스페이스와 그 안의 모든 페인, 탭, 서피스를 닫습니다.\n\n이 작업은 되돌릴 수 없습니다. 워크스페이스의 터미널을 모두 종료하며 다시 열기 기록과 스크롤백을 남기지 않습니다. 다시 열기는 사용자가 화면에서 직접 닫은 항목에만 적용됩니다.\n\n대상 ID는 `--workspace`로 지정하세요(`tasty list workspaces` 참고). 현재 화면을 기준으로 대상을 선택하지 않습니다. 다른 워크스페이스를 닫아도 현재 보고 있는 워크스페이스는 바뀌지 않습니다. 호출한 서피스가 속한 워크스페이스, 원격 attach 세션을 미러링하는 워크스페이스, 마지막으로 남은 워크스페이스는 닫을 수 없습니다. 윈도우를 닫으려면 `tasty close window`를 사용하세요."
+long = "ID로 지정한 워크스페이스와 그 안의 모든 페인, 탭, 서피스를 닫습니다.\n\n이 작업은 되돌릴 수 없습니다. 워크스페이스의 터미널을 모두 종료하며 다시 열기 기록과 스크롤백을 남기지 않습니다. 다시 열기는 사용자가 화면에서 직접 닫은 항목에만 적용됩니다.\n\n대상 ID는 `--workspace`로 지정하세요(`tasty list workspaces` 참고). 현재 화면을 기준으로 대상을 선택하지 않습니다. 다른 워크스페이스를 닫아도 현재 보고 있는 워크스페이스는 바뀌지 않습니다. 호출한 서피스가 속한 워크스페이스, 원격 attach 세션을 미러링하는 워크스페이스, 마지막으로 남은 워크스페이스는 닫을 수 없습니다. 윈도우를 닫으려면 `tasty close window`를 사용하세요.\n\n출력: JSON 객체. 결과는 `closed`에, 워크스페이스 ID는 `id`에 있습니다."
 
 [cli.help._root.close.workspace.arg.id]
 help = "대상 워크스페이스 ID (필수)"
 
 [cli.help._root.close.window]
 about = "ID 로 윈도우 닫기"
-long = "ID로 지정한 윈도우를 닫습니다.\n\n대상 ID는 `--window`로 지정하세요(`tasty list windows` 참고). 마지막으로 남은 주 윈도우는 닫을 수 없습니다. 앱 종료는 사용자가 직접 해야 합니다."
+long = "ID로 지정한 윈도우를 닫습니다.\n\n대상 ID는 `--window`로 지정하세요(`tasty list windows` 참고). 마지막으로 남은 주 윈도우는 닫을 수 없습니다. 앱 종료는 사용자가 직접 해야 합니다.\n\n출력: JSON 객체. 결과는 `closed`에, 윈도우 ID는 `id`에 있습니다."
 
 [cli.help._root.close.window.arg.id]
 help = "대상 윈도우 ID (필수)"
 
 [cli.help._root.close.self]
 about = "호출한 서피스 자신을 닫기 (TASTY_SURFACE_ID 를 쓴다)"
+long = "호출한 서피스 자신을 닫기 (TASTY_SURFACE_ID 를 쓴다).\n\n출력: JSON 객체. 결과는 `closed`에 있습니다."
 
 [cli.help._root.list]
 about = "리소스 목록·조회 (워크스페이스, 윈도우, 트리, 서피스, 페인, 정보, 훅 등)"
 
 [cli.help._root.list.workspaces]
 about = "워크스페이스 목록"
+long = "워크스페이스 목록.\n\n출력: 텍스트. 항목마다 ID가 든 한 줄입니다."
 
 [cli.help._root.list.windows]
 about = "모든 윈도우 목록"
+long = "모든 윈도우 목록.\n\n출력: JSON 배열. 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.list.pins]
 about = "디스플레이 윈도우의 탭 고정 목록 조회"
+long = "디스플레이 윈도우의 탭 고정 목록 조회.\n\n출력: JSON 배열. 항목마다 고정한 대상의 ID는 `main_id`에, 탭 ID는 `tab_id`에 있습니다."
 
 [cli.help._root.list.pins.arg.window]
 help = "디스플레이 윈도우 ID"
 
 [cli.help._root.list.tree]
 about = "워크스페이스·페인·탭을 트리로 보기"
+long = "워크스페이스·페인·탭을 트리로 보기.\n\n출력: 텍스트. 항목마다 ID가 든 들여쓴 트리입니다."
 
 [cli.help._root.list.tree.arg.all]
 help = "모든 윈도우와 보관한 레이아웃 포함"
 
 [cli.help._root.list.surfaces]
 about = "모든 워크스페이스의 서피스(터미널) 목록"
+long = "모든 워크스페이스의 서피스(터미널) 목록.\n\n출력: JSON 배열. 항목마다 ID는 `id`에 있습니다. 속한 위치는 `pane_id`와 `workspace_id`에 있습니다."
 
 [cli.help._root.list.surface-kinds]
 about = "현재 호스트에 등록된 surface 종류를 나열합니다"
-long = "현재 호스트에 등록된 surface 종류를 나열합니다.\n\n내장 종류와 시작된 플러그인의 종류를 포함합니다. 매니페스트에 선언만 된 종류는 등록된 상태와 다릅니다."
+long = "현재 호스트에 등록된 surface 종류를 나열합니다.\n\n내장 종류와 시작된 플러그인의 종류를 포함합니다. 매니페스트에 선언만 된 종류는 등록된 상태와 다릅니다.\n\n출력: JSON 객체. 목록은 `kinds`에 있고, 항목마다 이름은 `kind`에 있습니다."
 
 [cli.help._root.list.panes]
 about = "모든 워크스페이스의 페인 목록"
+long = "모든 워크스페이스의 페인 목록.\n\n출력: 텍스트. 항목마다 ID가 든 한 줄입니다."
 
 [cli.help._root.list.tabs]
 about = "페인 안의 탭 목록"
+long = "페인 안의 탭 목록.\n\n출력: JSON 객체. 목록은 `tabs`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.list.tabs.arg.pane]
 help = "페인 ID (필수)"
 
 [cli.help._root.list.info]
 about = "시스템 정보 보기"
+long = "시스템 정보 보기.\n\n출력: JSON 객체. 버전은 `version`에, 워크스페이스 ID는 `workspace_ids`에 있습니다."
 
 [cli.help._root.list.gpu-stats]
 about = "GPU 자원 수 보기 (wgpu 보고서 + 윈도우별 렌더러 통계)"
+long = "GPU 자원 수 보기 (wgpu 보고서 + 윈도우별 렌더러 통계).\n\n출력: JSON 객체. 목록은 `windows`에 있고, 항목마다 ID는 `window_id`에 있습니다."
 
 [cli.help._root.list.pressure]
 about = "인스턴스 시작 이후의 IPC 부하와 진단 통계를 보여 줍니다"
-long = "인스턴스 시작 이후의 IPC 부하와 진단 통계를 보여 줍니다.\n\n각 블록은 다른 요청을 측정하므로 서로 빼서 비교하지 않습니다. queue_before_gate는 권한 검사에서 나중에 거절된 요청도 포함하고, handler_after_gate는 처리된 요청을, plugin_round_trip은 응답이 온 플러그인 호출을, db는 성공한 DB 커밋을 측정합니다. 권한 검사를 통과했지만 핸들러 측정 전에 응답하는 요청도 있습니다.\n\nconnections는 attach·mesh 스트림을 포함한 TCP 연결을 셉니다. live는 현재 사용량, limit는 한도, refused_saturated는 요청을 보내기 전에 한도에서 거절된 연결 수입니다. 누계는 감소하지 않지만 live와 파생 평균은 줄 수 있습니다. accept_waits는 accepted + refused_saturated입니다. accept_wait_bound_us_sum/max/mean은 accept 큐가 마지막으로 비었다고 관측한 뒤의 경과 시간으로 OS 큐 대기 시간의 상한을 나타냅니다. 실제 대기 시간을 측정한 값은 아닙니다. 큐가 비면 100 ms 쉽니다.\n\nqueue_before_gate·handler_after_gate·plugin_round_trip에는 히스토그램도 있습니다. bounds_us는 구간 경계이며 counts는 경계를 넘는 마지막 구간을 포함해 한 칸 더 깁니다. counts는 누적값이 아니며 합은 관측 수입니다. 분위수는 계산하지 않고 db와 connections에는 히스토그램이 없습니다. queue_before_gate.waits는 wait_us_mean의 분모이자 wait_us_hist.counts의 합입니다. commands는 처리 회차 끝에 갱신되므로 현재 조회가 포함된 회차 중에는 waits보다 작을 수 있습니다.\n\ndb_pragmas는 memory_db와 state_db의 요청한 설정과 실제 설정을 비교합니다. degraded는 설정 불일치 또는 memory_db 파일 열기 실패 뒤 메모리 DB 대체를 뜻합니다. init_failure는 해당 실패 사유이며 없으면 null입니다. 대체 DB도 계속 사용합니다. state_db가 열리지 않았다면 null이며 헤드리스도 이에 해당합니다.\n\nstream_push는 attach·mesh 프레임을 셉니다. frames_dropped는 유지 중인 연결의 큐가 가득 차 버린 프레임 수, clients_lagged_out는 지연으로 끊은 연결 수입니다. backlog는 현재 모든 연결에 쌓인 프레임 수이며 sink_capacity는 연결 하나의 큐 한도입니다.\n\nqueue_admission은 현재 바이트·명령·주입 명령 수, 최대 바이트 수, limit_bytes·limit_injected_depth를 보여 줍니다. refused_bytes와 refused_depth는 큐에 들어오기 전에 거절된 요청이며 다른 블록에는 포함되지 않습니다. IPC 서버가 없으면 이 블록은 null입니다. queue_dispatch는 처리 회차, 명령/시간 예산으로 중단한 회차, expired_before_run, 시작한 명령 수, 현재/최대 in_flight를 기록합니다. 시작한 요청은 명령과 응답 대기자 모두 공유 상태를 놓을 때까지 in_flight에 포함됩니다.\n\nkeyed_requests는 멱등 키가 있는 요청을 한 번씩 셉니다. executed는 실행, replayed는 저장된 응답 재사용, conflicted는 충돌로 미실행, discarded는 응답 미보존, in_flight는 실행 중 요청에 합류한 경우입니다. 이 in_flight는 누적 판정 수로, queue_dispatch의 현재 실행 수와 다릅니다.\n\nslow_requests는 큐 대기 + 호스트 처리 + 플러그인 대기가 threshold_us(100 ms) 이상인 요청을 오래된 순서로 capacity개까지 보관합니다. request_seq는 JSON-RPC ID나 trace ID가 아닌 자체 요청 번호입니다. 행에는 method·caller·queue_wait_us·host_us와 plugin_hops가 있으며 각 hop에는 플러그인·host_request_id·대기·결과가 담깁니다. admitted는 지금까지 보관한 행 수이고, 현재 행 수를 빼면 밀려난 수입니다. 이 조회 자신은 보관하지 않습니다. host의 outcome은 ok/error, error_code는 JSON-RPC 오류 코드로 만료(-32067)·거절(-32001)·성공을 구분합니다. 아직 응답하지 않았으면 둘 다 null입니다.\n\ngate_refusals.judged는 Local과 플러그인 호출을 포함해 권한 검사에 도달한 요청 수입니다. permission_denied(-32001), cap_blocked(-32007), throttled(-32010) 순서로 검사하며 요청 하나를 최대 한 거절 항목에 셉니다. 권한 부족, 없는 메서드, 호출자에게 금지된 메서드는 모두 권한 거절이 될 수 있으며 권한 추가는 첫 경우만 해결합니다. 토큰 없는 Local 호출자는 이 검사를 통과합니다. 잘못됐거나 만료·폐기된 토큰은 judged 이전에 거절하고, 검사 통과 뒤의 -32001은 통과 쪽에 셉니다. 잘못된 멱등 키는 여기에 포함하지 않습니다. 이 누계는 재시작 때 초기화되며, 버킷별로 영속되는 agent rate-limit-status의 throttled_count와 다릅니다.\n\n관측이 없는 평균은 0이 아니라 null입니다."
+long = "인스턴스 시작 이후의 IPC 부하와 진단 통계를 보여 줍니다.\n\n각 블록은 다른 요청을 측정하므로 서로 빼서 비교하지 않습니다. queue_before_gate는 권한 검사에서 나중에 거절된 요청도 포함하고, handler_after_gate는 처리된 요청을, plugin_round_trip은 응답이 온 플러그인 호출을, db는 성공한 DB 커밋을 측정합니다. 권한 검사를 통과했지만 핸들러 측정 전에 응답하는 요청도 있습니다.\n\nconnections는 attach·mesh 스트림을 포함한 TCP 연결을 셉니다. live는 현재 사용량, limit는 한도, refused_saturated는 요청을 보내기 전에 한도에서 거절된 연결 수입니다. 누계는 감소하지 않지만 live와 파생 평균은 줄 수 있습니다. accept_waits는 accepted + refused_saturated입니다. accept_wait_bound_us_sum/max/mean은 accept 큐가 마지막으로 비었다고 관측한 뒤의 경과 시간으로 OS 큐 대기 시간의 상한을 나타냅니다. 실제 대기 시간을 측정한 값은 아닙니다. 큐가 비면 100 ms 쉽니다.\n\nqueue_before_gate·handler_after_gate·plugin_round_trip에는 히스토그램도 있습니다. bounds_us는 구간 경계이며 counts는 경계를 넘는 마지막 구간을 포함해 한 칸 더 깁니다. counts는 누적값이 아니며 합은 관측 수입니다. 분위수는 계산하지 않고 db와 connections에는 히스토그램이 없습니다. queue_before_gate.waits는 wait_us_mean의 분모이자 wait_us_hist.counts의 합입니다. commands는 처리 회차 끝에 갱신되므로 현재 조회가 포함된 회차 중에는 waits보다 작을 수 있습니다.\n\ndb_pragmas는 memory_db와 state_db의 요청한 설정과 실제 설정을 비교합니다. degraded는 설정 불일치 또는 memory_db 파일 열기 실패 뒤 메모리 DB 대체를 뜻합니다. init_failure는 해당 실패 사유이며 없으면 null입니다. 대체 DB도 계속 사용합니다. state_db가 열리지 않았다면 null이며 헤드리스도 이에 해당합니다.\n\nstream_push는 attach·mesh 프레임을 셉니다. frames_dropped는 유지 중인 연결의 큐가 가득 차 버린 프레임 수, clients_lagged_out는 지연으로 끊은 연결 수입니다. backlog는 현재 모든 연결에 쌓인 프레임 수이며 sink_capacity는 연결 하나의 큐 한도입니다.\n\nqueue_admission은 현재 바이트·명령·주입 명령 수, 최대 바이트 수, limit_bytes·limit_injected_depth를 보여 줍니다. refused_bytes와 refused_depth는 큐에 들어오기 전에 거절된 요청이며 다른 블록에는 포함되지 않습니다. IPC 서버가 없으면 이 블록은 null입니다. queue_dispatch는 처리 회차, 명령/시간 예산으로 중단한 회차, expired_before_run, 시작한 명령 수, 현재/최대 in_flight를 기록합니다. 시작한 요청은 명령과 응답 대기자 모두 공유 상태를 놓을 때까지 in_flight에 포함됩니다.\n\nkeyed_requests는 멱등 키가 있는 요청을 한 번씩 셉니다. executed는 실행, replayed는 저장된 응답 재사용, conflicted는 충돌로 미실행, discarded는 응답 미보존, in_flight는 실행 중 요청에 합류한 경우입니다. 이 in_flight는 누적 판정 수로, queue_dispatch의 현재 실행 수와 다릅니다.\n\nslow_requests는 큐 대기 + 호스트 처리 + 플러그인 대기가 threshold_us(100 ms) 이상인 요청을 오래된 순서로 capacity개까지 보관합니다. request_seq는 JSON-RPC ID나 trace ID가 아닌 자체 요청 번호입니다. 행에는 method·caller·queue_wait_us·host_us와 plugin_hops가 있으며 각 hop에는 플러그인·host_request_id·대기·결과가 담깁니다. admitted는 지금까지 보관한 행 수이고, 현재 행 수를 빼면 밀려난 수입니다. 이 조회 자신은 보관하지 않습니다. host의 outcome은 ok/error, error_code는 JSON-RPC 오류 코드로 만료(-32067)·거절(-32001)·성공을 구분합니다. 아직 응답하지 않았으면 둘 다 null입니다.\n\ngate_refusals.judged는 Local과 플러그인 호출을 포함해 권한 검사에 도달한 요청 수입니다. permission_denied(-32001), cap_blocked(-32007), throttled(-32010) 순서로 검사하며 요청 하나를 최대 한 거절 항목에 셉니다. 권한 부족, 없는 메서드, 호출자에게 금지된 메서드는 모두 권한 거절이 될 수 있으며 권한 추가는 첫 경우만 해결합니다. 토큰 없는 Local 호출자는 이 검사를 통과합니다. 잘못됐거나 만료·폐기된 토큰은 judged 이전에 거절하고, 검사 통과 뒤의 -32001은 통과 쪽에 셉니다. 잘못된 멱등 키는 여기에 포함하지 않습니다. 이 누계는 재시작 때 초기화되며, 버킷별로 영속되는 agent rate-limit-status의 throttled_count와 다릅니다.\n\n관측이 없는 평균은 0이 아니라 null입니다.\n\n출력: JSON 객체. 위에서 설명한 블록마다 필드가 하나씩 있습니다."
 
 [cli.help._root.list.notifications]
 about = "알림 목록"
+long = "알림 목록.\n\n출력: 텍스트. 항목마다 ID가 든 한 줄입니다."
 
 [cli.help._root.list.timers]
 about = "등록된 타이머와 현재 인스턴스의 깨우기 원인 조회"
+long = "등록된 타이머와 현재 인스턴스의 깨우기 원인 조회.\n\n출력: 표와 요약 한 줄."
 
 [cli.help._root.list.hooks]
 about = "훅 목록"
+long = "훅 목록.\n\n출력: JSON 배열. 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.list.hooks.arg.surface]
 help = "서피스 ID 로 거르기"
 
 [cli.help._root.list.global-hooks]
 about = "전역 훅 전체 목록"
+long = "전역 훅 전체 목록.\n\n출력: JSON 배열. 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.list.theme]
 about = "확정된 전역 테마 스냅샷 보기 (색·폰트 크기·UI 배율)"
+long = "확정된 전역 테마 스냅샷 보기 (색·폰트 크기·UI 배율).\n\n출력: JSON 객체. 색상은 `colors`에 있습니다."
 
 [cli.help._root.list.recent]
 about = "한 서피스 종류에서 최근에 연 파일 목록"
+long = "한 서피스 종류에서 최근에 연 파일 목록.\n\n출력: JSON 객체. 목록은 `recent`에 있고, 항목마다 파일 경로는 `path`에 있습니다."
 
 [cli.help._root.list.recent.arg.kind]
 help = "조회할 서피스 종류(예: `markdown`). 호스트가 종류 이름을 선택하지 않으므로 직접 지정해야 합니다."
 
 [cli.help._root.list.queue]
 about = "큐 상태 보기 (대기 메시지 수 + 미리보기)"
+long = "큐 상태 보기 (대기 메시지 수 + 미리보기).\n\n출력: JSON 객체. 개수는 `count`에 있습니다."
 
 [cli.help._root.list.queue.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -3735,6 +3758,7 @@ about = "리소스 설정·갱신 (훅, 마크, 워크스페이스, 글로벌 �
 
 [cli.help._root.set.hook]
 about = "서피스에 훅 걸기"
+long = "서피스에 훅 걸기.\n\n출력: JSON 객체. 훅 ID는 `hook_id`에 있습니다."
 
 [cli.help._root.set.hook.arg.surface]
 help = "훅을 걸 서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -3753,12 +3777,14 @@ help = "이벤트가 한 번 발생하면 훅을 삭제합니다."
 
 [cli.help._root.set.mark]
 about = "서피스에 읽기 마크 설정"
+long = "서피스에 읽기 마크 설정.\n\n출력: JSON 객체. 결과는 `ok`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.set.mark.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
 
 [cli.help._root.set.workspace]
 about = "워크스페이스의 이름·부제·설명 또는 카테고리 갱신"
+long = "워크스페이스의 이름·부제·설명 또는 카테고리 갱신.\n\n출력: JSON 객체. 워크스페이스 ID는 `id`에 있습니다."
 
 [cli.help._root.set.workspace.arg.id]
 help = "워크스페이스 ID (필수)"
@@ -3777,6 +3803,7 @@ help = "이 워크스페이스를 다른 카테고리로 옮긴다 (이름 또�
 
 [cli.help._root.set.cwd]
 about = "원격 서피스가 호스트에 보고하는 작업 디렉토리를 설정한다"
+long = "원격 서피스가 호스트에 보고하는 작업 디렉토리를 설정한다.\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.set.cwd.arg.surface]
 help = "대상 서피스 id"
@@ -3786,6 +3813,7 @@ help = "디렉토리 경로. 생략하면 지운다"
 
 [cli.help._root.set.url]
 about = "webview 종류 서피스의 URL 을 설정한다"
+long = "webview 종류 서피스의 URL 을 설정한다.\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.set.url.arg.surface]
 help = "대상 서피스 id"
@@ -3798,6 +3826,7 @@ help = "WebView가 숨겨져 있을 때 호스트가 보일 페이지 이름. �
 
 [cli.help._root.set.global-hook]
 about = "서피스와 무관하게 일정에 따라 실행되는 전역 훅 설정"
+long = "서피스와 무관하게 일정에 따라 실행되는 전역 훅 설정.\n\n출력: JSON 객체. 훅 ID는 `hook_id`에 있습니다."
 
 [cli.help._root.set.global-hook.arg.condition]
 help = "조건: interval:SECS, once:SECS"
@@ -3813,6 +3842,7 @@ about = "리소스 이동·순서 변경 (탭, 워크스페이스)"
 
 [cli.help._root.move.tab]
 about = "같은 페인 안에서 탭을 다른 자리로 옮기기"
+long = "같은 페인 안에서 탭을 다른 자리로 옮기기.\n\n출력: JSON 객체. 결과는 `moved`에 있습니다."
 
 [cli.help._root.move.tab.arg.pane]
 help = "페인 ID"
@@ -3825,7 +3855,7 @@ help = "이동할 위치의 순서 번호(0부터 시작)"
 
 [cli.help._root.move.workspace]
 about = "워크스페이스를 다른 자리로 옮기기"
-long = "워크스페이스의 순서를 바꿉니다.\n\n`--id`를 사용하면 포커스와 무관하게 지정한 워크스페이스가 속한 윈도우에서 이동합니다. `--from`은 포커스된 윈도우 안의 순서 번호를 사용하므로 현재 포커스에 따라 대상이 달라집니다."
+long = "워크스페이스의 순서를 바꿉니다.\n\n`--id`를 사용하면 포커스와 무관하게 지정한 워크스페이스가 속한 윈도우에서 이동합니다. `--from`은 포커스된 윈도우 안의 순서 번호를 사용하므로 현재 포커스에 따라 대상이 달라집니다.\n\n출력: JSON 객체. 결과는 `moved`에 있습니다."
 
 [cli.help._root.move.workspace.arg.id]
 help = "옮길 워크스페이스 ID (권장, --from 과 함께 쓸 수 없다)"
@@ -3838,6 +3868,7 @@ help = "이동할 위치의 순서 번호(0부터 시작)"
 
 [cli.help._root.split]
 about = "페인 그룹 또는 서피스 분할"
+long = "페인 그룹 또는 서피스 분할.\n\n출력: JSON 객체. 새 서피스 ID는 `new_surface_id`에 있습니다. 페인을 나누면 `new_pane_id`도 있습니다."
 
 [cli.help._root.split.arg.level]
 help = "분할 대상: pane(상위 레이아웃) 또는 surface(하위 레이아웃)"
@@ -3874,12 +3905,14 @@ about = "SSH로 원격 tasty 인스턴스 다루기. 워크스페이스 나열·
 
 [cli.help._root.remote.offer-trust]
 about = "앱 종료 전까지 자동 승인할 상대를 조회하거나 해제합니다"
+long = "앱 종료 전까지 자동 승인할 상대를 조회하거나 해제합니다.\n\n출력: JSON 객체. 목록은 `profiles`에 있습니다."
 
 [cli.help._root.remote.offer-trust.arg.remove]
 help = "목록에서 제거할 프로필"
 
 [cli.help._root.remote.request-offer]
 about = "연결된 상대에게 목록이나 역점유를 요청합니다"
+long = "연결된 상대에게 목록이나 역점유를 요청합니다.\n\n출력: JSON 객체. 요청하면 그 번호만 `run`에 있고, `--cancel`이면 취소한 번호가 `cancelled`에 있습니다. 상대의 답은 `tasty file-handler result --run <run>`으로 읽습니다. 목록 요청이 성공했으면 그 결과의 최상위에 `workspaces`와 `terminals`가 있습니다."
 
 [cli.help._root.remote.request-offer.arg.client]
 help = "attach.list에 표시된 점유자 ID"
@@ -3895,6 +3928,7 @@ help = "취소할 요청 번호"
 
 [cli.help._root.remote.release-marker]
 about = "자식 관계를 유지하면서 개별 점유 표시를 지웁니다"
+long = "자식 관계를 유지하면서 개별 점유 표시를 지웁니다.\n\n출력: JSON 객체. 결과는 `released`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.remote.release-marker.arg.surface]
 help = "로컬 Surface ID"
@@ -3904,6 +3938,7 @@ help = "attach.list에서 확인한 현재 점유 번호"
 
 [cli.help._root.remote.control]
 about = "현재 점유 중인 워크스페이스의 레이아웃 편집을 공유합니다. 터미널 입력은 점유자만 가능합니다"
+long = "현재 점유 중인 워크스페이스의 레이아웃 편집을 공유합니다. 터미널 입력은 점유자만 가능합니다.\n\n출력: JSON 객체. 워크스페이스 ID는 `workspace_id`에, 부여 번호는 `granted_seq`에 있습니다."
 
 [cli.help._root.remote.control.arg.workspace]
 help = "로컬 워크스페이스 ID"
@@ -3916,12 +3951,14 @@ help = "true이면 양쪽에서 레이아웃 편집 허용"
 
 [cli.help._root.remote.occupy]
 about = "포커스나 입력 권한을 바꾸지 않고 워크스페이스를 점유 중으로 표시합니다"
+long = "포커스나 입력 권한을 바꾸지 않고 워크스페이스를 점유 중으로 표시합니다.\n\n출력: JSON 객체. 워크스페이스 ID는 `workspace_id`에, 부여 번호는 `granted_seq`에 있습니다."
 
 [cli.help._root.remote.occupy.arg.workspace]
 help = "로컬 워크스페이스 ID"
 
 [cli.help._root.remote.release]
 about = "기존 연결을 유지하고 워크스페이스의 점유 표시를 해제합니다"
+long = "기존 연결을 유지하고 워크스페이스의 점유 표시를 해제합니다.\n\n출력: JSON 객체. 결과는 `released`에, 워크스페이스 ID는 `workspace_id`에 있습니다."
 
 [cli.help._root.remote.release.arg.workspace]
 help = "로컬 워크스페이스 ID"
@@ -3931,7 +3968,7 @@ help = "저장된 상대에게 로컬 워크스페이스나 터미널 하나를 
 
 [cli.help._root.remote.attach]
 about = "저장된 프로필로 원격 서피스나 워크스페이스에 연결합니다"
-long = "저장된 프로필로 원격 서피스나 워크스페이스에 연결합니다\n\n--profile <NAME>으로 저장된 tasty-attach 프로필을 선택합니다. 접속과 포트 탐색 설정은 프로필에서 읽습니다."
+long = "저장된 프로필로 원격 서피스나 워크스페이스에 연결합니다\n\n--profile <NAME>으로 저장된 tasty-attach 프로필을 선택합니다. 접속과 포트 탐색 설정은 프로필에서 읽습니다.\n\n출력: 텍스트이며 대상 터미널의 출력 스트림이나 화면 내용. `--reverse` 없이 `--into-gui`를 쓰면 JSON 객체이고 원격 워크스페이스 ID는 `remote_workspace`에 있습니다. 기존 워크스페이스에 붙을 때는 최종 결과가 두 번째 JSON 객체로 나옵니다. `--into-gui --reverse`이면 첫 JSON 객체에 `offering`이 있고 요청 번호는 `run`에 있으며 `remote_workspace`는 없습니다. 최종 결과는 두 번째 JSON 객체로 나옵니다."
 
 [cli.help._root.remote.attach.arg.surface]
 help = "대상 서피스 ID(명시적으로 지정하며 포커스에서 추론하지 않음). `--workspace`와 함께 사용 불가"
@@ -3977,14 +4014,14 @@ help = "`--new-workspace`로 만들 워크스페이스의 작업 디렉터리. �
 
 [cli.help._root.remote.check]
 about = "SSH로 원격 tasty 인스턴스의 생존 여부 확인"
-long = "SSH로 원격 tasty 인스턴스에 연결할 수 있는지 확인합니다.\n\n`tasty port --record` 또는 레코드 파일로 원격의 연결 레코드를 찾고 `ssh -L` 터널을 연 뒤 `workspace.overview` 요청을 보냅니다. 성공 응답을 받아야 연결 가능하다고 판단합니다. 연결 실패, 시간 초과, 잘못된 응답, 오류 응답은 검사가 실패했다는 뜻이며 서버가 종료됐다는 증거는 아닙니다. 원격이 옛 버전처럼 포트 번호만 게시해도 검사는 실패합니다. 인자 이름은 `remote attach`와 같습니다."
+long = "SSH로 원격 tasty 인스턴스에 연결할 수 있는지 확인합니다.\n\n`tasty port --record` 또는 레코드 파일로 원격의 연결 레코드를 찾고 `ssh -L` 터널을 연 뒤 `workspace.overview` 요청을 보냅니다. 성공 응답을 받아야 연결 가능하다고 판단합니다. 연결 실패, 시간 초과, 잘못된 응답, 오류 응답은 검사가 실패했다는 뜻이며 서버가 종료됐다는 증거는 아닙니다. 원격이 옛 버전처럼 포트 번호만 게시해도 검사는 실패합니다. 인자 이름은 `remote attach`와 같습니다.\n\n출력: 텍스트 한 줄."
 
 [cli.help._root.remote.check.arg.profile]
 help = "저장된 tasty-attach 프로필 이름"
 
 [cli.help._root.remote.workspaces]
 about = "SSH 또는 루프백 포트로 원격 tasty 인스턴스의 워크스페이스 나열"
-long = "SSH 또는 루프백 포트로 원격 tasty 인스턴스의 워크스페이스를 나열합니다.\n\nattach 프로필로 연결해 원격에 `workspace.overview`를 요청하고, 워크스페이스마다 ID, 이름, 페인 수, 작업 중인 서피스 수, 다른 클라이언트가 점유했는지를 출력합니다. 루프백 프로필(`127.0.0.1:PORT`, `localhost:PORT`, `[::1]:PORT`)이면 SSH 터널 없이 그 포트에 바로 연결하고, 다른 프로필이면 SSH로 연결합니다. `remote attach --workspace`에 지정할 워크스페이스 ID를 찾을 때 사용합니다. 읽기 전용이며 로컬 사용자의 상태(포커스 등)는 바뀌지 않습니다.\n\n--profile <NAME>으로 저장된 tasty-attach 프로필을 선택합니다. 접속과 포트 탐색 설정은 프로필에서 읽습니다.\n\n로컬 IPC 메서드 `remote.workspaces`도 같은 기능을 제공합니다."
+long = "SSH 또는 루프백 포트로 원격 tasty 인스턴스의 워크스페이스를 나열합니다.\n\nattach 프로필로 연결해 원격에 `workspace.overview`를 요청하고, 워크스페이스마다 ID, 이름, 페인 수, 작업 중인 서피스 수, 다른 클라이언트가 점유했는지를 출력합니다. 루프백 프로필(`127.0.0.1:PORT`, `localhost:PORT`, `[::1]:PORT`)이면 SSH 터널 없이 그 포트에 바로 연결하고, 다른 프로필이면 SSH로 연결합니다. `remote attach --workspace`에 지정할 워크스페이스 ID를 찾을 때 사용합니다. 읽기 전용이며 로컬 사용자의 상태(포커스 등)는 바뀌지 않습니다.\n\n--profile <NAME>으로 저장된 tasty-attach 프로필을 선택합니다. 접속과 포트 탐색 설정은 프로필에서 읽습니다.\n\n로컬 IPC 메서드 `remote.workspaces`도 같은 기능을 제공합니다.\n\n출력: 기본은 텍스트이며 워크스페이스마다 ID가 든 한 줄. `--json`이면 JSON 배열이고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.remote.workspaces.arg.profile]
 help = "저장된 tasty-attach 프로필 이름"
@@ -3994,7 +4031,7 @@ help = "텍스트 대신 JSON 배열로 출력(스크립트나 UI에서 사용)"
 
 [cli.help._root.remote.new-workspace]
 about = "SSH 또는 루프백 포트로 원격 tasty 인스턴스에 새 워크스페이스 생성"
-long = "SSH 또는 루프백 포트로 원격 tasty 인스턴스에 새 워크스페이스를 만듭니다. `remote workspaces`로 목록을 조회하는 대신 새 항목을 생성하는 명령입니다. 루프백 프로필(`127.0.0.1:PORT`, `localhost:PORT`, `[::1]:PORT`)이면 SSH 터널 없이 그 포트에 바로 연결하고, 다른 프로필이면 SSH로 연결합니다. 출력된 ID를 `tasty remote attach --workspace <id>`에 지정하면 생성한 워크스페이스에 연결할 수 있습니다. 원격의 활성 워크스페이스는 바뀌지 않습니다. 로컬 GUI에 미러까지 하려면 `tasty remote attach --into-gui --new-workspace`를 사용합니다."
+long = "SSH 또는 루프백 포트로 원격 tasty 인스턴스에 새 워크스페이스를 만듭니다. `remote workspaces`로 목록을 조회하는 대신 새 항목을 생성하는 명령입니다. 루프백 프로필(`127.0.0.1:PORT`, `localhost:PORT`, `[::1]:PORT`)이면 SSH 터널 없이 그 포트에 바로 연결하고, 다른 프로필이면 SSH로 연결합니다. 출력된 ID를 `tasty remote attach --workspace <id>`에 지정하면 생성한 워크스페이스에 연결할 수 있습니다. 원격의 활성 워크스페이스는 바뀌지 않습니다. 로컬 GUI에 미러까지 하려면 `tasty remote attach --into-gui --new-workspace`를 사용합니다.\n\n출력: 기본은 새 워크스페이스 ID가 든 텍스트. `--json`이면 JSON 객체이고, 워크스페이스 ID는 `id`에 있습니다."
 
 [cli.help._root.remote.new-workspace.arg.profile]
 help = "저장된 tasty-attach 프로필 이름"
@@ -4010,25 +4047,25 @@ help = "사람용 텍스트 대신 JSON 객체 출력(스크립트·에이전트
 
 [cli.help._root.remote.refusals]
 about = "이 인스턴스를 대상으로 해서 거절한 최근 attach 시도를 나열합니다"
-long = "이 인스턴스를 대상으로 해서 거절한 최근 attach 시도를 나열합니다.\n\n엔드포인트를 해석한 뒤에 판정한 거절을 나열합니다. attach 프로필이 이 인스턴스를 가리키는 저장된 원격 워크스페이스 행과, 자기 포트를 가리키는 루프백 프로필이나 호스트명·LAN IP의 SSH를 거쳐 이 인스턴스에 도달하는 기존 워크스페이스 대상 `remote.attach`가 해당합니다(응답은 `attaching`이고 거절은 비동기로 이어집니다). 각 항목에는 시도 번호(`attempt`, `remote.attach` 응답에 포함), 저장된 행의 로컬 워크스페이스(수동 요청이면 null), 원격 워크스페이스 ID, 포트, SSH로 판정했는지가 포함됩니다. 인스턴스가 종료될 때까지 최근 거절을 최대 32개 보관합니다. 다른 연결 실패는 나열하지 않습니다. 읽기 전용입니다."
+long = "이 인스턴스를 대상으로 해서 거절한 최근 attach 시도를 나열합니다.\n\n엔드포인트를 해석한 뒤에 판정한 거절을 나열합니다. attach 프로필이 이 인스턴스를 가리키는 저장된 원격 워크스페이스 행과, 자기 포트를 가리키는 루프백 프로필이나 호스트명·LAN IP의 SSH를 거쳐 이 인스턴스에 도달하는 기존 워크스페이스 대상 `remote.attach`가 해당합니다(응답은 `attaching`이고 거절은 비동기로 이어집니다). 각 항목에는 시도 번호(`attempt`, `remote.attach` 응답에 포함), 저장된 행의 로컬 워크스페이스(수동 요청이면 null), 원격 워크스페이스 ID, 포트, SSH로 판정했는지가 포함됩니다. 인스턴스가 종료될 때까지 최근 거절을 최대 32개 보관합니다. 다른 연결 실패는 나열하지 않습니다. 읽기 전용입니다.\n\n출력: JSON 객체. 목록은 `refusals`에 있습니다."
 
 [cli.help._root.remote.disconnect]
 about = "로컬 GUI에서 미러 연결을 끊고 원격 워크스페이스 실행 유지"
-long = "로컬 GUI에서 미러 연결을 끊고 원격 워크스페이스는 계속 실행합니다.\n\n미러 카드의 \"워크스페이스 연결 끊기\" 메뉴 항목과 같은 동작을 수행합니다. 로컬 미러 워크스페이스, 해당 attach 세션, 재연결 시도는 정리하고 원격 워크스페이스와 그 프로세스는 계속 실행합니다. 나중에 `tasty remote attach --into-gui --workspace <remote id>`로 다시 attach할 수 있습니다. 저장된 원격 워크스페이스 행은 목록에 남습니다. `tasty remote connect --workspace <local id>`로 다시 연결할 수 있습니다. 응답에는 해당 원격 ID가 포함됩니다. 끊을 연결이나 취소할 시도가 없는 저장된 행(이미 연결이 끊겼거나, 실패했거나, 아직 연결하지 않은 행)은 `disconnected: false`, `already_disconnected: true`로 성공하고 stderr에 안내를 출력합니다. 워크스페이스가 없거나 저장된 행도 attach 세션이 있는 미러도 아니면 `data.reason` `workspace_not_found` 또는 `not_a_mirror`로 실패합니다. 에이전트 미러는 연결을 끊으면 사라집니다. 원격 워크스페이스도 닫으려는 경우에만 `tasty close surface`를 사용합니다."
+long = "로컬 GUI에서 미러 연결을 끊고 원격 워크스페이스는 계속 실행합니다.\n\n미러 카드의 \"워크스페이스 연결 끊기\" 메뉴 항목과 같은 동작을 수행합니다. 로컬 미러 워크스페이스, 해당 attach 세션, 재연결 시도는 정리하고 원격 워크스페이스와 그 프로세스는 계속 실행합니다. 나중에 `tasty remote attach --into-gui --workspace <remote id>`로 다시 attach할 수 있습니다. 저장된 원격 워크스페이스 행은 목록에 남습니다. `tasty remote connect --workspace <local id>`로 다시 연결할 수 있습니다. 응답에는 해당 원격 ID가 포함됩니다. 끊을 연결이나 취소할 시도가 없는 저장된 행(이미 연결이 끊겼거나, 실패했거나, 아직 연결하지 않은 행)은 `disconnected: false`, `already_disconnected: true`로 성공하고 stderr에 안내를 출력합니다. 워크스페이스가 없거나 저장된 행도 attach 세션이 있는 미러도 아니면 `data.reason` `workspace_not_found` 또는 `not_a_mirror`로 실패합니다. 에이전트 미러는 연결을 끊으면 사라집니다. 원격 워크스페이스도 닫으려는 경우에만 `tasty close surface`를 사용합니다.\n\n출력: JSON 객체. 결과는 `disconnected`에, 원격 워크스페이스 ID는 `remote_workspace`에 있습니다."
 
 [cli.help._root.remote.disconnect.arg.workspace]
 help = "미러 워크스페이스의 로컬 ID (`tasty list workspaces`의 `[mirror]` 항목). 원격 ID가 아님"
 
 [cli.help._root.remote.connect]
 about = "사용자가 연결을 끊은 행을 포함해 저장된 원격 워크스페이스 행 연결"
-long = "사용자가 연결을 끊은 행을 포함해 저장된 원격 워크스페이스 행을 연결합니다.\n\n해당 행에 대한 사용자의 연결 끊김 상태를 해제하고 포커스를 옮기지 않은 채 연결합니다. 접수 응답을 출력한 뒤 최종 결과를 기다려 두 번째 줄에 출력합니다. 이미 연결된 행은 즉시 성공하고, 연결 중인 행은 진행 중인 시도에 합류합니다. 결과가 성공이 아니거나 90초 안에 도착하지 않으면 종료 코드 1로 종료합니다. 워크스페이스가 저장된 원격 워크스페이스 행이 아니거나, 해당 원격 워크스페이스가 없어졌거나, 해당 윈도우가 닫혔으면 즉시 실패합니다."
+long = "사용자가 연결을 끊은 행을 포함해 저장된 원격 워크스페이스 행을 연결합니다.\n\n해당 행에 대한 사용자의 연결 끊김 상태를 해제하고 포커스를 옮기지 않은 채 연결합니다. 접수 응답을 출력한 뒤 최종 결과를 기다려 두 번째 줄에 출력합니다. 이미 연결된 행은 즉시 성공하고, 연결 중인 행은 진행 중인 시도에 합류합니다. 결과가 성공이 아니거나 90초 안에 도착하지 않으면 종료 코드 1로 종료합니다. 워크스페이스가 저장된 원격 워크스페이스 행이 아니거나, 해당 원격 워크스페이스가 없어졌거나, 해당 윈도우가 닫혔으면 즉시 실패합니다.\n\n출력: JSON 객체 둘. 먼저 접수 응답, 다음으로 `state`가 든 최종 결과입니다."
 
 [cli.help._root.remote.connect.arg.workspace]
 help = "저장된 원격 워크스페이스 행의 로컬 ID (`tasty list workspaces`의 해당 항목). 원격 ID가 아님"
 
 [cli.help._root.remote.detach]
 about = "이 인스턴스를 점유한 원격 클라이언트의 연결을 강제로 끊기"
-long = "이 인스턴스를 점유한 원격 클라이언트의 연결을 강제로 끊습니다.\n\n점유 상태를 표시하는 테두리의 \"강제 끊기\" 버튼이나 사이드바의 점유 해제 확인과 같은 동작을 수행합니다. 점유를 해제하고, 서버는 점유하던 클라이언트 연결의 전송 대기열에 강제 끊기 알림을 넣으려고 시도합니다. 알림을 처리한 클라이언트는 재연결 없이 미러를 종료하며, 해당 클라이언트에 저장된 원격 워크스페이스 행은 클라이언트를 다시 시작해도 누군가 직접 연결할 때까지 연결이 끊긴 상태로 남습니다. `--workspace`는 `attach.force_detach_workspace`를 호출하고 `--surface`는 `attach.force_detach`를 호출합니다. 각각 해당 호출의 응답을 출력하며, 대상을 점유한 클라이언트가 없으면 응답은 `force_detached: false`입니다. 점유된 워크스페이스에 속한 서피스를 지정하면 워크스페이스 전체의 점유가 해제되며, 응답의 `workspace_id`에 해당 워크스페이스의 ID가 표시됩니다. `notified: true`는 점유하던 클라이언트 연결의 전송 대기열에 알림을 넣었다는 뜻입니다. 앞선 쓰기가 실패하거나 시간 초과되면 알림을 쓰기 전에 연결이 종료되므로 알림 전달을 보장하지 않습니다. `notified: false`는 세 가지 경우를 뜻합니다. 대상을 점유한 클라이언트가 없어 닫을 연결이 없거나, 점유는 해제됐지만 연결이 이미 끊겼거나, 전송 대기열이 가득 찬 경우입니다. 대기열이 가득 차면 진행 중인 쓰기가 끝나거나 쓰기 제한 시간에 도달한 뒤 서버가 알림을 보내지 않고 해당 연결을 닫습니다. 알림을 받지 못한 클라이언트는 연결이 유실됐을 때처럼 다시 연결할 수 있습니다. `--all`은 `attach.list`를 읽고 점유된 워크스페이스를 모두 해제한 다음, 여전히 점유 중인 서피스를 모두 해제합니다. 호출마다 받은 응답을 하나씩 담아 `{\"workspaces\": [...], \"surfaces\": [...]}`를 출력합니다. 해제에 실패한 대상은 해당 항목에 ID와 `error`가 남습니다. 나머지 대상은 계속 해제되며 명령은 종료 코드 1로 종료됩니다. 워크스페이스의 점유를 해제한 뒤 목록을 다시 읽지 못하면 `list_error`에 오류를 기록하고 그때까지의 결과를 출력한 뒤 종료 코드 1로 종료됩니다. IPC 메서드 `attach.list`는 개별적으로 점유된 서피스를 포함해 이 인스턴스에서 점유 중인 대상을 나열합니다. 이쪽에서 미러 연결을 끊으려면 `tasty remote disconnect`를 사용합니다."
+long = "이 인스턴스를 점유한 원격 클라이언트의 연결을 강제로 끊습니다.\n\n점유 상태를 표시하는 테두리의 \"강제 끊기\" 버튼이나 사이드바의 점유 해제 확인과 같은 동작을 수행합니다. 점유를 해제하고, 서버는 점유하던 클라이언트 연결의 전송 대기열에 강제 끊기 알림을 넣으려고 시도합니다. 알림을 처리한 클라이언트는 재연결 없이 미러를 종료하며, 해당 클라이언트에 저장된 원격 워크스페이스 행은 클라이언트를 다시 시작해도 누군가 직접 연결할 때까지 연결이 끊긴 상태로 남습니다. `--workspace`는 `attach.force_detach_workspace`를 호출하고 `--surface`는 `attach.force_detach`를 호출합니다. 각각 해당 호출의 응답을 출력하며, 대상을 점유한 클라이언트가 없으면 응답은 `force_detached: false`입니다. 점유된 워크스페이스에 속한 서피스를 지정하면 워크스페이스 전체의 점유가 해제되며, 응답의 `workspace_id`에 해당 워크스페이스의 ID가 표시됩니다. `notified: true`는 점유하던 클라이언트 연결의 전송 대기열에 알림을 넣었다는 뜻입니다. 앞선 쓰기가 실패하거나 시간 초과되면 알림을 쓰기 전에 연결이 종료되므로 알림 전달을 보장하지 않습니다. `notified: false`는 세 가지 경우를 뜻합니다. 대상을 점유한 클라이언트가 없어 닫을 연결이 없거나, 점유는 해제됐지만 연결이 이미 끊겼거나, 전송 대기열이 가득 찬 경우입니다. 대기열이 가득 차면 진행 중인 쓰기가 끝나거나 쓰기 제한 시간에 도달한 뒤 서버가 알림을 보내지 않고 해당 연결을 닫습니다. 알림을 받지 못한 클라이언트는 연결이 유실됐을 때처럼 다시 연결할 수 있습니다. `--all`은 `attach.list`를 읽고 점유된 워크스페이스를 모두 해제한 다음, 여전히 점유 중인 서피스를 모두 해제합니다. 호출마다 받은 응답을 하나씩 담아 `{\"workspaces\": [...], \"surfaces\": [...]}`를 출력합니다. 해제에 실패한 대상은 해당 항목에 ID와 `error`가 남습니다. 나머지 대상은 계속 해제되며 명령은 종료 코드 1로 종료됩니다. 워크스페이스의 점유를 해제한 뒤 목록을 다시 읽지 못하면 `list_error`에 오류를 기록하고 그때까지의 결과를 출력한 뒤 종료 코드 1로 종료됩니다. IPC 메서드 `attach.list`는 개별적으로 점유된 서피스를 포함해 이 인스턴스에서 점유 중인 대상을 나열합니다. 이쪽에서 미러 연결을 끊으려면 `tasty remote disconnect`를 사용합니다.\n\n출력: JSON 객체. 결과는 `force_detached`에 있습니다. `--all`을 쓰면 응답은 `workspaces`와 `surfaces`에 있습니다."
 
 [cli.help._root.remote.detach.arg.workspace]
 help = "이 인스턴스에서 점유된 워크스페이스의 ID"
@@ -4044,6 +4081,7 @@ about = "텍스트, 키, 큐 메시지 전송"
 
 [cli.help._root.send.text]
 about = "터미널 서피스에 텍스트 보내기"
+long = "터미널 서피스에 텍스트 보내기.\n\n출력: JSON 객체. 결과는 `sent`에, 서피스 ID는 `surface_id`에 있습니다. `--wait-idle`을 쓰면 `sent`만 있고, 보내지 않았으면 `reason`이 더 있습니다."
 
 [cli.help._root.send.text.arg.text]
 help = "보낼 텍스트"
@@ -4056,15 +4094,17 @@ help = "입력 중인지 확인한 뒤 같은 처리 과정에서 텍스트를 �
 
 [cli.help._root.send.key]
 about = "터미널 서피스에 키 보내기 (enter, tab, escape, up, down 등)"
+long = "터미널 서피스에 키 보내기 (enter, tab, escape, up, down 등).\n\n출력: JSON 객체. 결과는 `sent`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.send.key.arg.key]
-help = "키 이름"
+help = "키 이름: enter, tab, escape (esc), backspace, up, down, left, right, home, end, pageup, pagedown, delete, insert, f1~f12. 조합: ctrl+ 뒤에 영문자·`[`·`\\`·`]`, alt+ 뒤에 글자 하나. 그 밖의 값은 텍스트로 보냅니다"
 
 [cli.help._root.send.key.arg.surface]
 help = "대상 서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
 
 [cli.help._root.send.queue]
 about = "서피스의 큐에 메시지 보내기"
+long = "서피스의 큐에 메시지 보내기.\n\n출력: JSON 객체. 메시지 ID는 `id`에 있습니다."
 
 [cli.help._root.send.queue.arg.to]
 help = "대상 서피스 ID"
@@ -4080,6 +4120,7 @@ about = "서피스 또는 큐에서 읽기"
 
 [cli.help._root.read.since-mark]
 about = "마지막 마크 이후의 출력 읽기"
+long = "마지막 마크 이후의 출력 읽기.\n\n출력: JSON 객체. 텍스트는 `text`에, 다음 읽기 위치는 `next_cursor`에 있습니다."
 
 [cli.help._root.read.since-mark.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -4098,6 +4139,7 @@ help = "이번에 읽을 원본 출력의 최대 바이트 수입니다. 서버�
 
 [cli.help._root.read.parse-since-mark]
 about = "마지막 마크 이후의 출력을 내장 파서로 파싱 (path/url/prompt_boundary/exit_code)"
+long = "마지막 마크 이후의 출력을 내장 파서로 파싱 (path/url/prompt_boundary/exit_code).\n\n출력: JSON 객체. 목록은 `items`에 있습니다."
 
 [cli.help._root.read.parse-since-mark.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -4107,6 +4149,7 @@ help = "쉼표로 구분한 파서 id 목록. 기본값 = 내장 전부"
 
 [cli.help._root.read.queue]
 about = "서피스의 메시지 큐에서 가장 오래된 메시지를 읽고 제거합니다."
+long = "서피스의 메시지 큐에서 가장 오래된 메시지를 읽고 제거합니다.\n\n출력: JSON 객체. 목록은 `messages`에 있고, 항목마다 ID는 `id`에 있습니다. `--clear`를 쓰면 그 대신 결과가 `cleared`에 있습니다."
 
 [cli.help._root.read.queue.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -4122,6 +4165,7 @@ help = "읽는 대신 메시지를 전부 비우기"
 
 [cli.help._root.read.screen]
 about = "서피스의 현재 화면 텍스트 읽기"
+long = "서피스의 현재 화면 텍스트 읽기.\n\n출력: JSON 객체. 텍스트는 `text`에 있습니다."
 
 [cli.help._root.read.screen.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -4134,6 +4178,7 @@ help = "흐리게 표시된 셀도 포함합니다(예: Claude Code 자동완성
 
 [cli.help._root.read.commands]
 about = "서피스에 기록된 셸 명령 목록 (OSC 133)"
+long = "서피스에 기록된 셸 명령 목록 (OSC 133).\n\n출력: JSON 객체. 명령 기록은 `commands`에 있습니다."
 
 [cli.help._root.read.commands.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -4146,12 +4191,14 @@ help = "지정한 unix-ms 시각 이후에 끝난 기록만 포함(해당 시각
 
 [cli.help._root.read.last-command]
 about = "서피스에 기록된 가장 최근 명령"
+long = "서피스에 기록된 가장 최근 명령.\n\n출력: JSON 객체. 명령 기록은 `command`에 있습니다."
 
 [cli.help._root.read.last-command.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
 
 [cli.help._root.read.command-at]
 about = "순서 번호로 기록된 명령 조회(음수는 끝에서부터)"
+long = "순서 번호로 기록된 명령 조회(음수는 끝에서부터).\n\n출력: JSON 객체. 명령 기록은 `command`에 있습니다."
 
 [cli.help._root.read.command-at.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -4161,6 +4208,7 @@ help = "0부터 시작하는 순서 번호. 음수는 끝에서부터 셉니다.
 
 [cli.help._root.notify]
 about = "알림 생성"
+long = "알림 생성.\n\n출력: JSON 객체. 결과는 `created`에 있습니다."
 
 [cli.help._root.notify.arg.body]
 help = "알림 본문"
@@ -4173,12 +4221,14 @@ about = "리소스 제거 (훅, 글로벌 훅)"
 
 [cli.help._root.unset.hook]
 about = "훅 지우기"
+long = "훅 지우기.\n\n출력: JSON 객체. 결과는 `removed`에 있습니다."
 
 [cli.help._root.unset.hook.arg.hook]
 help = "지울 훅 ID"
 
 [cli.help._root.unset.global-hook]
 about = "ID 로 글로벌 훅 지우기"
+long = "ID 로 글로벌 훅 지우기.\n\n출력: JSON 객체. 결과는 `removed`에 있습니다."
 
 [cli.help._root.unset.global-hook.arg.hook]
 help = "지울 훅 ID"
@@ -4188,6 +4238,7 @@ about = "서피스별 메타데이터 관리"
 
 [cli.help._root.surface-meta.set]
 about = "서피스에 메타데이터 키·값 설정"
+long = "서피스에 메타데이터 키·값 설정.\n\n출력: JSON 객체. 결과는 `ok`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface-meta.set.arg.key]
 help = "키 이름"
@@ -4200,6 +4251,7 @@ help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
 
 [cli.help._root.surface-meta.get]
 about = "키로 메타데이터 값 조회"
+long = "키로 메타데이터 값 조회.\n\n출력: JSON 객체. 값은 `value`에 있습니다."
 
 [cli.help._root.surface-meta.get.arg.key]
 help = "키 이름"
@@ -4209,6 +4261,7 @@ help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
 
 [cli.help._root.surface-meta.unset]
 about = "메타데이터 키 제거"
+long = "메타데이터 키 제거.\n\n출력: JSON 객체. 결과는 `ok`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface-meta.unset.arg.key]
 help = "키 이름"
@@ -4218,6 +4271,7 @@ help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
 
 [cli.help._root.surface-meta.list]
 about = "서피스의 모든 메타데이터 나열"
+long = "서피스의 모든 메타데이터 나열.\n\n출력: JSON 객체. 키와 값은 `data`에 있습니다."
 
 [cli.help._root.surface-meta.list.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -4227,7 +4281,7 @@ about = "서피스 동작 (완료 신호, 조회 등)"
 
 [cli.help._root.surface.completion]
 about = "서피스의 작업 완료 또는 입력 필요를 알리고 주의 표시 활성화"
-long = "서피스의 작업 완료 또는 입력 필요를 알리고 주의 표시를 활성화합니다. 대상은 항상 --surface로 명시하며 포커스에서 추론하지 않습니다."
+long = "서피스의 작업 완료 또는 입력 필요를 알리고 주의 표시를 활성화합니다. 대상은 항상 --surface로 명시하며 포커스에서 추론하지 않습니다.\n\n출력: JSON 객체. 결과는 `ok`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.completion.arg.surface]
 help = "서피스 ID(필수)"
@@ -4237,27 +4291,28 @@ help = "주의 종류: \"completion\"(기본값) 또는 \"needs_input\". 다른 
 
 [cli.help._root.surface.cursor-position]
 about = "터미널 서피스의 커서 위치를 열·행으로 출력"
-long = "터미널 서피스의 커서 위치를 열·행으로 출력합니다. 대상은 항상 --surface로 명시하며 포커스에서 추론하지 않습니다."
+long = "터미널 서피스의 커서 위치를 열·행으로 출력합니다. 대상은 항상 --surface로 명시하며 포커스에서 추론하지 않습니다.\n\n출력: JSON 객체. 열은 `x`에, 행은 `y`에 있습니다."
 
 [cli.help._root.surface.cursor-position.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.mouse-tracking]
 about = "터미널 안 프로그램의 마우스 입력 점유 여부와 수준 출력"
-long = "터미널 안 프로그램의 마우스 입력 점유 여부와 수준을 출력합니다. 마우스 시퀀스를 보내거나 드래그 선택을 사용하기 전에 확인하세요. 추적이 켜져 있으면 프로그램이 마우스 입력을 소비하고, 꺼져 있으면 마우스 시퀀스가 화면에 잘못된 문자로 표시됩니다. 대상은 항상 --surface로 명시합니다."
+long = "터미널 안 프로그램의 마우스 입력 점유 여부와 수준을 출력합니다. 마우스 시퀀스를 보내거나 드래그 선택을 사용하기 전에 확인하세요. 추적이 켜져 있으면 프로그램이 마우스 입력을 소비하고, 꺼져 있으면 마우스 시퀀스가 화면에 잘못된 문자로 표시됩니다. 대상은 항상 --surface로 명시합니다.\n\n출력: JSON 객체. 상태는 `terminal_mode`에 있습니다."
 
 [cli.help._root.surface.mouse-tracking.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.foreground-process]
 about = "터미널 서피스의 현재 포그라운드 프로세스 출력"
-long = "터미널 서피스의 현재 포그라운드 프로세스를 출력합니다. 셸이 유휴 상태인지 작업 중인지 구분할 때 사용합니다. 대상은 항상 --surface로 명시합니다."
+long = "터미널 서피스의 현재 포그라운드 프로세스를 출력합니다. 셸이 유휴 상태인지 작업 중인지 구분할 때 사용합니다. 대상은 항상 --surface로 명시합니다.\n\n출력: JSON 객체. 프로세스 이름은 `name`에, 프로세스 ID는 `pid`에, 셸인지는 `is_shell`에 있습니다."
 
 [cli.help._root.surface.foreground-process.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.set-busy]
 about = "서피스의 작업 진행 상태 보고"
+long = "서피스의 작업 진행 상태 보고.\n\n출력: JSON 객체. 상태는 `busy`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.set-busy.arg.surface]
 help = "서피스 ID"
@@ -4267,13 +4322,14 @@ help = "작업 중이면 true, 끝나면 false"
 
 [cli.help._root.surface.locate]
 about = "서피스가 속한 페인과 트리에 남아 있는지 출력"
-long = "서피스가 속한 페인과 트리에 남아 있는지 출력합니다. 생성하거나 기다리는 서피스가 닫히지 않았는지 확인할 때 사용합니다. 대상은 항상 --surface로 명시합니다."
+long = "서피스가 속한 페인과 트리에 남아 있는지 출력합니다. 생성하거나 기다리는 서피스가 닫히지 않았는지 확인할 때 사용합니다. 대상은 항상 --surface로 명시합니다.\n\n출력: JSON 객체. 페인 ID는 `pane_id`에, 서피스가 남아 있는지는 `exists`에 있습니다."
 
 [cli.help._root.surface.locate.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.power]
 about = "현재 자리에서 로컬 화면을 끄거나 다시 켭니다"
+long = "현재 자리에서 로컬 화면을 끄거나 다시 켭니다.\n\n출력: JSON 객체. 결과는 `ok`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.power.arg.surface]
 help = "대상 화면 ID"
@@ -4283,6 +4339,7 @@ help = "전원 상태"
 
 [cli.help._root.surface.open-file]
 about = "등록한 화면 종류로 기존 화면에 파일을 엽니다"
+long = "등록한 화면 종류로 기존 화면에 파일을 엽니다.\n\n출력: JSON 객체. 결과는 `ok`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.open-file.arg.surface]
 help = "대상 화면 ID"
@@ -4295,20 +4352,21 @@ help = "파일 경로"
 
 [cli.help._root.surface.list-files]
 about = "모든 윈도우에서 지정한 종류로 열려 있는 파일을 나열합니다"
+long = "모든 윈도우에서 지정한 종류로 열려 있는 파일을 나열합니다.\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.list-files.arg.kind]
 help = "파일을 여는 화면 종류"
 
 [cli.help._root.surface.script-gate]
 about = "html 서피스의 스크립트·원격 콘텐츠 상태 출력: 현재 문서의 감지 결과, 스크립트 실행과 원격 콘텐츠 로드 허용 여부, 안내 상태"
-long = "html 서피스의 스크립트·원격 콘텐츠 상태를 출력합니다. 현재 문서의 감지 결과, 스크립트 실행과 원격 콘텐츠 로드 허용 여부, 안내 상태를 보여 줍니다. 조회만 하므로 배너를 띄우거나 사용자가 문서를 본 것으로 기록하지 않습니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다."
+long = "html 서피스의 스크립트·원격 콘텐츠 상태를 출력합니다. 현재 문서의 감지 결과, 스크립트 실행과 원격 콘텐츠 로드 허용 여부, 안내 상태를 보여 줍니다. 조회만 하므로 배너를 띄우거나 사용자가 문서를 본 것으로 기록하지 않습니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\n출력: JSON 객체. `--url`과 `--fingerprint`에 넘길 값은 `document.url`과 `document.fingerprint`에 있습니다."
 
 [cli.help._root.surface.script-gate.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.script-gate-allow]
 about = "배너 버튼처럼 html 서피스가 보여 주는 문서의 스크립트를 허용하고 다시 로드"
-long = "배너 버튼처럼 html 서피스가 보여 주는 문서의 스크립트를 허용하고 다시 로드합니다. [file://] script-gate가 출력한 url과 fingerprint를 넘기면 조회 뒤 바뀐 문서는 허용하지 않고 거절합니다. 결과 필드는 \"allowed\" 또는 \"already_allowed\"입니다. 거절하면 document_changed, loading, no_document, no_fingerprint 중 하나로 이유를 알립니다. 포커스, 선택, 활성 탭은 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed"
+long = "배너 버튼처럼 html 서피스가 보여 주는 문서의 스크립트를 허용하고 다시 로드합니다. [file://] script-gate가 출력한 url과 fingerprint를 넘기면 조회 뒤 바뀐 문서는 허용하지 않고 거절합니다. 결과 필드는 \"allowed\" 또는 \"already_allowed\"입니다. 거절하면 document_changed, loading, no_document, no_fingerprint 중 하나로 이유를 알립니다. 포커스, 선택, 활성 탭은 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed\n\n출력: JSON 객체. 결과는 `result`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.script-gate-allow.arg.surface]
 help = "서피스 ID(필수)"
@@ -4321,7 +4379,7 @@ help = "script-gate가 출력한 문서 fingerprint. 다르면 거절"
 
 [cli.help._root.surface.html-remote-allow]
 about = "원격 콘텐츠 안내 버튼처럼 html 서피스가 보여 주는 문서에 원격 콘텐츠(네트워크의 스타일시트, 이미지, 글꼴, 프레임, 스크립트)를 허용하고 다시 로드"
-long = "원격 콘텐츠 안내 버튼처럼 html 서피스가 보여 주는 문서에 원격 콘텐츠(네트워크의 스타일시트, 이미지, 글꼴, 프레임, 스크립트)를 허용하고 다시 로드합니다. 허용은 이 문서에만 적용되며 스크립트 허용과 별개입니다. [file://] script-gate가 출력한 url과 fingerprint를 넘기면 조회 뒤 바뀐 문서는 허용하지 않고 거절합니다. 결과 필드는 \"allowed\" 또는 \"already_allowed\"입니다. 거절하면 unsupported_view, globally_allowed, document_changed, loading, no_document, no_fingerprint 중 하나로 이유를 알립니다. 포커스, 선택, 활성 탭, 안내는 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed"
+long = "원격 콘텐츠 안내 버튼처럼 html 서피스가 보여 주는 문서에 원격 콘텐츠(네트워크의 스타일시트, 이미지, 글꼴, 프레임, 스크립트)를 허용하고 다시 로드합니다. 허용은 이 문서에만 적용되며 스크립트 허용과 별개입니다. [file://] script-gate가 출력한 url과 fingerprint를 넘기면 조회 뒤 바뀐 문서는 허용하지 않고 거절합니다. 결과 필드는 \"allowed\" 또는 \"already_allowed\"입니다. 거절하면 unsupported_view, globally_allowed, document_changed, loading, no_document, no_fingerprint 중 하나로 이유를 알립니다. 포커스, 선택, 활성 탭, 안내는 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed\n\n출력: JSON 객체. 결과는 `result`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.html-remote-allow.arg.surface]
 help = "서피스 ID(필수)"
@@ -4334,42 +4392,42 @@ help = "script-gate가 출력한 문서 fingerprint. 다르면 거절"
 
 [cli.help._root.surface.html-nav]
 about = "html 서피스가 보여 주는 문서 주소와 히스토리에서 뒤로·앞으로 갈 수 있는지 출력"
-long = "html 서피스가 보여 주는 문서 주소와 히스토리에서 뒤로·앞으로 갈 수 있는지 출력합니다. 주소는 마지막으로 commit된 주소입니다. 리다이렉트 뒤에는 최종 주소, #fragment 이동 뒤에는 그 fragment가 붙은 주소이고, 로드 중이거나 로드가 실패한 뒤에는 이전 문서의 주소입니다. 조회만 합니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다."
+long = "html 서피스가 보여 주는 문서 주소와 히스토리에서 뒤로·앞으로 갈 수 있는지 출력합니다. 주소는 마지막으로 commit된 주소입니다. 리다이렉트 뒤에는 최종 주소, #fragment 이동 뒤에는 그 fragment가 붙은 주소이고, 로드 중이거나 로드가 실패한 뒤에는 이전 문서의 주소입니다. 조회만 합니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\n출력: JSON 객체. 주소는 `url`에, 이동할 수 있는지는 `can_go_back`과 `can_go_forward`에 있습니다."
 
 [cli.help._root.surface.html-nav.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.html-back]
 about = "html 서피스의 히스토리에서 한 단계 뒤로 이동"
-long = "html 서피스의 히스토리에서 한 단계 뒤로 이동합니다. 이동은 다음 화면 갱신 때 호스트가 시작한 로드로 적용되므로, 스크립트 배너는 사용자가 그 서피스를 선택할 때까지 보류됩니다. 갈 곳이 없으면 아무 일도 일어나지 않으며, 결과는 html-nav로 확인합니다. 포커스와 선택은 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다."
+long = "html 서피스의 히스토리에서 한 단계 뒤로 이동합니다. 이동은 다음 화면 갱신 때 호스트가 시작한 로드로 적용되므로, 스크립트 배너는 사용자가 그 서피스를 선택할 때까지 보류됩니다. 갈 곳이 없으면 아무 일도 일어나지 않으며, 결과는 html-nav로 확인합니다. 포커스와 선택은 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\n출력: JSON 객체. 결과는 `queued`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.html-back.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.html-forward]
 about = "html 서피스의 히스토리에서 한 단계 앞으로 이동"
-long = "html 서피스의 히스토리에서 한 단계 앞으로 이동합니다. 이동은 다음 화면 갱신 때 호스트가 시작한 로드로 적용되므로, 스크립트 배너는 사용자가 그 서피스를 선택할 때까지 보류됩니다. 갈 곳이 없으면 아무 일도 일어나지 않으며, 결과는 html-nav로 확인합니다. 포커스와 선택은 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다."
+long = "html 서피스의 히스토리에서 한 단계 앞으로 이동합니다. 이동은 다음 화면 갱신 때 호스트가 시작한 로드로 적용되므로, 스크립트 배너는 사용자가 그 서피스를 선택할 때까지 보류됩니다. 갈 곳이 없으면 아무 일도 일어나지 않으며, 결과는 html-nav로 확인합니다. 포커스와 선택은 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\n출력: JSON 객체. 결과는 `queued`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.html-forward.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.html-reload]
 about = "html 서피스가 보여 주는 문서를 새로고침"
-long = "html 서피스가 보여 주는 문서를 새로고침합니다. 새로고침은 다음 화면 갱신 때 호스트가 시작한 로드로 적용되므로, 스크립트 배너는 사용자가 그 서피스를 선택할 때까지 보류됩니다. 서피스에 문서가 없으면 아무 일도 일어나지 않으며, 결과는 html-nav로 확인합니다. 포커스와 선택은 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다."
+long = "html 서피스가 보여 주는 문서를 새로고침합니다. 새로고침은 다음 화면 갱신 때 호스트가 시작한 로드로 적용되므로, 스크립트 배너는 사용자가 그 서피스를 선택할 때까지 보류됩니다. 서피스에 문서가 없으면 아무 일도 일어나지 않으며, 결과는 html-nav로 확인합니다. 포커스와 선택은 그대로입니다. 대상은 항상 --surface로 명시합니다. 헤드리스 빌드에서는 사용할 수 없습니다.\n\n출력: JSON 객체. 결과는 `queued`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.html-reload.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.respawn-terminal]
 about = "서피스·탭·위치를 유지하며 터미널 서피스의 셸 재시작"
-long = "서피스·탭·위치를 유지하며 터미널 서피스의 셸을 재시작합니다. 대상은 항상 --surface로 명시합니다."
+long = "서피스·탭·위치를 유지하며 터미널 서피스의 셸을 재시작합니다. 대상은 항상 --surface로 명시합니다.\n\n출력: JSON 객체. 결과는 `ok`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.respawn-terminal.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.fire-hook]
 about = "해당 이벤트가 발생한 것처럼 이름으로 서피스 훅 실행"
-long = "해당 이벤트가 발생한 것처럼 이름으로 서피스 훅을 실행합니다. 대상은 항상 --surface로 명시합니다."
+long = "해당 이벤트가 발생한 것처럼 이름으로 서피스 훅을 실행합니다. 대상은 항상 --surface로 명시합니다.\n\n출력: JSON 객체. 결과는 `fired`에 있습니다."
 
 [cli.help._root.surface.fire-hook.arg.surface]
 help = "서피스 ID(필수)"
@@ -4383,14 +4441,14 @@ long = "서피스의 주의 표시를 조회하거나 해제합니다. `completi
 
 [cli.help._root.surface.attention.get]
 about = "서피스에 기록된 주의 종류 출력: \"completion\", \"needs_input\", 또는 표시가 없으면 null"
-long = "서피스에 기록된 주의 종류를 출력합니다: \"completion\", \"needs_input\", 또는 표시가 없으면 null. 대상은 항상 --surface로 명시하며 포커스에서 추론하지 않습니다. 읽기 전용 조회이므로 원격 attach 세션이 서피스를 점유한 동안에도 허용됩니다."
+long = "서피스에 기록된 주의 종류를 출력합니다: \"completion\", \"needs_input\", 또는 표시가 없으면 null. 대상은 항상 --surface로 명시하며 포커스에서 추론하지 않습니다. 읽기 전용 조회이므로 원격 attach 세션이 서피스를 점유한 동안에도 허용됩니다.\n\n출력: JSON 객체. 주의 종류는 `kind`에 있습니다."
 
 [cli.help._root.surface.attention.get.arg.surface]
 help = "서피스 ID(필수)"
 
 [cli.help._root.surface.attention.clear]
 about = "서피스 주의 표시 해제"
-long = "서피스의 주의 표시를 해제합니다. 대상은 --surface로 지정하며 포커스로 선택하지 않습니다. 주의 표시가 없으면 성공 응답에 \"cleared\": false를 반환합니다. 원격 attach 세션이 독점 중인 서피스와 원격 워크스페이스의 미러 서피스는 거절됩니다."
+long = "서피스의 주의 표시를 해제합니다. 대상은 --surface로 지정하며 포커스로 선택하지 않습니다. 주의 표시가 없으면 성공 응답에 \"cleared\": false를 반환합니다. 원격 attach 세션이 독점 중인 서피스와 원격 워크스페이스의 미러 서피스는 거절됩니다.\n\n출력: JSON 객체. 결과는 `cleared`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.surface.attention.clear.arg.surface]
 help = "서피스 ID(필수)"
@@ -4403,7 +4461,7 @@ about = "에이전트 세션 토큰 (발급, 폐기, 목록)"
 
 [cli.help._root.session.issue]
 about = "사용 가능한 권한을 명시하여 자식 에이전트의 세션 토큰 발급"
-long = "사용 가능한 권한을 명시하여 자식 에이전트의 세션 토큰을 발급합니다. 자식은 토큰을 TASTY_SESSION_TOKEN에 넣습니다. 권한마다 --permission을 한 번씩 지정하세요. 권한이 없는 토큰도 권한이 필요 없는 메서드를 호출할 수 있습니다."
+long = "사용 가능한 권한을 명시하여 자식 에이전트의 세션 토큰을 발급합니다. 자식은 토큰을 TASTY_SESSION_TOKEN에 넣습니다. 권한마다 --permission을 한 번씩 지정하세요. 권한이 없는 토큰도 권한이 필요 없는 메서드를 호출할 수 있습니다.\n\n출력: JSON 객체. 토큰은 `token`에, 에이전트 ID는 `agent_id`에 있습니다."
 
 [cli.help._root.session.issue.arg.agent_id]
 help = "토큰을 받을 에이전트 식별자(필수, 최대 64자)"
@@ -4416,19 +4474,21 @@ help = "유효 기간(ms). 생략하면 서버 기본값"
 
 [cli.help._root.session.revoke]
 about = "세션 토큰을 폐기하여 보유 에이전트의 신뢰 해제"
+long = "세션 토큰을 폐기하여 보유 에이전트의 신뢰 해제.\n\n출력: JSON 객체. 결과는 `revoked`에 있습니다."
 
 [cli.help._root.session.revoke.arg.token]
 help = "폐기할 토큰 문자열(필수)"
 
 [cli.help._root.session.list]
 about = "이 인스턴스가 현재 보유한 세션 토큰 나열"
+long = "이 인스턴스가 현재 보유한 세션 토큰 나열.\n\n출력: JSON 객체. 목록은 `sessions`에 있고, 항목마다 에이전트 ID는 `agent_id`에 있습니다."
 
 [cli.help._root.terminal]
 about = "자식 터미널을 관리합니다(spawn·tell·children·kill)"
 
 [cli.help._root.terminal.spawn]
 about = "워크스페이스에 자식 터미널을 생성하고 명령 실행"
-long = "워크스페이스에 자식 터미널을 생성하고 명령을 실행합니다. 자식은 부모 서피스 아래에 등록되며 약한 점유(초록 테두리)로 표시됩니다. 즉시 반환하며 완료(idle / needs_input / exited)는 여기서 기다리지 않고 `terminal set-state`에 연결된 에이전트 훅으로 보고합니다."
+long = "워크스페이스에 자식 터미널을 생성하고 명령을 실행합니다. 자식은 부모 서피스 아래에 등록되며 약한 점유(초록 테두리)로 표시됩니다. 즉시 반환하며 완료(idle / needs_input / exited)는 여기서 기다리지 않고 `terminal set-state`에 연결된 에이전트 훅으로 보고합니다.\n\n출력: JSON 객체. 자식의 서피스 ID는 `child_surface_id`에, 자식 번호는 `child_index`에 있습니다."
 
 [cli.help._root.terminal.spawn.arg.surface]
 help = "부모 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
@@ -4456,7 +4516,7 @@ help = "탭에 표시할 별명"
 
 [cli.help._root.terminal.tell]
 about = "자식 터미널에 메시지 전송(줄바꿈 유지, 끝에서 제출)"
-long = "자식 터미널에 메시지를 전송합니다(줄바꿈 유지, 끝에서 제출). 즉시 반환합니다."
+long = "자식 터미널에 메시지를 전송합니다(줄바꿈 유지, 끝에서 제출). 즉시 반환합니다.\n\n출력: JSON 객체. 결과는 `sent`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.terminal.tell.arg.text]
 help = "전송할 메시지. 줄바꿈을 유지하고 자동 제출"
@@ -4466,6 +4526,7 @@ help = "대상 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
 
 [cli.help._root.terminal.children]
 about = "지정한 부모 서피스의 자식 나열"
+long = "지정한 부모 서피스의 자식 나열.\n\n출력: 기본은 표이며 자식마다 서피스 ID로 시작하는 한 행. `--format json`이면 JSON 객체이고, 목록은 `children`에, 항목마다 서피스 ID는 `surface_id`에, 자식 번호는 `index`에 있습니다."
 
 [cli.help._root.terminal.children.arg.surface]
 help = "부모 서피스 ID(기본값: 알려진 부모가 하나이면 그 부모)"
@@ -4481,7 +4542,7 @@ help = "형식: table | json. 기본값: table (부모 ID 표)"
 
 [cli.help._root.terminal.tree]
 about = "기준 서피스의 조상과 모든 자손을 포함한 자식 트리 표시"
-long = "기준 서피스의 조상과 모든 자손을 표시합니다.\n\n`--full-tree`를 지정하면 같은 루트 아래의 형제도 표시합니다. Codex 스레드처럼 서피스가 아닌 부모는 한 행으로 표시하며 그 위로는 따라가지 않습니다. 양쪽 Tasty가 그래프 조회를 지원하면 연결된 머신의 부모와 자식도 따라갑니다. JSON의 `gaps`에는 조회할 수 없는 원격 연결을, `diagnostics`에는 생략한 로컬 부모 관계를 기록합니다. 부모 서피스가 닫힌 자식은 루트로 표시합니다."
+long = "기준 서피스의 조상과 모든 자손을 표시합니다.\n\n`--full-tree`를 지정하면 같은 루트 아래의 형제도 표시합니다. Codex 스레드처럼 서피스가 아닌 부모는 한 행으로 표시하며 그 위로는 따라가지 않습니다. 양쪽 Tasty가 그래프 조회를 지원하면 연결된 머신의 부모와 자식도 따라갑니다. JSON의 `gaps`에는 조회할 수 없는 원격 연결을, `diagnostics`에는 생략한 로컬 부모 관계를 기록합니다. 부모 서피스가 닫힌 자식은 루트로 표시합니다.\n\n출력: 기본은 표이며 노드마다 ID로 시작하는 한 행. `--format json`이면 JSON 객체이고, 목록은 `nodes`에, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.terminal.tree.arg.surface]
 help = "기준 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
@@ -4500,19 +4561,21 @@ help = "형식: table | json. 기본값: table (부모 ID 표)"
 
 [cli.help._root.terminal.parent]
 about = "지정한 자식 서피스의 부모 서피스 ID 반환"
+long = "지정한 자식 서피스의 부모 서피스 ID 반환.\n\n출력: JSON 객체. 부모의 서피스 ID는 `parent_surface_id`에 있습니다."
 
 [cli.help._root.terminal.parent.arg.surface]
 help = "부모를 조회할 자식 서피스 ID"
 
 [cli.help._root.terminal.state]
 about = "자식 하나의 상태 반환: idle, needs_input, active, exited"
-long = "자식 하나의 상태를 반환합니다: idle, needs_input, active, exited. 에이전트 훅이 idle/needs_input을 보고하는 `set-state`와 달리 현재 상태를 읽습니다. 살아 있는 서피스와 대조하므로 닫힌 자식은 오래된 `active` 대신 `exited`로 보고합니다."
+long = "자식 하나의 상태를 반환합니다: idle, needs_input, active, exited. 에이전트 훅이 idle/needs_input을 보고하는 `set-state`와 달리 현재 상태를 읽습니다. 살아 있는 서피스와 대조하므로 닫힌 자식은 오래된 `active` 대신 `exited`로 보고합니다.\n\n출력: JSON 객체. 상태는 `state`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.terminal.state.arg.surface]
 help = "조회할 자식 서피스 ID"
 
 [cli.help._root.terminal.kill]
 about = "자식 인덱스로 터미널 종료(탭을 닫고 점유 해제)"
+long = "자식 인덱스로 터미널 종료(탭을 닫고 점유 해제).\n\n출력: JSON 객체. 자식의 서피스 ID는 `killed_surface_id`에, 자식 번호는 `child_index`에 있습니다."
 
 [cli.help._root.terminal.kill.arg.surface]
 help = "부모 서피스 ID(기본값: 알려진 부모가 하나이면 그 부모)"
@@ -4528,6 +4591,7 @@ help = "종료할 자식 번호(`terminal children`의 번호이며 surface ID�
 
 [cli.help._root.terminal.respawn]
 about = "자식 터미널 재생성(PTY 교체 또는 명령 재실행)"
+long = "자식 터미널 재생성(PTY 교체 또는 명령 재실행).\n\n출력: JSON 객체. 자식의 서피스 ID는 `child_surface_id`에, 자식 번호는 `child_index`에 있습니다."
 
 [cli.help._root.terminal.respawn.arg.surface]
 help = "부모 서피스 ID(기본값: 알려진 부모가 하나이면 그 부모)"
@@ -4553,6 +4617,10 @@ help = "자식 역할 라벨 교체"
 [cli.help._root.terminal.respawn.arg.nickname]
 help = "자식 표시 별명 교체"
 
+[cli.help._root.terminal.set-nickname]
+about = "실행 중인 자식을 다시 시작하지 않고 별명을 지정하거나 지우기"
+long = "실행 중인 자식을 다시 시작하지 않고 별명을 지정하거나 지웁니다.\n\n`terminal children`에 표시되는 별명만 바꿉니다. 자식의 터미널, 명령, 상태는 그대로입니다. 별명을 지우려면 `--clear`를 지정하세요. 응답에는 부모, 자식 번호, 자식의 서피스 ID, 새 별명(지웠으면 null)이 들어 있습니다. 원격 미러 워크스페이스의 자식이면 이 인스턴스의 기록만 바뀝니다.\n\n출력: JSON 객체. 자식의 서피스 ID는 `child_surface_id`에, 자식 번호는 `child_index`에 있습니다."
+
 [cli.help._root.terminal.set-nickname.arg.surface]
 help = "부모 서피스 ID(기본값: 알려진 부모가 하나이면 그 부모)"
 
@@ -4562,8 +4630,18 @@ help = "부모 서피스 대신 사용할 외부 부모 키(`spawn --parent-exte
 [cli.help._root.terminal.set-nickname.arg.workspace]
 help = "자식이 있는 워크스페이스(ID 또는 이름). 윈도우가 여러 개 열려 있으면 --parent-external과 함께 지정해야 합니다"
 
+[cli.help._root.terminal.set-nickname.arg.child]
+help = "별명을 바꿀 자식 번호(`terminal children`의 번호이며 서피스 ID가 아님)"
+
+[cli.help._root.terminal.set-nickname.arg.nickname]
+help = "새 별명(1~256바이트, 제어 문자 불가)"
+
+[cli.help._root.terminal.set-nickname.arg.clear]
+help = "별명을 지정하는 대신 지우기"
+
 [cli.help._root.terminal.broadcast]
 about = "부모 서피스의 모든 자식에게 텍스트 일괄 전송"
+long = "부모 서피스의 모든 자식에게 텍스트 일괄 전송.\n\n출력: JSON 객체. 보낸 자식 수는 `sent_count`에, 그 목록은 `children`에 있습니다."
 
 [cli.help._root.terminal.broadcast.arg.text]
 help = "일괄 전송할 텍스트(그대로 전송)"
@@ -4582,6 +4660,7 @@ help = "이 역할 라벨의 자식에게만 전송"
 
 [cli.help._root.terminal.set-state]
 about = "자식의 idle/needs_input/active 상태 설정(에이전트 훅에서 호출)"
+long = "자식의 idle/needs_input/active 상태 설정(에이전트 훅에서 호출).\n\n출력: JSON 객체. 결과는 `ok`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.terminal.set-state.arg.surface]
 help = "자식 서피스 ID"
@@ -4591,6 +4670,7 @@ help = "새 상태: idle, needs_input, active"
 
 [cli.help._root.terminal.adopt]
 about = "새 탭을 만들지 않고 기존 서피스를 자식으로 등록하여 약한 점유로 표시합니다. 이미 자식으로 등록된 서피스라면 먼저 등록을 해제하세요. 원격 attach가 독점 중인 서피스는 등록할 수 없습니다."
+long = "새 탭을 만들지 않고 기존 서피스를 자식으로 등록하여 약한 점유로 표시합니다. 이미 자식으로 등록된 서피스라면 먼저 등록을 해제하세요. 원격 attach가 독점 중인 서피스는 등록할 수 없습니다.\n\n출력: JSON 객체. 자식의 서피스 ID는 `child_surface_id`에, 자식 번호는 `child_index`에 있습니다."
 
 [cli.help._root.terminal.adopt.arg.surface]
 help = "부모 서피스 ID(기본값: 호출자의 TASTY_SURFACE_ID)"
@@ -4609,6 +4689,7 @@ help = "탭에 표시할 별명"
 
 [cli.help._root.terminal.release]
 about = "서피스를 닫지 않고 자식 터미널 등록 해제(부모·자식 관계와 약한 점유 제거)"
+long = "서피스를 닫지 않고 자식 터미널 등록 해제(부모·자식 관계와 약한 점유 제거).\n\n출력: JSON 객체. 자식의 서피스 ID는 `released_surface_id`에, 자식 번호는 `child_index`에 있습니다."
 
 [cli.help._root.terminal.release.arg.surface]
 help = "부모 서피스 ID(기본값: 알려진 부모가 하나이면 그 부모)"
@@ -4627,19 +4708,20 @@ about = "서피스나 탭이 없는 백그라운드 PTY를 관리합니다(spawn
 
 [cli.help._root.pty.spawn]
 about = "서피스나 탭 없이 헤드리스 PTY를 만들고 PTY ID를 반환합니다."
-long = "서피스나 탭 없이 헤드리스 PTY를 만들고 PTY ID를 반환합니다. 명령을 지정하면 PTY의 셸에서 바로 실행합니다. 지정하지 않으면 셸만 시작하므로 `pty write`로 입력을 보내세요."
+long = "서피스나 탭 없이 헤드리스 PTY를 만들고 PTY ID를 반환합니다. 명령을 지정하면 PTY의 셸에서 바로 실행합니다. 지정하지 않으면 셸만 시작하므로 `pty write`로 입력을 보내세요.\n\n출력: JSON 객체. PTY ID는 `pty_id`에 있습니다."
 
 [cli.help._root.pty.spawn.arg.cwd]
 help = "PTY 작업 디렉터리"
 
 [cli.help._root.pty.spawn.arg.idle_timeout]
-help = "이 초 동안 `pty read`·`write`·`state` 호출이 없으면 프로세스를 종료합니다. 지정하지 않으면 실행 중인 PTY를 유휴 시간 때문에 종료하지 않습니다"
+help = "이 초 동안 `pty read`·`write`·`send-key`·`state` 호출이 없으면 프로세스를 종료합니다. 지정하지 않으면 실행 중인 PTY를 유휴 시간 때문에 종료하지 않습니다"
 
 [cli.help._root.pty.spawn.arg.command]
 help = "생성 시 실행할 명령 토큰(예: `pty spawn -- echo hi`)"
 
 [cli.help._root.pty.write]
 about = "실행 중인 헤드리스 PTY에 입력을 그대로 보냅니다. 명령을 실행하려면 줄바꿈을 포함하세요."
+long = "실행 중인 헤드리스 PTY에 입력을 그대로 보냅니다. 명령을 실행하려면 줄바꿈을 포함하세요.\n\nenter나 ctrl+c 같은 키를 이름으로 보내려면 `pty send-key`를 사용하세요.\n\n출력: JSON 객체. 쓴 바이트 수는 `written`에 있습니다."
 
 [cli.help._root.pty.write.arg.id]
 help = "대상 PTY ID"
@@ -4647,8 +4729,19 @@ help = "대상 PTY ID"
 [cli.help._root.pty.write.arg.text]
 help = "PTY stdin에 보낼 텍스트"
 
+[cli.help._root.pty.send-key]
+about = "실행 중인 헤드리스 PTY에 키 하나를 이름으로 보냅니다(enter, up, ctrl+c 등)"
+long = "실행 중인 헤드리스 PTY에 키 하나를 이름으로 보냅니다(enter, up, ctrl+c 등).\n\n키 이름은 `send key`와 같습니다. 모르는 이름은 거절하고 아무것도 보내지 않습니다.\n\n출력: JSON 객체. 결과는 `sent`에, PTY ID는 `pty_id`에 있습니다."
+
+[cli.help._root.pty.send-key.arg.id]
+help = "대상 PTY ID"
+
+[cli.help._root.pty.send-key.arg.key]
+help = "키 이름: enter, tab, escape (esc), backspace, up, down, left, right, home, end, pageup, pagedown, delete, insert, f1~f12. 조합: ctrl+ 뒤에 영문자·`[`·`\\`·`]`, alt+ 뒤에 글자 하나"
+
 [cli.help._root.pty.read]
 about = "헤드리스 PTY의 현재 화면 텍스트 조회"
+long = "헤드리스 PTY의 현재 화면 텍스트 조회.\n\n출력: JSON 객체. 텍스트는 `text`에 있습니다."
 
 [cli.help._root.pty.read.arg.id]
 help = "대상 PTY ID"
@@ -4661,22 +4754,25 @@ help = "흐리게 표시된 셀도 포함합니다(예: Claude Code 자동완성
 
 [cli.help._root.pty.state]
 about = "헤드리스 PTY의 종료 상태를 지금 조회합니다. 즉시 반환하며 프로세스 종료를 기다리지 않습니다."
-long = "헤드리스 PTY의 종료 상태를 지금 조회합니다. 즉시 반환하며 프로세스 종료를 기다리지 않습니다.\n\n실행 중이면 `exited: false`, 끝났으면 `exited: true`와 `exit_code`, `success`를 돌려줍니다. 기다리려면 다시 호출합니다. `wait`는 이 명령의 예전 이름이며 동작이 같습니다."
+long = "헤드리스 PTY의 종료 상태를 지금 조회합니다. 즉시 반환하며 프로세스 종료를 기다리지 않습니다.\n\n실행 중이면 `exited: false`, 끝났으면 `exited: true`와 `exit_code`, `success`를 돌려줍니다. 기다리려면 다시 호출합니다. `wait`는 이 명령의 예전 이름이며 동작이 같습니다.\n\n출력: JSON 객체. `exited`가 있고, 프로세스가 끝났으면 `exit_code`와 `success`도 있습니다."
 
 [cli.help._root.pty.state.arg.id]
 help = "대상 PTY ID"
 
 [cli.help._root.pty.kill]
 about = "headless PTY 프로세스를 종료하고 목록에서 항목 제거"
+long = "headless PTY 프로세스를 종료하고 목록에서 항목 제거.\n\n출력: JSON 객체. 결과는 `killed`에, PTY ID는 `pty_id`에 있습니다."
 
 [cli.help._root.pty.kill.arg.id]
 help = "대상 PTY ID"
 
 [cli.help._root.pty.list]
 about = "포커스와 무관하게 등록된 모든 헤드리스 PTY를 나열합니다. 종료된 항목도 포함합니다."
+long = "포커스와 무관하게 등록된 모든 헤드리스 PTY를 나열합니다. 종료된 항목도 포함합니다.\n\n출력: JSON 객체. 목록은 `ptys`에 있고, 항목마다 PTY ID는 `pty_id`에 있습니다."
 
 [cli.help._root.pty.attach-surface]
 about = "헤드리스 PTY를 페인 아래의 새 서피스와 탭으로 옮깁니다. 같은 프로세스와 스크롤백을 유지하며, PTY ID는 헤드리스 목록에서 제거합니다."
+long = "헤드리스 PTY를 페인 아래의 새 서피스와 탭으로 옮깁니다. 같은 프로세스와 스크롤백을 유지하며, PTY ID는 헤드리스 목록에서 제거합니다.\n\n출력: JSON 객체. 서피스 ID는 `surface_id`에, 탭 ID는 `tab_id`에, 페인 ID는 `pane_id`에 있습니다."
 
 [cli.help._root.pty.attach-surface.arg.pty_id]
 help = "서피스로 옮길 PTY ID"
@@ -4686,13 +4782,14 @@ help = "터미널을 새 백그라운드 탭으로 추가할 페인"
 
 [cli.help._root.is-typing]
 about = "서피스에 지금 타이핑 중인지 확인 (최근 5초 내 키 입력·붙여넣기 여부)"
+long = "서피스에 지금 타이핑 중인지 확인 (최근 5초 내 키 입력·붙여넣기 여부).\n\n출력: JSON 객체. 상태는 `typing`에 있습니다."
 
 [cli.help._root.is-typing.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
 
 [cli.help._root.wake]
 about = "지연된 서피스의 PTY 를 시작 (이미 실행 중이면 아무것도 안 한다)"
-long = "시작을 미룬 서피스의 PTY를 실행합니다. 이미 실행 중이면 아무 작업도 하지 않습니다. 입력을 보내는 명령은 PTY를 자동으로 시작하므로, 입력 없이 PTY만 실행할 때 이 명령을 사용하세요."
+long = "시작을 미룬 서피스의 PTY를 실행합니다. 이미 실행 중이면 아무 작업도 하지 않습니다. 입력을 보내는 명령은 PTY를 자동으로 시작하므로, 입력 없이 PTY만 실행할 때 이 명령을 사용하세요.\n\n출력: JSON 객체. 결과는 `woke`에, 서피스 ID는 `surface_id`에 있습니다."
 
 [cli.help._root.wake.arg.surface]
 help = "서피스 ID (기본값: $TASTY_SURFACE_ID, 호출한 서피스)"
@@ -5433,6 +5530,7 @@ about = "내부 도구 (SSH 연결 프로필, 패스키 등)"
 
 [cli.help._root.tool.ssh]
 about = "저장된 SSH 프로필의 인증 키와 포트로 대화형 SSH 세션을 엽니다. 로컬에서 실행하며 IPC는 사용하지 않습니다."
+long = "저장된 SSH 프로필의 인증 키와 포트로 대화형 SSH 세션을 엽니다. 로컬에서 실행하며 IPC는 사용하지 않습니다.\n\n출력: `--command`가 있으면 텍스트. 원격 명령의 출력이 그대로 나오고, 종료 코드는 ssh의 종료 코드입니다. `--command`가 없으면 없음. 터미널에 대화형 ssh 세션이 나오고 tasty가 따로 출력하는 것은 없습니다."
 
 [cli.help._root.tool.ssh.arg.profile]
 help = "접속에 쓸 ssh 프로필 이름"
@@ -5445,6 +5543,7 @@ about = "ssh와 tasty-attach 원격 접속 프로필을 관리합니다. 로컬 
 
 [cli.help._root.tool.remote-profile.list]
 about = "저장된 프로필 목록 (ssh · tasty-attach)"
+long = "저장된 프로필 목록 (ssh · tasty-attach).\n\n출력: 기본은 표. `--json`이면 JSON 배열이고, 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.tool.remote-profile.list.arg.json]
 help = "표 대신 JSON 으로 출력한다"
@@ -5454,6 +5553,7 @@ help = "종류로 거른다: ssh | tasty-attach"
 
 [cli.help._root.tool.remote-profile.show]
 about = "프로필 하나의 상세를 보여준다"
+long = "프로필 하나의 상세를 보여준다.\n\n출력: 기본은 필드마다 한 줄인 텍스트. `--json`이면 JSON 객체이고, 이름은 `name`에 있습니다."
 
 [cli.help._root.tool.remote-profile.show.arg.name]
 help = "볼 프로필 이름"
@@ -5463,7 +5563,7 @@ help = "표 대신 JSON 으로 출력한다"
 
 [cli.help._root.tool.remote-profile.add-ssh]
 about = "ssh 접속 프로필을 추가한다 (연결 정보만 담고 attach 스펙은 담지 않는다)"
-long = "SSH 접속 정보를 담은 프로필을 만듭니다. attach 설정은 포함하지 않습니다.\n\n`attach` 명령에는 이 프로필을 직접 사용할 수 없습니다. 이 호스트에 attach하려면 `--ssh-ref`로 이 이름을 참조하는 tasty-attach 프로필을 따로 만드세요."
+long = "SSH 접속 정보를 담은 프로필을 만듭니다. attach 설정은 포함하지 않습니다.\n\n`attach` 명령에는 이 프로필을 직접 사용할 수 없습니다. 이 호스트에 attach하려면 `--ssh-ref`로 이 이름을 참조하는 tasty-attach 프로필을 따로 만드세요.\n\n출력: 텍스트."
 
 [cli.help._root.tool.remote-profile.add-ssh.arg.name]
 help = "프로필의 고유 식별자"
@@ -5491,6 +5591,7 @@ help = "UI 에 표시할 라벨 (선택)"
 
 [cli.help._root.tool.remote-profile.add-attach]
 about = "tasty-attach 프로필을 만듭니다. `--ssh-ref <name>`으로 기존 SSH 프로필을 지정하거나 host 등의 연결 정보를 직접 입력하세요."
+long = "tasty-attach 프로필을 만듭니다. `--ssh-ref <name>`으로 기존 SSH 프로필을 지정하거나 host 등의 연결 정보를 직접 입력하세요.\n\n출력: 텍스트."
 
 [cli.help._root.tool.remote-profile.add-attach.arg.name]
 help = "프로필의 고유 식별자"
@@ -5527,6 +5628,7 @@ help = "UI 에 표시할 라벨 (선택)"
 
 [cli.help._root.tool.remote-profile.edit]
 about = "기존 프로필에서 지정한 필드만 바꿉니다. 프로필 종류는 유지합니다."
+long = "기존 프로필에서 지정한 필드만 바꿉니다. 프로필 종류는 유지합니다.\n\n출력: 텍스트."
 
 [cli.help._root.tool.remote-profile.edit.arg.name]
 help = "갱신할 프로필 이름"
@@ -5566,24 +5668,28 @@ help = "UI 에 표시할 라벨"
 
 [cli.help._root.tool.remote-profile.remove]
 about = "프로필을 삭제합니다. Passkey는 다른 프로필도 사용할 수 있어 남겨 둡니다."
+long = "프로필을 삭제합니다. Passkey는 다른 프로필도 사용할 수 있어 남겨 둡니다.\n\n출력: 텍스트."
 
 [cli.help._root.tool.remote-profile.remove.arg.name]
 help = "지울 프로필 이름"
 
 [cli.help._root.tool.remote-profile.detect]
 about = "SSH로 접속해 프로필을 다시 확인합니다. ssh 프로필은 원격 셸을, tasty-attach 프로필은 원격 포트를 확인합니다."
+long = "SSH로 접속해 프로필을 다시 확인합니다. ssh 프로필은 원격 셸을, tasty-attach 프로필은 원격 포트를 확인합니다.\n\n출력: 텍스트."
 
 [cli.help._root.tool.remote-profile.detect.arg.name]
 help = "다시 탐지할 프로필 이름"
 
 [cli.help._root.tool.remote-profile.list-local]
 about = "로컬 SSH 설정(`~/.ssh/config`과 Include 파일)의 Host 별칭을 나열합니다. 원격으로 접속하지 않습니다."
+long = "로컬 SSH 설정(`~/.ssh/config`과 Include 파일)의 Host 별칭을 나열합니다. 원격으로 접속하지 않습니다.\n\n출력: 기본은 표. `--json`이면 JSON 배열이고, 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.tool.remote-profile.list-local.arg.json]
 help = "표 대신 JSON 으로 출력한다"
 
 [cli.help._root.tool.remote-profile.import]
 about = "로컬 SSH 설정의 별칭을 프로필로 가져옵니다. 별칭만 저장하며 실제 연결 값은 SSH가 설정 파일에서 읽습니다."
+long = "로컬 SSH 설정의 별칭을 프로필로 가져옵니다. 별칭만 저장하며 실제 연결 값은 SSH가 설정 파일에서 읽습니다.\n\n출력: 텍스트."
 
 [cli.help._root.tool.remote-profile.import.arg.from]
 help = "가져올 ssh config 별칭 (`list-local` 의 ALIAS 칸)"
@@ -5596,6 +5702,7 @@ help = "UI 에 표시할 라벨 (선택)"
 
 [cli.help._root.tool.attach]
 about = "tasty-attach 프로필로 원격 서피스나 워크스페이스에 연결합니다. 로컬 명령으로 실행하며, `--list`를 지정하면 연결 없이 프로필 목록만 출력합니다."
+long = "tasty-attach 프로필로 원격 서피스나 워크스페이스에 연결합니다. 로컬 명령으로 실행하며, `--list`를 지정하면 연결 없이 프로필 목록만 출력합니다.\n\n출력: 텍스트이며 대상 터미널의 출력 스트림이나 화면 내용. `--list`를 쓰면 프로필 목록을 적은 텍스트입니다."
 
 [cli.help._root.tool.attach.arg.name]
 help = "연결에 사용할 tasty-attach 프로필 이름입니다. 이름을 생략하고 `--list`를 지정하면 목록만 출력합니다."
@@ -5629,6 +5736,7 @@ about = "프로필이 이름으로 참조하는 인증 정보를 관리합니다
 
 [cli.help._root.tool.passkey.add]
 about = "Passkey를 추가하거나 교체합니다. `--path <file>`로 기존 키 파일을 지정하거나 `--inline`으로 비밀 값을 직접 입력하세요."
+long = "Passkey를 추가하거나 교체합니다. `--path <file>`로 기존 키 파일을 지정하거나 `--inline`으로 비밀 값을 직접 입력하세요.\n\n출력: 텍스트 한 줄."
 
 [cli.help._root.tool.passkey.add.arg.name]
 help = "프로필에서 참조할 고유 식별자. 영문, 숫자, '-', '_'만 사용할 수 있습니다."
@@ -5644,12 +5752,14 @@ help = "직접 저장할 값. 생략하면 stdin에서 읽습니다. `--inline`�
 
 [cli.help._root.tool.passkey.list]
 about = "저장된 Passkey 목록 (이름과 종류만. 값은 절대 보여주지 않는다)"
+long = "저장된 Passkey 목록 (이름과 종류만. 값은 절대 보여주지 않는다).\n\n출력: 기본은 표. `--json`이면 JSON 배열이고, 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.tool.passkey.list.arg.json]
 help = "표 대신 JSON 으로 출력한다"
 
 [cli.help._root.tool.passkey.show]
 about = "Passkey 하나의 이름과 종류를 보여준다 (값은 절대 보여주지 않는다)"
+long = "Passkey 하나의 이름과 종류를 보여준다 (값은 절대 보여주지 않는다).\n\n출력: 기본은 필드마다 한 줄인 텍스트. `--json`이면 JSON 객체이고, 이름은 `name`에 있습니다."
 
 [cli.help._root.tool.passkey.show.arg.name]
 help = "볼 Passkey 이름"
@@ -5659,6 +5769,7 @@ help = "표 대신 JSON 으로 출력한다"
 
 [cli.help._root.tool.passkey.remove]
 about = "Passkey를 삭제합니다. inline 종류이면 관리 중인 비밀 파일도 함께 삭제합니다."
+long = "Passkey를 삭제합니다. inline 종류이면 관리 중인 비밀 파일도 함께 삭제합니다.\n\n출력: 텍스트 한 줄."
 
 [cli.help._root.tool.passkey.remove.arg.name]
 help = "지울 Passkey 이름"
@@ -5668,6 +5779,7 @@ about = "이 Tasty가 요청을 보낼 수 있는 머신 목록(`~/.tasty/machin
 
 [cli.help._root.tool.machine.add]
 about = "머신을 이름으로 등록한다. 다른 머신은 저장된 tasty-attach 프로필로, 이 머신 자신은 `--this`로 등록한다"
+long = "머신을 이름으로 등록한다. 다른 머신은 저장된 tasty-attach 프로필로, 이 머신 자신은 `--this`로 등록한다.\n\n출력: 텍스트 한 줄."
 
 [cli.help._root.tool.machine.add.arg.name]
 help = "머신 이름: 영어 소문자, 숫자, '_', '-' 1~64자"
@@ -5680,15 +5792,18 @@ help = "이 머신 자신을 등록해, 목록으로 보내는 요청이 이 머
 
 [cli.help._root.tool.machine.list]
 about = "등록된 머신을 JSON으로 출력한다"
+long = "등록된 머신을 JSON으로 출력한다.\n\n출력: JSON 배열. 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.tool.machine.remove]
 about = "목록에서 머신을 뺀다. 프로필은 그대로 둔다"
+long = "목록에서 머신을 뺀다. 프로필은 그대로 둔다.\n\n출력: 텍스트 한 줄."
 
 [cli.help._root.tool.machine.remove.arg.name]
 help = "뺄 머신 이름"
 
 [cli.help._root.tool.machine.status]
 about = "각 머신에 접속해 예산 한도와 지금 쓰는 양을 JSON으로 출력한다"
+long = "각 머신에 접속해 예산 한도와 지금 쓰는 양을 JSON으로 출력한다.\n\n출력: JSON 배열. 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.tool.machine.status.arg.name]
 help = "물어볼 머신 하나의 이름(기본: 등록된 모든 머신)"
@@ -5698,21 +5813,25 @@ about = "이 머신의 네트워크 노드 역할과 라벨, 그리고 마스터
 
 [cli.help._root.tool.network.role]
 about = "이 머신의 네트워크 역할을 출력한다. 역할을 주면 그 역할로 바꾼다"
+long = "이 머신의 네트워크 역할을 출력한다. 역할을 주면 그 역할로 바꾼다.\n\n출력: JSON 객체. 역할은 `role`에 있습니다."
 
 [cli.help._root.tool.network.role.arg.role]
 help = "바꿀 역할: `master`는 구성을 시작하고 그래프를 저장하며 네트워크 task를 돌릴 머신을 고른다. `hub`는 아래에 머신이 더 있다. `leaf`는 받은 요청에 답하기만 한다"
 
 [cli.help._root.tool.network.labels]
 about = "이 머신의 라벨을 출력한다. `set`으로 라벨을 바꾼다"
+long = "이 머신의 라벨을 출력한다. `set`으로 라벨을 바꾼다.\n\n출력: JSON 객체. 목록은 `labels`에 있습니다."
 
 [cli.help._root.tool.network.labels.set]
 about = "이 머신의 라벨을 준 라벨로 바꾼다. 라벨을 주지 않으면 모두 지운다"
+long = "이 머신의 라벨을 준 라벨로 바꾼다. 라벨을 주지 않으면 모두 지운다.\n\n출력: JSON 객체. 목록은 `labels`에 있습니다."
 
 [cli.help._root.tool.network.labels.set.arg.labels]
 help = "라벨: 소문자, 숫자, '_', '-', '.'로 된 1~64자"
 
 [cli.help._root.tool.network.configure]
 about = "마스터 전용: 머신 목록의 모든 머신에 구성 요청을 보내고 응답을 기다린 뒤 그래프를 저장한다. 결과를 JSON으로 출력한다"
+long = "마스터 전용: 머신 목록의 모든 머신에 구성 요청을 보내고 응답을 기다린 뒤 그래프를 저장한다. 결과를 JSON으로 출력한다.\n\n출력: JSON 객체. 상태는 `state`에, 구성 ID는 `config_id`에 있습니다."
 
 [cli.help._root.tool.network.configure.arg.timeout]
 help = "응답을 기다리는 시간(초, 기본값 10)"
@@ -5725,45 +5844,55 @@ help = "이 노드의 아래만 다시 구성한다. \"연결됨\" 노드의 기
 
 [cli.help._root.tool.network.labels.refresh]
 about = "마스터 전용: 노드에 라벨을 다시 묻고 그래프에 적는다. 결과를 JSON으로 출력한다"
+long = "마스터 전용: 노드에 라벨을 다시 묻고 그래프에 적는다. 결과를 JSON으로 출력한다.\n\n출력: JSON 객체. 상태는 `state`에 있습니다."
 
 [cli.help._root.tool.network.labels.refresh.arg.node]
 help = "물을 노드의 기기 ID. 주지 않으면 \"연결됨\" 노드 모두에 묻는다"
 
 [cli.help._root.tool.network.membership]
 about = "이 머신의 소속 정보를 JSON으로 출력한다: 네트워크의 마스터, 상위 노드, depth. 어느 네트워크에도 속하지 않으면 `null`이다. `leave`로 소속을 벗는다"
+long = "이 머신의 소속 정보를 JSON으로 출력한다: 네트워크의 마스터, 상위 노드, depth. 어느 네트워크에도 속하지 않으면 `null`이다. `leave`로 소속을 벗는다.\n\n출력: JSON 객체. 소속은 `membership`에 있고, 없으면 `null`입니다."
 
 [cli.help._root.tool.network.membership.leave]
 about = "이 머신이 속한 네트워크에서 나간다: 소속을 지우고 하위 노드에 해제를 보낸다. 마스터는 다음에 당길 때 안다. 결과를 JSON으로 출력한다"
+long = "이 머신이 속한 네트워크에서 나간다: 소속을 지우고 하위 노드에 해제를 보낸다. 마스터는 다음에 당길 때 안다. 결과를 JSON으로 출력한다.\n\n출력: JSON 객체. 결과는 `left`에 있습니다."
 
 [cli.help._root.tool.network.reject]
 about = "이 머신이 편입을 거부하는 마스터의 기기 ID 목록을 출력한다. `add`와 `remove`로 바꾼다"
+long = "이 머신이 편입을 거부하는 마스터의 기기 ID 목록을 출력한다. `add`와 `remove`로 바꾼다.\n\n출력: JSON 객체. 목록은 `reject_masters`에 있습니다."
 
 [cli.help._root.tool.network.reject.list]
 about = "거부 목록을 출력한다"
+long = "거부 목록을 출력한다.\n\n출력: JSON 객체. 목록은 `reject_masters`에 있습니다."
 
 [cli.help._root.tool.network.reject.add]
 about = "거부 목록에 마스터의 기기 ID를 넣는다. 이 머신은 그 마스터의 구성 요청에 거부로 답하고, 그 네트워크에 속해 있으면 나간다"
+long = "거부 목록에 마스터의 기기 ID를 넣는다. 이 머신은 그 마스터의 구성 요청에 거부로 답하고, 그 네트워크에 속해 있으면 나간다.\n\n출력: JSON 객체. 목록은 `reject_masters`에 있습니다."
 
 [cli.help._root.tool.network.reject.add.arg.device_id]
 help = "마스터의 기기 ID. `tool network membership`에 나온 값이다"
 
 [cli.help._root.tool.network.reject.remove]
 about = "거부 목록에서 기기 ID를 뺀다. 그 마스터가 다음에 구성할 때 다시 편입된다"
+long = "거부 목록에서 기기 ID를 뺀다. 그 마스터가 다음에 구성할 때 다시 편입된다.\n\n출력: JSON 객체. 목록은 `reject_masters`에 있습니다."
 
 [cli.help._root.tool.network.reject.remove.arg.device_id]
 help = "뺄 기기 ID"
 
 [cli.help._root.tool.network.decline-new]
 about = "이 머신이 네트워크의 새 작업을 거부하는 중인지 출력하거나, `on`과 `off`로 켜고 끈다. 켜져 있는 동안에는 어느 마스터가 맡기는 것이든 새 작업을 받지 않는다. 이미 맡은 작업은 끝까지 돌고 소속도 그대로다. Tasty가 시작할 때는 언제나 꺼져 있다. 특정 마스터를 계속 거부하려면 `reject`를 쓴다"
+long = "이 머신이 네트워크의 새 작업을 거부하는 중인지 출력하거나, `on`과 `off`로 켜고 끈다. 켜져 있는 동안에는 어느 마스터가 맡기는 것이든 새 작업을 받지 않는다. 이미 맡은 작업은 끝까지 돌고 소속도 그대로다. Tasty가 시작할 때는 언제나 꺼져 있다. 특정 마스터를 계속 거부하려면 `reject`를 쓴다.\n\n출력: JSON 객체. 상태는 `decline_new`에 있습니다."
 
 [cli.help._root.tool.network.decline-new.arg.state]
 help = "`on`은 새 작업을 거부하고 `off`는 다시 받는다. 생략하면 지금 상태를 출력한다"
 
 [cli.help._root.tool.network.pending]
 about = "이 노드가 위로 올릴 목록을 JSON으로 출력한다: 항목마다 주기 통신 응답에 실어 보낸 횟수와 시각, 상위가 마지막으로 당겨 간 시각. 마스터에서는 받은 항목도 출력한다. 넘긴 제출은 정의와 입력 대신 `name`과 `request_key`를 보인다. 로컬 실행의 기록도 같은 방식으로 줄여 보인다. `run-local`은 제출을 목록에서 빼 이 머신에서 실행한다"
+long = "이 노드가 위로 올릴 목록을 JSON으로 출력한다: 항목마다 주기 통신 응답에 실어 보낸 횟수와 시각, 상위가 마지막으로 당겨 간 시각. 마스터에서는 받은 항목도 출력한다. 넘긴 제출은 정의와 입력 대신 `name`과 `request_key`를 보인다. 로컬 실행의 기록도 같은 방식으로 줄여 보인다. `run-local`은 제출을 목록에서 빼 이 머신에서 실행한다.\n\n출력: JSON 객체. 목록은 `items`에 있습니다. 제출을 가리키는 출처와 번호는 `origin`과 `seq`에 있습니다."
 
 [cli.help._root.tool.network.pending.run-local]
 about = "아직 위로 보내지 않은 제출을 목록에서 빼 이 머신에서 실행한다. 그 뒤에는 네트워크로 올라가지 않는다. 이 머신에 맞춰 쓴 workflow가 아니므로 거절되거나 실패할 수 있다. 이미 위로 보낸 제출과 하위 노드에서 받은 제출은 거절한다"
+long = "아직 위로 보내지 않은 제출을 목록에서 빼 이 머신에서 실행한다. 그 뒤에는 네트워크로 올라가지 않는다. 이 머신에 맞춰 쓴 workflow가 아니므로 거절되거나 실패할 수 있다. 이미 위로 보낸 제출과 하위 노드에서 받은 제출은 거절한다.\n\n출력: JSON 객체. 제출을 가리키는 출처와 번호는 `origin`과 `seq`에 있습니다."
 
 [cli.help._root.tool.network.pending.run-local.arg.item]
 help = "제출의 번호(`seq`). `tool network pending`이 보인다"
@@ -5773,36 +5902,43 @@ help = "항목을 만든 노드의 기기 ID(`origin`). 생략하면 이 머신"
 
 [cli.help._root.tool.network.handed-over]
 about = "이 머신이 네트워크로 넘긴 workflow를 마스터의 마지막 답과 함께 JSON으로 출력한다. 항목을 주면 마스터에 상태와 결과도 묻는다. 답은 다음 주기 통신들에 실려 오므로 `expected_at_ms` 뒤에 다시 실행한다"
+long = "이 머신이 네트워크로 넘긴 workflow를 마스터의 마지막 답과 함께 JSON으로 출력한다. 항목을 주면 마스터에 상태와 결과도 묻는다. 답은 다음 주기 통신들에 실려 오므로 `expected_at_ms` 뒤에 다시 실행한다.\n\n출력: JSON 객체. 목록은 `items`에 있습니다. 항목을 주면 그 제출 하나가 객체로 나옵니다."
 
 [cli.help._root.tool.network.handed-over.arg.item]
 help = "항목의 번호(`seq`). `tool network handed-over`가 보인다"
 
 [cli.help._root.tool.network.record-add]
 about = "`tool network pending run-local`로 시작해 끝난 실행의 기록을 마스터로 올린다. 마스터는 그것을 끝난 실행으로 보인다. `\"local\": true`인 workflow는 거절한다"
+long = "`tool network pending run-local`로 시작해 끝난 실행의 기록을 마스터로 올린다. 마스터는 그것을 끝난 실행으로 보인다. `\"local\": true`인 workflow는 거절한다.\n\n출력: JSON 객체. 실행 ID는 `run_id`에 있습니다."
 
 [cli.help._root.tool.network.record-add.arg.run]
 help = "이 머신에서 끝난 workflow 실행의 ID"
 
 [cli.help._root.tool.network.exclude]
 about = "마스터 전용: 모든 구성에서 빼는 기기 ID 목록을 출력한다. `add`와 `remove`로 바꾼다"
+long = "마스터 전용: 모든 구성에서 빼는 기기 ID 목록을 출력한다. `add`와 `remove`로 바꾼다.\n\n출력: JSON 객체. 목록은 `exclude`에 있습니다."
 
 [cli.help._root.tool.network.exclude.list]
 about = "제외 목록을 출력한다"
+long = "제외 목록을 출력한다.\n\n출력: JSON 객체. 목록은 `exclude`에 있습니다."
 
 [cli.help._root.tool.network.exclude.add]
 about = "제외 목록에 기기 ID를 넣는다. 그 머신에는 구성 요청이 가지 않고 그 아래도 그 길로는 탐색하지 않는다"
+long = "제외 목록에 기기 ID를 넣는다. 그 머신에는 구성 요청이 가지 않고 그 아래도 그 길로는 탐색하지 않는다.\n\n출력: JSON 객체. 목록은 `exclude`에 있습니다."
 
 [cli.help._root.tool.network.exclude.add.arg.device_id]
 help = "기기 ID. `tool network show`에 나온 값이다"
 
 [cli.help._root.tool.network.exclude.remove]
 about = "제외 목록에서 기기 ID를 뺀다"
+long = "제외 목록에서 기기 ID를 뺀다.\n\n출력: JSON 객체. 목록은 `exclude`에 있습니다."
 
 [cli.help._root.tool.network.exclude.remove.arg.device_id]
 help = "뺄 기기 ID"
 
 [cli.help._root.tool.network.show]
 about = "마스터 전용: 저장된 그래프를 JSON으로 출력한다"
+long = "마스터 전용: 저장된 그래프를 JSON으로 출력한다.\n\n출력: JSON 객체. 목록은 `nodes`에 있습니다."
 
 [cli.help._root.tool.network.show.arg.failed]
 help = "마지막으로 실패한 구성의 지도를 출력한다"
@@ -5826,16 +5962,18 @@ about = "플러그인 관리(목록, 설치, 제거, 활성화, 비활성화, �
 
 [cli.help._root.plugin.list]
 about = "설치된 plugin 을 나열한다 (id, 버전, 활성 여부, 기동 여부)"
+long = "설치된 plugin 을 나열한다 (id, 버전, 활성 여부, 기동 여부).\n\n출력: JSON 객체. 목록은 `plugins`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.plugin.show]
 about = "plugin 의 매니페스트 전문, 명령, 실행 상태를 낸다"
+long = "plugin 의 매니페스트 전문, 명령, 실행 상태를 낸다.\n\n출력: JSON 객체."
 
 [cli.help._root.plugin.show.arg.id]
 help = "플러그인 ID"
 
 [cli.help._root.plugin.install]
 about = "tasty-plugin.toml 이 있는 디렉토리에서 plugin 을 설치한다"
-long = "tasty-plugin.toml이 있는 디렉터리에서 플러그인을 설치합니다.\n\n추가 확인 없이, 해당 ID의 비활성화 설정이 남아 있지 않으면 바로 활성화하고 실행합니다. 설치 전에 `tasty-plugin.toml`을 확인하세요.\n\nTasty가 신뢰하는 키로 서명을 확인할 수 없는 플러그인은 검증되지 않은 플러그인입니다. `--allow-unverified`를 주지 않으면 설치하지 않고 그 이유를 알립니다. 이 선택은 저장하지 않으므로 설치할 때마다 지정해야 합니다."
+long = "tasty-plugin.toml이 있는 디렉터리에서 플러그인을 설치합니다.\n\n추가 확인 없이, 해당 ID의 비활성화 설정이 남아 있지 않으면 바로 활성화하고 실행합니다. 설치 전에 `tasty-plugin.toml`을 확인하세요.\n\nTasty가 신뢰하는 키로 서명을 확인할 수 없는 플러그인은 검증되지 않은 플러그인입니다. `--allow-unverified`를 주지 않으면 설치하지 않고 그 이유를 알립니다. 이 선택은 저장하지 않으므로 설치할 때마다 지정해야 합니다.\n\n출력: JSON 객체. 플러그인 ID는 `installed`에 있습니다."
 
 [cli.help._root.plugin.install.arg.path]
 help = "plugin 디렉토리 경로 (tasty-plugin.toml 이 있어야 한다)"
@@ -5845,14 +5983,14 @@ help = "검증되지 않은 플러그인도 설치합니다. 플러그인은 내
 
 [cli.help._root.plugin.remove]
 about = "설치된 plugin 을 id 로 제거한다"
-long = "ID로 플러그인을 제거합니다.\n\n플러그인 디렉터리를 통째로 삭제하므로 그 안에 저장된 파일도 함께 사라집니다. 기본 제공 플러그인은 제거한 상태를 기록하여 다음 시작 때 다시 설치하지 않습니다. `plugin upgrade-builtins --restore-removed <id>`로 복원하면 활성 상태로 설치합니다."
+long = "ID로 플러그인을 제거합니다.\n\n플러그인 디렉터리를 통째로 삭제하므로 그 안에 저장된 파일도 함께 사라집니다. 기본 제공 플러그인은 제거한 상태를 기록하여 다음 시작 때 다시 설치하지 않습니다. `plugin upgrade-builtins --restore-removed <id>`로 복원하면 활성 상태로 설치합니다.\n\n출력: JSON 객체. 플러그인 ID는 `removed`에 있습니다."
 
 [cli.help._root.plugin.remove.arg.id]
 help = "plugin id (예: com.example.explorer)"
 
 [cli.help._root.plugin.upgrade-builtins]
 about = "기본 제공 plugin 전부를 번들에서 다시 맞춘다"
-long = "번들의 기본 제공 플러그인을 설치본에 반영합니다.\n\n번들 버전이 높으면 플러그인 디렉터리를 교체합니다. 버전이 같으면 내용이 다른 파일만 바꿉니다. 설치본 버전이 더 높으면 내용을 읽지 않고 건너뛰며, 이 경우에도 덮어쓰려면 `--force`를 지정하세요."
+long = "번들의 기본 제공 플러그인을 설치본에 반영합니다.\n\n번들 버전이 높으면 플러그인 디렉터리를 교체합니다. 버전이 같으면 내용이 다른 파일만 바꿉니다. 설치본 버전이 더 높으면 내용을 읽지 않고 건너뛰며, 이 경우에도 덮어쓰려면 `--force`를 지정하세요.\n\n출력: JSON 객체. 목록은 `items`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.plugin.upgrade-builtins.arg.force]
 help = "설치본 버전이 번들 버전 이상이어도 덮어쓴다"
@@ -5868,7 +6006,7 @@ help = "실행 파일이 바뀌는 기본 제공 플러그인을 재시작합니
 
 [cli.help._root.plugin.enable]
 about = "비활성화된 plugin 을 활성화하고 기동한다"
-long = "비활성화된 플러그인을 활성화하고 시작합니다.\n\n플러그인이 연결되거나, 시작에 실패하거나, 취소될 때까지 기다립니다. 연결되지 않았으면 0이 아닌 상태로 끝납니다. 응답에는 기동 세대와 최종 상태가 실립니다. 기다리는 동안에는 --response-timeout-ms를 받지 않으며, --no-wait를 주면 요청을 한 번만 보냅니다."
+long = "비활성화된 플러그인을 활성화하고 시작합니다.\n\n플러그인이 연결되거나, 시작에 실패하거나, 취소될 때까지 기다립니다. 연결되지 않았으면 0이 아닌 상태로 끝납니다. 응답에는 기동 세대와 최종 상태가 실립니다. 기다리는 동안에는 --response-timeout-ms를 받지 않으며, --no-wait를 주면 요청을 한 번만 보냅니다.\n\n출력: JSON 객체. 플러그인 ID는 `enabled`에, 시작 상태는 `start`에 있습니다."
 
 [cli.help._root.plugin.enable.arg.id]
 help = "플러그인 ID"
@@ -5878,13 +6016,14 @@ help = "접수된 기동을 출력하고 결과를 기다리지 않고 끝냅니
 
 [cli.help._root.plugin.disable]
 about = "plugin 을 비활성화한다 (돌고 있으면 정상 종료)"
-long = "플러그인을 비활성화하고 실행 중이면 정상 종료를 요청합니다.\n\n비활성화 설정은 디스크에 저장됩니다. 재시작하거나 같은 ID를 `plugin install`로 다시 설치해도 자동으로 켜지지 않습니다. 설치 디렉터리와 명령 네임스페이스는 남으므로 `tasty <네임스페이스> ...`는 없는 메서드 오류 대신 `plugin ... is not running`을 반환합니다.\n\n플러그인이 제공한 파일 디텍터·핸들러, 훅 핸들러, 완료 판정 전략, 설정 페이지는 등록에서 제외됩니다. 해당 플러그인으로 열던 파일은 다른 처리 경로를 사용합니다."
+long = "플러그인을 비활성화하고 실행 중이면 정상 종료를 요청합니다.\n\n비활성화 설정은 디스크에 저장됩니다. 재시작하거나 같은 ID를 `plugin install`로 다시 설치해도 자동으로 켜지지 않습니다. 설치 디렉터리와 명령 네임스페이스는 남으므로 `tasty <네임스페이스> ...`는 없는 메서드 오류 대신 `plugin ... is not running`을 반환합니다.\n\n플러그인이 제공한 파일 디텍터·핸들러, 훅 핸들러, 완료 판정 전략, 설정 페이지는 등록에서 제외됩니다. 해당 플러그인으로 열던 파일은 다른 처리 경로를 사용합니다.\n\n출력: JSON 객체. 플러그인 ID는 `disabled`에 있습니다."
 
 [cli.help._root.plugin.disable.arg.id]
 help = "플러그인 ID"
 
 [cli.help._root.plugin.logs]
 about = "plugin 의 로그 파일 내용을 찍는다"
+long = "plugin 의 로그 파일 내용을 찍는다.\n\n출력: 텍스트."
 
 [cli.help._root.plugin.logs.arg.id]
 help = "플러그인 ID"
@@ -5894,12 +6033,14 @@ help = "새 출력을 계속 따라간다 (멈추려면 Ctrl-C)"
 
 [cli.help._root.plugin.doctor]
 about = "플러그인의 매니페스트를 검사합니다. 제공하는 디텍터·핸들러와 현재 호스트가 지원하지 않는 규칙 종류를 표시합니다."
+long = "플러그인의 매니페스트를 검사합니다. 제공하는 디텍터·핸들러와 현재 호스트가 지원하지 않는 규칙 종류를 표시합니다.\n\n출력: 텍스트."
 
 [cli.help._root.plugin.doctor.arg.id]
 help = "plugin id (예: com.example.foo)"
 
 [cli.help._root.plugin.grant-agent-permission]
 about = "활성 에이전트 세션에 임시 권한을 부여합니다. TTL이 끝나거나 명시적으로 회수할 때까지 유효합니다. session.issue에서 발급한 기본 권한은 바뀌지 않습니다."
+long = "활성 에이전트 세션에 임시 권한을 부여합니다. TTL이 끝나거나 명시적으로 회수할 때까지 유효합니다. session.issue에서 발급한 기본 권한은 바뀌지 않습니다.\n\n출력: JSON 객체. 만료 시각은 `expires_at_ms`에 있습니다."
 
 [cli.help._root.plugin.grant-agent-permission.arg.agent]
 help = "에이전트 id (예: `claude_s42`)"
@@ -5912,6 +6053,7 @@ help = "수명 (초). 생략하면 회수할 때까지 무기한"
 
 [cli.help._root.plugin.revoke-agent-permission]
 about = "에이전트 세션에 부여했던 임시 권한을 회수한다. 발급 때 정해진 기본 권한에는 영향이 없다"
+long = "에이전트 세션에 부여했던 임시 권한을 회수한다. 발급 때 정해진 기본 권한에는 영향이 없다.\n\n출력: JSON 객체. 결과는 `removed`에 있습니다."
 
 [cli.help._root.plugin.revoke-agent-permission.arg.agent]
 help = "에이전트 id"
@@ -5921,12 +6063,14 @@ help = "권한 토큰"
 
 [cli.help._root.plugin.list-agent-permissions]
 about = "활성 에이전트 세션의 기본 권한과 임시 권한을 나열한다"
+long = "활성 에이전트 세션의 기본 권한과 임시 권한을 나열한다.\n\n출력: JSON 객체. 목록은 `agents`에 있고, 항목마다 에이전트 ID는 `agent_id`에 있습니다."
 
 [cli.help._root.plugin.list-agent-permissions.arg.agent]
 help = "특정 에이전트만 본다. 생략하면 활성 세션 전부"
 
 [cli.help._root.plugin.request-permission]
 about = "권한 승인을 수동으로 요청합니다. 에이전트의 첫 호출 전에 권한을 부여할 때 사용할 수 있습니다. permission_denied 때 자동 요청하는 것과 같은 승인 팝업을 표시합니다."
+long = "권한 승인을 수동으로 요청합니다. 에이전트의 첫 호출 전에 권한을 부여할 때 사용할 수 있습니다. permission_denied 때 자동 요청하는 것과 같은 승인 팝업을 표시합니다.\n\n출력: JSON 객체. 승인 ID는 `approval_id`에 있습니다."
 
 [cli.help._root.plugin.request-permission.arg.agent]
 help = "승인되면 권한을 받을 에이전트 id"
@@ -5942,9 +6086,11 @@ about = "플러그인의 확장 선언(extends 블록) 조회"
 
 [cli.help._root.plugin.extension.list]
 about = "등록된 모든 확장과 현재 상태 조회"
+long = "등록된 모든 확장과 현재 상태 조회.\n\n출력: JSON 객체. 목록은 `extensions`에 있습니다."
 
 [cli.help._root.plugin.audit-query]
 about = "IPC 감사 로그를 조회합니다. 조건에 맞는 기록과 allow/deny 결과를 반환합니다."
+long = "IPC 감사 로그를 조회합니다. 조건에 맞는 기록과 allow/deny 결과를 반환합니다.\n\n출력: JSON 객체. 목록은 `records`에 있습니다."
 
 [cli.help._root.plugin.audit-query.arg.caller_kind]
 help = "호출자 종류로 거른다: local | internal | plugin | agent"
@@ -5969,6 +6115,7 @@ help = "돌려줄 기록 수 상한"
 
 [cli.help._root.plugin.audit-summary]
 about = "감사 기록의 합계와 호출이 많은 호출자·메서드를 집계합니다."
+long = "감사 기록의 합계와 호출이 많은 호출자·메서드를 집계합니다.\n\n출력: JSON 객체. 합계는 `total`, `allow`, `deny`에 있습니다."
 
 [cli.help._root.plugin.audit-summary.arg.caller_kind]
 help = "호출자 종류로 거른다: local | internal | plugin | agent"
@@ -5993,12 +6140,14 @@ help = "by_caller / by_method 목록의 상위 N 상한. 기본값: 10"
 
 [cli.help._root.plugin.audit-clear]
 about = "`before_ms`보다 오래된 감사 기록을 삭제합니다. 생략하면 모두 삭제합니다."
+long = "`before_ms`보다 오래된 감사 기록을 삭제합니다. 생략하면 모두 삭제합니다.\n\n출력: JSON 객체. 결과는 `removed`에 있습니다."
 
 [cli.help._root.plugin.audit-clear.arg.before_ms]
 help = "ts 가 before_ms 보다 작은 기록을 지운다. 생략하면 전부 지운다"
 
 [cli.help._root.plugin.audit-follow]
 about = "`interval_ms` 밀리초 간격으로 새 감사 기록을 조회하여 출력합니다. Ctrl-C로 중단합니다. 필터는 `audit-query`와 같습니다."
+long = "`interval_ms` 밀리초 간격으로 새 감사 기록을 조회하여 출력합니다. Ctrl-C로 중단합니다. 필터는 `audit-query`와 같습니다.\n\n출력: 텍스트이며 도착할 때마다 한 줄에 JSON 객체 하나."
 
 [cli.help._root.plugin.audit-follow.arg.caller_kind]
 help = "호출자 종류로 거른다: local | internal | plugin | agent"
@@ -6023,6 +6172,7 @@ about = "키와 값을 저장하는 에이전트 메모리 저장소(~/.tasty/me
 
 [cli.help._root.memory.put]
 about = "지정한 scope/key에 값을 저장합니다. 기본 content type은 문자열이면 text/plain, JSON 리터럴이면 application/json입니다."
+long = "지정한 scope/key에 값을 저장합니다. 기본 content type은 문자열이면 text/plain, JSON 리터럴이면 application/json입니다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.put.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6065,6 +6215,7 @@ help = "CAS 버전 (지금 항목과 맞아야 한다. 아니면 cas_conflict)"
 
 [cli.help._root.memory.get]
 about = "항목 하나를 읽는다"
+long = "항목 하나를 읽는다.\n\n출력: JSON 객체(없으면 `null`). 값은 `value`에 있습니다."
 
 [cli.help._root.memory.get.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6089,6 +6240,7 @@ help = "지정한 범위의 항목 키"
 
 [cli.help._root.memory.delete]
 about = "키를 지운다"
+long = "키를 지운다.\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.memory.delete.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6116,6 +6268,7 @@ help = "CAS 버전. 주었는데 맞지 않으면 cas_conflict 를 낸다"
 
 [cli.help._root.memory.exists]
 about = "있는지 확인한다"
+long = "있는지 확인한다.\n\n출력: JSON 객체. 결과는 `exists`에 있습니다."
 
 [cli.help._root.memory.exists.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6140,6 +6293,7 @@ help = "지정한 범위의 항목 키"
 
 [cli.help._root.memory.list]
 about = "스코프의 항목을 나열한다 (prefix + since/until/limit/offset)"
+long = "스코프의 항목을 나열한다 (prefix + since/until/limit/offset).\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 키는 `key`에 있습니다."
 
 [cli.help._root.memory.list.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6176,6 +6330,7 @@ help = "조건에 맞는 첫 N개 항목을 건너뜁니다. --limit과 함께 �
 
 [cli.help._root.memory.query]
 about = "점으로 구분한 경로의 값이 일치하는 JSON 항목을 조회합니다(`--path a.b --equals <json>`)."
+long = "점으로 구분한 경로의 값이 일치하는 JSON 항목을 조회합니다(`--path a.b --equals <json>`).\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 키는 `key`에 있습니다."
 
 [cli.help._root.memory.query.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6218,6 +6373,7 @@ help = "조건에 맞는 첫 N개 항목을 건너뜁니다. --limit과 함께 �
 
 [cli.help._root.memory.export]
 about = "일반 항목을 JSON으로 내보냅니다. `--scope`로 범위를 제한할 수 있습니다. secret 영역은 내보내지 않습니다."
+long = "일반 항목을 JSON으로 내보냅니다. `--scope`로 범위를 제한할 수 있습니다. secret 영역은 내보내지 않습니다.\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 키는 `key`에 있습니다."
 
 [cli.help._root.memory.export.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6239,6 +6395,7 @@ help = "별칭: `--global` → `global`"
 
 [cli.help._root.memory.import]
 about = "`memory export`로 만든 JSON에서 일반 항목을 가져옵니다. 기존 키는 건너뛰며, 덮어쓰려면 `--replace`를 지정하세요."
+long = "`memory export`로 만든 JSON에서 일반 항목을 가져옵니다. 기존 키는 건너뛰며, 덮어쓰려면 `--replace`를 지정하세요.\n\n출력: JSON 객체. 저장한 수와 건너뛴 수는 `applied`와 `skipped`에 있습니다."
 
 [cli.help._root.memory.import.arg.file]
 help = "JSON 파일 경로 (항목 배열, 또는 `{ \"entries\": [...] }`)"
@@ -6248,6 +6405,7 @@ help = "이미 있는 키를 덮어쓴다 (기본값: 건너뛴다)"
 
 [cli.help._root.memory.count]
 about = "스코프의 항목 수를 센다 (prefix 는 선택)"
+long = "스코프의 항목 수를 센다 (prefix 는 선택).\n\n출력: JSON 객체. 개수는 `count`에 있습니다."
 
 [cli.help._root.memory.count.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6272,9 +6430,11 @@ help = "이 접두어로 시작하는 키만"
 
 [cli.help._root.memory.scopes]
 about = "지금 쓰이고 있는 스코프를 나열한다"
+long = "지금 쓰이고 있는 스코프를 나열한다.\n\n출력: JSON 객체. 목록은 `scopes`에 있습니다."
 
 [cli.help._root.memory.stats]
 about = "통계: 전체 항목 수와 바이트 (스코프별 또는 합계)"
+long = "통계: 전체 항목 수와 바이트 (스코프별 또는 합계).\n\n출력: JSON 객체. 항목 수는 `entries`에, 크기는 `bytes`에 있습니다."
 
 [cli.help._root.memory.stats.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6296,6 +6456,7 @@ help = "별칭: `--global` → `global`"
 
 [cli.help._root.memory.gc]
 about = "만료된 일반·secret 항목을 삭제하여 저장 공간과 할당량을 회수합니다. 만료된 항목은 삭제 전에도 조회에서 제외됩니다. Local 호출자만 사용할 수 있습니다."
+long = "만료된 일반·secret 항목을 삭제하여 저장 공간과 할당량을 회수합니다. 만료된 항목은 삭제 전에도 조회에서 제외됩니다. Local 호출자만 사용할 수 있습니다.\n\n출력: JSON 객체. 지운 수는 `regular`와 `secret`에 있습니다."
 
 [cli.help._root.memory.secret]
 about = "secret 메모리 저장소. CLI 는 `_host` 소유자로 동작하며 --owner 플래그는 없다. plugin 의 secret 영역은 설계상 CLI 에서 접근할 수 없다"
@@ -6303,6 +6464,7 @@ long = "소유자별로 접근을 제한하는 secret 저장소입니다. CLI는
 
 [cli.help._root.memory.secret.put]
 about = "그 스코프/키에 secret 값을 저장한다"
+long = "그 스코프/키에 secret 값을 저장한다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.secret.put.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6345,6 +6507,7 @@ help = "CAS 버전 (지금 항목의 버전과 맞아야 한다)"
 
 [cli.help._root.memory.secret.get]
 about = "secret 항목 하나를 읽는다"
+long = "secret 항목 하나를 읽는다.\n\n출력: JSON 객체(없으면 `null`). 값은 `value`에 있습니다."
 
 [cli.help._root.memory.secret.get.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6369,6 +6532,7 @@ help = "지정한 범위의 secret 키"
 
 [cli.help._root.memory.secret.delete]
 about = "secret 을 지운다 (idempotent)"
+long = "secret 을 지운다 (idempotent).\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.memory.secret.delete.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6396,6 +6560,7 @@ help = "CAS 버전 (지금 항목의 버전과 맞아야 한다)"
 
 [cli.help._root.memory.secret.exists]
 about = "그 스코프/키에 secret 이 있는지 확인한다"
+long = "그 스코프/키에 secret 이 있는지 확인한다.\n\n출력: JSON 객체. 결과는 `exists`에 있습니다."
 
 [cli.help._root.memory.secret.exists.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6420,6 +6585,7 @@ help = "지정한 범위의 secret 키"
 
 [cli.help._root.memory.secret.list]
 about = "스코프의 secret 항목을 나열한다"
+long = "스코프의 secret 항목을 나열한다.\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 키는 `key`에 있습니다."
 
 [cli.help._root.memory.secret.list.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6456,6 +6622,7 @@ help = "조건에 맞는 첫 N개 항목을 건너뜁니다. --limit과 함께 �
 
 [cli.help._root.memory.secret.count]
 about = "스코프의 secret 수를 센다"
+long = "스코프의 secret 수를 센다.\n\n출력: JSON 객체. 개수는 `count`에 있습니다."
 
 [cli.help._root.memory.secret.count.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6480,9 +6647,11 @@ help = "이 접두어로 시작하는 키만"
 
 [cli.help._root.memory.secret.scopes]
 about = "secret 이 하나라도 있는 스코프를 나열한다"
+long = "secret 이 하나라도 있는 스코프를 나열한다.\n\n출력: JSON 객체. 목록은 `scopes`에 있습니다."
 
 [cli.help._root.memory.secret.stats]
 about = "secret 저장소 통계. 특정 범위를 선택할 수 있습니다."
+long = "secret 저장소 통계. 특정 범위를 선택할 수 있습니다.\n\n출력: JSON 객체. 항목 수는 `entries`에, 크기는 `bytes`에 있습니다."
 
 [cli.help._root.memory.secret.stats.arg.scope]
 help = "스코프 토큰 (`global`, `surface:3`, `workspace:7`, …)"
@@ -6507,6 +6676,7 @@ about = "Blackboard — 워크스페이스 단위 키-값 모음 (`tasty.bb.<nam
 
 [cli.help._root.memory.bb.create]
 about = "새 blackboard 를 만든다. schema(JSON)는 선택이다"
+long = "새 blackboard 를 만든다. schema(JSON)는 선택이다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.bb.create.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6519,6 +6689,7 @@ help = "schema JSON 리터럴. 있는 그대로 저장하며 검증하지 않는
 
 [cli.help._root.memory.bb.put]
 about = "필드 값을 쓴다"
+long = "필드 값을 쓴다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.bb.put.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6543,6 +6714,7 @@ help = "CAS 버전 (지금 필드의 버전과 맞아야 한다)"
 
 [cli.help._root.memory.bb.get]
 about = "필드 하나를 읽는다"
+long = "필드 하나를 읽는다.\n\n출력: JSON 객체(없으면 `null`). 값은 `value`에 있습니다."
 
 [cli.help._root.memory.bb.get.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6555,6 +6727,7 @@ help = "필드 이름"
 
 [cli.help._root.memory.bb.get-all]
 about = "blackboard 의 모든 필드를 읽는다 (`_meta` 는 뺀다)"
+long = "blackboard 의 모든 필드를 읽는다 (`_meta` 는 뺀다).\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 키는 `key`에 있습니다."
 
 [cli.help._root.memory.bb.get-all.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6564,6 +6737,7 @@ help = "블랙보드 이름"
 
 [cli.help._root.memory.bb.get-meta]
 about = "`_meta` 항목을 읽는다 (schema/created_by/…)"
+long = "`_meta` 항목을 읽는다 (schema/created_by/…).\n\n출력: JSON 객체(없으면 `null`). 값은 `value`에 있습니다."
 
 [cli.help._root.memory.bb.get-meta.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6573,6 +6747,7 @@ help = "블랙보드 이름"
 
 [cli.help._root.memory.bb.delete-field]
 about = "필드 하나를 지운다"
+long = "필드 하나를 지운다.\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.memory.bb.delete-field.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6588,7 +6763,7 @@ help = "CAS 버전 (지금 필드의 버전과 맞아야 한다)"
 
 [cli.help._root.memory.bb.delete]
 about = "blackboard 를 통째로 지운다 (`_meta` + 모든 필드)"
-long = "블랙보드의 `_meta`와 모든 필드를 삭제합니다.\n\n스냅샷도 같은 키 접두어 아래에 저장되므로 함께 삭제됩니다. 스냅샷은 블랙보드가 남아 있을 때 복원하는 용도이며, 블랙보드를 삭제한 뒤에도 남는 별도 백업은 아닙니다."
+long = "블랙보드의 `_meta`와 모든 필드를 삭제합니다.\n\n스냅샷도 같은 키 접두어 아래에 저장되므로 함께 삭제됩니다. 스냅샷은 블랙보드가 남아 있을 때 복원하는 용도이며, 블랙보드를 삭제한 뒤에도 남는 별도 백업은 아닙니다.\n\n출력: JSON 객체. 지운 항목 수는 `removed`에 있습니다."
 
 [cli.help._root.memory.bb.delete.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6598,12 +6773,14 @@ help = "블랙보드 이름"
 
 [cli.help._root.memory.bb.list]
 about = "워크스페이스의 blackboard 이름을 나열한다"
+long = "워크스페이스의 blackboard 이름을 나열한다.\n\n출력: JSON 객체. 이름은 `names`에 있습니다."
 
 [cli.help._root.memory.bb.list.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
 
 [cli.help._root.memory.bb.exists]
 about = "blackboard 가 있는지 확인한다 (= `_meta` 가 있는가)"
+long = "blackboard 가 있는지 확인한다 (= `_meta` 가 있는가).\n\n출력: JSON 객체. 결과는 `exists`에 있습니다."
 
 [cli.help._root.memory.bb.exists.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6613,6 +6790,7 @@ help = "블랙보드 이름"
 
 [cli.help._root.memory.bb.snapshot]
 about = "지금 bb 상태를 스냅샷으로 뜬다 (`tasty.bb.<name>.snapshots.<id>`)"
+long = "지금 bb 상태를 스냅샷으로 뜬다 (`tasty.bb.<name>.snapshots.<id>`).\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.bb.snapshot.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6625,6 +6803,7 @@ help = "스냅샷 ID"
 
 [cli.help._root.memory.bb.snapshot-get]
 about = "스냅샷 JSON 을 읽는다"
+long = "스냅샷 JSON 을 읽는다.\n\n출력: JSON 객체(없으면 `null`). 저장된 필드는 `fields`에 있습니다."
 
 [cli.help._root.memory.bb.snapshot-get.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6637,6 +6816,7 @@ help = "스냅샷 ID"
 
 [cli.help._root.memory.bb.snapshot-list]
 about = "그 bb 의 스냅샷 id 를 나열한다"
+long = "그 bb 의 스냅샷 id 를 나열한다.\n\n출력: JSON 객체. 스냅샷 ID는 `snapshot_ids`에 있습니다."
 
 [cli.help._root.memory.bb.snapshot-list.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6646,6 +6826,7 @@ help = "블랙보드 이름"
 
 [cli.help._root.memory.bb.snapshot-delete]
 about = "스냅샷을 지운다"
+long = "스냅샷을 지운다.\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.memory.bb.snapshot-delete.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6658,7 +6839,7 @@ help = "스냅샷 ID"
 
 [cli.help._root.memory.bb.snapshot-restore]
 about = "스냅샷에서 bb 필드를 복원한다 (지금 필드를 교체한다)"
-long = "스냅샷의 필드로 현재 블랙보드 필드를 교체합니다.\n\n현재 필드를 모두 삭제한 뒤 복원하므로 스냅샷 이후에 추가한 필드는 사라집니다. `_meta`는 이미 있으면 유지하고 없을 때만 스냅샷에서 복원합니다. 따라서 기존 `_meta`의 schema는 스냅샷 당시 값으로 돌아가지 않습니다."
+long = "스냅샷의 필드로 현재 블랙보드 필드를 교체합니다.\n\n현재 필드를 모두 삭제한 뒤 복원하므로 스냅샷 이후에 추가한 필드는 사라집니다. `_meta`는 이미 있으면 유지하고 없을 때만 스냅샷에서 복원합니다. 따라서 기존 `_meta`의 schema는 스냅샷 당시 값으로 돌아가지 않습니다.\n\n출력: JSON 객체. 되돌린 필드 수는 `restored`에 있습니다."
 
 [cli.help._root.memory.bb.snapshot-restore.arg.workspace]
 help = "블랙보드가 속한 워크스페이스 ID"
@@ -6674,6 +6855,7 @@ about = "워크스페이스별 작업 계획(`tasty.plan.<plan_id>`)"
 
 [cli.help._root.memory.plan.create]
 about = "새 plan 을 만든다. `--steps` 는 단계 객체의 JSON 배열을 받는다"
+long = "새 plan 을 만든다. `--steps` 는 단계 객체의 JSON 배열을 받는다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.plan.create.arg.workspace]
 help = "계획이 속한 워크스페이스 ID"
@@ -6689,6 +6871,7 @@ help = "단계의 JSON 배열 (예: `'[{\"id\":\"a\",\"title\":\"first\"}]'`)"
 
 [cli.help._root.memory.plan.get]
 about = "plan 전체를 JSON 으로 읽는다"
+long = "plan 전체를 JSON 으로 읽는다.\n\n출력: JSON 객체(없으면 `null`). plan ID는 `id`에, 단계는 `steps`에 있습니다."
 
 [cli.help._root.memory.plan.get.arg.workspace]
 help = "계획이 속한 워크스페이스 ID"
@@ -6698,12 +6881,14 @@ help = "계획 ID"
 
 [cli.help._root.memory.plan.list]
 about = "워크스페이스의 plan id 를 나열한다"
+long = "워크스페이스의 plan id 를 나열한다.\n\n출력: JSON 객체. 계획 ID는 `plans`에 있습니다."
 
 [cli.help._root.memory.plan.list.arg.workspace]
 help = "계획이 속한 워크스페이스 ID"
 
 [cli.help._root.memory.plan.delete]
 about = "plan 을 지운다"
+long = "plan 을 지운다.\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.memory.plan.delete.arg.workspace]
 help = "계획이 속한 워크스페이스 ID"
@@ -6713,6 +6898,7 @@ help = "계획 ID"
 
 [cli.help._root.memory.plan.add-step]
 about = "단계를 끝에 붙이거나 사이에 끼운다"
+long = "단계를 끝에 붙이거나 사이에 끼운다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.plan.add-step.arg.workspace]
 help = "계획이 속한 워크스페이스 ID"
@@ -6731,6 +6917,7 @@ help = "현재 계획의 버전과 일치해야 하는 CAS 버전"
 
 [cli.help._root.memory.plan.remove-step]
 about = "단계를 삭제합니다. 다른 단계의 `depends_on`에서 참조 중이면 거절합니다."
+long = "단계를 삭제합니다. 다른 단계의 `depends_on`에서 참조 중이면 거절합니다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.plan.remove-step.arg.workspace]
 help = "계획이 속한 워크스페이스 ID"
@@ -6746,6 +6933,7 @@ help = "현재 계획의 버전과 일치해야 하는 CAS 버전"
 
 [cli.help._root.memory.plan.update-step]
 about = "단계의 상태나 notes 를 고친다"
+long = "단계의 상태나 notes 를 고친다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.plan.update-step.arg.workspace]
 help = "계획이 속한 워크스페이스 ID"
@@ -6773,6 +6961,7 @@ about = "Cache — 워크스페이스 단위 TTL 캐시 (`tasty.cache.<key>`)"
 
 [cli.help._root.memory.cache.put]
 about = "값을 저장한다. TTL(초)은 필수다"
+long = "값을 저장한다. TTL(초)은 필수다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.cache.put.arg.workspace]
 help = "캐시 항목이 속한 워크스페이스 ID"
@@ -6794,6 +6983,7 @@ help = "TTL (초, 필수, 0 보다 커야 한다)"
 
 [cli.help._root.memory.cache.get]
 about = "cache 항목을 읽는다 (없거나 만료됐으면 null)"
+long = "cache 항목을 읽는다 (없거나 만료됐으면 null).\n\n출력: JSON 객체(없으면 `null`). 값은 `value`에 있습니다."
 
 [cli.help._root.memory.cache.get.arg.workspace]
 help = "캐시 항목이 속한 워크스페이스 ID"
@@ -6803,6 +6993,7 @@ help = "캐시 키"
 
 [cli.help._root.memory.cache.invalidate]
 about = "cache 항목 하나를 지운다 (idempotent)"
+long = "cache 항목 하나를 지운다 (idempotent).\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.memory.cache.invalidate.arg.workspace]
 help = "캐시 항목이 속한 워크스페이스 ID"
@@ -6812,12 +7003,14 @@ help = "캐시 키"
 
 [cli.help._root.memory.cache.clear]
 about = "워크스페이스의 cache 항목을 전부 지운다"
+long = "워크스페이스의 cache 항목을 전부 지운다.\n\n출력: JSON 객체. 지운 항목 수는 `removed`에 있습니다."
 
 [cli.help._root.memory.cache.clear.arg.workspace]
 help = "캐시 항목이 속한 워크스페이스 ID"
 
 [cli.help._root.memory.cache.list]
 about = "워크스페이스의 cache 키를 나열한다"
+long = "워크스페이스의 cache 키를 나열한다.\n\n출력: JSON 객체. 키는 `keys`에 있습니다."
 
 [cli.help._root.memory.cache.list.arg.workspace]
 help = "캐시 항목이 속한 워크스페이스 ID"
@@ -6828,6 +7021,7 @@ long = "서피스마다 목표 문장 하나를 저장합니다(`tasty.goal`).\n
 
 [cli.help._root.memory.goal.set]
 about = "그 surface 의 goal 을 정한다 (이미 있으면 덮어쓴다). 빈 goal 은 거절한다"
+long = "그 surface 의 goal 을 정한다 (이미 있으면 덮어쓴다). 빈 goal 은 거절한다.\n\n출력: JSON 객체. 결과는 `ok`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.memory.goal.set.arg.goal]
 help = "목표 문장"
@@ -6837,12 +7031,14 @@ help = "대상 surface ID (기본값: 호출자의 TASTY_SURFACE_ID)"
 
 [cli.help._root.memory.goal.get]
 about = "그 surface 의 goal 을 읽는다 (없으면 null)"
+long = "그 surface 의 goal 을 읽는다 (없으면 null).\n\n출력: JSON 객체(없으면 `null`). 값은 `value`에 있습니다."
 
 [cli.help._root.memory.goal.get.arg.surface]
 help = "대상 surface ID (기본값: 호출자의 TASTY_SURFACE_ID)"
 
 [cli.help._root.memory.goal.clear]
 about = "그 surface 의 goal 을 지운다 (idempotent)"
+long = "그 surface 의 goal 을 지운다 (idempotent).\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.memory.goal.clear.arg.surface]
 help = "대상 surface ID (기본값: 호출자의 TASTY_SURFACE_ID)"
@@ -6852,9 +7048,11 @@ about = "전역 설정: 터미널 입력 규칙, 원격 전송 저장소, 설정
 
 [cli.help._root.settings.get-remote-transfer]
 about = "원격 전송(대량 파일 채널)의 수신 저장 폴더 및 용량 상한 표시"
+long = "원격 전송(대량 파일 채널)의 수신 저장 폴더 및 용량 상한 표시.\n\n출력: JSON 객체. 폴더는 `dir`에, 용량 상한은 `max_mb`에 있습니다."
 
 [cli.help._root.settings.set-remote-transfer]
 about = "원격 전송 저장 폴더 또는 용량 상한 설정. 하나 이상 필수"
+long = "원격 전송 저장 폴더 또는 용량 상한 설정. 하나 이상 필수.\n\n출력: JSON 객체. 저장된 값은 `remote_transfer`에 있습니다."
 
 [cli.help._root.settings.set-remote-transfer.arg.dir]
 help = "저장 폴더 경로(빈 문자열 = 기본값 `~/.tasty/transfers/`)"
@@ -6864,6 +7062,7 @@ help = "최대 폴더 크기(MiB)"
 
 [cli.help._root.settings.export]
 about = "현재 설정을 설정 문서 파일(TOML)로 내보냅니다"
+long = "현재 설정을 설정 문서 파일(TOML)로 내보냅니다.\n\n출력: JSON 객체. 파일 경로는 `path`에 있습니다."
 
 [cli.help._root.settings.export.arg.path]
 help = "쓸 파일"
@@ -6879,6 +7078,7 @@ help = "파일이 이미 있으면 바꿉니다"
 
 [cli.help._root.settings.import]
 about = "설정 문서 파일을 가져옵니다. 가져온 섹션은 현재 값을 대체합니다. 이 기기에 설치하지 않은 플러그인의 값은 버리고 알립니다"
+long = "설정 문서 파일을 가져옵니다. 가져온 섹션은 현재 값을 대체합니다. 이 기기에 설치하지 않은 플러그인의 값은 버리고 알립니다.\n\n출력: JSON 객체. 가져온 섹션은 `sections`에, 버린 값은 `dropped`에, 재시작이 필요한 설정은 `restart_required`에 있습니다."
 
 [cli.help._root.settings.import.arg.path]
 help = "읽을 설정 문서 파일"
@@ -6891,6 +7091,7 @@ help = "아무것도 바꾸지 않고 바뀔 내용만 알립니다"
 
 [cli.help._root.settings.import-recovery]
 about = "중단된 가져오기를 이 인스턴스가 시작할 때 되돌렸는지 표시합니다"
+long = "중단된 가져오기를 이 인스턴스가 시작할 때 되돌렸는지 표시합니다.\n\n출력: JSON 객체. 복구 기록은 `recovery`에 있습니다."
 
 [cli.help._root.output]
 about = "구조적 출력 관찰자 (파서 + 싱크 팬아웃)"
@@ -6900,6 +7101,7 @@ about = "관찰자 관리 하위 명령"
 
 [cli.help._root.output.observe.start]
 about = "새 관찰자 등록"
+long = "새 관찰자 등록.\n\n출력: JSON 객체. 관찰자 ID는 `observer_id`에 있습니다."
 
 [cli.help._root.output.observe.start.arg.surface]
 help = "관찰할 서피스 ID(생략 = 모든 서피스)"
@@ -6921,15 +7123,18 @@ help = "메모리 출력 대상의 링 버퍼 상한(--sink memory에서만 사�
 
 [cli.help._root.output.observe.stop]
 about = "ID로 관찰자 중지"
+long = "ID로 관찰자 중지.\n\n출력: JSON 객체. 관찰자 ID는 `observer_id`에 있습니다."
 
 [cli.help._root.output.observe.stop.arg.observer]
 help = "관찰자 ID(`output observe list`에서 확인)"
 
 [cli.help._root.output.observe.list]
 about = "활성 관찰자 모두 나열"
+long = "활성 관찰자 모두 나열.\n\n출력: JSON 객체. 목록은 `observers`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.output.observe.info]
 about = "관찰자 하나의 통계 표시"
+long = "관찰자 하나의 통계 표시.\n\n출력: JSON 객체. 관찰자 ID는 `id`에 있습니다."
 
 [cli.help._root.output.observe.info.arg.observer]
 help = "관찰자 ID(`output observe list`에서 확인)"
@@ -6940,7 +7145,7 @@ long = "사용자 승인 요청과 응답을 관리합니다(request/respond/awa
 
 [cli.help._root.approval.request]
 about = "승인을 요청하고 생성된 ID를 출력합니다"
-long = "승인을 요청하고 생성된 ID를 출력합니다.\n\n시간 초과는 approval await에서 처리합니다. 응답을 기다리는 호출이 없으면 pending 요청이 저절로 만료되지는 않습니다."
+long = "승인을 요청하고 생성된 ID를 출력합니다.\n\n시간 초과는 approval await에서 처리합니다. 응답을 기다리는 호출이 없으면 pending 요청이 저절로 만료되지는 않습니다.\n\n출력: JSON 객체. 승인 ID는 `id`에 있습니다."
 
 [cli.help._root.approval.request.arg.title]
 help = "팝업·알림에 보일 제목"
@@ -6971,6 +7176,7 @@ help = "자유 형식 JSON 메타데이터 (문자열을 그대로 넘긴다. �
 
 [cli.help._root.approval.respond]
 about = "응답을 제출한다"
+long = "응답을 제출한다.\n\n출력: JSON 객체. 상태는 `state`에, 승인 ID는 `request.id`에 있습니다."
 
 [cli.help._root.approval.respond.arg.id]
 help = "승인 id (`req_...`)"
@@ -6983,12 +7189,14 @@ help = "선택적 코멘트"
 
 [cli.help._root.approval.cancel]
 about = "대기 중인 승인을 취소한다 (종료 상태다)"
+long = "대기 중인 승인을 취소한다 (종료 상태다).\n\n출력: JSON 객체. 상태는 `state`에, 승인 ID는 `request.id`에 있습니다."
 
 [cli.help._root.approval.cancel.arg.id]
 help = "취소할 승인 id (`req_...`)"
 
 [cli.help._root.approval.await]
 about = "응답, 시간 초과, 취소 중 하나가 발생할 때까지 기다린 뒤 결과를 JSON으로 출력합니다."
+long = "응답, 시간 초과, 취소 중 하나가 발생할 때까지 기다린 뒤 결과를 JSON으로 출력합니다.\n\n출력: JSON 객체. 결과는 `outcome`에 있습니다."
 
 [cli.help._root.approval.await.arg.id]
 help = "기다릴 승인 id (`req_...`)"
@@ -6998,12 +7206,14 @@ help = "요청의 `timeout_ms` 를 덮어쓴다. 0 이면 요청의 값을 쓴�
 
 [cli.help._root.approval.get]
 about = "승인 기록 하나를 보여준다"
+long = "승인 기록 하나를 보여준다.\n\n출력: JSON 객체(없으면 `null`). 상태는 `state`에, 승인 ID는 `request.id`에 있습니다."
 
 [cli.help._root.approval.get.arg.id]
 help = "보여줄 승인 id (`req_...`)"
 
 [cli.help._root.approval.list]
 about = "승인을 나열한다. 상태와 워크스페이스로 좁힐 수 있다"
+long = "승인을 나열한다. 상태와 워크스페이스로 좁힐 수 있다.\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 승인 ID는 `request.id`에 있습니다."
 
 [cli.help._root.approval.list.arg.state]
 help = "상태로 거른다: pending | responded | timed_out | cancelled | terminal"
@@ -7016,6 +7226,7 @@ about = "워크스페이스의 마크다운 요약을 직접 저장하거나 읽
 
 [cli.help._root.approval.summary.set]
 about = "워크스페이스 요약을 `content` (또는 `@file`) 로 덮어쓴다"
+long = "워크스페이스 요약을 `content` (또는 `@file`) 로 덮어쓴다.\n\n출력: JSON 객체. 워크스페이스 ID는 `workspace_id`에 있습니다."
 
 [cli.help._root.approval.summary.set.arg.workspace_id]
 help = "요약을 덮어쓸 워크스페이스 (포커스 무관 — 필수)"
@@ -7025,12 +7236,14 @@ help = "인라인 내용, 또는 파일에서 읽을 `@path`"
 
 [cli.help._root.approval.summary.get]
 about = "워크스페이스 요약을 찍는다"
+long = "워크스페이스 요약을 찍는다.\n\n출력: JSON 객체. 텍스트는 `content`에 있습니다."
 
 [cli.help._root.approval.summary.get.arg.workspace_id]
 help = "요약을 찍을 워크스페이스 (포커스 무관 — 필수)"
 
 [cli.help._root.approval.history]
 about = "memory store에 저장된 승인 기록 조회"
+long = "memory store에 저장된 승인 기록 조회.\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 승인 ID는 `request.id`에 있습니다."
 
 [cli.help._root.approval.history.arg.since]
 help = "memory 의 `updated_at >= since` 인 항목만 (unix ms)"
@@ -7059,7 +7272,7 @@ long = "위치에 따라 호스트 이벤트를 읽습니다(fetch, follow).\n\n
 
 [cli.help._root.events.fetch]
 about = "어떤 위치부터 사건을 읽는다. 답을 JSON 객체 하나로 찍는다"
-long = "지정한 위치부터 이벤트를 읽고 JSON 객체 하나로 출력합니다.\n\n이벤트는 events 배열에, 다음 읽기 위치와 세대는 next_offset·epoch에 담깁니다. 이벤트를 한 줄씩 출력하려면 follow를 사용합니다.\n\n이전 응답의 next_offset을 넘겨 이어 읽습니다. 조회가 호스트의 소비자별 커서를 옮기거나 느린 소비자용 큐를 만들지는 않습니다. 피드가 갱신되거나 보존 범위가 바뀌면 같은 요청의 결과도 달라질 수 있습니다.\n\n이벤트는 메모리에만 저장됩니다. 재시작하면 비워지고 위치도 처음부터 시작합니다. 응답의 epoch가 기존 위치의 세대와 다르면 그 위치를 새 세대에 그대로 적용하지 않습니다."
+long = "지정한 위치부터 이벤트를 읽고 JSON 객체 하나로 출력합니다.\n\n이벤트는 events 배열에, 다음 읽기 위치와 세대는 next_offset·epoch에 담깁니다. 이벤트를 한 줄씩 출력하려면 follow를 사용합니다.\n\n이전 응답의 next_offset을 넘겨 이어 읽습니다. 조회가 호스트의 소비자별 커서를 옮기거나 느린 소비자용 큐를 만들지는 않습니다. 피드가 갱신되거나 보존 범위가 바뀌면 같은 요청의 결과도 달라질 수 있습니다.\n\n이벤트는 메모리에만 저장됩니다. 재시작하면 비워지고 위치도 처음부터 시작합니다. 응답의 epoch가 기존 위치의 세대와 다르면 그 위치를 새 세대에 그대로 적용하지 않습니다.\n\n출력: JSON 객체. 이벤트는 `events`에, 다음 호출에 쓸 위치는 `next_offset`에 있습니다."
 
 [cli.help._root.events.fetch.arg.offset]
 help = "읽기 시작할 위치. 기본 0, 아직 남아 있는 것 중 가장 오래된 자리"
@@ -7075,7 +7288,7 @@ help = "답하기 전에 뭔가 올 때까지 이만큼 기다린다. 기본 0, 
 
 [cli.help._root.events.follow]
 about = "피드를 따라간다: 어떤 위치부터 long-poll 하며 사건마다 JSON 한 줄을 계속 찍는다. 끊을 때까지 돈다"
-long = "지정한 위치부터 long-poll로 이벤트를 받아 한 줄에 JSON 하나씩 출력합니다. 중단할 때까지 실행합니다.\n\n마지막 위치로 다시 호출하면 이어 읽을 수 있습니다. 해당 위치가 보존 범위를 벗어난 경우에는 누락 안내를 stderr로 출력합니다. 이벤트 JSON을 받는 stdout의 `while read` 처리에는 안내가 섞이지 않습니다.\n\ntasty가 재시작하면 위치도 초기화됩니다. 다시 연결할 때 기존 offset의 `--epoch`를 함께 지정하세요. 세대가 바뀌었으면 stderr로 알리고 새 세대의 처음부터 읽습니다. epoch가 없어도 위치가 현재 목록의 끝보다 크면 같은 방식으로 처리합니다. 연결이 끊기면 다시 연결할 때 쓸 `--offset`과 `--epoch`를 출력하고 종료합니다. `--reconnect`를 지정하면 종료하지 않고 재연결을 시도합니다."
+long = "지정한 위치부터 long-poll로 이벤트를 받아 한 줄에 JSON 하나씩 출력합니다. 중단할 때까지 실행합니다.\n\n마지막 위치로 다시 호출하면 이어 읽을 수 있습니다. 해당 위치가 보존 범위를 벗어난 경우에는 누락 안내를 stderr로 출력합니다. 이벤트 JSON을 받는 stdout의 `while read` 처리에는 안내가 섞이지 않습니다.\n\ntasty가 재시작하면 위치도 초기화됩니다. 다시 연결할 때 기존 offset의 `--epoch`를 함께 지정하세요. 세대가 바뀌었으면 stderr로 알리고 새 세대의 처음부터 읽습니다. epoch가 없어도 위치가 현재 목록의 끝보다 크면 같은 방식으로 처리합니다. 연결이 끊기면 다시 연결할 때 쓸 `--offset`과 `--epoch`를 출력하고 종료합니다. `--reconnect`를 지정하면 종료하지 않고 재연결을 시도합니다.\n\n출력: 텍스트이며 도착할 때마다 한 줄에 JSON 객체 하나."
 
 [cli.help._root.events.follow.arg.offset]
 help = "시작할 위치. 기본 0, 아직 남아 있는 것 중 가장 오래된 자리"
@@ -7101,12 +7314,14 @@ long = "에이전트의 지표를 기록하고 요약, 시계열, 상위 N 항�
 
 [cli.help._root.telemetry.record-batch]
 about = "여러 이벤트를 한 번에 기록한다 — 같은 타임스탬프를 공유하므로 순서가 보존된다. 이벤트 사이의 순서가 중요하면 `record` 를 반복하는 대신 이것을 쓴다"
+long = "여러 이벤트를 한 번에 기록한다 — 같은 타임스탬프를 공유하므로 순서가 보존된다. 이벤트 사이의 순서가 중요하면 `record` 를 반복하는 대신 이것을 쓴다.\n\n출력: JSON 객체. 기록한 수는 `recorded`에, 저장 키는 `keys`에 있습니다."
 
 [cli.help._root.telemetry.record-batch.arg.events]
 help = "이벤트를 담은 JSON 배열. 각 원소는 `record` 와 같은 필드를 받는다 (`metric`, `value`, `op`, `tags`, …)"
 
 [cli.help._root.telemetry.record]
 about = "메트릭 이벤트 하나를 기록한다"
+long = "메트릭 이벤트 하나를 기록한다.\n\n출력: JSON 객체. 저장 키는 `key`에 있습니다."
 
 [cli.help._root.telemetry.record.arg.metric]
 help = "메트릭 이름 (소문자 `[a-z][a-z0-9_]*`, 최대 64 자)"
@@ -7128,6 +7343,7 @@ help = "태그를 담은 JSON 객체 (예: `{\"model\":\"opus\",\"src\":\"shell\
 
 [cli.help._root.telemetry.summary]
 about = "이벤트 집계 요약. metric, agent, workspace_id, since/until로 조회 범위를 지정합니다."
+long = "이벤트 집계 요약. metric, agent, workspace_id, since/until로 조회 범위를 지정합니다.\n\n출력: JSON 객체. 목록은 `entries`에 있습니다."
 
 [cli.help._root.telemetry.summary.arg.metric]
 help = "이 메트릭만 합산한다 (생략하면 전부)"
@@ -7146,6 +7362,7 @@ help = "unix ms 상한 (미만)"
 
 [cli.help._root.telemetry.timeseries]
 about = "구간으로 묶은 시계열. `--metric` 이 필수다"
+long = "구간으로 묶은 시계열. `--metric` 이 필수다.\n\n출력: JSON 객체. 목록은 `buckets`에 있습니다."
 
 [cli.help._root.telemetry.timeseries.arg.metric]
 help = "구간으로 묶을 메트릭 이름 (필수)"
@@ -7167,6 +7384,7 @@ help = "unix ms 상한 (미만)"
 
 [cli.help._root.telemetry.top]
 about = "합계 기준 상위 N 개의 에이전트 또는 워크스페이스"
+long = "합계 기준 상위 N 개의 에이전트 또는 워크스페이스.\n\n출력: JSON 객체. 목록은 `entries`에 있습니다."
 
 [cli.help._root.telemetry.top.arg.by]
 help = "묶는 기준: agent | workspace"
@@ -7194,6 +7412,7 @@ about = "비용 상한에 도달했을 때의 동작 설정(stop/pause/approval/
 
 [cli.help._root.telemetry.cap.set]
 about = "상한을 새로 정의한다. 생성된 cap id 를 출력한다"
+long = "상한을 새로 정의한다. 생성된 cap id 를 출력한다.\n\n출력: JSON 객체. 상한 ID는 `id`에 있습니다."
 
 [cli.help._root.telemetry.cap.set.arg.agent]
 help = "이 상한이 적용될 에이전트 id (필수 — 호출자 기본값 없음)"
@@ -7212,24 +7431,28 @@ help = "동작: stop | pause | require_approval | notify"
 
 [cli.help._root.telemetry.cap.list]
 about = "상한 목록. `--agent` 로 거를 수 있다"
+long = "상한 목록. `--agent` 로 거를 수 있다.\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.telemetry.cap.list.arg.agent]
 help = "이 에이전트 id 에 적용되는 상한만 낸다"
 
 [cli.help._root.telemetry.cap.remove]
 about = "id 로 상한을 지운다"
+long = "id 로 상한을 지운다.\n\n출력: JSON 객체. 결과는 `removed`에, 상한 ID는 `id`에 있습니다."
 
 [cli.help._root.telemetry.cap.remove.arg.id]
 help = "cap id. `cap set` 이나 `cap list` 가 출력한 값"
 
 [cli.help._root.telemetry.cap.status]
 about = "상한의 현재 누적값과 문턱값을 보여준다. `--agent` 로 거를 수 있다"
+long = "상한의 현재 누적값과 문턱값을 보여준다. `--agent` 로 거를 수 있다.\n\n출력: JSON 객체. 목록은 `entries`에 있습니다."
 
 [cli.help._root.telemetry.cap.status.arg.agent]
 help = "이 에이전트 id 에 적용되는 상한만 보고한다"
 
 [cli.help._root.telemetry.cap.reset]
 about = "`--id` 또는 `--agent`로 지정한 비용 상한의 발동 상태를 초기화합니다."
+long = "`--id` 또는 `--agent`로 지정한 비용 상한의 발동 상태를 초기화합니다.\n\n출력: JSON 객체. 초기화한 상한 ID는 `reset_ids`에 있습니다."
 
 [cli.help._root.telemetry.cap.reset.arg.id]
 help = "이 cap id 하나만 되돌린다"
@@ -7242,6 +7465,7 @@ about = "이상 기록 — 탐지된 비정상 패턴 (호출 폭주 등)"
 
 [cli.help._root.telemetry.anomaly.list]
 about = "저장된 이상 기록 목록. 거르는 조건은 선택이다"
+long = "저장된 이상 기록 목록. 거르는 조건은 선택이다.\n\n출력: JSON 객체. 목록은 `entries`에 있습니다."
 
 [cli.help._root.telemetry.anomaly.list.arg.agent]
 help = "이 에이전트 id 에 귀속된 이상만 낸다"
@@ -7257,6 +7481,7 @@ help = "탐지 시각의 상한 (unix ms, 미만)"
 
 [cli.help._root.telemetry.session-summary]
 about = "세션 종합 요약 (메트릭 + 승인 + 이상)"
+long = "세션 종합 요약 (메트릭 + 승인 + 이상).\n\n출력: JSON 객체. 요약은 `summary`에 있으며, 기본은 Markdown 텍스트이고 `--format json`이면 JSON입니다."
 
 [cli.help._root.telemetry.session-summary.arg.workspace_id]
 help = "한 워크스페이스로 한정한다 (기본값: 전부)"
@@ -7278,7 +7503,7 @@ about = "에이전트 작업·barrier·자원 풀·reducer·호출 비율 제한
 
 [cli.help._root.agent.task-create]
 about = "작업 하나를 실행합니다. 저장한 작업 정의 또는 여기에 적은 명령을 씁니다"
-long = "작업 하나를 실행합니다. 저장한 작업 정의 또는 여기에 적은 명령을 씁니다.\n\n작업은 job 하나와 작업 하나로 된 워크플로 실행이 되고 둘 다 이름이 `task` 입니다. 그래서 다른 실행과 똑같이 목록에 나오고, 다시 실행하고, 지울 수 있습니다. 응답은 실행 id 를 주고, 작업이 시작됐으면 `task-get` 과 `task-await` 이 받는 작업 실행 id 도 줍니다. 작업을 네트워크로 넘기면 응답에 실행 대신 `handed_over` 가 있고 표준 오류에 안내를 출력합니다.\n\n`task-run --action start`로 작업 러너를 직접 시작해야 합니다. 호스트 부팅만으로 러너가 시작되지는 않습니다. 러너가 없으면 Ready 작업이 대기 상태에 남고 task-await는 시간 초과될 수 있습니다."
+long = "작업 하나를 실행합니다. 저장한 작업 정의 또는 여기에 적은 명령을 씁니다.\n\n작업은 job 하나와 작업 하나로 된 워크플로 실행이 되고 둘 다 이름이 `task` 입니다. 그래서 다른 실행과 똑같이 목록에 나오고, 다시 실행하고, 지울 수 있습니다. 응답은 실행 id 를 주고, 작업이 시작됐으면 `task-get` 과 `task-await` 이 받는 작업 실행 id 도 줍니다. 작업을 네트워크로 넘기면 응답에 실행 대신 `handed_over` 가 있고 표준 오류에 안내를 출력합니다.\n\n`task-run --action start`로 작업 러너를 직접 시작해야 합니다. 호스트 부팅만으로 러너가 시작되지는 않습니다. 러너가 없으면 Ready 작업이 대기 상태에 남고 task-await는 시간 초과될 수 있습니다.\n\n출력: JSON 객체. 워크플로 실행 ID는 `run_id`에, 작업 실행 ID는 `task_run`에 있습니다. 작업 실행이 아직 만들어지지 않았으면 `task_run`이 null이며, 나중에 `workflow-get --id <run_id>`로 읽습니다. 저장된 작업 정의의 ID는 `task_id`에 있고, 이후 `task-create --task`에 넘길 수 있습니다. 네트워크로 넘긴 경우에는 실행 대신 `handed_over`가 들어 있습니다."
 
 [cli.help._root.agent.task-create.arg.name]
 help = "표시 이름"
@@ -7318,6 +7543,7 @@ help = "저장한 작업 정의의 id. 현재 버전을 실행한다"
 
 [cli.help._root.agent.task-list]
 about = "이 호스트의 작업 실행을 나열합니다"
+long = "이 호스트의 작업 실행을 나열합니다.\n\n출력: 기본은 텍스트이며 작업 실행마다 ID가 든 한 줄. `--json`이면 JSON 객체이고, 목록은 `tasks`에, 항목마다 작업 실행 ID는 `run_id`에 있습니다."
 
 [cli.help._root.agent.task-list.arg.state]
 help = "이 상태만 보여 준다 (쉼표로 구분). 여러 상태를 주면 그중 하나인 작업 실행을 모두 보여 준다 (`--state ready,running,unknown` = 아직 안 끝난 작업 실행)"
@@ -7327,6 +7553,7 @@ help = "텍스트 대신 IPC 응답을 JSON 으로 출력한다"
 
 [cli.help._root.agent.task-get]
 about = "작업 실행 하나를 가져온다"
+long = "작업 실행 하나를 가져온다.\n\n출력: 기본은 필드마다 한 줄인 텍스트. `--json`이면 JSON 객체입니다."
 [cli.help._root.agent.task-get.arg.id]
 help = "작업 실행 id"
 
@@ -7335,7 +7562,7 @@ help = "텍스트 대신 IPC 응답을 JSON 으로 출력한다"
 
 [cli.help._root.agent.task-await]
 about = "작업 실행이 종료 상태에 이를 때까지 기다린다 (블로킹). 응답의 `outcome`을 확인한다: 종료 코드 0은 작업 성공을 뜻하지 않는다"
-long = "작업 실행이 종료 상태에 이를 때까지 기다린다 (블로킹). 응답의 `outcome`을 확인한다: 종료 코드 0은 작업 성공을 뜻하지 않는다.\n\n`--timeout-ms`를 생략하면 최대 10분 기다린다(잠정 기본값). `--timeout-ms 0`은 무기한 기다린다. 응답의 `outcome`은 `terminal`(`state`에 succeeded·failed 등), `timed_out`, `not_found` 중 하나다. 셋 다 종료 코드 0이므로 `outcome`을 먼저, 그다음 `state`를 읽는다. 루트 `--response-timeout-ms`는 CLI가 서버 응답을 기다리는 시간의 상한일 뿐 작업의 timeout이 아니다."
+long = "작업 실행이 종료 상태에 이를 때까지 기다린다 (블로킹). 응답의 `outcome`을 확인한다: 종료 코드 0은 작업 성공을 뜻하지 않는다.\n\n`--timeout-ms`를 생략하면 최대 10분 기다린다(잠정 기본값). `--timeout-ms 0`은 무기한 기다린다. 응답의 `outcome`은 `terminal`(`state`에 succeeded·failed 등), `timed_out`, `not_found` 중 하나다. 셋 다 종료 코드 0이므로 `outcome`을 먼저, 그다음 `state`를 읽는다. 루트 `--response-timeout-ms`는 CLI가 서버 응답을 기다리는 시간의 상한일 뿐 작업의 timeout이 아니다.\n\n출력: JSON 객체. 결과는 `outcome`에 있습니다. `state`는 `outcome`이 `terminal`일 때만 있습니다."
 [cli.help._root.agent.task-await.arg.id]
 help = "기다릴 작업 실행 id"
 
@@ -7344,16 +7571,19 @@ help = "이 밀리초가 지나면 기다리기를 포기한다. `0` = 무기한
 
 [cli.help._root.agent.task-cancel]
 about = "작업 실행 하나를 취소합니다. 그 실행을 기다리는 워크플로 실행은 정의에 적힌 대로 이어집니다"
+long = "작업 실행 하나를 취소합니다. 그 실행을 기다리는 워크플로 실행은 정의에 적힌 대로 이어집니다.\n\n출력: JSON 객체. 실행 ID는 `run_id`에 있습니다."
 [cli.help._root.agent.task-cancel.arg.id]
 help = "취소할 작업 실행 id"
 
 [cli.help._root.agent.task-retry]
 about = "이 작업 실행이 속한 워크플로 실행의 작업을 뒤의 모든 작업과 함께 다시 돌린다"
+long = "이 작업 실행이 속한 워크플로 실행의 작업을 뒤의 모든 작업과 함께 다시 돌린다.\n\n출력: JSON 객체. 실행 ID는 `run_id`에 있습니다."
 [cli.help._root.agent.task-retry.arg.id]
 help = "다시 돌릴 작업 실행 id"
 
 [cli.help._root.agent.workflow-list]
 about = "이 호스트의 워크플로 실행을 나열합니다. 워크플로 호출이나 `task-create` 가 만든 실행도 포함합니다"
+long = "이 호스트의 워크플로 실행을 나열합니다. 워크플로 호출이나 `task-create` 가 만든 실행도 포함합니다.\n\n출력: JSON 객체. 목록은 `workflows`에 있고, 항목마다 실행 ID는 `run_id`에 있습니다."
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "실행마다 입력, job 의 결과, 그 작업들이 시작한 작업 실행(`task_runs`)도 함께 낸다"
@@ -7363,6 +7593,7 @@ help = "이 요청 키로 제출한 워크플로 실행만 낸다(`workflow-subm
 
 [cli.help._root.agent.workflow-get]
 about = "워크플로 실행 하나를 job 과 작업의 부모 ID 표, JSON 또는 Graphviz dot으로 출력합니다"
+long = "워크플로 실행 하나를 job 과 작업의 부모 ID 표, JSON 또는 Graphviz dot으로 출력합니다.\n\n출력: 기본은 실행 ID와 job·작업을 ID로 적은 표. `--format json`이면 JSON 객체이고 실행은 `workflow`에 있습니다. `--format dot`이면 Graphviz 텍스트입니다."
 
 [cli.help._root.agent.workflow-get.arg.id]
 help = "`workflow-list` 가 준 실행 id"
@@ -7372,7 +7603,7 @@ help = "형식: `table` | `json` | `dot`. 기본값: `table` (부모 ID 표). �
 
 [cli.help._root.agent.workflow-submit]
 about = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다"
-long = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다.\n\n정의에 직접 적은 작업은 먼저 작업 정의로 저장하고, 실행은 그때 각 작업의 버전을 씁니다. 그다음 실행 전체를 검증하고 원자적 쓰기 한 번으로 저장합니다. 검증에 실패한 정의는 아무것도 시작하지 않습니다. 앞선 job 이 없는 job 은 저장 직후 열립니다.\n\n네트워크 마스터가 아닌 머신에 `\"local\": true` 가 없는 워크플로를 제출하면 실행을 만들지 않고 네트워크로 넘깁니다. 응답에 `handed_over` 가 있고 표준 오류에 안내를 출력하며 종료 코드는 0 입니다."
+long = "저장되는 워크플로 실행을 제출합니다. 실행은 job 여러 개이고, job 하나는 task 그래프 하나이며, 필요한 job 이 모두 끝나고 시작 조건이 참이면 열립니다.\n\n정의에 직접 적은 작업은 먼저 작업 정의로 저장하고, 실행은 그때 각 작업의 버전을 씁니다. 그다음 실행 전체를 검증하고 원자적 쓰기 한 번으로 저장합니다. 검증에 실패한 정의는 아무것도 시작하지 않습니다. 앞선 job 이 없는 job 은 저장 직후 열립니다.\n\n네트워크 마스터가 아닌 머신에 `\"local\": true` 가 없는 워크플로를 제출하면 실행을 만들지 않고 네트워크로 넘깁니다. 응답에 `handed_over` 가 있고 표준 오류에 안내를 출력하며 종료 코드는 0 입니다.\n\n출력: JSON 객체. 실행 ID는 `run_id`에 있습니다. 네트워크로 넘긴 경우에는 실행 대신 `handed_over`가 들어 있습니다. `--dry-run`이면 실행을 만들지 않고 `agent.workflow_validate`의 응답을 그대로 출력합니다. JSON 객체이고 `valid`, `warnings`, `jobs`가 있으며 `run_id`는 없습니다."
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "워크플로를 실행하지 않고 검증만 합니다"
@@ -7403,6 +7634,7 @@ help = "Tasty 가 데이터를 메모리에만 두고 있을 때에도 실행을
 
 [cli.help._root.agent.workflow-run]
 about = "저장한 워크플로 정의를 실행합니다. `workflow-def-save` 가 저장한 파일로 `workflow-submit` 을 하는 것과 같습니다"
+long = "저장한 워크플로 정의를 실행합니다. `workflow-def-save` 가 저장한 파일로 `workflow-submit` 을 하는 것과 같습니다.\n\n출력: JSON 객체. 실행 ID는 `run_id`에 있습니다. 네트워크로 넘긴 경우에는 실행 대신 `handed_over`가 들어 있습니다. `--dry-run`이면 실행을 만들지 않고 `agent.workflow_validate`의 응답을 그대로 출력합니다. JSON 객체이고 `valid`, `warnings`, `jobs`가 있으며 `run_id`는 없습니다."
 
 [cli.help._root.agent.workflow-run.arg.dry_run]
 help = "워크플로를 실행하지 않고 검증만 합니다"
@@ -7433,6 +7665,7 @@ help = "Tasty 가 데이터를 메모리에만 두고 있을 때에도 실행을
 
 [cli.help._root.agent.workflow-def-save]
 about = "워크플로 정의 파일을 이름과 버전으로 저장해 나중에 `workflow-run` 으로 실행할 수 있게 합니다. 정의는 Tasty 데이터 폴더의 `workflows` 폴더에 파일로 보관하며, 같은 이름과 버전으로 다시 저장하면 바꿔 넣습니다. 정의 안에 적힌 작업은 작업 정의로 따로 저장하고, 저장한 정의는 그 작업을 id 로 가리킵니다"
+long = "워크플로 정의 파일을 이름과 버전으로 저장해 나중에 `workflow-run` 으로 실행할 수 있게 합니다. 정의는 Tasty 데이터 폴더의 `workflows` 폴더에 파일로 보관하며, 같은 이름과 버전으로 다시 저장하면 바꿔 넣습니다. 정의 안에 적힌 작업은 작업 정의로 따로 저장하고, 저장한 정의는 그 작업을 id 로 가리킵니다.\n\n출력: JSON 객체. 이름은 `name`에, 파일 경로는 `path`에 있습니다."
 
 [cli.help._root.agent.workflow-def-save.arg.file]
 help = "워크플로 JSON 파일. `-` 는 표준 입력"
@@ -7445,9 +7678,11 @@ help = "저장할 버전. 생략하면 정의의 `version`, 그것도 없으면 
 
 [cli.help._root.agent.workflow-def-list]
 about = "저장한 워크플로 정의를 버전, 파일과 함께 냅니다"
+long = "저장한 워크플로 정의를 버전, 파일과 함께 냅니다.\n\n출력: JSON 객체. 목록은 `definitions`에 있고, 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.agent.workflow-def-delete]
 about = "저장한 워크플로 정의를 지웁니다"
+long = "저장한 워크플로 정의를 지웁니다.\n\n출력: JSON 객체. 결과는 `deleted`에 있습니다."
 
 [cli.help._root.agent.workflow-def-delete.arg.definition]
 help = "저장한 정의를 `NAME@VERSION` 으로 적는다. `--all` 과 함께라면 `NAME` 만 적는다"
@@ -7457,6 +7692,7 @@ help = "그 이름의 저장된 버전을 모두 지운다"
 
 [cli.help._root.agent.task-def-save]
 about = "작업 정의 파일을 저장해 워크플로 정의가 id 로 가리킬 수 있게 합니다. 작업 정의는 Tasty 데이터 폴더의 `tasks` 폴더에 파일로 보관합니다. 같은 id 로 다른 내용을 저장하면 버전이 늘고, 워크플로는 마지막에 저장한 버전을 씁니다"
+long = "작업 정의 파일을 저장해 워크플로 정의가 id 로 가리킬 수 있게 합니다. 작업 정의는 Tasty 데이터 폴더의 `tasks` 폴더에 파일로 보관합니다. 같은 id 로 다른 내용을 저장하면 버전이 늘고, 워크플로는 마지막에 저장한 버전을 씁니다.\n\n출력: JSON 객체. 작업 ID는 `id`에, 버전은 `version`에 있습니다."
 
 [cli.help._root.agent.task-def-save.arg.file]
 help = "작업 JSON 파일. `-` 는 표준 입력"
@@ -7466,21 +7702,25 @@ help = "저장할 id(영문 소문자, 숫자, `_`, `-`). 생략하면 내용에
 
 [cli.help._root.agent.task-def-list]
 about = "저장한 작업 정의를 버전과 함께 냅니다"
+long = "저장한 작업 정의를 버전과 함께 냅니다.\n\n출력: JSON 객체. 목록은 `tasks`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.agent.task-def-get]
 about = "저장한 작업 정의를 출력합니다"
+long = "저장한 작업 정의를 출력합니다.\n\n출력: JSON 객체이며 정의 그 자체."
 
 [cli.help._root.agent.task-def-get.arg.task]
 help = "저장한 작업을 `ID` 로 적는다. 지금 버전이 아닌 버전은 `ID@VERSION`"
 
 [cli.help._root.agent.task-def-delete]
 about = "저장한 작업 정의를 모든 버전과 함께 지웁니다. 저장된 워크플로 정의나 이 호스트의 워크플로 실행이 그 작업을 쓰면 거절합니다. 실행 중인 호스트가 없으면 저장된 워크플로 정의만 확인합니다"
+long = "저장한 작업 정의를 모든 버전과 함께 지웁니다. 저장된 워크플로 정의나 이 호스트의 워크플로 실행이 그 작업을 쓰면 거절합니다. 실행 중인 호스트가 없으면 저장된 워크플로 정의만 확인합니다.\n\n출력: JSON 객체. 결과는 `deleted`에 있습니다."
 
 [cli.help._root.agent.task-def-delete.arg.task]
 help = "저장한 작업의 id"
 
 [cli.help._root.agent.workflow-delete]
 about = "끝난 워크플로 실행을 통째로 지웁니다. 그 실행이 부른 실행과 작업들의 작업 실행도 함께 지웁니다"
+long = "끝난 워크플로 실행을 통째로 지웁니다. 그 실행이 부른 실행과 작업들의 작업 실행도 함께 지웁니다.\n\n출력: JSON 객체. 결과는 `deleted`에, 실행 ID는 `run_id`에 있습니다."
 [cli.help._root.agent.workflow-delete.arg.run_id]
 help = "`workflow-list` 가 준 실행 id"
 
@@ -7489,6 +7729,7 @@ help = "지울 대상만 보고한다. 아무것도 지우지 않는다"
 
 [cli.help._root.agent.workflow-cancel]
 about = "워크플로 실행 전체나 그 작업 하나를 취소합니다. 작업 id 를 주면 그 작업만 취소하고 실행은 정의에 적힌 대로 이어집니다"
+long = "워크플로 실행 전체나 그 작업 하나를 취소합니다. 작업 id 를 주면 그 작업만 취소하고 실행은 정의에 적힌 대로 이어집니다.\n\n출력: JSON 객체. 실행 ID는 `run_id`에 있습니다."
 
 [cli.help._root.agent.workflow-cancel.arg.run_id]
 help = "`workflow-list` 가 준 실행 id"
@@ -7498,6 +7739,7 @@ help = "실행 안에서 그 작업의 id. `workflow-get` 이 나열한다. 생�
 
 [cli.help._root.agent.workflow-retry]
 about = "워크플로 실행을 고른 작업부터 다시 실행합니다. 그 작업과 뒤의 작업을 모두 다시 실행하고 앞 작업은 그대로 둡니다. 뒤 작업이 아직 실행 중이면 거절합니다"
+long = "워크플로 실행을 고른 작업부터 다시 실행합니다. 그 작업과 뒤의 작업을 모두 다시 실행하고 앞 작업은 그대로 둡니다. 뒤 작업이 아직 실행 중이면 거절합니다.\n\n출력: JSON 객체. 실행 ID는 `run_id`에 있습니다."
 
 [cli.help._root.agent.workflow-retry.arg.outputs]
 help = "다시 실행할 작업이 성공한 앞 작업의 출력 대신 읽을 값. `TASK=JSON` 으로 적는다. 생략하면 기록된 출력을 읽는다. 작업이 여럿이면 반복한다"
@@ -7510,6 +7752,7 @@ help = "실행 안에서 그 작업의 id. `workflow-get` 이 나열한다"
 
 [cli.help._root.agent.workflow-report]
 about = "워크플로 실행의 report 를 낸다 — task 마다 저장된 상태에서 만든 자동 항목과 회차별 custom 기록이다. `--include-raw` 를 주지 않으면 표준 출력·오류는 빠진다"
+long = "워크플로 실행의 report 를 낸다 — task 마다 저장된 상태에서 만든 자동 항목과 회차별 custom 기록이다. `--include-raw` 를 주지 않으면 표준 출력·오류는 빠진다.\n\n출력: JSON 객체. 실행은 `workflow`에, 작업별 보고는 `tasks`에 있습니다."
 
 [cli.help._root.agent.workflow-report.arg.task]
 help = "이 작업만. 실행 안에서 그 작업의 id. `workflow-get` 이 나열한다"
@@ -7528,6 +7771,7 @@ about = "실행 중인 작업 회차의 report 에 custom 기록을 남긴다"
 
 [cli.help._root.agent.report.append]
 about = "회차 report 블록에 텍스트 기록 하나를 더한다. `--address` 가 없으면 작업 러너가 띄운 프로세스에 주는 `TASTY_TASK_REPORT` 에서 주소를 읽는다. 상한을 넘는 기록은 거절하지 않고 자르거나 센다"
+long = "회차 report 블록에 텍스트 기록 하나를 더한다. `--address` 가 없으면 작업 러너가 띄운 프로세스에 주는 `TASTY_TASK_REPORT` 에서 주소를 읽는다. 상한을 넘는 기록은 거절하지 않고 자르거나 센다.\n\n출력: 없음."
 
 [cli.help._root.agent.report.append.arg.address]
 help = "report 주소 (`TASTY_TASK_REPORT` 값 또는 agent 지시문에 있는 값)"
@@ -7537,15 +7781,17 @@ help = "기록. 일반 텍스트이며 호출 한 번이 항목 하나다"
 
 [cli.help._root.agent.report.usage]
 about = "report 기록 방법을 출력한다"
+long = "report 기록 방법을 출력한다.\n\n출력: 텍스트."
 
 [cli.help._root.agent.task-run]
 about = "이 호스트의 작업 러너를 시작·중지하거나 상태를 조회합니다. 러너는 모든 워크스페이스에 하나입니다. start를 반복해도 중복 실행하지 않습니다. 호스트는 부팅 시 저장 상태를 복구하지만 러너는 중지 상태로 둡니다"
-long = "이 호스트의 작업 러너를 시작·중지하거나 상태를 조회합니다. 러너는 모든 워크스페이스에 하나입니다. start를 반복해도 중복 실행하지 않습니다. 호스트는 부팅 시 저장 상태를 복구하지만 러너는 중지 상태로 둡니다.\n\nrunner를 멈춰도 이미 시작한 프로세스는 계속 실행되며 작업은 Running으로 남습니다. 예외로 실행 중인 후처리는 끝내고 취소로 기록하며, 그 작업은 러너를 다시 시작할 때 실패합니다. 다시 시작하면 핸들을 복원하고 프로세스 생존 여부와 저장된 종료 결과를 확인합니다."
+long = "이 호스트의 작업 러너를 시작·중지하거나 상태를 조회합니다. 러너는 모든 워크스페이스에 하나입니다. start를 반복해도 중복 실행하지 않습니다. 호스트는 부팅 시 저장 상태를 복구하지만 러너는 중지 상태로 둡니다.\n\nrunner를 멈춰도 이미 시작한 프로세스는 계속 실행되며 작업은 Running으로 남습니다. 예외로 실행 중인 후처리는 끝내고 취소로 기록하며, 그 작업은 러너를 다시 시작할 때 실패합니다. 다시 시작하면 핸들을 복원하고 프로세스 생존 여부와 저장된 종료 결과를 확인합니다.\n\n출력: 텍스트 한 줄."
 [cli.help._root.agent.task-run.arg.action]
 help = "start | stop | status. 기본값: status"
 
 [cli.help._root.agent.task-set-result]
 about = "task 의 종료 결과를 손으로 보고한다 (succeeded | failed). 러너 스레드가 dispatch 하지 않은 외부·수동 task 의 완료를 알리는 용도다"
+long = "task 의 종료 결과를 손으로 보고한다 (succeeded | failed). 러너 스레드가 dispatch 하지 않은 외부·수동 task 의 완료를 알리는 용도다.\n\n출력: JSON 객체."
 [cli.help._root.agent.task-set-result.arg.id]
 help = "결과를 보고할 작업 실행 id"
 
@@ -7566,6 +7812,7 @@ help = "선택적 typed task 실행 회차 id. 다른 회차의 보고는 거절
 
 [cli.help._root.agent.task-submit]
 about = "agent 작업의 현재 회차에 구조화된 결과를 제출합니다. 값은 지금 작업의 출력 타입으로 검사하고, agent의 턴이 끝날 때 결과가 됩니다. 제출에 성공해도 작업이 끝나지는 않습니다. 같은 값은 다시 제출할 수 있고, 같은 회차에 다른 값을 내면 거절됩니다"
+long = "agent 작업의 현재 회차에 구조화된 결과를 제출합니다. 값은 지금 작업의 출력 타입으로 검사하고, agent의 턴이 끝날 때 결과가 됩니다. 제출에 성공해도 작업이 끝나지는 않습니다. 같은 값은 다시 제출할 수 있고, 같은 회차에 다른 값을 내면 거절됩니다.\n\n출력: JSON 객체. 결과는 `accepted`에 있습니다."
 
 [cli.help._root.agent.task-submit.arg.id]
 help = "지시에 적힌 작업 실행 id"
@@ -7581,6 +7828,7 @@ help = "결과 JSON. 인라인 JSON 또는 `@path/to/file.json`"
 
 [cli.help._root.agent.task-answer]
 about = "작업의 열린 입력 대기에 답합니다. `human_input` 작업은 답을 출력으로 삼아 끝납니다. 열린 대기와 그 id, 선택지는 `task-get` 에 나옵니다. 대기는 답을 하나만 받고, 두 번째 답은 기록된 답과 함께 거절됩니다"
+long = "작업의 열린 입력 대기에 답합니다. `human_input` 작업은 답을 출력으로 삼아 끝납니다. 열린 대기와 그 id, 선택지는 `task-get` 에 나옵니다. 대기는 답을 하나만 받고, 두 번째 답은 기록된 답과 함께 거절됩니다.\n\n출력: JSON 객체. 입력 대기 ID는 `wait_id`에 있습니다."
 [cli.help._root.agent.task-answer.arg.id]
 help = "작업 실행 id"
 
@@ -7601,6 +7849,7 @@ help = "일반 텍스트 답(JSON 문자열). 선택지가 없는 대기에 씁�
 
 [cli.help._root.agent.task-await-input]
 about = "실행 중인 작업 안에서 입력 대기를 열고, `--wait` 이면 누가 답할 때까지 기다립니다. 작업 러너는 `run` 작업에 주소를 `TASTY_TASK_INPUT` 으로 줍니다. `--wait` 이면 답을 표준 출력에 JSON 으로 쓰고 종료 코드는 0 입니다. 대기가 답 없이 닫히면 이유를 표준 오류에 쓰고 종료 코드는 3 입니다. agent 작업은 주소 대신 지시에 적힌 `--id`·`--attempt-id`·`--token` 으로 회차를 가리키고, 턴을 끝낸 뒤 답을 다음 프롬프트로 받습니다"
+long = "실행 중인 작업 안에서 입력 대기를 열고, `--wait` 이면 누가 답할 때까지 기다립니다. 작업 러너는 `run` 작업에 주소를 `TASTY_TASK_INPUT` 으로 줍니다. `--wait` 이면 답을 표준 출력에 JSON 으로 쓰고 종료 코드는 0 입니다. 대기가 답 없이 닫히면 이유를 표준 오류에 쓰고 종료 코드는 3 입니다. agent 작업은 주소 대신 지시에 적힌 `--id`·`--attempt-id`·`--token` 으로 회차를 가리키고, 턴을 끝낸 뒤 답을 다음 프롬프트로 받습니다.\n\n출력: JSON 객체. 입력 대기 ID는 `wait_id`에 있습니다. `--wait`를 쓰면 답이 한 줄짜리 JSON으로 나옵니다."
 
 [cli.help._root.agent.task-await-input.arg.address]
 help = "입력 대기 주소(`TASTY_TASK_INPUT` 값). 생략하면 환경에서 읽습니다"
@@ -7628,7 +7877,7 @@ help = "대기가 닫힐 때까지 기다립니다(`run` 작업용. agent 작업
 
 [cli.help._root.agent.barrier-create]
 about = "신호 N개를 받으면 완료되는 barrier를 만듭니다"
-long = "신호 N개를 받으면 완료되는 barrier를 만듭니다.\n\n만료는 타이머가 아니라 다음 barrier-signal·barrier-state·barrier-list 호출에서 확인합니다. 만료된 barrier는 신호를 거절하며 barrier-delete로 지울 때까지 남습니다."
+long = "신호 N개를 받으면 완료되는 barrier를 만듭니다.\n\n만료는 타이머가 아니라 다음 barrier-signal·barrier-state·barrier-list 호출에서 확인합니다. 만료된 barrier는 신호를 거절하며 barrier-delete로 지울 때까지 남습니다.\n\n출력: JSON 객체. 상태는 `state`에, 이름은 `name`에 있습니다."
 
 [cli.help._root.agent.barrier-create.arg.name]
 help = "barrier 이름 (이 호스트에서 유일)"
@@ -7641,34 +7890,39 @@ help = "생성 시각부터 재는 선택적 timeout (밀리초). 생략하면 �
 
 [cli.help._root.agent.barrier-signal]
 about = "barrier 에 신호를 보낸다 (count_signaled++)"
+long = "barrier 에 신호를 보낸다 (count_signaled++).\n\n출력: JSON 객체. 상태는 `state`에, 이름은 `name`에 있습니다."
 
 [cli.help._root.agent.barrier-signal.arg.name]
 help = "신호를 보낼 barrier 이름"
 
 [cli.help._root.agent.barrier-await]
 about = "barrier 의 현재 상태를 읽는다 (barrier-state 의 예전 이름). 즉시 반환하며 기다리지 않는다"
+long = "barrier 의 현재 상태를 읽는다 (barrier-state 의 예전 이름). 즉시 반환하며 기다리지 않는다.\n\n출력: JSON 객체. 상태는 `state`에, 이름은 `name`에 있습니다."
 
 [cli.help._root.agent.barrier-await.arg.name]
 help = "폴링할 barrier 이름"
 
 [cli.help._root.agent.barrier-state]
 about = "barrier 의 현재 상태를 읽는다. 즉시 반환하며 barrier 가 닫히기를 기다리지 않는다"
+long = "barrier 의 현재 상태를 읽는다. 즉시 반환하며 barrier 가 닫히기를 기다리지 않는다.\n\n출력: JSON 객체. 상태는 `state`에, 이름은 `name`에 있습니다."
 
 [cli.help._root.agent.barrier-state.arg.name]
 help = "읽을 barrier 이름"
 
 [cli.help._root.agent.barrier-list]
 about = "이 호스트의 barrier 를 전부 나열한다"
+long = "이 호스트의 barrier 를 전부 나열한다.\n\n출력: JSON 객체. 목록은 `barriers`에 있고, 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.agent.barrier-delete]
 about = "barrier 를 지운다 (없으면 no-op)"
+long = "barrier 를 지운다 (없으면 no-op).\n\n출력: JSON 객체. 결과는 `deleted`에 있습니다."
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "지울 barrier 이름"
 
 [cli.help._root.agent.budget-reserve]
 about = "Tasty 밖의 작업을 위해 이 장비의 예산에서 CPU와 메모리를 예약한다"
-long = "Tasty 밖의 작업을 위해 이 장비의 예산에서 CPU와 메모리를 예약한다.\n\n예약을 JSON으로 출력한다. `--wait`가 없으면 `state`가 waiting 또는 granted인 채로 곧바로 돌아온다. `--wait`를 주면 승인될 때까지 계속 묻고 승인된 예약을 출력한다. 예산 전체보다 큰 요청은 곧바로 종료 코드 1로 끝난다. 예약은 명령이 끝난 뒤에도 남는다. `--owner-pid`(기본은 이 명령을 실행한 프로세스)가 주인이거나 `--ttl-ms` 동안 유지되며, `budget-release`로 반환한다. 예산이 없으면 모든 예약이 곧바로 승인된다."
+long = "Tasty 밖의 작업을 위해 이 장비의 예산에서 CPU와 메모리를 예약한다.\n\n예약을 JSON으로 출력한다. `--wait`가 없으면 `state`가 waiting 또는 granted인 채로 곧바로 돌아온다. `--wait`를 주면 승인될 때까지 계속 묻고 승인된 예약을 출력한다. 예산 전체보다 큰 요청은 곧바로 종료 코드 1로 끝난다. 예약은 명령이 끝난 뒤에도 남는다. `--owner-pid`(기본은 이 명령을 실행한 프로세스)가 주인이거나 `--ttl-ms` 동안 유지되며, `budget-release`로 반환한다. 예산이 없으면 모든 예약이 곧바로 승인된다.\n\n출력: JSON 객체. 예약 ID는 `id`에, 상태는 `state`에 있습니다."
 
 [cli.help._root.agent.budget-reserve.arg.cpu]
 help = "CPU 양: 코어(\"2\", \"0.5\") 또는 밀리코어(\"500m\")"
@@ -7690,22 +7944,25 @@ help = "예약이 승인될 때까지 기다린다"
 
 [cli.help._root.agent.budget-get]
 about = "예산 예약 하나와 기다리는 이유를 보여 준다"
+long = "예산 예약 하나와 기다리는 이유를 보여 준다.\n\n출력: JSON 객체. 예약 ID는 `id`에, 상태는 `state`에 있습니다."
 
 [cli.help._root.agent.budget-get.arg.id]
 help = "`budget-reserve`가 출력한 예약 id"
 
 [cli.help._root.agent.budget-release]
 about = "예산 예약을 반환한다. 이미 반환된 id는 아무것도 하지 않는다"
+long = "예산 예약을 반환한다. 이미 반환된 id는 아무것도 하지 않는다.\n\n출력: JSON 객체. 결과는 `released`에 있습니다."
 
 [cli.help._root.agent.budget-release.arg.id]
 help = "`budget-reserve`가 출력한 예약 id"
 
 [cli.help._root.agent.budget-list]
 about = "이 장비의 예산, 사용 중인 양, 기다리거나 승인된 모든 항목을 보여 준다"
+long = "이 장비의 예산, 사용 중인 양, 기다리거나 승인된 모든 항목을 보여 준다.\n\n출력: JSON 객체. 목록은 `entries`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.agent.budget-set]
 about = "이 장비의 예산(`agent.budget_*` 설정)을 정한다"
-long = "이 장비의 예산(`agent.budget_*` 설정)을 정한다.\n\n축마다 따로 정한다. 값이 없는 축은 제한이 없고, 이것이 기본이다. 값은 밀리코어와 MiB 단위로 내림한다."
+long = "이 장비의 예산(`agent.budget_*` 설정)을 정한다.\n\n축마다 따로 정한다. 값이 없는 축은 제한이 없고, 이것이 기본이다. 값은 밀리코어와 MiB 단위로 내림한다.\n\n출력: JSON 객체. 새 예산은 `budget`에 있습니다."
 
 [cli.help._root.agent.budget-set.arg.cpu]
 help = "CPU 예산: 코어(\"8\", \"0.5\") 또는 밀리코어(\"500m\")"
@@ -7733,7 +7990,7 @@ help = "이름 붙인 한도를 지운다. 여러 번 줄 수 있다"
 
 [cli.help._root.agent.pool-def-save]
 about = "자원 풀 정의를 이 장비의 풀 폴더에 저장한다"
-long = "자원 풀 정의를 이 장비의 풀 폴더에 저장한다.\n\n풀은 하나씩 빌려주는 요소(작업 폴더, 포트, 장치 등 스크립트가 이름 붙일 수 있는 것)의 모음이다. 정의는 요소를 직접 나열하거나, 요소를 만들고 읽고 준비하고 지우는 스크립트를 적는다. Tasty 로 보내는 것은 없다. Tasty 는 풀을 쓸 때마다 저장된 파일을 읽으므로, 폴더의 파일을 직접 고치거나 복사해 넣어도 같다."
+long = "자원 풀 정의를 이 장비의 풀 폴더에 저장한다.\n\n풀은 하나씩 빌려주는 요소(작업 폴더, 포트, 장치 등 스크립트가 이름 붙일 수 있는 것)의 모음이다. 정의는 요소를 직접 나열하거나, 요소를 만들고 읽고 준비하고 지우는 스크립트를 적는다. Tasty 로 보내는 것은 없다. Tasty 는 풀을 쓸 때마다 저장된 파일을 읽으므로, 폴더의 파일을 직접 고치거나 복사해 넣어도 같다.\n\n출력: JSON 객체. 이름은 `name`에, 파일 경로는 `path`에 있습니다."
 
 [cli.help._root.agent.pool-def-save.arg.file]
 help = "풀 정의 JSON 파일. `-` 는 표준 입력"
@@ -7743,22 +8000,25 @@ help = "풀 이름. 생략하면 정의의 `name`"
 
 [cli.help._root.agent.pool-def-list]
 about = "이 장비에 저장된 풀 정의를 나열한다"
+long = "이 장비에 저장된 풀 정의를 나열한다.\n\n출력: JSON 객체. 목록은 `definitions`에 있고, 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.agent.pool-def-delete]
 about = "저장된 풀 정의를 지운다"
+long = "저장된 풀 정의를 지운다.\n\n출력: JSON 객체. 결과는 `deleted`에 있습니다."
 
 [cli.help._root.agent.pool-def-delete.arg.pool]
 help = "풀 이름. `pool-def-list` 에 나온 값"
 
 [cli.help._root.agent.pool-list]
 about = "풀마다 요소, 요소를 가진 쪽과 받은 시각, 기다리는 요청 수를 보여 준다"
+long = "풀마다 요소, 요소를 가진 쪽과 받은 시각, 기다리는 요청 수를 보여 준다.\n\n출력: JSON 객체. 목록은 `pools`에 있고, 항목마다 이름은 `name`에 있습니다."
 
 [cli.help._root.agent.pool-list.arg.pool]
 help = "이 풀만 보여 준다"
 
 [cli.help._root.agent.pool-acquire]
 about = "풀에서 요소 하나를 이 터미널 몫으로 받아 출력한다"
-long = "풀에서 요소 하나를 이 터미널 몫으로 받아 출력한다.\n\n받은 요소는 이 명령이 끝난 뒤에도 터미널에 남는다. Tasty 터미널에서는 그 터미널이 닫힐 때 돌아가고, Tasty 밖에서는 이 명령을 실행한 셸이 끝날 때 돌아간다. `pool-release` 로 돌려줄 때, `--for` 로 준 시간이 지났을 때, 작업에 넘겼을 때(`workflow-run --input-element`)에도 터미널을 떠난다. 넘겨받은 작업이 그 요소의 주인이 된다.\n\n`--wait` 가 없으면 빈 요소가 없는 풀은 곧바로 `acquired: false` 로 답한다. 요소를 받지 못하면 그 응답을 출력하고 0이 아닌 종료 코드로 끝난다."
+long = "풀에서 요소 하나를 이 터미널 몫으로 받아 출력한다.\n\n받은 요소는 이 명령이 끝난 뒤에도 터미널에 남는다. Tasty 터미널에서는 그 터미널이 닫힐 때 돌아가고, Tasty 밖에서는 이 명령을 실행한 셸이 끝날 때 돌아간다. `pool-release` 로 돌려줄 때, `--for` 로 준 시간이 지났을 때, 작업에 넘겼을 때(`workflow-run --input-element`)에도 터미널을 떠난다. 넘겨받은 작업이 그 요소의 주인이 된다.\n\n`--wait` 가 없으면 빈 요소가 없는 풀은 곧바로 `acquired: false` 로 답한다. 요소를 받지 못하면 그 응답을 출력하고 0이 아닌 종료 코드로 끝난다.\n\n출력: JSON 객체. 요소는 `element`에, 요소 ID는 `element.id`에 있습니다."
 
 [cli.help._root.agent.pool-acquire.arg.pool]
 help = "요소를 받을 풀"
@@ -7780,7 +8040,7 @@ help = "풀의 스크립트에 요청 입력으로 넘기는 JSON 값. 인라인
 
 [cli.help._root.agent.pool-release]
 about = "터미널이 가진 요소를 풀에 돌려준다"
-long = "터미널이 가진 요소를 풀에 돌려준다.\n\n작업에 이어진 요소는 그 작업이 끝날 때 돌아간다."
+long = "터미널이 가진 요소를 풀에 돌려준다.\n\n작업에 이어진 요소는 그 작업이 끝날 때 돌아간다.\n\n출력: JSON 객체. 결과는 `released`에 있습니다."
 
 [cli.help._root.agent.pool-release.arg.pool]
 help = "요소가 속한 풀"
@@ -7790,7 +8050,7 @@ help = "요소 id. `pool-acquire` 와 `pool-list` 에 나온 값"
 
 [cli.help._root.agent.pool-clear-fault]
 about = "풀 요소의 문제 표시를 지워 다시 배정될 수 있게 한다"
-long = "풀 요소의 문제 표시를 지워 다시 배정될 수 있게 한다.\n\n요소는 준비 스크립트나 삭제 스크립트가 실패하면 표시되고, 표시를 지우거나 Tasty 를 다시 시작할 때까지 배정되지 않는다."
+long = "풀 요소의 문제 표시를 지워 다시 배정될 수 있게 한다.\n\n요소는 준비 스크립트나 삭제 스크립트가 실패하면 표시되고, 표시를 지우거나 Tasty 를 다시 시작할 때까지 배정되지 않는다.\n\n출력: JSON 객체. 결과는 `cleared`에 있습니다."
 
 [cli.help._root.agent.pool-clear-fault.arg.pool]
 help = "요소가 속한 풀"
@@ -7800,6 +8060,7 @@ help = "요소 id. `pool-list` 에 나온 값. 생략하면 풀의 모든 표시
 
 [cli.help._root.agent.task-reduce]
 about = "task N 개의 결과를 하나의 값으로 합친다 (전략: first_success | all | merge_json | concat_text | custom:<cmd>)"
+long = "task N 개의 결과를 하나의 값으로 합친다 (전략: first_success | all | merge_json | concat_text | custom:<cmd>).\n\n출력: JSON 객체. 값은 `value`에 있습니다."
 
 [cli.help._root.agent.task-reduce.arg.inputs]
 help = "합칠 작업 실행 id. 쉼표로 구분하고 이 순서대로 합친다"
@@ -7812,7 +8073,7 @@ help = "합치기 전에 각 입력의 `output`에서 읽을 JSON Pointer입니�
 
 [cli.help._root.agent.rate-limit-set]
 about = "(agent, metric) 에 rate limit 버킷을 설정한다 — `per_ms` 밀리초마다 `limit` 토큰"
-long = "(agent, metric)의 호출 비율을 제한합니다. `per_ms` 밀리초마다 `limit` 토큰을 보충합니다.\n\n실제 호출에서 토큰을 사용하는 metric은 `ipc_calls`뿐입니다. 다른 이름의 버킷은 `rate-limit-list`에 표시되지만 호출을 제한하지 않습니다.\n\n대상 IPC 호출마다 토큰 하나를 사용합니다. 토큰이 부족하면 `-32010 throttled`를 반환하고 감사 로그에 Deny를 기록합니다. 세션 토큰 없는 일반 CLI 호출, 호스트 자체 호출, `telemetry.*`, `agent.rate_limit_*`, `system.info`는 제외합니다. 따라서 제한된 에이전트도 마지막 두 메서드 종류로 자신의 한도를 확인하고 해제할 수 있습니다."
+long = "(agent, metric)의 호출 비율을 제한합니다. `per_ms` 밀리초마다 `limit` 토큰을 보충합니다.\n\n실제 호출에서 토큰을 사용하는 metric은 `ipc_calls`뿐입니다. 다른 이름의 버킷은 `rate-limit-list`에 표시되지만 호출을 제한하지 않습니다.\n\n대상 IPC 호출마다 토큰 하나를 사용합니다. 토큰이 부족하면 `-32010 throttled`를 반환하고 감사 로그에 Deny를 기록합니다. 세션 토큰 없는 일반 CLI 호출, 호스트 자체 호출, `telemetry.*`, `agent.rate_limit_*`, `system.info`는 제외합니다. 따라서 제한된 에이전트도 마지막 두 메서드 종류로 자신의 한도를 확인하고 해제할 수 있습니다.\n\n출력: JSON 객체. 호출 제한 ID는 `id`에 있습니다."
 
 [cli.help._root.agent.rate-limit-set.arg.agent]
 help = "에이전트 id"
@@ -7831,15 +8092,18 @@ help = "버킷 용량 (기본값은 `limit`)"
 
 [cli.help._root.agent.rate-limit-list]
 about = "설정된 rate limit 버킷을 전부 나열한다 (현재 토큰 상태와 함께)"
+long = "설정된 rate limit 버킷을 전부 나열한다 (현재 토큰 상태와 함께).\n\n출력: JSON 객체. 목록은 `rate_limits`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.agent.rate-limit-remove]
 about = "rate limit 버킷을 id 로 지운다"
+long = "rate limit 버킷을 id 로 지운다.\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.agent.rate-limit-remove.arg.id]
 help = "`rate-limit-list` 가 낸 버킷 id"
 
 [cli.help._root.agent.rate-limit-status]
 about = "rate limit 상태를 본다. agent 나 metric 으로 좁힐 수 있다"
+long = "rate limit 상태를 본다. agent 나 metric 으로 좁힐 수 있다.\n\n출력: JSON 객체. 목록은 `rate_limits`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.agent.rate-limit-status.arg.agent]
 help = "이 에이전트 id 의 버킷만 보고한다"
@@ -7852,13 +8116,15 @@ about = "파일 핸들러 — 사용자 설정(`~/.tasty/file-handlers.toml`) �
 
 [cli.help._root.file-handler.reload]
 about = "`~/.tasty/file-handlers.toml` 다시 읽기. host·plugin 항목은 유지"
+long = "`~/.tasty/file-handlers.toml` 다시 읽기. host·plugin 항목은 유지.\n\n출력: JSON 객체. 파일 경로는 `path`에 있습니다."
 
 [cli.help._root.file-handler.detectors]
 about = "파일 형식 detector 가 지금 병합된 모습(표시 이름·아이콘·켜짐 여부·규칙)과 출처(host·plugin·user)별 원본 조회"
+long = "파일 형식 detector 가 지금 병합된 모습(표시 이름·아이콘·켜짐 여부·규칙)과 출처(host·plugin·user)별 원본 조회.\n\n출력: JSON 객체. 목록은 `detectors`에 있습니다."
 
 [cli.help._root.file-handler.dispatch]
 about = "파일 핸들러 흐름으로 경로 열기(탐색기 더블클릭과 같은 경로)"
-long = "파일 핸들러 흐름으로 경로를 엽니다(탐색기 더블클릭과 같은 경로).\n\n접수 응답(`run` 번호 포함)을 한 줄 출력한 뒤 최종 결과를 기다려 둘째 줄로 출력합니다. `state`는 `succeeded` 또는 `failed`이고, `result`에 무엇을 열었는지나 열지 못한 이유가 나옵니다. 연 탭은 `surface_id`로 알려 줍니다. 최종 상태가 `succeeded`가 아니면 종료 코드 1로 끝납니다."
+long = "파일 핸들러 흐름으로 경로를 엽니다(탐색기 더블클릭과 같은 경로).\n\n접수 응답(`run` 번호 포함)을 한 줄 출력한 뒤 최종 결과를 기다려 둘째 줄로 출력합니다. `state`는 `succeeded` 또는 `failed`이고, `result`에 무엇을 열었는지나 열지 못한 이유가 나옵니다. 연 탭은 `surface_id`로 알려 줍니다. 최종 상태가 `succeeded`가 아니면 종료 코드 1로 끝납니다.\n\n출력: 두 줄이며 줄마다 JSON 객체. 첫 줄은 `run` 번호가 든 접수 응답, 둘째 줄은 `state`와 `result`가 든 최종 결과입니다."
 
 [cli.help._root.file-handler.dispatch.arg.path]
 help = "열 경로"
@@ -7877,7 +8143,7 @@ help = "접수 응답만 출력하고 기다리지 않습니다. 결과는 나�
 
 [cli.help._root.file-handler.result]
 about = "dispatch의 진행 상태나 최종 결과를 `run` 번호로 조회"
-long = "dispatch의 진행 상태나 최종 결과를 `run` 번호로 조회합니다.\n\n실행 중에는 `done`이 false입니다. 훅 핸들러 dispatch와 합쳐 최근 128건만 보관하며, 그보다 오래되었거나 알 수 없는 run은 오류입니다."
+long = "dispatch의 진행 상태나 최종 결과를 `run` 번호로 조회합니다.\n\n실행 중에는 `done`이 false입니다. 훅 핸들러 dispatch와 합쳐 최근 128건만 보관하며, 그보다 오래되었거나 알 수 없는 run은 오류입니다.\n\n출력: JSON 객체. 상태는 `state`에, 결과는 `result`에 있습니다."
 
 [cli.help._root.file-handler.result.arg.run]
 help = "dispatch 접수 응답의 `run` 번호"
@@ -7887,6 +8153,7 @@ about = "클립보드 — 로컬 클립보드를 조작"
 
 [cli.help._root.clipboard.set-text]
 about = "로컬 클립보드에 텍스트 쓰기"
+long = "로컬 클립보드에 텍스트 쓰기.\n\n출력: JSON 객체. 결과는 `ok`에 있습니다."
 
 [cli.help._root.clipboard.set-text.arg.text]
 help = "클립보드에 쓸 텍스트"
@@ -7896,17 +8163,18 @@ about = "훅 핸들러 — 공용 훅·웹훅 핸들러 레지스트리 (list / 
 
 [cli.help._root.hook-handler.list]
 about = "등록된 모든 훅 핸들러 나열(host/plugin/user, 비활성 포함)"
+long = "등록된 모든 훅 핸들러 나열(host/plugin/user, 비활성 포함).\n\n출력: JSON 객체. 목록은 `handlers`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.hook-handler.get]
 about = "핸들러 하나를 id 로 보여준다 — action 본문 전체를 포함해서"
-long = "ID로 핸들러의 action 전체를 조회합니다.\n\n`list`는 IpcSequence의 단계 수만 보여 주지만 `get`은 실제 호출 배열을 출력합니다. 출력된 `action`은 `upsert --action`과 같은 형식이므로 편집한 뒤 다시 적용할 수 있습니다."
+long = "ID로 핸들러의 action 전체를 조회합니다.\n\n`list`는 IpcSequence의 단계 수만 보여 주지만 `get`은 실제 호출 배열을 출력합니다. 출력된 `action`은 `upsert --action`과 같은 형식이므로 편집한 뒤 다시 적용할 수 있습니다.\n\n출력: JSON 객체. 핸들러 ID는 `id`에 있습니다."
 
 [cli.help._root.hook-handler.get.arg.id]
 help = "보여줄 hook handler id (예: `host/notify`, `user/wh-...`)"
 
 [cli.help._root.hook-handler.upsert]
 about = "사용자 핸들러를 TOML 을 직접 열지 않고 그 자리에서 만들거나 고친다"
-long = "TOML을 직접 편집하지 않고 사용자 핸들러를 만들거나 수정합니다.\n\n지정한 필드만 바꾸므로 ID와 그 ID를 참조하는 연결은 유지됩니다. 필드를 하나 이상 지정해야 하며 변경은 `~/.tasty/hook-handlers.toml`에 바로 저장합니다.\n\n이미 등록한 webhook의 IpcSequence는 등록 당시의 호출을 유지합니다. 수정한 내용을 적용하려면 webhook을 다시 등록하세요."
+long = "TOML을 직접 편집하지 않고 사용자 핸들러를 만들거나 수정합니다.\n\n지정한 필드만 바꾸므로 ID와 그 ID를 참조하는 연결은 유지됩니다. 필드를 하나 이상 지정해야 하며 변경은 `~/.tasty/hook-handlers.toml`에 바로 저장합니다.\n\n이미 등록한 webhook의 IpcSequence는 등록 당시의 호출을 유지합니다. 수정한 내용을 적용하려면 webhook을 다시 등록하세요.\n\n출력: JSON 객체. 핸들러 ID는 `id`에 있습니다."
 
 [cli.help._root.hook-handler.upsert.arg.id]
 help = "`<owner>/<짧은이름>` 꼴의 hook handler id (예: `user/my-handler`)"
@@ -7931,17 +8199,18 @@ help = "IpcSequence의 호출 배열입니다. 예: [{\"method\":\"system.info\"
 
 [cli.help._root.hook-handler.remove]
 about = "핸들러의 사용자 출처 부분만 지운다. host·plugin 기본값은 남는다"
-long = "사용자가 지정한 핸들러 내용만 제거합니다. 호스트와 플러그인의 기본값은 유지됩니다.\n\n같은 ID의 호스트·플러그인 항목이 있으면 그 기본값을 다시 사용하며 응답의 `still_present`로 알립니다."
+long = "사용자가 지정한 핸들러 내용만 제거합니다. 호스트와 플러그인의 기본값은 유지됩니다.\n\n같은 ID의 호스트·플러그인 항목이 있으면 그 기본값을 다시 사용하며 응답의 `still_present`로 알립니다.\n\n출력: JSON 객체. 핸들러 ID는 `id`에 있습니다."
 
 [cli.help._root.hook-handler.remove.arg.id]
 help = "지울 hook handler id (예: `user/my-handler`)"
 
 [cli.help._root.hook-handler.reload]
 about = "`~/.tasty/hook-handlers.toml` 다시 읽기(사용자 항목만, host/plugin 유지)"
+long = "`~/.tasty/hook-handlers.toml` 다시 읽기(사용자 항목만, host/plugin 유지).\n\n출력: JSON 객체. 파일 경로는 `path`에 있습니다."
 
 [cli.help._root.hook-handler.dispatch]
 about = "등록된 훅 핸들러를 ID로 수동 실행(테스트·자동화 진입점)"
-long = "등록된 훅 핸들러를 ID로 수동 실행합니다(테스트·자동화 진입점). IpcSequence 핸들러에서는 `--body`/`--header`/`--query`로 `${body.x}`/`${header.x}`/`${query.x}` 값을 채웁니다. 첫 줄에 접수 응답(`run` 번호 포함)을 출력한 뒤 최종 결과를 기다려 둘째 줄에 출력합니다. `state`는 `succeeded`·`partial`·`failed`·`unknown` 중 하나이고, `result`는 무슨 일이 있었는지, `steps`는 단계별 결과입니다. 셸 명령 핸들러는 프로세스가 시작되면 성공이며, `exit_code`는 프로세스가 끝난 뒤 채워지고 판정에 쓰지 않습니다. 최종 상태가 `succeeded`가 아니면 종료 코드 1로 끝납니다. 핸들러 실행 대기열이 이미 가득 찼거나(셸 명령은 서피스 훅·전역 훅과 하나의 실행 대기열을 공유합니다) 해당 대기열의 작업 스레드를 시작할 수 없으면 실행 요청이 오류와 함께 거부되고 아무것도 실행되지 않습니다."
+long = "등록된 훅 핸들러를 ID로 수동 실행합니다(테스트·자동화 진입점). IpcSequence 핸들러에서는 `--body`/`--header`/`--query`로 `${body.x}`/`${header.x}`/`${query.x}` 값을 채웁니다. 첫 줄에 접수 응답(`run` 번호 포함)을 출력한 뒤 최종 결과를 기다려 둘째 줄에 출력합니다. `state`는 `succeeded`·`partial`·`failed`·`unknown` 중 하나이고, `result`는 무슨 일이 있었는지, `steps`는 단계별 결과입니다. 셸 명령 핸들러는 프로세스가 시작되면 성공이며, `exit_code`는 프로세스가 끝난 뒤 채워지고 판정에 쓰지 않습니다. 최종 상태가 `succeeded`가 아니면 종료 코드 1로 끝납니다. 핸들러 실행 대기열이 이미 가득 찼거나(셸 명령은 서피스 훅·전역 훅과 하나의 실행 대기열을 공유합니다) 해당 대기열의 작업 스레드를 시작할 수 없으면 실행 요청이 오류와 함께 거부되고 아무것도 실행되지 않습니다.\n\n출력: 두 줄이며 줄마다 JSON 객체. 첫 줄은 `run` 번호가 든 접수 응답, 둘째 줄은 `state`와 `result`가 든 최종 결과입니다. `--no-wait`을 쓰면 첫 줄만 나옵니다."
 
 [cli.help._root.hook-handler.dispatch.arg.id]
 help = "실행할 훅 핸들러 ID(예: `host/notify`, `user/wh-...`)"
@@ -7960,7 +8229,7 @@ help = "접수 응답만 출력하고 기다리지 않습니다. 결과는 나�
 
 [cli.help._root.hook-handler.result]
 about = "dispatch의 진행 상태나 최종 결과를 `run` 번호로 조회"
-long = "dispatch의 진행 상태나 최종 결과를 `run` 번호로 조회합니다.\n\n실행 중에는 `done`이 false입니다. 파일 핸들러 요청과 합쳐 최근 128건만 보관하며, 그보다 오래되었거나 알 수 없는 run은 오류입니다."
+long = "dispatch의 진행 상태나 최종 결과를 `run` 번호로 조회합니다.\n\n실행 중에는 `done`이 false입니다. 파일 핸들러 요청과 합쳐 최근 128건만 보관하며, 그보다 오래되었거나 알 수 없는 run은 오류입니다.\n\n출력: JSON 객체. 상태는 `state`에, 결과는 `result`에 있습니다."
 
 [cli.help._root.hook-handler.result.arg.run]
 help = "dispatch 접수 응답의 `run` 번호"
@@ -7970,18 +8239,21 @@ about = "등록된 작업 완료 판정 전략을 나열합니다"
 
 [cli.help._root.completion-strategy.list]
 about = "등록된 모든 완료 전략 나열(host/plugin/user, 비활성 포함)"
+long = "등록된 모든 완료 전략 나열(host/plugin/user, 비활성 포함).\n\n출력: JSON 객체. 목록은 `strategies`에 있습니다."
 
 [cli.help._root.preset]
 about = "레이아웃 프리셋 관리 (워크스페이스 / 탭 / 페인)"
 
 [cli.help._root.preset.list]
 about = "지정 종류의 프리셋 나열"
+long = "지정 종류의 프리셋 나열.\n\n출력: JSON 객체. 이름은 `presets`에 있습니다."
 
 [cli.help._root.preset.list.arg.kind]
 help = "종류: \"workspace\" | \"tab\" | \"pane\""
 
 [cli.help._root.preset.get]
 about = "프리셋 JSON 표시"
+long = "프리셋 JSON 표시.\n\n출력: JSON 객체. 프리셋 내용은 `data`에 있습니다."
 
 [cli.help._root.preset.get.arg.kind]
 help = "프리셋 종류: workspace | tab | pane"
@@ -7991,6 +8263,7 @@ help = "표시할 프리셋 이름"
 
 [cli.help._root.preset.save]
 about = "JSON 파일에서 프리셋 저장(\"-\"는 stdin 읽기)"
+long = "JSON 파일에서 프리셋 저장(\"-\"는 stdin 읽기).\n\n출력: JSON 객체. 이름은 `name`에 있습니다."
 
 [cli.help._root.preset.save.arg.kind]
 help = "프리셋 종류: workspace | tab | pane"
@@ -8006,6 +8279,7 @@ help = "기존 프리셋 덮어쓰기 허용"
 
 [cli.help._root.preset.delete]
 about = "프리셋 삭제"
+long = "프리셋 삭제.\n\n출력: JSON 객체. 결과는 `deleted`에 있습니다."
 
 [cli.help._root.preset.delete.arg.kind]
 help = "프리셋 종류: workspace | tab | pane"
@@ -8015,6 +8289,7 @@ help = "삭제할 프리셋 이름"
 
 [cli.help._root.preset.rename]
 about = "프리셋 이름 변경"
+long = "프리셋 이름 변경.\n\n출력: JSON 객체. 결과는 `renamed`에 있습니다."
 
 [cli.help._root.preset.rename.arg.kind]
 help = "프리셋 종류: workspace | tab | pane"
@@ -8027,6 +8302,7 @@ help = "새 프리셋 이름"
 
 [cli.help._root.preset.capture]
 about = "현재 워크스페이스/탭/페인을 프리셋으로 캡처"
+long = "현재 워크스페이스/탭/페인을 프리셋으로 캡처.\n\n출력: JSON 객체. 이름은 `name`에 있습니다."
 
 [cli.help._root.preset.capture.arg.kind]
 help = "프리셋 종류: workspace | tab | pane. `--source-id`가 가리키는 대상 결정"
@@ -8039,6 +8315,7 @@ help = "프리셋 이름. 생략하면 고유 이름 자동 생성"
 
 [cli.help._root.preset.apply]
 about = "프리셋 적용. 포커스 유지(포커스 독립 CLI)"
+long = "프리셋 적용. 포커스 유지(포커스 독립 CLI).\n\n출력: JSON 객체. 만든 항목의 ID는 종류에 따라 `workspace_id`, `tab_id`, `pane_id` 중 하나에 있습니다."
 
 [cli.help._root.preset.apply.arg.kind]
 help = "프리셋 종류: workspace | tab | pane"
@@ -8057,15 +8334,18 @@ about = "워크스페이스 카테고리(사이드바 폴더) 관리 — 목록/
 
 [cli.help._root.workspace-category.list]
 about = "워크스페이스 카테고리(사이드바 폴더) 나열"
+long = "워크스페이스 카테고리(사이드바 폴더) 나열.\n\n출력: JSON 배열. 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.workspace-category.create]
 about = "새 카테고리 생성"
+long = "새 카테고리 생성.\n\n출력: JSON 객체. 카테고리 ID는 `id`에 있습니다."
 
 [cli.help._root.workspace-category.create.arg.name]
 help = "카테고리 이름('normal' 예약됨, 대소문자 무시 중복 거부)"
 
 [cli.help._root.workspace-category.rename]
 about = "카테고리 이름 변경('normal'은 변경 불가)"
+long = "카테고리 이름 변경('normal'은 변경 불가).\n\n출력: JSON 객체. 카테고리 ID는 `id`에 있습니다."
 
 [cli.help._root.workspace-category.rename.arg.id]
 help = "카테고리 ID(필수)"
@@ -8075,13 +8355,14 @@ help = "새 이름"
 
 [cli.help._root.workspace-category.delete]
 about = "카테고리를 삭제하고 소속 워크스페이스를 'normal'로 이동('normal'은 삭제 불가)"
+long = "카테고리를 삭제하고 소속 워크스페이스를 'normal'로 이동('normal'은 삭제 불가).\n\n출력: JSON 객체. 결과는 `deleted`에, 카테고리 ID는 `id`에 있습니다."
 
 [cli.help._root.workspace-category.delete.arg.id]
 help = "카테고리 ID(필수)"
 
 [cli.help._root.workspace-category.move]
 about = "카테고리 순서 변경('normal'은 인덱스 0에 고정, from/to는 1 이상)"
-long = "카테고리 순서를 변경합니다('normal'은 인덱스 0에 고정, from/to는 1 이상). `--id`를 권장합니다. 카테고리 ID는 소유 윈도우를 식별하므로 포커스에 관계없이 같은 대상을 가리킵니다. `--from`은 윈도우 내부 인덱스여서 포커스된 윈도우에 적용됩니다."
+long = "카테고리 순서를 변경합니다('normal'은 인덱스 0에 고정, from/to는 1 이상). `--id`를 권장합니다. 카테고리 ID는 소유 윈도우를 식별하므로 포커스에 관계없이 같은 대상을 가리킵니다. `--from`은 윈도우 내부 인덱스여서 포커스된 윈도우에 적용됩니다.\n\n출력: JSON 객체. 결과는 `moved`에 있습니다."
 
 [cli.help._root.workspace-category.move.arg.id]
 help = "이동할 카테고리 ID(권장, --from과 함께 사용 불가)"
@@ -8097,7 +8378,7 @@ about = "인바운드 웹훅 관리 (등록/목록/정보/해제) — HTTP → I
 
 [cli.help._root.webhook.register]
 about = "인바운드 웹훅을 등록하고 발급된 URL 을 출력한다"
-long = "인바운드 웹훅을 등록하고 발급된 URL을 출력합니다.\n\n`--handler <id>`(등록된 hook handler 사용)와 `--sequence <json>`(인라인 IpcSequence 정의) 중 하나만 지정합니다. 외부 HTTP 요청은 `${body.x}` / `${header.x}` / `${query.x}`에 들어갈 값만 전달합니다.\n\n이 실행 전에 `tasty webhook allow-external on`을 설정하지 않았다면 리스너는 127.0.0.1에서만 받습니다. 설정했다면 모든 IPv4 인터페이스에서 받으며, 출력된 `127.0.0.1` URL은 curl로 부르기 편한 표기일 뿐 포트에 닿을 수 있는 누구나 이 웹훅을 부를 수 있습니다. 서명 검증은 없습니다. `--auth-token`은 고정된 공유 비밀 하나이고, `--auth-*`가 없으면 누가 요청하든 시퀀스가 실행됩니다. `--persistent`는 그 토큰을 `~/.tasty/webhooks.toml`에 평문으로 씁니다.\n\nHTTP 응답은 시퀀스를 실행하기 전에 정해집니다. `200`은 요청이 일치해 실행을 넘겼다는 뜻이며 실행 성공을 보장하지 않습니다. 단계가 실패해도 나머지 단계는 계속 실행하고 응답도 바뀌지 않으므로 일부만 적용될 수 있습니다. 실행 실패는 알림과 로그에 남습니다."
+long = "인바운드 웹훅을 등록하고 발급된 URL을 출력합니다.\n\n`--handler <id>`(등록된 hook handler 사용)와 `--sequence <json>`(인라인 IpcSequence 정의) 중 하나만 지정합니다. 외부 HTTP 요청은 `${body.x}` / `${header.x}` / `${query.x}`에 들어갈 값만 전달합니다.\n\n이 실행 전에 `tasty webhook allow-external on`을 설정하지 않았다면 리스너는 127.0.0.1에서만 받습니다. 설정했다면 모든 IPv4 인터페이스에서 받으며, 출력된 `127.0.0.1` URL은 curl로 부르기 편한 표기일 뿐 포트에 닿을 수 있는 누구나 이 웹훅을 부를 수 있습니다. 서명 검증은 없습니다. `--auth-token`은 고정된 공유 비밀 하나이고, `--auth-*`가 없으면 누가 요청하든 시퀀스가 실행됩니다. `--persistent`는 그 토큰을 `~/.tasty/webhooks.toml`에 평문으로 씁니다.\n\nHTTP 응답은 시퀀스를 실행하기 전에 정해집니다. `200`은 요청이 일치해 실행을 넘겼다는 뜻이며 실행 성공을 보장하지 않습니다. 단계가 실패해도 나머지 단계는 계속 실행하고 응답도 바뀌지 않으므로 일부만 적용될 수 있습니다. 실행 실패는 알림과 로그에 남습니다.\n\n출력: JSON 객체. 웹훅 ID는 `id`에, URL은 `url`에 있습니다."
 
 [cli.help._root.webhook.register.arg.methods]
 help = "허용할 HTTP 메서드(반복 가능). 기본값은 POST"
@@ -8129,26 +8410,29 @@ help = "인증을 통과하려면 발신자가 제시해야 하는 고정 공유
 
 [cli.help._root.webhook.list]
 about = "등록된 웹훅을 전부 나열한다(URL · 메서드 · 핸들러 · 스텝 · 수명)"
+long = "등록된 웹훅을 전부 나열한다(URL · 메서드 · 핸들러 · 스텝 · 수명).\n\n출력: JSON 객체. 목록은 `webhooks`에 있고, 항목마다 ID는 `id`에 있습니다."
 
 [cli.help._root.webhook.info]
 about = "id 로 웹훅 하나의 상세를 보여준다(남은 횟수 · 만료 포함)"
+long = "id 로 웹훅 하나의 상세를 보여준다(남은 횟수 · 만료 포함).\n\n출력: JSON 객체. 웹훅 ID는 `id`에, URL은 `url`에 있습니다."
 
 [cli.help._root.webhook.info.arg.id]
 help = "웹훅 opaque id(URL 의 `/{id}` 경로 조각)"
 
 [cli.help._root.webhook.unregister]
 about = "id 로 웹훅을 해제한다 — 그 뒤로 그 경로는 404 를 낸다"
+long = "id 로 웹훅을 해제한다 — 그 뒤로 그 경로는 404 를 낸다.\n\n출력: JSON 객체. 결과는 `unregistered`에, 웹훅 ID는 `id`에 있습니다."
 
 [cli.help._root.webhook.unregister.arg.id]
 help = "웹훅 opaque id"
 
 [cli.help._root.webhook.sweep]
 about = "만료된 웹훅을 한꺼번에 쓸어 제거한다(시간 초과 · 횟수 소진)"
-long = "만료된 웹훅을 한꺼번에 제거합니다(시간 초과 또는 횟수 소진).\n\n타이머로 제거하지 않으므로 만료된 웹훅도 등록 상태로 남아 있습니다. 해당 경로에 요청하면 웹훅을 제거하고 `410`을 한 번 반환하며, 이후 요청에는 `404`를 반환합니다. 재시작할 때는 만료된 영속 웹훅을 버립니다. 이 명령은 요청이나 재시작을 기다리지 않고 만료된 항목을 모두 제거합니다."
+long = "만료된 웹훅을 한꺼번에 제거합니다(시간 초과 또는 횟수 소진).\n\n타이머로 제거하지 않으므로 만료된 웹훅도 등록 상태로 남아 있습니다. 해당 경로에 요청하면 웹훅을 제거하고 `410`을 한 번 반환하며, 이후 요청에는 `404`를 반환합니다. 재시작할 때는 만료된 영속 웹훅을 버립니다. 이 명령은 요청이나 재시작을 기다리지 않고 만료된 항목을 모두 제거합니다.\n\n출력: JSON 객체. 지운 수는 `count`에, 지운 웹훅은 `swept`에 있습니다."
 
 [cli.help._root.webhook.port]
 about = "실행 중인 리스너의 포트를 보거나, 다음 실행에 쓸 포트를 저장한다"
-long = "실행 중인 리스너의 포트를 보거나, 다음 실행에 쓸 포트를 저장합니다.\n\n인자 없이 실행하면 실행 중인 Tasty에 리스너가 실제로 연 주소와 그 포트를 정한 방법(`argument`, `config`, `probe`), 다음 실행에 쓸 저장 포트를 묻습니다. 포트를 주면 데이터 폴더의 webhooks.toml에 저장하고, `--unset`이면 저장한 포트를 지웁니다. Tasty가 실행 중이 아니면 파일을 직접 고치고 그렇게 했다고 출력합니다. 두 변경 모두 다음 실행부터 적용됩니다. 저장한 포트는 명시 지정이라 열 수 없으면 Tasty는 리스너 없이 실행하고 경고 알림을 남깁니다. 저장한 포트도 `--webhook-port`도 없으면 28429와 그다음 63개 포트를 차례로 시도해 처음 비어 있는 포트를 씁니다."
+long = "실행 중인 리스너의 포트를 보거나, 다음 실행에 쓸 포트를 저장합니다.\n\n인자 없이 실행하면 실행 중인 Tasty에 리스너가 실제로 연 주소와 그 포트를 정한 방법(`argument`, `config`, `probe`), 다음 실행에 쓸 저장 포트를 묻습니다. 포트를 주면 데이터 폴더의 webhooks.toml에 저장하고, `--unset`이면 저장한 포트를 지웁니다. Tasty가 실행 중이 아니면 파일을 직접 고치고 그렇게 했다고 출력합니다. 두 변경 모두 다음 실행부터 적용됩니다. 저장한 포트는 명시 지정이라 열 수 없으면 Tasty는 리스너 없이 실행하고 경고 알림을 남깁니다. 저장한 포트도 `--webhook-port`도 없으면 28429와 그다음 63개 포트를 차례로 시도해 처음 비어 있는 포트를 씁니다.\n\n출력: JSON 객체. 다음 시작에 쓸 포트는 `saved_port`에 있습니다."
 
 [cli.help._root.webhook.port.arg.port]
 help = "저장할 포트(1-65535)"
@@ -8158,26 +8442,28 @@ help = "저장한 포트를 지워 다음 실행이 빈 포트를 고르게 한�
 
 [cli.help._root.webhook.allow-external]
 about = "다른 컴퓨터가 웹훅을 부를 수 있는지 보거나 바꾼다"
-long = "다른 컴퓨터가 웹훅을 부를 수 있는지 보거나 바꿉니다.\n\n기본은 꺼짐입니다. 리스너가 127.0.0.1에서만 받으므로 이 컴퓨터의 프로그램만 부를 수 있습니다. `on`이면 다음 실행부터 리스너가 모든 IPv4 인터페이스(0.0.0.0)에서 받고, 포트에 닿을 수 있는 누구나 등록한 웹훅을 부를 수 있습니다. 인자 없이 실행하면 저장한 값과 실행 중인 리스너가 실제로 연 주소를 보여 줍니다."
+long = "다른 컴퓨터가 웹훅을 부를 수 있는지 보거나 바꿉니다.\n\n기본은 꺼짐입니다. 리스너가 127.0.0.1에서만 받으므로 이 컴퓨터의 프로그램만 부를 수 있습니다. `on`이면 다음 실행부터 리스너가 모든 IPv4 인터페이스(0.0.0.0)에서 받고, 포트에 닿을 수 있는 누구나 등록한 웹훅을 부를 수 있습니다. 인자 없이 실행하면 저장한 값과 실행 중인 리스너가 실제로 연 주소를 보여 줍니다.\n\n출력: JSON 객체. 상태는 `allow_external`에 있습니다."
 
 [cli.help._root.webhook.allow-external.arg.value]
 help = "`on` 또는 `off`"
 
 [cli.help._root.webhook.config]
 about = "Deprecated: 대신 `tasty webhook port`를 쓴다. 동작은 그대로다"
+long = "Deprecated: 대신 `tasty webhook port`를 쓴다. 동작은 그대로다.\n\n출력: JSON 객체. 다음 시작에 쓸 포트는 `saved_port`에 있습니다."
 
 [cli.help._root.webhook.config.arg.port]
 help = "리스너 포트를 저장한다(1-65535). 다음 실행부터 적용된다"
 
 [cli.help._root.port]
 about = "이 인스턴스의 IPC 포트를 stdout 에 출력 (원격 포트 자동 발견 사슬의 첫 걸음, `ssh host tasty port`). 포트 파일만 읽으며 IPC 는 쓰지 않는다"
+long = "이 인스턴스의 IPC 포트를 stdout 에 출력 (원격 포트 자동 발견 사슬의 첫 걸음, `ssh host tasty port`). 포트 파일만 읽으며 IPC 는 쓰지 않는다.\n\n출력: 텍스트이며 포트 번호. `--record`를 쓰면 한 줄짜리 JSON 객체입니다."
 
 [cli.help._root.port.arg.record]
 help = "포트 번호만 출력하는 대신 연결 레코드 출력(포트, 토큰, 인스턴스 ID가 담긴 JSON 한 줄)"
 
 [cli.help._root.screenshot]
 about = "스크린샷을 PNG 파일로 캡처 (포커스와 무관)"
-long = "스크린샷을 PNG 파일로 저장합니다(포커스 독립). `--surface`는 해당 터미널 서피스를 자체 그리드 크기로 오프스크린 렌더링하여 캡처합니다. 백그라운드 탭/워크스페이스에서도 동작하며 포커스나 보이는 프레임은 바뀌지 않습니다. 그 외에는 전체 윈도우를 캡처합니다. `--window`로 ID를 지정(`list windows` 참조)하며 생략 시 열린 윈도우가 하나이면 그것을 사용합니다. 명시적 `--window`는 설정·plugin 모달처럼 `list windows`에 없는 윈도우도 지정할 수 있습니다. 자동 선택(--window 없음)만 메인 윈도우로 제한되며 포커스된 윈도우로 폴백하지 않습니다."
+long = "스크린샷을 PNG 파일로 저장합니다(포커스 독립). `--surface`는 해당 터미널 서피스를 자체 그리드 크기로 오프스크린 렌더링하여 캡처합니다. 백그라운드 탭/워크스페이스에서도 동작하며 포커스나 보이는 프레임은 바뀌지 않습니다. 그 외에는 전체 윈도우를 캡처합니다. `--window`로 ID를 지정(`list windows` 참조)하며 생략 시 열린 윈도우가 하나이면 그것을 사용합니다. 명시적 `--window`는 설정·plugin 모달처럼 `list windows`에 없는 윈도우도 지정할 수 있습니다. 자동 선택(--window 없음)만 메인 윈도우로 제한되며 포커스된 윈도우로 폴백하지 않습니다.\n\n출력: JSON 객체. 파일 경로는 `path`에 있습니다."
 
 [cli.help._root.screenshot.arg.path]
 help = "출력 PNG 경로"
@@ -8259,15 +8545,19 @@ suggestion = "추천: {}"
 
 [cli.help._root.settings.get-input-rules]
 about = "앱별 Shift+Enter 규칙을 나열합니다"
+long = "앱별 Shift+Enter 규칙을 나열합니다.\n\n출력: JSON 객체. 규칙은 `rules`에 있습니다."
 
 [cli.help._root.settings.initialize-input-rule]
 about = "없는 입력 규칙을 한 번만 추가하며 이후 사용자 수정·삭제를 유지합니다"
+long = "없는 입력 규칙을 한 번만 추가하며 이후 사용자 수정·삭제를 유지합니다.\n\n출력: JSON 객체. 결과는 `changed`에 있습니다."
 
 [cli.help._root.settings.remove-input-rule]
 about = "앱의 입력 규칙을 삭제합니다"
+long = "앱의 입력 규칙을 삭제합니다.\n\n출력: JSON 객체. 결과는 `changed`에 있습니다."
 
 [cli.help._root.settings.set-input-rule]
 about = "앱의 Shift+Enter 인코딩을 설정합니다(true: LF, false: 플랫폼 기본값)"
+long = "앱의 Shift+Enter 인코딩을 설정합니다(true: LF, false: 플랫폼 기본값).\n\n출력: JSON 객체. 결과는 `changed`에 있습니다."
 
 [cli.help._root.settings.initialize-input-rule.arg.app]
 help = "규칙에 적용할 앱 이름입니다"
@@ -8340,12 +8630,14 @@ about = "알림 조회 및 읽음 처리"
 
 [cli.help._root.notification.counts]
 about = "모든 윈도우의 미확인 알림을 레벨별로 집계"
+long = "모든 윈도우의 미확인 알림을 레벨별로 집계.\n\n출력: JSON 객체. 개수는 `error`, `warning`, `info`, `total`에 있습니다."
 
 [cli.help._root.notification.counts.arg.workspace]
 help = "닫힌 워크스페이스를 포함해 출처 워크스페이스 ID로 필터"
 
 [cli.help._root.notification.read]
 about = "알림을 읽음 처리"
+long = "알림을 읽음 처리.\n\n출력: JSON 객체. 결과는 `read`에 있습니다."
 
 [cli.help._root.notification.read.arg.id]
 help = "list notifications에서 조회한 알림 ID"
@@ -8889,6 +9181,7 @@ create_failed_title = "이 서피스를 초기화할 수 없습니다"
 
 [cli.help._root.terminal.spawn-targets]
 about = "새 자식 터미널을 만들 수 있는 워크스페이스 ID 조회·제한·해제"
+long = "새 자식 터미널을 만들 수 있는 워크스페이스 ID 조회·제한·해제.\n\n출력: JSON 객체. 워크스페이스 ID는 `workspaces`에 있습니다."
 
 [cli.help._root.terminal.spawn-targets.arg.surface]
 help = "부모 서피스 ID"

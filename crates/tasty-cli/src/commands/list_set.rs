@@ -5,39 +5,65 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum ListCommands {
     /// List workspaces
+    ///
+    /// Output: text, one line per item with its ID.
     Workspaces,
     /// List all windows
+    ///
+    /// Output: JSON array; each item has its ID in `id`.
     Windows,
     /// List pins for a display window
+    ///
+    /// Output: JSON array; each item names the pinned item in `main_id` and its
+    /// tab in `tab_id`.
     Pins {
         /// Display window ID
         #[arg(long)]
         window: u64,
     },
     /// Show tree view of workspaces, panes, and tabs
+    ///
+    /// Output: text, an indented tree with the ID of each item.
     Tree {
         /// Include all windows and saved layouts
         #[arg(long)]
         all: bool,
     },
     /// List surfaces (terminals) across all workspaces
+    ///
+    /// Output: JSON array; each item has its ID in `id`. `pane_id` and
+    /// `workspace_id` name where it is.
     Surfaces,
     /// List surface kinds currently registered by the host.
     ///
     /// Includes builtins and started plugins. Manifest declarations alone
     /// are not registration.
+    ///
+    /// Output: JSON object; the list is in `kinds` and each item has its name in
+    /// `kind`.
     SurfaceKinds,
     /// List panes across all workspaces
+    ///
+    /// Output: text, one line per item with its ID.
     Panes,
     /// List tabs in a pane
+    ///
+    /// Output: JSON object; the list is in `tabs` and each item has its ID in
+    /// `id`.
     Tabs {
         /// Pane ID (required)
         #[arg(long)]
         pane: u32,
     },
     /// Show system info
+    ///
+    /// Output: JSON object; the version is in `version` and the workspace IDs in
+    /// `workspace_ids`.
     Info,
     /// Show GPU resource counts (wgpu report + per-window renderer stats)
+    ///
+    /// Output: JSON object; the list is in `windows` and each item has its ID in
+    /// `window_id`.
     GpuStats,
     /// Show IPC pressure and diagnostic statistics since this instance started.
     ///
@@ -111,22 +137,37 @@ pub enum ListCommands {
     /// throttled_count in agent rate-limit-status persists and is a different count.
     ///
     /// An average with no observations is null, not zero.
+    ///
+    /// Output: JSON object with one field per block described above.
     Pressure,
     /// List notifications
+    ///
+    /// Output: text, one line per item with its ID.
     Notifications,
     /// List registered timers and what is currently waking this instance
+    ///
+    /// Output: table, followed by a summary line.
     Timers,
     /// List hooks
+    ///
+    /// Output: JSON array; each item has its ID in `id`.
     Hooks {
         /// Filter by surface ID
         #[arg(long)]
         surface: Option<u32>,
     },
     /// List all global hooks
+    ///
+    /// Output: JSON array; each item has its ID in `id`.
     GlobalHooks,
     /// Show the resolved global theme snapshot (colors, font sizes, ui scale).
+    ///
+    /// Output: JSON object; the colors are in `colors`.
     Theme,
     /// List the recently opened files of one surface kind.
+    ///
+    /// Output: JSON object; the list is in `recent` and each item has its file
+    /// path in `path`.
     Recent {
         /// Surface kind to query (e.g. `markdown`). The host does not know the
         /// kind names — the caller supplies one.
@@ -134,6 +175,8 @@ pub enum ListCommands {
         kind: String,
     },
     /// Show queue status (count + preview of pending messages)
+    ///
+    /// Output: JSON object; the count is in `count`.
     Queue {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
@@ -144,6 +187,8 @@ pub enum ListCommands {
 #[derive(Subcommand)]
 pub enum SetCommands {
     /// Set a hook on a surface
+    ///
+    /// Output: JSON object; the hook ID is in `hook_id`.
     Hook {
         /// Surface ID to hook (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
@@ -164,12 +209,17 @@ pub enum SetCommands {
         once: bool,
     },
     /// Set a read mark on a surface
+    ///
+    /// Output: JSON object; the result is in `ok` and the surface ID in
+    /// `surface_id`.
     Mark {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
         surface: Option<u32>,
     },
     /// Update workspace name, subtitle, description, or category
+    ///
+    /// Output: JSON object; the workspace ID is in `id`.
     Workspace {
         /// Workspace ID (required)
         #[arg(long)]
@@ -188,6 +238,8 @@ pub enum SetCommands {
         category: Option<String>,
     },
     /// Set the working directory a remote surface reports to the host.
+    ///
+    /// Output: JSON object; the result is in `ok`.
     Cwd {
         /// Target surface id.
         #[arg(long)]
@@ -197,6 +249,8 @@ pub enum SetCommands {
         path: Option<String>,
     },
     /// Set the URL of a webview-kind surface.
+    ///
+    /// Output: JSON object; the result is in `ok`.
     Url {
         /// Target surface id.
         #[arg(long)]
@@ -209,6 +263,8 @@ pub enum SetCommands {
         label: Option<String>,
     },
     /// Set a global hook — fires on a schedule, not bound to any surface
+    ///
+    /// Output: JSON object; the hook ID is in `hook_id`.
     GlobalHook {
         /// Condition: interval:SECS, once:SECS
         #[arg(long)]

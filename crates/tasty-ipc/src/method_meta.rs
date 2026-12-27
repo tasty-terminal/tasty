@@ -374,6 +374,7 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         // surface 트리를 바꾸지 않는 PTY 작업에는 Terminal 권한만 요구한다.
         ("pty.spawn", plugin(Mutate, &[TerminalSpawn])),
         ("pty.write", plugin(Mutate, &[TerminalWrite])),
+        ("pty.send_key", plugin(Mutate, &[TerminalWrite])),
         ("pty.read", plugin(Read, &[TerminalRead])),
         ("pty.wait", plugin(Read, &[TerminalRead])),
         ("pty.kill", plugin(Idempotent, &[TerminalWrite])),

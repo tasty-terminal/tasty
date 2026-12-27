@@ -6,8 +6,12 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum SettingsCommands {
     /// List application-specific Shift+Enter rules.
+    ///
+    /// Output: JSON object; the rules are in `rules`.
     GetInputRules,
     /// Set an application's Shift+Enter encoding (true = LF, false = platform default).
+    ///
+    /// Output: JSON object; the result is in `changed`.
     SetInputRule {
         /// Application name matched by the rule.
         #[arg(long)]
@@ -17,12 +21,16 @@ pub enum SettingsCommands {
         shift_enter_newline: bool,
     },
     /// Remove an application's input rule.
+    ///
+    /// Output: JSON object; the result is in `changed`.
     RemoveInputRule {
         /// Application name matched by the rule.
         #[arg(long)]
         app: String,
     },
     /// Seed an absent rule once, preserving later user edits and deletion.
+    ///
+    /// Output: JSON object; the result is in `changed`.
     InitializeInputRule {
         /// Application name matched by the rule.
         #[arg(long)]
@@ -33,9 +41,13 @@ pub enum SettingsCommands {
     },
     /// Show the receive-side storage folder and size cap for remote transfers
     /// (bulk file channel).
+    ///
+    /// Output: JSON object; the folder is in `dir` and the size cap in `max_mb`.
     GetRemoteTransfer,
     /// Set the remote-transfer storage folder and/or size cap. At least one
     /// must be given.
+    ///
+    /// Output: JSON object; the saved values are in `remote_transfer`.
     SetRemoteTransfer {
         /// Storage folder path (empty string = default `~/.tasty/transfers/`).
         #[arg(long)]
@@ -45,6 +57,8 @@ pub enum SettingsCommands {
         max_mb: Option<u64>,
     },
     /// Export the current settings to a settings document file (TOML).
+    ///
+    /// Output: JSON object; the file path is in `path`.
     Export {
         /// File to write.
         path: String,
@@ -60,6 +74,10 @@ pub enum SettingsCommands {
     },
     /// Import a settings document file. Imported sections replace the current values.
     /// Values of plugins not installed here are dropped and reported.
+    ///
+    /// Output: JSON object; the imported sections are in `sections`, the dropped
+    /// values in `dropped` and the settings that need a restart in
+    /// `restart_required`.
     Import {
         /// Settings document file to read.
         path: String,
@@ -71,5 +89,7 @@ pub enum SettingsCommands {
         dry_run: bool,
     },
     /// Show whether an interrupted import was undone when this instance started.
+    ///
+    /// Output: JSON object; the recovery record is in `recovery`.
     ImportRecovery,
 }

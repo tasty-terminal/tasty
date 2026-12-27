@@ -8,6 +8,8 @@ pub enum ApprovalCommands {
     ///
     /// Timeout is applied by approval await;
     /// without a waiter, a pending request does not expire on its own.
+    ///
+    /// Output: JSON object; the approval ID is in `id`.
     Request {
         /// Title shown in the popup / notification.
         #[arg(long)]
@@ -42,6 +44,9 @@ pub enum ApprovalCommands {
         metadata: Option<String>,
     },
     /// Submit a response.
+    ///
+    /// Output: JSON object; the state is in `state` and the approval ID in
+    /// `request.id`.
     Respond {
         /// Approval id (`req_...`).
         #[arg(long)]
@@ -54,12 +59,17 @@ pub enum ApprovalCommands {
         comment: Option<String>,
     },
     /// Cancel a pending approval (terminal).
+    ///
+    /// Output: JSON object; the state is in `state` and the approval ID in
+    /// `request.id`.
     Cancel {
         /// Approval id (`req_...`) to cancel.
         #[arg(long)]
         id: String,
     },
     /// Block until response / timeout / cancel. Prints the outcome as JSON.
+    ///
+    /// Output: JSON object; the outcome is in `outcome`.
     Await {
         /// Approval id (`req_...`) to wait on.
         #[arg(long)]
@@ -69,12 +79,18 @@ pub enum ApprovalCommands {
         timeout_ms: Option<u64>,
     },
     /// Show a single approval record.
+    ///
+    /// Output: JSON object, or `null` when there is none; the state is in `state`
+    /// and the approval ID in `request.id`.
     Get {
         /// Approval id (`req_...`) to show.
         #[arg(long)]
         id: String,
     },
     /// List approvals. Optional state filter and workspace filter.
+    ///
+    /// Output: JSON object; the list is in `entries` and each item has its
+    /// approval ID in `request.id`.
     List {
         /// Filter by state: pending | responded | timed_out | cancelled | terminal.
         #[arg(long)]
@@ -89,6 +105,9 @@ pub enum ApprovalCommands {
         command: ApprovalSummaryCommands,
     },
     /// Persistent history query (sources from memory store).
+    ///
+    /// Output: JSON object; the list is in `entries` and each item has its
+    /// approval ID in `request.id`.
     History {
         /// Only entries with memory `updated_at >= since` (unix ms).
         #[arg(long)]
@@ -117,6 +136,8 @@ pub enum ApprovalCommands {
 #[derive(Subcommand)]
 pub enum ApprovalSummaryCommands {
     /// Overwrite the workspace summary with `content` (or `@file`).
+    ///
+    /// Output: JSON object; the workspace ID is in `workspace_id`.
     Set {
         /// Workspace whose summary is overwritten (focus-independent — required).
         #[arg(long = "workspace", visible_alias = "workspace-id")]
@@ -126,6 +147,8 @@ pub enum ApprovalSummaryCommands {
         content: String,
     },
     /// Print the workspace summary.
+    ///
+    /// Output: JSON object; the text is in `content`.
     Get {
         /// Workspace whose summary is printed (focus-independent — required).
         #[arg(long = "workspace", visible_alias = "workspace-id")]

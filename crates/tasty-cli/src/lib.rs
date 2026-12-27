@@ -140,6 +140,9 @@ pub enum Commands {
         command: MoveCommands,
     },
     /// Split a pane group or surface
+    ///
+    /// Output: JSON object; the new surface ID is in `new_surface_id`. A pane
+    /// split also has `new_pane_id`.
     Split {
         /// Split level: pane (upper layout) or surface (lower layout)
         #[arg(long)]
@@ -189,6 +192,8 @@ pub enum Commands {
         command: ReadCommands,
     },
     /// Create a notification
+    ///
+    /// Output: JSON object; the result is in `created`.
     Notify {
         /// Notification body
         body: String,
@@ -244,6 +249,8 @@ pub enum Commands {
         command: PtyCommands,
     },
     /// Check if a surface is currently typing (received key input or a paste within 5 seconds)
+    ///
+    /// Output: JSON object; the state is in `typing`.
     IsTyping {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
@@ -252,6 +259,9 @@ pub enum Commands {
     /// Spawn the PTY of a deferred surface (no-op if already running)
     ///
     /// Send commands auto-wake the target; use this only to start the PTY without sending input.
+    ///
+    /// Output: JSON object; the result is in `woke` and the surface ID in
+    /// `surface_id`.
     Wake {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
@@ -368,6 +378,9 @@ pub enum Commands {
     },
     /// Print this instance's IPC port to stdout (first step of the auto remote
     /// port-discovery chain, `ssh host tasty port`). Reads the port file only — no IPC.
+    ///
+    /// Output: text, the port number. With `--record`, one JSON object on one
+    /// line.
     Port {
         /// Print the connection record (one JSON line with the port, token and instance ID) instead of just the port number
         #[arg(long)]
@@ -385,6 +398,8 @@ pub enum Commands {
     /// such as the settings or plugins modal. Only the automatic (no `--window`)
     /// choice is limited to main windows, and it never falls back to whichever
     /// window happens to be focused.
+    ///
+    /// Output: JSON object; the file path is in `path`.
     Screenshot {
         /// Output PNG path.
         #[arg(long)]

@@ -17,6 +17,9 @@ pub enum EventsCommands {
     /// Events live in memory only. A restart clears them and starts positions
     /// over, which is why every answer carries an `epoch` — if it differs from
     /// the one your offset came from, that offset is from a previous generation.
+    ///
+    /// Output: JSON object; the events are in `events` and the position for the
+    /// next call in `next_offset`.
     Fetch {
         /// Position to read from. Default 0, the oldest still retained.
         #[arg(long, default_value_t = 0)]
@@ -49,6 +52,8 @@ pub enum EventsCommands {
     /// same way. If the connection drops, this command prints the `--offset` and
     /// `--epoch` to reattach with and exits; with `--reconnect` it keeps trying
     /// instead and carries on.
+    ///
+    /// Output: text, one JSON object per line as each arrives.
     Follow {
         /// Position to start from. Default 0, the oldest still retained.
         #[arg(long, default_value_t = 0)]

@@ -7,6 +7,8 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum MachineCommands {
     /// Register a machine under a name: another machine through a saved tasty-attach profile, or this machine itself with `--this`
+    ///
+    /// Output: text, one line.
     Add {
         /// Name for the machine: 1-64 characters of lowercase letters, digits, '_' and '-'
         name: String,
@@ -18,13 +20,19 @@ pub enum MachineCommands {
         this: bool,
     },
     /// Print the registered machines as JSON
+    ///
+    /// Output: JSON array; each item has its name in `name`.
     List,
     /// Remove a machine from the list. The profile is kept
+    ///
+    /// Output: text, one line.
     Remove {
         /// Name of the machine to remove
         name: String,
     },
     /// Connect to each machine and print its budget limit and current use as JSON
+    ///
+    /// Output: JSON array; each item has its name in `name`.
     Status {
         /// Name of one machine to ask (default: every registered machine)
         name: Option<String>,

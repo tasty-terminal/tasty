@@ -334,3 +334,75 @@ fn the_attribution_predicate_fires_on_glue_and_stays_quiet_on_prose() {
         );
     }
 }
+
+// 출력 절. 규칙은 docs/dev-guide/cli-structure.md "출력 절"에 있다.
+
+/// 영어 원문에서 출력 형식을 적은 문단의 첫머리.
+const OUTPUT_MARKER: &str = "Output:";
+
+/// 출력 절을 요구하지 않는 최상위 명령. 개발용이라 사용자가 스크립트에 쓰지 않는다.
+const OUTPUT_EXEMPT_ROOT: &str = "debug";
+
+/// 도움말에 표지로 시작하는 문단이 있는지. 문단 안쪽에 나온 표지는 세지 않는다.
+fn states_output(help: &str) -> bool {
+    help.split("\n\n").any(|p| p.starts_with(OUTPUT_MARKER))
+}
+
+/// 혼자 실행할 수 있는 명령을 모은다. 하위 명령을 생략할 수 있는 부모도 포함한다.
+fn runnable<'a>(cmd: &'a clap::Command, path: &str, out: &mut Vec<(String, &'a clap::Command)>) {
+    for sub in cmd.get_subcommands() {
+        let name = sub.get_name();
+        if name == "help" || (path.is_empty() && name == OUTPUT_EXEMPT_ROOT) {
+            continue;
+        }
+        let here = if path.is_empty() {
+            name.to_string()
+        } else {
+            format!("{path} {name}")
+        };
+        if !sub.has_subcommands() || !sub.is_subcommand_required_set() {
+            out.push((here.clone(), sub));
+        }
+        runnable(sub, &here, out);
+    }
+}
+
+/// 빈 순회가 누락 없음으로 통과하지 않도록 두는 하한.
+const MIN_RUNNABLE: usize = 300;
+
+#[test]
+fn every_leaf_command_states_its_output() {
+    let cmd = tasty_cli::Cli::command();
+    let mut found = Vec::new();
+    runnable(&cmd, "", &mut found);
+    assert!(
+        found.len() >= MIN_RUNNABLE,
+        "명령 {}개가 하한 {MIN_RUNNABLE}개보다 적다. 순회 누락을 확인한다.",
+        found.len()
+    );
+    let holes: Vec<&str> = found
+        .iter()
+        .filter(|(_, c)| {
+            let help = c.get_long_about().or(c.get_about());
+            !help.is_some_and(|h| states_output(&h.to_string()))
+        })
+        .map(|(path, _)| path.as_str())
+        .collect();
+    assert!(
+        holes.is_empty(),
+        "출력 형식을 적지 않은 명령 {}개: {holes:#?}\n빈 `///` 줄 뒤에 `/// {OUTPUT_MARKER} …` 문단을 적는다. \
+         출력이 없으면 `{OUTPUT_MARKER} none.` 으로 적는다.",
+        holes.len()
+    );
+}
+
+#[test]
+fn the_output_check_needs_a_paragraph_of_its_own() {
+    assert!(states_output("List tabs\n\nOutput: JSON object."));
+    assert!(states_output(
+        "List tabs\n\nOutput: JSON object.\n\nMore text."
+    ));
+    assert!(!states_output("List tabs"));
+    assert!(!states_output("List tabs. Output: JSON object."));
+    assert!(!states_output("List tabs\n\nThe Output: JSON object."));
+}

@@ -169,7 +169,10 @@ pub(crate) fn method_scoped_resource_id(
             _ => None,
         };
     }
-    if matches!(method, "pty.write" | "pty.read" | "pty.wait" | "pty.kill") {
+    if matches!(
+        method,
+        "pty.write" | "pty.send_key" | "pty.read" | "pty.wait" | "pty.kill"
+    ) {
         return numeric(params, "id").map(|id| ResourceId {
             kind: Kind::HeadlessPty,
             id,
@@ -476,6 +479,9 @@ mod tests {
         let got = method_scoped_resource_id("pty.wait", &params).expect("pty.wait 는 대상이 있다");
         assert!(matches!(got.kind, Kind::HeadlessPty));
         assert_eq!(got.id, 0x8000_0001);
+        let key = method_scoped_resource_id("pty.send_key", &params)
+            .expect("pty.send_key 는 대상이 있다");
+        assert!(matches!(key.kind, Kind::HeadlessPty));
 
         assert!(method_scoped_resource_id("hook.unset", &params).is_none());
         assert!(params_resource_id(&params).is_none());

@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn a_live_scrollback_is_reported_as_its_length() {
         let out = with_screen_diagnostics(
-            json!({ "id": 3, "text": "x" }),
+            json!({ "pty_id": 3, "text": "x" }),
             Some(ScreenDiag {
                 scrollback_len: 402,
                 alt_screen: false,
@@ -317,7 +317,7 @@ mod tests {
         assert_eq!(out["scrollback_len"], json!(402));
         assert_eq!(out["alt_screen"], json!(false));
         assert_eq!(out["dim_omitted_rows"], json!(3));
-        assert_eq!(out["id"], json!(3), "pty.read 의 키도 보존한다");
+        assert_eq!(out["pty_id"], json!(3), "pty.read 의 키도 보존한다");
     }
 
     // 적용 제한이 있을 때와 없을 때를 함께 검사해야 항상 None을 반환하는 오류도 잡는다.

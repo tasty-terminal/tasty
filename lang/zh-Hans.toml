@@ -3590,9 +3590,11 @@ about = "创建新资源（窗口、工作区、标签页）"
 
 [cli.help._root.new.window]
 about = "创建新窗口"
+long = "创建新窗口。\n\n输出: JSON 对象。窗口 ID 在 `window_id` 中。"
 
 [cli.help._root.new.workspace]
 about = "创建新工作区"
+long = "创建新工作区。\n\n输出: JSON 对象。工作区 ID 在 `id` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.new.workspace.arg.name]
 help = "新工作区的名称"
@@ -3620,6 +3622,7 @@ help = "在此 Surface ID 所属的窗口中创建工作区，省略 --cwd 时�
 
 [cli.help._root.new.tab]
 about = "在指定窗格中创建新标签页"
+long = "在指定窗格中创建新标签页。\n\n输出: JSON 对象。窗格 ID 在 `pane_id` 中，新 Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.new.tab.arg.pane]
 help = "目标窗格 ID（必填）"
@@ -3644,18 +3647,21 @@ about = "关闭资源（标签页、窗格、Surface、工作区、窗口）"
 
 [cli.help._root.close.tab]
 about = "按 ID 关闭指定标签页"
+long = "按 ID 关闭指定标签页。\n\n输出: JSON 对象。结果在 `closed` 中。"
 
 [cli.help._root.close.tab.arg.tab]
 help = "目标标签页 ID（必填）"
 
 [cli.help._root.close.pane]
 about = "关闭指定窗格（取消拆分）"
+long = "关闭指定窗格（取消拆分）。\n\n输出: JSON 对象。结果在 `closed` 中。"
 
 [cli.help._root.close.pane.arg.pane]
 help = "目标窗格 ID（必填）"
 
 [cli.help._root.close.surface]
 about = "关闭标签页内的指定 Surface"
+long = "关闭标签页内的指定 Surface。\n\n输出: JSON 对象。结果在 `closed` 中。"
 
 [cli.help._root.close.surface.arg.surface]
 help = "目标 Surface ID（必填）"
@@ -3667,7 +3673,9 @@ long = """
 
 此操作无法撤销：工作区内的所有终端均被终止，工作区不会进入用户的重新打开历史记录，回滚缓冲区也不会保留。只有用户手动关闭的项目才能重新打开。
 
-目标始终通过 --workspace 显式指定（见 `tasty list workspaces`），绝不根据屏幕内容推断。关闭用户未在查看的工作区时，屏幕上仍显示当前工作区。拒绝关闭包含自身 Surface 的工作区、镜像远程附加会话的工作区以及最后一个工作区。关闭窗口是另一项决定，见 `tasty close window`。"""
+目标始终通过 --workspace 显式指定（见 `tasty list workspaces`），绝不根据屏幕内容推断。关闭用户未在查看的工作区时，屏幕上仍显示当前工作区。拒绝关闭包含自身 Surface 的工作区、镜像远程附加会话的工作区以及最后一个工作区。关闭窗口是另一项决定，见 `tasty close window`。
+
+输出: JSON 对象。结果在 `closed` 中，工作区 ID 在 `id` 中。"""
 
 [cli.help._root.close.workspace.arg.id]
 help = "目标工作区 ID（必填）"
@@ -3677,59 +3685,73 @@ about = "按 ID 关闭窗口"
 long = """
 按 ID 关闭窗口。
 
-目标始终通过 --window 显式指定（见 `tasty list windows`）。拒绝关闭最后一个主窗口，退出应用由用户执行。"""
+目标始终通过 --window 显式指定（见 `tasty list windows`）。拒绝关闭最后一个主窗口，退出应用由用户执行。
+
+输出: JSON 对象。结果在 `closed` 中，窗口 ID 在 `id` 中。"""
 
 [cli.help._root.close.window.arg.id]
 help = "目标窗口 ID（必填）"
 
 [cli.help._root.close.self]
 about = "关闭发起调用的 Surface 本身（使用 TASTY_SURFACE_ID）"
+long = "关闭发起调用的 Surface 本身（使用 TASTY_SURFACE_ID）。\n\n输出: JSON 对象。结果在 `closed` 中。"
 
 [cli.help._root.list]
 about = "列出或查询资源（工作区、窗口、树、Surface、窗格、信息、钩子等）"
 
 [cli.help._root.list.workspaces]
 about = "列出工作区"
+long = "列出工作区。\n\n输出: 文本，每项一行，包含其 ID。"
 
 [cli.help._root.list.windows]
 about = "列出所有窗口"
+long = "列出所有窗口。\n\n输出: JSON 数组。每项的 ID 在 `id` 中。"
 
 [cli.help._root.list.pins]
 about = "列出显示窗口中固定的标签页"
+long = "列出显示窗口中固定的标签页。\n\n输出: JSON 数组。每项的固定对象 ID 在 `main_id` 中，标签页 ID 在 `tab_id` 中。"
 
 [cli.help._root.list.pins.arg.window]
 help = "显示窗口 ID"
 
 [cli.help._root.list.tree]
 about = "以树状视图显示工作区、窗格和标签页"
+long = "以树状视图显示工作区、窗格和标签页。\n\n输出: 文本，为缩进的树，每项包含其 ID。"
 
 [cli.help._root.list.tree.arg.all]
 help = "包含所有窗口和已保存的布局"
 
 [cli.help._root.list.surfaces]
 about = "列出所有工作区中的 Surface（终端）"
+long = "列出所有工作区中的 Surface（终端）。\n\n输出: JSON 数组。每项的 ID 在 `id` 中。所在位置见 `pane_id` 和 `workspace_id`。"
 
 [cli.help._root.list.surface-kinds]
 about = "列出宿主当前已注册的 Surface 种类"
 long = """
 列出宿主当前已注册的 Surface 种类。
 
-包括内置种类和已启动插件的种类。仅在清单中声明不等于注册。"""
+包括内置种类和已启动插件的种类。仅在清单中声明不等于注册。
+
+输出: JSON 对象。列表在 `kinds` 中，每项的名称在 `kind` 中。"""
 
 [cli.help._root.list.panes]
 about = "列出所有工作区中的窗格"
+long = "列出所有工作区中的窗格。\n\n输出: 文本，每项一行，包含其 ID。"
 
 [cli.help._root.list.tabs]
 about = "列出窗格中的标签页"
+long = "列出窗格中的标签页。\n\n输出: JSON 对象。列表在 `tabs` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.list.tabs.arg.pane]
 help = "窗格 ID（必填）"
 
 [cli.help._root.list.info]
 about = "显示系统信息"
+long = "显示系统信息。\n\n输出: JSON 对象。版本在 `version` 中，工作区 ID 在 `workspace_ids` 中。"
 
 [cli.help._root.list.gpu-stats]
 about = "显示 GPU 资源数量（wgpu 报告 + 各窗口渲染器统计）"
+long = "显示 GPU 资源数量（wgpu 报告 + 各窗口渲染器统计）。\n\n输出: JSON 对象。列表在 `windows` 中，每项的 ID 在 `window_id` 中。"
 
 [cli.help._root.list.pressure]
 about = "显示此实例启动以来的 IPC 压力和诊断统计"
@@ -3754,34 +3776,43 @@ slow_requests 保留队列等待时间 + 宿主处理时间 + 插件等待时间
 
 gate_refusals.judged 统计进入权限检查的请求数，包括 Local 和插件调用方的请求。检查依次执行：permission_denied（-32001）、cap_blocked（-32007），然后是 throttled（-32010）。每个请求最多计入一个拒绝项。权限拒绝可能表示缺少权限、未知方法或该调用方被禁止使用的方法；授予权限只解决第一种情况。没有令牌的 Local 调用方通过此检查。无效、过期或已撤销的会话令牌在计入 judged 前被拒绝，而通过检查后发生的 -32001 错误计为通过。格式错误的幂等键不计入此处。这些总数在重启时重置；agent rate-limit-status 中各桶的 throttled_count 会持久保存，属于不同的计数。
 
-没有观测数据时，平均值为 null，而非零。"""
+没有观测数据时，平均值为 null，而非零。
+
+输出: JSON 对象，上述每个统计块对应一个字段。"""
 
 [cli.help._root.list.notifications]
 about = "列出通知"
+long = "列出通知。\n\n输出: 文本，每项一行，包含其 ID。"
 
 [cli.help._root.list.timers]
 about = "列出已注册的定时器及当前唤醒此实例的因素"
+long = "列出已注册的定时器及当前唤醒此实例的因素。\n\n输出: 表格和一行摘要。"
 
 [cli.help._root.list.hooks]
 about = "列出钩子"
+long = "列出钩子。\n\n输出: JSON 数组。每项的 ID 在 `id` 中。"
 
 [cli.help._root.list.hooks.arg.surface]
 help = "按 Surface ID 筛选"
 
 [cli.help._root.list.global-hooks]
 about = "列出所有全局钩子"
+long = "列出所有全局钩子。\n\n输出: JSON 数组。每项的 ID 在 `id` 中。"
 
 [cli.help._root.list.theme]
 about = "显示解析后的全局主题快照（颜色、字号、界面缩放比例）"
+long = "显示解析后的全局主题快照（颜色、字号、界面缩放比例）。\n\n输出: JSON 对象。颜色在 `colors` 中。"
 
 [cli.help._root.list.recent]
 about = "列出某一种类 Surface 最近打开的文件"
+long = "列出某一种类 Surface 最近打开的文件。\n\n输出: JSON 对象。列表在 `recent` 中，每项的文件路径在 `path` 中。"
 
 [cli.help._root.list.recent.arg.kind]
 help = "要查询的 Surface 种类（例如 `markdown`）。宿主不知道种类名称，由调用方提供"
 
 [cli.help._root.list.queue]
 about = "显示队列状态（待处理消息数量 + 预览）"
+long = "显示队列状态（待处理消息数量 + 预览）。\n\n输出: JSON 对象。数量在 `count` 中。"
 
 [cli.help._root.list.queue.arg.surface]
 help = "Surface ID（默认：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -3791,6 +3822,7 @@ about = "设置/更新资源（hook、mark、workspace、global-hook）"
 
 [cli.help._root.set.hook]
 about = "在 Surface 上设置钩子"
+long = "在 Surface 上设置钩子。\n\n输出: JSON 对象。钩子 ID 在 `hook_id` 中。"
 
 [cli.help._root.set.hook.arg.surface]
 help = "要设置钩子的 Surface ID（默认：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -3809,12 +3841,14 @@ help = "钩子触发一次后将其移除"
 
 [cli.help._root.set.mark]
 about = "在 Surface 上设置读取标记"
+long = "在 Surface 上设置读取标记。\n\n输出: JSON 对象。结果在 `ok` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.set.mark.arg.surface]
 help = "Surface ID（默认：$TASTY_SURFACE_ID，即调用方 Surface）"
 
 [cli.help._root.set.workspace]
 about = "更新工作区名称、副标题、描述或分类"
+long = "更新工作区名称、副标题、描述或分类。\n\n输出: JSON 对象。工作区 ID 在 `id` 中。"
 
 [cli.help._root.set.workspace.arg.id]
 help = "工作区 ID（必填）"
@@ -3833,6 +3867,7 @@ help = "将此工作区移至其他分类（名称或 ID）"
 
 [cli.help._root.set.cwd]
 about = "设置远程 Surface 向宿主报告的工作目录"
+long = "设置远程 Surface 向宿主报告的工作目录。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.set.cwd.arg.surface]
 help = "目标 Surface ID"
@@ -3842,6 +3877,7 @@ help = "目录路径。省略则清除"
 
 [cli.help._root.set.url]
 about = "设置 webview 种类 Surface 的 URL"
+long = "设置 webview 种类 Surface 的 URL。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.set.url.arg.surface]
 help = "目标 Surface ID"
@@ -3854,6 +3890,7 @@ help = "WebView 隐藏时宿主显示的页面名称。省略则显示 URL"
 
 [cli.help._root.set.global-hook]
 about = "设置全局钩子——按计划触发，不绑定任何 Surface"
+long = "设置全局钩子——按计划触发，不绑定任何 Surface。\n\n输出: JSON 对象。钩子 ID 在 `hook_id` 中。"
 
 [cli.help._root.set.global-hook.arg.condition]
 help = "条件：interval:SECS, once:SECS"
@@ -3869,6 +3906,7 @@ about = "移动资源/调整资源顺序（tab、workspace）"
 
 [cli.help._root.move.tab]
 about = "将标签页移至同一窗格内的其他位置"
+long = "将标签页移至同一窗格内的其他位置。\n\n输出: JSON 对象。结果在 `moved` 中。"
 
 [cli.help._root.move.tab.arg.pane]
 help = "窗格 ID"
@@ -3884,7 +3922,9 @@ about = "将工作区移至其他位置"
 long = """
 将工作区移至其他位置
 
-优先使用 `--id`：工作区 ID 标识其所属窗口，因此无论哪个窗口获得焦点，命令含义都相同。`--from` 是单个窗口内的索引，因此作用于当前获得焦点的窗口。"""
+优先使用 `--id`：工作区 ID 标识其所属窗口，因此无论哪个窗口获得焦点，命令含义都相同。`--from` 是单个窗口内的索引，因此作用于当前获得焦点的窗口。
+
+输出: JSON 对象。结果在 `moved` 中。"""
 
 [cli.help._root.move.workspace.arg.id]
 help = "要移动的工作区 ID（推荐；与 --from 互斥）"
@@ -3897,6 +3937,7 @@ help = "目标工作区索引（从 0 开始）"
 
 [cli.help._root.split]
 about = "拆分窗格组或 Surface"
+long = "拆分窗格组或 Surface。\n\n输出: JSON 对象。新 Surface ID 在 `new_surface_id` 中。拆分窗格时还有 `new_pane_id`。"
 
 [cli.help._root.split.arg.level]
 help = "拆分层级：pane（上层布局）或 surface（下层布局）"
@@ -3933,12 +3974,14 @@ about = "通过 SSH 操作远程 tasty 实例；列出、创建工作区以及�
 
 [cli.help._root.remote.offer-trust]
 about = "列出或移除本次运行中已授权的对端"
+long = "列出或移除本次运行中已授权的对端。\n\n输出: JSON 对象。列表在 `profiles` 中。"
 
 [cli.help._root.remote.offer-trust.arg.remove]
 help = "要移除的配置"
 
 [cli.help._root.remote.request-offer]
 about = "向已连接的对端请求列表或共享"
+long = "向已连接的对端请求列表或共享。\n\n输出: JSON 对象。发出请求时只返回其编号，在 `run` 中；使用 `--cancel` 时，已取消的编号在 `cancelled` 中。对端的答复用 `tasty file-handler result --run <run>` 读取；列表请求成功时，该结果的顶层有 `workspaces` 和 `terminals`。"
 
 [cli.help._root.remote.request-offer.arg.client]
 help = "attach.list 中的占用者 ID"
@@ -3954,6 +3997,7 @@ help = "取消的请求编号"
 
 [cli.help._root.remote.release-marker]
 about = "保留父子关系并清除单个占用标记"
+long = "保留父子关系并清除单个占用标记。\n\n输出: JSON 对象。结果在 `released` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.remote.release-marker.arg.surface]
 help = "本地表面 ID"
@@ -3963,6 +4007,7 @@ help = "attach.list 中显示的当前占用序号"
 
 [cli.help._root.remote.control]
 about = "共享当前工作区的布局编辑权限。仅占用方可向终端输入"
+long = "共享当前工作区的布局编辑权限。仅占用方可向终端输入。\n\n输出: JSON 对象。工作区 ID 在 `workspace_id` 中，授予编号在 `granted_seq` 中。"
 
 [cli.help._root.remote.control.arg.workspace]
 help = "本地工作区 ID"
@@ -3975,12 +4020,14 @@ help = "设为 true 时允许双方编辑布局"
 
 [cli.help._root.remote.occupy]
 about = "标记本地工作区为已占用，保留焦点和输入权限"
+long = "标记本地工作区为已占用，保留焦点和输入权限。\n\n输出: JSON 对象。工作区 ID 在 `workspace_id` 中，授予编号在 `granted_seq` 中。"
 
 [cli.help._root.remote.occupy.arg.workspace]
 help = "本地工作区 ID"
 
 [cli.help._root.remote.release]
 about = "清除工作区的占用标记并保持连接"
+long = "清除工作区的占用标记并保持连接。\n\n输出: JSON 对象。结果在 `released` 中，工作区 ID 在 `workspace_id` 中。"
 
 [cli.help._root.remote.release.arg.workspace]
 help = "本地工作区 ID"
@@ -3990,7 +4037,7 @@ help = "向已保存的对端提供一个本地工作区或终端"
 
 [cli.help._root.remote.attach]
 about = "使用已保存的配置连接远程表面或工作区"
-long = "使用已保存的配置连接远程表面或工作区\n\n使用 --profile <NAME> 选择已保存的 tasty-attach 配置。连接和端口发现设置均从配置中读取。"
+long = "使用已保存的配置连接远程表面或工作区\n\n使用 --profile <NAME> 选择已保存的 tasty-attach 配置。连接和端口发现设置均从配置中读取。\n\n输出: 文本，即目标终端的原始输出流或屏幕内容。使用 `--into-gui` 且不带 `--reverse` 时改为 JSON 对象，远程工作区 ID 在 `remote_workspace` 中；附加到现有工作区时，最终结果作为第二个 JSON 对象输出。使用 `--into-gui --reverse` 时，第一个 JSON 对象中有 `offering`，请求编号在 `run` 中，没有 `remote_workspace`；最终结果作为第二个 JSON 对象输出。"
 
 [cli.help._root.remote.attach.arg.surface]
 help = "目标 Surface ID（显式指定，绝不根据焦点推断）。与 `--workspace` 互斥"
@@ -4039,14 +4086,16 @@ about = "通过 SSH 检查远程 tasty 实例是否存活"
 long = """
 通过 SSH 检查远程 tasty 实例是否存活。
 
-使用 `tasty port --record` 或记录文件查找远程连接记录，打开 `ssh -L` 隧道，然后发送 `workspace.overview` 请求。成功响应表示实例可达。连接失败、超时、无效响应或错误响应表示检查失败；仅凭这些不能判断服务器已停止。如果远程像旧版本那样仅发布端口号，检查也会失败。参数名称与 `remote attach` 相同。"""
+使用 `tasty port --record` 或记录文件查找远程连接记录，打开 `ssh -L` 隧道，然后发送 `workspace.overview` 请求。成功响应表示实例可达。连接失败、超时、无效响应或错误响应表示检查失败；仅凭这些不能判断服务器已停止。如果远程像旧版本那样仅发布端口号，检查也会失败。参数名称与 `remote attach` 相同。
+
+输出: 一行文本。"""
 
 [cli.help._root.remote.check.arg.profile]
 help = "已保存的 tasty-attach 配置名称"
 
 [cli.help._root.remote.workspaces]
 about = "通过 SSH 或回环端口列出远程 tasty 实例的工作区"
-long = "通过 SSH 或回环端口列出远程 tasty 实例的工作区。\n\n使用 attach 配置连接，向远程请求 `workspace.overview`，并输出每个工作区的 ID、名称、窗格数量、忙碌的 Surface 数量，以及是否已被其他客户端附加。回环配置（`127.0.0.1:PORT`、`localhost:PORT` 或 `[::1]:PORT`）不使用 SSH 隧道，直接连接该端口；其他配置通过 SSH 连接。可用于查找 `remote attach --workspace` 所需的工作区 ID。只读；本地用户的状态（焦点等）不变。\n\n使用 --profile <NAME> 选择已保存的 tasty-attach 配置。连接和端口发现设置均从配置中读取。\n\n本地 IPC 方法 `remote.workspaces` 提供相同功能。"
+long = "通过 SSH 或回环端口列出远程 tasty 实例的工作区。\n\n使用 attach 配置连接，向远程请求 `workspace.overview`，并输出每个工作区的 ID、名称、窗格数量、忙碌的 Surface 数量，以及是否已被其他客户端附加。回环配置（`127.0.0.1:PORT`、`localhost:PORT` 或 `[::1]:PORT`）不使用 SSH 隧道，直接连接该端口；其他配置通过 SSH 连接。可用于查找 `remote attach --workspace` 所需的工作区 ID。只读；本地用户的状态（焦点等）不变。\n\n使用 --profile <NAME> 选择已保存的 tasty-attach 配置。连接和端口发现设置均从配置中读取。\n\n本地 IPC 方法 `remote.workspaces` 提供相同功能。\n\n输出: 默认为文本，每个工作区一行，包含其 ID。使用 `--json` 时为 JSON 数组，每项的 ID 在 `id` 中。"
 
 [cli.help._root.remote.workspaces.arg.profile]
 help = "已保存的 tasty-attach 配置名称"
@@ -4059,7 +4108,9 @@ about = "通过 SSH 或回环端口在远程 tasty 实例上创建新工作区"
 long = """
 通过 SSH 或回环端口在远程 tasty 实例上创建新工作区。
 
-与 `remote workspaces` 对应的写入命令。回环配置（`127.0.0.1:PORT`、`localhost:PORT` 或 `[::1]:PORT`）不使用 SSH 隧道，直接连接该端口；其他配置通过 SSH 连接。将输出的 ID 传给 `tasty remote attach --workspace <id>`，即可在远程创建工作区并附加。远程的活动工作区不变。若还需在本地 GUI 中镜像，使用 `tasty remote attach --into-gui --new-workspace`。"""
+与 `remote workspaces` 对应的写入命令。回环配置（`127.0.0.1:PORT`、`localhost:PORT` 或 `[::1]:PORT`）不使用 SSH 隧道，直接连接该端口；其他配置通过 SSH 连接。将输出的 ID 传给 `tasty remote attach --workspace <id>`，即可在远程创建工作区并附加。远程的活动工作区不变。若还需在本地 GUI 中镜像，使用 `tasty remote attach --into-gui --new-workspace`。
+
+输出: 默认为包含新工作区 ID 的文本。使用 `--json` 时为 JSON 对象，工作区 ID 在 `id` 中。"""
 
 [cli.help._root.remote.new-workspace.arg.profile]
 help = "已保存的 tasty-attach 配置名称"
@@ -4078,14 +4129,18 @@ about = "列出近期因目标为本实例而被拒绝的附加尝试"
 long = """
 列出近期因目标为本实例而被拒绝的附加尝试。
 
-此处列出解析端点后判定的拒绝：附加配置档指向本实例的已保存远程工作区行，以及通过指向自身端口的回环配置档，或通过主机名或 LAN IP 经 SSH 到达本实例的、针对现有工作区的 `remote.attach`（响应为 `attaching`，随后异步拒绝）。每条记录包含尝试编号（`attempt`，位于 `remote.attach` 响应中）、已保存行的本地工作区（手动请求时为 null）、远程工作区 ID、端口，以及是否通过 SSH 判定。最多保留最新的 32 条拒绝记录，直到实例退出。其他连接失败不在此列出。只读。"""
+此处列出解析端点后判定的拒绝：附加配置档指向本实例的已保存远程工作区行，以及通过指向自身端口的回环配置档，或通过主机名或 LAN IP 经 SSH 到达本实例的、针对现有工作区的 `remote.attach`（响应为 `attaching`，随后异步拒绝）。每条记录包含尝试编号（`attempt`，位于 `remote.attach` 响应中）、已保存行的本地工作区（手动请求时为 null）、远程工作区 ID、端口，以及是否通过 SSH 判定。最多保留最新的 32 条拒绝记录，直到实例退出。其他连接失败不在此列出。只读。
+
+输出: JSON 对象。列表在 `refusals` 中。"""
 
 [cli.help._root.remote.disconnect]
 about = "从本地 GUI 分离镜像并保持远程工作区运行"
 long = """
 从本地 GUI 分离镜像并保持远程工作区运行。
 
-执行与镜像卡片的“断开工作区连接”菜单项相同的操作：清除本地镜像工作区、其附加会话和重新连接尝试，远程工作区及其进程继续运行。之后可使用 `tasty remote attach --into-gui --workspace <remote id>` 再次附加。已保存的远程工作区行保留在列表中；使用 `tasty remote connect --workspace <local id>` 再次连接。响应包含该远程 ID。没有可断开的连接或可取消的尝试的已保存行（连接已断开、连接失败或尚未连接的行）仍会成功，响应为 `disconnected: false`、`already_disconnected: true`，并在 stderr 输出提示。如果工作区不存在，或既不是已保存行也不是具有附加会话的镜像，则以 `data.reason` `workspace_not_found` 或 `not_a_mirror` 失败。代理镜像断开连接后即消失。仅在也要关闭远程工作区时使用 `tasty close surface`。"""
+执行与镜像卡片的“断开工作区连接”菜单项相同的操作：清除本地镜像工作区、其附加会话和重新连接尝试，远程工作区及其进程继续运行。之后可使用 `tasty remote attach --into-gui --workspace <remote id>` 再次附加。已保存的远程工作区行保留在列表中；使用 `tasty remote connect --workspace <local id>` 再次连接。响应包含该远程 ID。没有可断开的连接或可取消的尝试的已保存行（连接已断开、连接失败或尚未连接的行）仍会成功，响应为 `disconnected: false`、`already_disconnected: true`，并在 stderr 输出提示。如果工作区不存在，或既不是已保存行也不是具有附加会话的镜像，则以 `data.reason` `workspace_not_found` 或 `not_a_mirror` 失败。代理镜像断开连接后即消失。仅在也要关闭远程工作区时使用 `tasty close surface`。
+
+输出: JSON 对象。结果在 `disconnected` 中，远程工作区 ID 在 `remote_workspace` 中。"""
 
 [cli.help._root.remote.disconnect.arg.workspace]
 help = "镜像工作区的本地 ID（`tasty list workspaces` 中的 `[mirror]` 条目），而非远程 ID"
@@ -4095,14 +4150,16 @@ about = "连接已保存的远程工作区行，包括用户已断开连接的�
 long = """
 连接已保存的远程工作区行，包括用户已断开连接的行。
 
-清除该行的用户断开连接状态，并在不移动焦点的情况下连接。输出已接受请求的响应，然后等待最终结果并将其输出为第二行。已连接的行立即成功，正在连接的行加入该次尝试。如果结果不是成功，或未在 90 秒内到达，则以退出码 1 退出。如果工作区不是已保存的远程工作区行、其远程工作区已不存在，或其窗口已关闭，则立即失败。"""
+清除该行的用户断开连接状态，并在不移动焦点的情况下连接。输出已接受请求的响应，然后等待最终结果并将其输出为第二行。已连接的行立即成功，正在连接的行加入该次尝试。如果结果不是成功，或未在 90 秒内到达，则以退出码 1 退出。如果工作区不是已保存的远程工作区行、其远程工作区已不存在，或其窗口已关闭，则立即失败。
+
+输出: 两个 JSON 对象：先是受理答复，然后是带 `state` 的最终结果。"""
 
 [cli.help._root.remote.connect.arg.workspace]
 help = "已保存的远程工作区行的本地 ID（其在 `tasty list workspaces` 中的条目），而非远程 ID"
 
 [cli.help._root.remote.detach]
 about = "强制分离占用此实例的远程客户端"
-long = "强制分离占用此实例的远程客户端。\n\n此操作与点击占用边框上的“强制分离”按钮或在侧边栏确认强制分离的效果相同。解除占用，服务器会尝试将强制分离通知加入原先占用目标的客户端连接的发送队列。处理了该通知的客户端会结束镜像且不会重新连接，该客户端上已保存的远程工作区行会保持断开连接，即使客户端重启也是如此，直到有人主动连接。`--workspace` 调用 `attach.force_detach_workspace`，`--surface` 调用 `attach.force_detach`。两者均输出相应调用的响应；如果没有客户端占用目标，响应为 `force_detached: false`。如果指定的 Surface 属于被占用的工作区，则解除整个工作区的占用，并在响应的 `workspace_id` 中返回该工作区的 ID。`notified: true` 表示通知已加入原先占用目标的客户端连接的发送队列；这并不保证通知送达，因为先前的写入一旦失败或超时，连接就会在写入通知前关闭。`notified: false` 对应三种情况：没有客户端占用目标，因此没有连接需要关闭；占用已解除，但其连接此前已断开；或发送队列已满，服务器会在正在进行的写入结束或达到写入超时后关闭该连接，不发送通知。未收到通知的客户端可能会像连接丢失后一样重新连接。`--all` 读取 `attach.list`，先分离所有被占用的工作区，再分离仍被占用的所有 Surface，并输出 `{\"workspaces\": [...], \"surfaces\": [...]}`，其中包含每次调用的响应。分离失败的目标会在对应条目中保留其 ID 和 `error`，其余目标仍会被分离，命令以退出码 1 退出。如果分离工作区后无法再次读取列表，则将错误写入 `list_error`，输出截至此时的结果，命令以退出码 1 退出。IPC 方法 `attach.list` 列出此实例中被占用的目标，包括被单独占用的 Surface。要断开此端的镜像连接，请使用 `tasty remote disconnect`。"
+long = "强制分离占用此实例的远程客户端。\n\n此操作与点击占用边框上的“强制分离”按钮或在侧边栏确认强制分离的效果相同。解除占用，服务器会尝试将强制分离通知加入原先占用目标的客户端连接的发送队列。处理了该通知的客户端会结束镜像且不会重新连接，该客户端上已保存的远程工作区行会保持断开连接，即使客户端重启也是如此，直到有人主动连接。`--workspace` 调用 `attach.force_detach_workspace`，`--surface` 调用 `attach.force_detach`。两者均输出相应调用的响应；如果没有客户端占用目标，响应为 `force_detached: false`。如果指定的 Surface 属于被占用的工作区，则解除整个工作区的占用，并在响应的 `workspace_id` 中返回该工作区的 ID。`notified: true` 表示通知已加入原先占用目标的客户端连接的发送队列；这并不保证通知送达，因为先前的写入一旦失败或超时，连接就会在写入通知前关闭。`notified: false` 对应三种情况：没有客户端占用目标，因此没有连接需要关闭；占用已解除，但其连接此前已断开；或发送队列已满，服务器会在正在进行的写入结束或达到写入超时后关闭该连接，不发送通知。未收到通知的客户端可能会像连接丢失后一样重新连接。`--all` 读取 `attach.list`，先分离所有被占用的工作区，再分离仍被占用的所有 Surface，并输出 `{\"workspaces\": [...], \"surfaces\": [...]}`，其中包含每次调用的响应。分离失败的目标会在对应条目中保留其 ID 和 `error`，其余目标仍会被分离，命令以退出码 1 退出。如果分离工作区后无法再次读取列表，则将错误写入 `list_error`，输出截至此时的结果，命令以退出码 1 退出。IPC 方法 `attach.list` 列出此实例中被占用的目标，包括被单独占用的 Surface。要断开此端的镜像连接，请使用 `tasty remote disconnect`。\n\n输出: JSON 对象。结果在 `force_detached` 中。使用 `--all` 时，各答复在 `workspaces` 和 `surfaces` 中。"
 
 [cli.help._root.remote.detach.arg.workspace]
 help = "此实例中被占用的工作区 ID"
@@ -4118,6 +4175,7 @@ about = "发送文本、按键或队列消息"
 
 [cli.help._root.send.text]
 about = "向终端 Surface 发送文本"
+long = "向终端 Surface 发送文本。\n\n输出: JSON 对象。结果在 `sent` 中，Surface ID 在 `surface_id` 中。使用 `--wait-idle` 时只有 `sent`，未发送时另有 `reason`。"
 
 [cli.help._root.send.text.arg.text]
 help = "要发送的文本"
@@ -4130,15 +4188,17 @@ help = "用户正在输入时跳过发送，在同一步骤内完成判断和发
 
 [cli.help._root.send.key]
 about = "向终端 Surface 发送按键（enter、tab、escape、up、down 等）"
+long = "向终端 Surface 发送按键（enter、tab、escape、up、down 等）。\n\n输出: JSON 对象。结果在 `sent` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.send.key.arg.key]
-help = "按键名称"
+help = "按键名称：enter、tab、escape (esc)、backspace、up、down、left、right、home、end、pageup、pagedown、delete、insert、f1～f12。组合键：ctrl+ 后接字母、`[`、`\\` 或 `]`，alt+ 后接一个字符。其他值作为文本发送"
 
 [cli.help._root.send.key.arg.surface]
 help = "目标 Surface ID（默认：$TASTY_SURFACE_ID，即调用方 Surface）"
 
 [cli.help._root.send.queue]
 about = "向 Surface 的队列发送消息"
+long = "向 Surface 的队列发送消息。\n\n输出: JSON 对象。消息 ID 在 `id` 中。"
 
 [cli.help._root.send.queue.arg.to]
 help = "目标 Surface ID"
@@ -4154,6 +4214,7 @@ about = "从 Surface 或队列读取"
 
 [cli.help._root.read.since-mark]
 about = "读取上次标记之后的输出"
+long = "读取上次标记之后的输出。\n\n输出: JSON 对象。文本在 `text` 中，下次读取的位置在 `next_cursor` 中。"
 
 [cli.help._root.read.since-mark.arg.surface]
 help = "Surface ID（默认：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -4172,6 +4233,7 @@ help = "本次读取返回的原始输出字节数上限（服务器将其限制
 
 [cli.help._root.read.parse-since-mark]
 about = "使用内置解析器解析上次标记之后的输出（path/url/prompt_boundary/exit_code）"
+long = "使用内置解析器解析上次标记之后的输出（path/url/prompt_boundary/exit_code）。\n\n输出: JSON 对象。列表在 `items` 中。"
 
 [cli.help._root.read.parse-since-mark.arg.surface]
 help = "Surface ID（默认：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -4181,6 +4243,7 @@ help = "以逗号分隔的解析器 ID。默认值 = 所有内置解析器"
 
 [cli.help._root.read.queue]
 about = "读取 Surface 的消息队列（取出并移除最早的消息）"
+long = "读取 Surface 的消息队列（取出并移除最早的消息）。\n\n输出: JSON 对象。列表在 `messages` 中，每项的 ID 在 `id` 中。使用 `--clear` 时，改为结果在 `cleared` 中。"
 
 [cli.help._root.read.queue.arg.surface]
 help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -4196,6 +4259,7 @@ help = "清空所有消息而非读取"
 
 [cli.help._root.read.screen]
 about = "读取 Surface 当前的屏幕文本"
+long = "读取 Surface 当前的屏幕文本。\n\n输出: JSON 对象。文本在 `text` 中。"
 
 [cli.help._root.read.screen.arg.surface]
 help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -4208,6 +4272,7 @@ help = "包含暗淡显示的单元格（幽灵建议，例如 Claude Code 自�
 
 [cli.help._root.read.commands]
 about = "列出 Surface 已记录的 Shell 命令（OSC 133）"
+long = "列出 Surface 已记录的 Shell 命令（OSC 133）。\n\n输出: JSON 对象。命令记录在 `commands` 中。"
 
 [cli.help._root.read.commands.arg.surface]
 help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -4220,12 +4285,14 @@ help = "仅包含结束时间等于或晚于此 unix-ms 时间戳的记录"
 
 [cli.help._root.read.last-command]
 about = "Surface 最近记录的命令"
+long = "Surface 最近记录的命令。\n\n输出: JSON 对象。命令记录在 `command` 中。"
 
 [cli.help._root.read.last-command.arg.surface]
 help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
 
 [cli.help._root.read.command-at]
 about = "指定索引处记录的命令（负数 = 从末尾计数）"
+long = "指定索引处记录的命令（负数 = 从末尾计数）。\n\n输出: JSON 对象。命令记录在 `command` 中。"
 
 [cli.help._root.read.command-at.arg.surface]
 help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -4235,6 +4302,7 @@ help = "从 0 开始的索引；负数从末尾计数"
 
 [cli.help._root.notify]
 about = "创建通知"
+long = "创建通知。\n\n输出: JSON 对象。结果在 `created` 中。"
 
 [cli.help._root.notify.arg.body]
 help = "通知正文"
@@ -4247,12 +4315,14 @@ about = "移除资源（hook、global-hook）"
 
 [cli.help._root.unset.hook]
 about = "移除钩子"
+long = "移除钩子。\n\n输出: JSON 对象。结果在 `removed` 中。"
 
 [cli.help._root.unset.hook.arg.hook]
 help = "要移除的钩子 ID"
 
 [cli.help._root.unset.global-hook]
 about = "按 ID 移除全局钩子"
+long = "按 ID 移除全局钩子。\n\n输出: JSON 对象。结果在 `removed` 中。"
 
 [cli.help._root.unset.global-hook.arg.hook]
 help = "要移除的钩子 ID"
@@ -4262,6 +4332,7 @@ about = "管理各 Surface 的元数据"
 
 [cli.help._root.surface-meta.set]
 about = "设置 Surface 的元数据键值对"
+long = "设置 Surface 的元数据键值对。\n\n输出: JSON 对象。结果在 `ok` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.surface-meta.set.arg.key]
 help = "键名"
@@ -4274,6 +4345,7 @@ help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
 
 [cli.help._root.surface-meta.get]
 about = "按键获取元数据值"
+long = "按键获取元数据值。\n\n输出: JSON 对象。值在 `value` 中。"
 
 [cli.help._root.surface-meta.get.arg.key]
 help = "键名"
@@ -4283,6 +4355,7 @@ help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
 
 [cli.help._root.surface-meta.unset]
 about = "移除元数据键"
+long = "移除元数据键。\n\n输出: JSON 对象。结果在 `ok` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.surface-meta.unset.arg.key]
 help = "键名"
@@ -4292,6 +4365,7 @@ help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
 
 [cli.help._root.surface-meta.list]
 about = "列出 Surface 的所有元数据"
+long = "列出 Surface 的所有元数据。\n\n输出: JSON 对象。键和值在 `data` 中。"
 
 [cli.help._root.surface-meta.list.arg.surface]
 help = "Surface ID（默认值：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -4304,7 +4378,9 @@ about = "发出 Surface 已完成工作（或需要输入）的信号，启用�
 long = """
 发出 Surface 已完成工作（或需要输入）的信号，启用提醒高亮。
 
-目标 Surface 始终通过 --surface 显式指定，绝不根据焦点推断。"""
+目标 Surface 始终通过 --surface 显式指定，绝不根据焦点推断。
+
+输出: JSON 对象。结果在 `ok` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.surface.completion.arg.surface]
 help = "Surface ID（必填）"
@@ -4317,7 +4393,9 @@ about = "以列和行输出终端 Surface 中的光标位置"
 long = """
 以列和行输出终端 Surface 中的光标位置。
 
-目标 Surface 始终通过 --surface 显式指定，绝不根据焦点推断。"""
+目标 Surface 始终通过 --surface 显式指定，绝不根据焦点推断。
+
+输出: JSON 对象。列在 `x` 中，行在 `y` 中。"""
 
 [cli.help._root.surface.cursor-position.arg.surface]
 help = "Surface ID（必填）"
@@ -4327,7 +4405,9 @@ about = "输出终端 Surface 内的程序是否已捕获鼠标，以及捕获�
 long = """
 输出终端 Surface 内的程序是否已捕获鼠标，以及捕获级别。
 
-在发送鼠标序列或期望拖动选择生效之前使用此命令：开启跟踪时，程序会处理鼠标输入；关闭跟踪时，鼠标序列会作为杂乱字符显示在屏幕上。目标 Surface 始终通过 --surface 显式指定。"""
+在发送鼠标序列或期望拖动选择生效之前使用此命令：开启跟踪时，程序会处理鼠标输入；关闭跟踪时，鼠标序列会作为杂乱字符显示在屏幕上。目标 Surface 始终通过 --surface 显式指定。
+
+输出: JSON 对象。状态在 `terminal_mode` 中。"""
 
 [cli.help._root.surface.mouse-tracking.arg.surface]
 help = "Surface ID（必填）"
@@ -4337,13 +4417,16 @@ about = "输出终端 Surface 当前的前台进程"
 long = """
 输出终端 Surface 当前的前台进程。
 
-用于判断 Shell 处于空闲状态还是正在运行程序。目标 Surface 始终通过 --surface 显式指定。"""
+用于判断 Shell 处于空闲状态还是正在运行程序。目标 Surface 始终通过 --surface 显式指定。
+
+输出: JSON 对象。进程名在 `name` 中，进程 ID 在 `pid` 中，是否为 Shell 在 `is_shell` 中。"""
 
 [cli.help._root.surface.foreground-process.arg.surface]
 help = "Surface ID（必填）"
 
 [cli.help._root.surface.set-busy]
 about = "报告界面的工作状态"
+long = "报告界面的工作状态。\n\n输出: JSON 对象。状态在 `busy` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.surface.set-busy.arg.surface]
 help = "界面 ID"
@@ -4356,13 +4439,16 @@ about = "输出 Surface 所属的窗格，以及它是否仍在树中"
 long = """
 输出 Surface 所属的窗格，以及它是否仍在树中。
 
-用于检查已创建或正在等待的 Surface 是否尚未关闭。目标 Surface 始终通过 --surface 显式指定。"""
+用于检查已创建或正在等待的 Surface 是否尚未关闭。目标 Surface 始终通过 --surface 显式指定。
+
+输出: JSON 对象。窗格 ID 在 `pane_id` 中，Surface 是否仍存在在 `exists` 中。"""
 
 [cli.help._root.surface.locate.arg.surface]
 help = "Surface ID（必填）"
 
 [cli.help._root.surface.power]
 about = "在原位置停止或重新启动本地界面"
+long = "在原位置停止或重新启动本地界面。\n\n输出: JSON 对象。结果在 `ok` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.surface.power.arg.surface]
 help = "目标界面 ID"
@@ -4372,6 +4458,7 @@ help = "电源状态"
 
 [cli.help._root.surface.open-file]
 about = "使用已注册的类型在现有 Surface 中打开文件"
+long = "使用已注册的类型在现有 Surface 中打开文件。\n\n输出: JSON 对象。结果在 `ok` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.surface.open-file.arg.surface]
 help = "目标 Surface ID"
@@ -4384,6 +4471,7 @@ help = "文件路径"
 
 [cli.help._root.surface.list-files]
 about = "列出所有窗口中由指定类型的 Surface 打开的文件"
+long = "列出所有窗口中由指定类型的 Surface 打开的文件。\n\n输出: JSON 对象。列表在 `entries` 中，每项的 Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.surface.list-files.arg.kind]
 help = "打开文件的 Surface 类型"
@@ -4393,14 +4481,16 @@ about = "输出 HTML Surface 的脚本和远程内容状态：当前文档中检
 long = """
 输出 HTML Surface 的脚本和远程内容状态：当前文档中检测到的内容、是否允许执行脚本和加载远程内容，以及提示状态。
 
-只读：查询绝不会显示横幅，也绝不会计为用户查看了文档。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。"""
+只读：查询绝不会显示横幅，也绝不会计为用户查看了文档。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。
+
+输出: JSON 对象。传给 `--url` 和 `--fingerprint` 的值在 `document.url` 和 `document.fingerprint` 中。"""
 
 [cli.help._root.surface.script-gate.arg.surface]
 help = "Surface ID（必填）"
 
 [cli.help._root.surface.script-gate-allow]
 about = "与横幅按钮一样，允许执行 HTML Surface 所显示文档的脚本，并重新加载该文档"
-long = "与横幅按钮一样，允许执行 HTML Surface 所显示文档的脚本，并重新加载该文档。\n\n[file://] 传入 script-gate 输出的 url 和 fingerprint，以便拒绝在查询后被替换的文档，而非允许执行其脚本。结果字段为 \"allowed\" 或 \"already_allowed\"。拒绝时会给出原因：document_changed、loading、no_document 或 no_fingerprint。焦点、选择和活动标签页保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed"
+long = "与横幅按钮一样，允许执行 HTML Surface 所显示文档的脚本，并重新加载该文档。\n\n[file://] 传入 script-gate 输出的 url 和 fingerprint，以便拒绝在查询后被替换的文档，而非允许执行其脚本。结果字段为 \"allowed\" 或 \"already_allowed\"。拒绝时会给出原因：document_changed、loading、no_document 或 no_fingerprint。焦点、选择和活动标签页保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed\n\n输出: JSON 对象。结果在 `result` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.surface.script-gate-allow.arg.surface]
 help = "Surface ID（必填）"
@@ -4413,7 +4503,7 @@ help = "script-gate 输出的文档 fingerprint；不同时拒绝"
 
 [cli.help._root.surface.html-remote-allow]
 about = "与远程内容提示按钮一样，允许 HTML Surface 所显示的文档加载远程内容（网络样式表、图像、字体、框架和脚本），并重新加载该文档"
-long = "与远程内容提示按钮一样，允许 HTML Surface 所显示的文档加载远程内容（网络样式表、图像、字体、框架和脚本），并重新加载该文档。\n\n此许可仅适用于当前文档，且独立于脚本执行许可。[file://] 传入 script-gate 输出的 url 和 fingerprint，以便拒绝在查询后被替换的文档，而非允许其加载远程内容。结果字段为 \"allowed\" 或 \"already_allowed\"。拒绝时会给出原因：unsupported_view、globally_allowed、document_changed、loading、no_document 或 no_fingerprint。焦点、选择、活动标签页和提示保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed"
+long = "与远程内容提示按钮一样，允许 HTML Surface 所显示的文档加载远程内容（网络样式表、图像、字体、框架和脚本），并重新加载该文档。\n\n此许可仅适用于当前文档，且独立于脚本执行许可。[file://] 传入 script-gate 输出的 url 和 fingerprint，以便拒绝在查询后被替换的文档，而非允许其加载远程内容。结果字段为 \"allowed\" 或 \"already_allowed\"。拒绝时会给出原因：unsupported_view、globally_allowed、document_changed、loading、no_document 或 no_fingerprint。焦点、选择、活动标签页和提示保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。\n\nHTTP(S) (fingerprint = null) --url <URL>\n\nHTTP(S) + --fingerprint <HEX> -> document_changed\n\n输出: JSON 对象。结果在 `result` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.surface.html-remote-allow.arg.surface]
 help = "Surface ID（必填）"
@@ -4429,7 +4519,9 @@ about = "输出 HTML Surface 所显示文档的地址，以及是否可在历史
 long = """
 输出 HTML Surface 所显示文档的地址，以及是否可在历史记录中后退或前进。
 
-地址为最后提交的地址：重定向后的最终地址，并反映 #fragment 跳转；加载进行中或失败后则为上一文档的地址。只读。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。"""
+地址为最后提交的地址：重定向后的最终地址，并反映 #fragment 跳转；加载进行中或失败后则为上一文档的地址。只读。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。
+
+输出: JSON 对象。地址在 `url` 中，能否前进后退在 `can_go_back` 和 `can_go_forward` 中。"""
 
 [cli.help._root.surface.html-nav.arg.surface]
 help = "Surface ID（必填）"
@@ -4439,7 +4531,9 @@ about = "在 HTML Surface 的历史记录中后退一项"
 long = """
 在 HTML Surface 的历史记录中后退一项。
 
-此跳转在下次重绘时作为宿主发起的加载执行，因此脚本横幅会等到用户选择该 Surface 后才显示。无可跳转的条目时不执行任何操作；使用 html-nav 检查结果。焦点和选择保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。"""
+此跳转在下次重绘时作为宿主发起的加载执行，因此脚本横幅会等到用户选择该 Surface 后才显示。无可跳转的条目时不执行任何操作；使用 html-nav 检查结果。焦点和选择保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。
+
+输出: JSON 对象。结果在 `queued` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.surface.html-back.arg.surface]
 help = "Surface ID（必填）"
@@ -4449,7 +4543,9 @@ about = "在 HTML Surface 的历史记录中前进一项"
 long = """
 在 HTML Surface 的历史记录中前进一项。
 
-此跳转在下次重绘时作为宿主发起的加载执行，因此脚本横幅会等到用户选择该 Surface 后才显示。无可跳转的条目时不执行任何操作；使用 html-nav 检查结果。焦点和选择保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。"""
+此跳转在下次重绘时作为宿主发起的加载执行，因此脚本横幅会等到用户选择该 Surface 后才显示。无可跳转的条目时不执行任何操作；使用 html-nav 检查结果。焦点和选择保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。
+
+输出: JSON 对象。结果在 `queued` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.surface.html-forward.arg.surface]
 help = "Surface ID（必填）"
@@ -4459,7 +4555,9 @@ about = "重新加载 HTML Surface 所显示的文档"
 long = """
 重新加载 html Surface 显示的文档。
 
-重新加载在下次重绘时作为宿主发起的加载操作执行，因此脚本横幅会等到用户选中该 Surface 时再显示。Surface 没有文档时不执行任何操作；用 html-nav 查看结果。焦点和选择保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。"""
+重新加载在下次重绘时作为宿主发起的加载操作执行，因此脚本横幅会等到用户选中该 Surface 时再显示。Surface 没有文档时不执行任何操作；用 html-nav 查看结果。焦点和选择保持不变。目标 Surface 始终通过 --surface 显式指定。无界面构建中不可用。
+
+输出: JSON 对象。结果在 `queued` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.surface.html-reload.arg.surface]
 help = "Surface ID（必填）"
@@ -4469,7 +4567,9 @@ about = "原地重启终端 Surface 的 Shell，保留 Surface、其标签页及
 long = """
 原地重启终端 Surface 的 Shell，保留 Surface、其标签页及位置。
 
-目标 Surface 始终通过 --surface 显式指定。"""
+目标 Surface 始终通过 --surface 显式指定。
+
+输出: JSON 对象。结果在 `ok` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.surface.respawn-terminal.arg.surface]
 help = "Surface ID（必填）"
@@ -4479,7 +4579,9 @@ about = "按名称触发 Surface 钩子，如同对应事件刚刚发生"
 long = """
 按名称触发 Surface 钩子，如同对应事件刚刚发生。
 
-目标 Surface 始终通过 --surface 显式指定。"""
+目标 Surface 始终通过 --surface 显式指定。
+
+输出: JSON 对象。结果在 `fired` 中。"""
 
 [cli.help._root.surface.fire-hook.arg.surface]
 help = "Surface ID（必填）"
@@ -4499,7 +4601,9 @@ about = "显示 Surface 记录的注意种类：\"completion\"、\"needs_input\"
 long = """
 显示 Surface 记录的注意种类："completion"、"needs_input"，未记录时为 null。
 
-目标 Surface 始终通过 --surface 显式指定，绝不根据焦点推断。Surface 被远程附加会话占用时也允许执行（这是只读查询）。"""
+目标 Surface 始终通过 --surface 显式指定，绝不根据焦点推断。Surface 被远程附加会话占用时也允许执行（这是只读查询）。
+
+输出: JSON 对象。提醒种类在 `kind` 中。"""
 
 [cli.help._root.surface.attention.get.arg.surface]
 help = "Surface ID（必填）"
@@ -4509,7 +4613,9 @@ about = "清除 Surface 的注意高亮"
 long = """
 清除 Surface 的注意高亮。
 
-目标 Surface 始终通过 --surface 显式指定，绝不根据焦点推断。对没有注意高亮的 Surface 执行清除会成功，并报告 "cleared": false。若 Surface 被远程附加会话硬占用，或为远程工作区的镜像 Surface，则拒绝执行：这两种情况下，注意高亮都归拥有该 Surface 的实例管理。"""
+目标 Surface 始终通过 --surface 显式指定，绝不根据焦点推断。对没有注意高亮的 Surface 执行清除会成功，并报告 "cleared": false。若 Surface 被远程附加会话硬占用，或为远程工作区的镜像 Surface，则拒绝执行：这两种情况下，注意高亮都归拥有该 Surface 的实例管理。
+
+输出: JSON 对象。结果在 `cleared` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.surface.attention.clear.arg.surface]
 help = "Surface ID（必填）"
@@ -4525,7 +4631,9 @@ about = "为子智能体签发会话令牌，准确列明其可用权限"
 long = """
 为子智能体签发会话令牌，准确列明其可用权限。
 
-子智能体将此令牌填入 TASTY_SESSION_TOKEN。每项权限传入一次 --permission；不含权限的令牌仍可调用完全不需要权限的方法。"""
+子智能体将此令牌填入 TASTY_SESSION_TOKEN。每项权限传入一次 --permission；不含权限的令牌仍可调用完全不需要权限的方法。
+
+输出: JSON 对象。令牌在 `token` 中，智能体 ID 在 `agent_id` 中。"""
 
 [cli.help._root.session.issue.arg.agent_id]
 help = "令牌接收方的智能体身份标识（必填，最多 64 个字符）"
@@ -4538,12 +4646,14 @@ help = "有效期，单位为毫秒。省略则使用服务器默认值"
 
 [cli.help._root.session.revoke]
 about = "撤销会话令牌，停止信任持有该令牌的智能体"
+long = "撤销会话令牌，停止信任持有该令牌的智能体。\n\n输出: JSON 对象。结果在 `revoked` 中。"
 
 [cli.help._root.session.revoke.arg.token]
 help = "要撤销的令牌字符串（必填）"
 
 [cli.help._root.session.list]
 about = "列出此实例当前持有的会话令牌"
+long = "列出此实例当前持有的会话令牌。\n\n输出: JSON 对象。列表在 `sessions` 中，每项的智能体 ID 在 `agent_id` 中。"
 
 [cli.help._root.terminal]
 about = "管理子终端（spawn、tell、children、kill）"
@@ -4553,7 +4663,9 @@ about = "在工作区中 Spawn 子终端并在其中运行命令"
 long = """
 在工作区中 Spawn 子终端并在其中运行命令。
 
-子终端注册在父 Surface 下，并标记为软占用（绿色边框）。立即返回——完成状态（idle / needs_input / exited）通过接入 `terminal set-state` 的智能体钩子报告，不在此处阻塞等待。"""
+子终端注册在父 Surface 下，并标记为软占用（绿色边框）。立即返回——完成状态（idle / needs_input / exited）通过接入 `terminal set-state` 的智能体钩子报告，不在此处阻塞等待。
+
+输出: JSON 对象。子终端的 Surface ID 在 `child_surface_id` 中，子终端序号在 `child_index` 中。"""
 
 [cli.help._root.terminal.spawn.arg.surface]
 help = "父 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
@@ -4584,7 +4696,9 @@ about = "向子终端发送消息（保留换行，末尾提交）"
 long = """
 向子终端发送消息（保留换行，末尾提交）。
 
-立即返回。"""
+立即返回。
+
+输出: JSON 对象。结果在 `sent` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.terminal.tell.arg.text]
 help = "要发送的消息文本。保留换行；自动提交"
@@ -4594,6 +4708,7 @@ help = "目标 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
 
 [cli.help._root.terminal.children]
 about = "列出指定父 Surface 的子终端"
+long = "列出指定父 Surface 的子终端。\n\n输出: 默认为表格，每个子终端一行，以 Surface ID 开头。使用 `--format json` 时为 JSON 对象，列表在 `children` 中，每项的 Surface ID 在 `surface_id` 中，子终端序号在 `index` 中。"
 
 [cli.help._root.terminal.children.arg.surface]
 help = "父 Surface ID（默认为唯一已知的父对象）"
@@ -4609,7 +4724,7 @@ help = "格式：table | json。默认值：table（父 ID 表）"
 
 [cli.help._root.terminal.tree]
 about = "显示包含基准 Surface 的祖先和所有后代的父子关系树"
-long = "显示基准 Surface 的祖先和所有后代。\n\n指定 `--full-tree` 时，也显示同一根节点下的兄弟节点。Codex 线程等非 Surface 父节点只占一行，不再向上追溯。如果两端的 Tasty 都支持图查询，还会沿连接查询其他机器上的父子关系。JSON 的 `gaps` 列出无法访问的远程连接，`diagnostics` 列出省略的本地父子关系。父 Surface 已关闭的子节点显示为根节点。"
+long = "显示基准 Surface 的祖先和所有后代。\n\n指定 `--full-tree` 时，也显示同一根节点下的兄弟节点。Codex 线程等非 Surface 父节点只占一行，不再向上追溯。如果两端的 Tasty 都支持图查询，还会沿连接查询其他机器上的父子关系。JSON 的 `gaps` 列出无法访问的远程连接，`diagnostics` 列出省略的本地父子关系。父 Surface 已关闭的子节点显示为根节点。\n\n输出: 默认为表格，每个节点一行，以 ID 开头。使用 `--format json` 时为 JSON 对象，列表在 `nodes` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.terminal.tree.arg.surface]
 help = "基准 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
@@ -4628,6 +4743,7 @@ help = "格式：table | json。默认值：table（父 ID 表）"
 
 [cli.help._root.terminal.parent]
 about = "返回指定子 Surface 的父 Surface ID"
+long = "返回指定子 Surface 的父 Surface ID。\n\n输出: JSON 对象。父终端的 Surface ID 在 `parent_surface_id` 中。"
 
 [cli.help._root.terminal.parent.arg.surface]
 help = "要查询父对象的子 Surface ID"
@@ -4637,13 +4753,16 @@ about = "返回单个子终端的状态：idle、needs_input、active 或 exited
 long = """
 返回单个子终端的状态：idle、needs_input、active 或 exited。
 
-与 `set-state`（由智能体钩子调用以报告 idle/needs_input）不同，此命令读取当前状态，并与存活的 Surface 交叉核对，因此已关闭的子终端会报告 `exited`，而非过时的 `active`。"""
+与 `set-state`（由智能体钩子调用以报告 idle/needs_input）不同，此命令读取当前状态，并与存活的 Surface 交叉核对，因此已关闭的子终端会报告 `exited`，而非过时的 `active`。
+
+输出: JSON 对象。状态在 `state` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.terminal.state.arg.surface]
 help = "要查询的子 Surface ID"
 
 [cli.help._root.terminal.kill]
 about = "按子终端索引终止子终端（关闭标签页，解除占用）"
+long = "按子终端索引终止子终端（关闭标签页，解除占用）。\n\n输出: JSON 对象。子终端的 Surface ID 在 `killed_surface_id` 中，子终端序号在 `child_index` 中。"
 
 [cli.help._root.terminal.kill.arg.surface]
 help = "父 Surface ID（默认为唯一已知的父对象）"
@@ -4659,6 +4778,7 @@ help = "要终止的子终端索引（`terminal children` 中的编号，而非 
 
 [cli.help._root.terminal.respawn]
 about = "对子终端执行 Respawn（替换 PTY 和/或重新运行命令）"
+long = "对子终端执行 Respawn（替换 PTY 和/或重新运行命令）。\n\n输出: JSON 对象。子终端的 Surface ID 在 `child_surface_id` 中，子终端序号在 `child_index` 中。"
 
 [cli.help._root.terminal.respawn.arg.surface]
 help = "父 Surface ID（默认为唯一已知的父对象）"
@@ -4684,6 +4804,10 @@ help = "替换子终端的角色标签"
 [cli.help._root.terminal.respawn.arg.nickname]
 help = "替换子终端的显示昵称"
 
+[cli.help._root.terminal.set-nickname]
+about = "设置或清除运行中子终端的昵称，无需重启"
+long = "设置或清除运行中子终端的昵称，无需重启。\n\n仅更改 `terminal children` 显示的昵称；子终端的终端、命令和状态保持不变。使用 `--clear` 清除昵称。响应包含父对象、子终端序号、子终端的 Surface ID 和新昵称（清除时为 null）。对于远程镜像工作区中的子终端，仅更改此实例的记录。\n\n输出: JSON 对象。子终端的 Surface ID 在 `child_surface_id` 中，子终端序号在 `child_index` 中。"
+
 [cli.help._root.terminal.set-nickname.arg.surface]
 help = "父 Surface ID（默认为唯一已知的父对象）"
 
@@ -4693,8 +4817,18 @@ help = "代替父 Surface 的外部父对象键（参见 `spawn --parent-externa
 [cli.help._root.terminal.set-nickname.arg.workspace]
 help = "子终端所在的工作区（ID 或名称）；打开多个窗口时，需与 --parent-external 一同指定"
 
+[cli.help._root.terminal.set-nickname.arg.child]
+help = "要更改昵称的子终端序号（`terminal children` 中的编号，而非 Surface ID）"
+
+[cli.help._root.terminal.set-nickname.arg.nickname]
+help = "新昵称（1-256 字节，不含控制字符）"
+
+[cli.help._root.terminal.set-nickname.arg.clear]
+help = "清除昵称而不是设置昵称"
+
 [cli.help._root.terminal.broadcast]
 about = "向父 Surface 的所有子终端广播文本"
+long = "向父 Surface 的所有子终端广播文本。\n\n输出: JSON 对象。已发送的子终端数在 `sent_count` 中，其列表在 `children` 中。"
 
 [cli.help._root.terminal.broadcast.arg.text]
 help = "要广播的文本（原样发送）"
@@ -4713,6 +4847,7 @@ help = "仅向带有此角色标签的子终端发送"
 
 [cli.help._root.terminal.set-state]
 about = "设置子终端的 idle/needs_input/active 状态（由智能体钩子调用）"
+long = "设置子终端的 idle/needs_input/active 状态（由智能体钩子调用）。\n\n输出: JSON 对象。结果在 `ok` 中，Surface ID 在 `surface_id` 中。"
 
 [cli.help._root.terminal.set-state.arg.surface]
 help = "子 Surface ID"
@@ -4722,6 +4857,7 @@ help = "新状态：idle、needs_input 或 active"
 
 [cli.help._root.terminal.adopt]
 about = "将已有 Surface 注册为子对象（软占用），不创建新标签页。若目标已注册为某个父对象的子对象（需先解除注册），或被硬占用（远程附加），则失败"
+long = "将已有 Surface 注册为子对象（软占用），不创建新标签页。若目标已注册为某个父对象的子对象（需先解除注册），或被硬占用（远程附加），则失败。\n\n输出: JSON 对象。子终端的 Surface ID 在 `child_surface_id` 中，子终端序号在 `child_index` 中。"
 
 [cli.help._root.terminal.adopt.arg.surface]
 help = "父 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
@@ -4740,6 +4876,7 @@ help = "标签页上显示的昵称"
 
 [cli.help._root.terminal.release]
 about = "从注册表中解除子终端的注册（移除父子关系和软占用），保留其 Surface"
+long = "从注册表中解除子终端的注册（移除父子关系和软占用），保留其 Surface。\n\n输出: JSON 对象。子终端的 Surface ID 在 `released_surface_id` 中，子终端序号在 `child_index` 中。"
 
 [cli.help._root.terminal.release.arg.surface]
 help = "父 Surface ID（默认为唯一已知的父对象）"
@@ -4761,19 +4898,22 @@ about = "Spawn 无界面 PTY（无 Surface/标签页）。返回 PTY ID"
 long = """
 Spawn 无界面 PTY（无 Surface/标签页）。返回 PTY ID。
 
-指定命令时，立即在 PTY 的 Shell 中运行；未指定时，仅启动 Shell，通过 `pty write` 控制。"""
+指定命令时，立即在 PTY 的 Shell 中运行；未指定时，仅启动 Shell，通过 `pty write` 控制。
+
+输出: JSON 对象。PTY ID 在 `pty_id` 中。"""
 
 [cli.help._root.pty.spawn.arg.cwd]
 help = "PTY 的工作目录"
 
 [cli.help._root.pty.spawn.arg.idle_timeout]
-help = "连续指定秒数内未收到 `pty read`、`write` 或 `state` 调用时终止进程。未指定则运行中的 PTY 永不因空闲而终止"
+help = "连续指定秒数内未收到 `pty read`、`write`、`send-key` 或 `state` 调用时终止进程。未指定则运行中的 PTY 永不因空闲而终止"
 
 [cli.help._root.pty.spawn.arg.command]
 help = "Spawn 时运行的命令令牌（例如 `pty spawn -- echo hi`）"
 
 [cli.help._root.pty.write]
 about = "向运行中的无界面 PTY 写入输入（原样发送；包含换行以提交）"
+long = "向运行中的无界面 PTY 写入输入（原样发送；包含换行以提交）。\n\n要按名称发送 enter 或 ctrl+c 等按键，请使用 `pty send-key`。\n\n输出: JSON 对象。写入的字节数在 `written` 中。"
 
 [cli.help._root.pty.write.arg.id]
 help = "目标 PTY ID"
@@ -4781,8 +4921,19 @@ help = "目标 PTY ID"
 [cli.help._root.pty.write.arg.text]
 help = "发送到 PTY 的 stdin 的文本"
 
+[cli.help._root.pty.send-key]
+about = "按名称向运行中的无界面 PTY 发送一个按键（enter、up、ctrl+c 等）"
+long = "按名称向运行中的无界面 PTY 发送一个按键（enter、up、ctrl+c 等）。\n\n按键名称与 `send key` 相同。未知名称会被拒绝，且不发送任何内容。\n\n输出: JSON 对象。结果在 `sent` 中，PTY ID 在 `pty_id` 中。"
+
+[cli.help._root.pty.send-key.arg.id]
+help = "目标 PTY ID"
+
+[cli.help._root.pty.send-key.arg.key]
+help = "按键名称：enter、tab、escape (esc)、backspace、up、down、left、right、home、end、pageup、pagedown、delete、insert、f1～f12。组合键：ctrl+ 后接字母、`[`、`\\` 或 `]`，alt+ 后接一个字符"
+
 [cli.help._root.pty.read]
 about = "读取无界面 PTY 的当前屏幕文本"
+long = "读取无界面 PTY 的当前屏幕文本。\n\n输出: JSON 对象。文本在 `text` 中。"
 
 [cli.help._root.pty.read.arg.id]
 help = "目标 PTY ID"
@@ -4798,22 +4949,27 @@ about = "立即读取无界面 PTY 的退出状态。立即返回，不等待进
 long = """
 立即读取无界面 PTY 的退出状态。立即返回，不等待进程退出。
 
-进程运行时返回 `exited: false`，结束后返回 `exited: true` 以及 `exit_code` 和 `success`。要等待，需再次调用。`wait` 是此命令的旧名称，行为相同。"""
+进程运行时返回 `exited: false`，结束后返回 `exited: true` 以及 `exit_code` 和 `success`。要等待，需再次调用。`wait` 是此命令的旧名称，行为相同。
+
+输出: JSON 对象，包含 `exited`；进程结束后还有 `exit_code` 和 `success`。"""
 
 [cli.help._root.pty.state.arg.id]
 help = "目标 PTY ID"
 
 [cli.help._root.pty.kill]
 about = "终止无界面 PTY 的进程，并从列表中移除其条目"
+long = "终止无界面 PTY 的进程，并从列表中移除其条目。\n\n输出: JSON 对象。结果在 `killed` 中，PTY ID 在 `pty_id` 中。"
 
 [cli.help._root.pty.kill.arg.id]
 help = "目标 PTY ID"
 
 [cli.help._root.pty.list]
 about = "列出所有已注册的无界面 PTY，包括已退出的条目，不受焦点影响"
+long = "列出所有已注册的无界面 PTY，包括已退出的条目，不受焦点影响。\n\n输出: JSON 对象。列表在 `ptys` 中，每项的 PTY ID 在 `pty_id` 中。"
 
 [cli.help._root.pty.attach-surface]
 about = "将无界面 PTY 提升为窗格下的实际 Surface/标签页。移动同一进程和回滚缓冲区（保留状态），并将该 PTY ID 从无界面列表中移除"
+long = "将无界面 PTY 提升为窗格下的实际 Surface/标签页。移动同一进程和回滚缓冲区（保留状态），并将该 PTY ID 从无界面列表中移除。\n\n输出: JSON 对象。Surface ID 在 `surface_id` 中，标签页 ID 在 `tab_id` 中，窗格 ID 在 `pane_id` 中。"
 
 [cli.help._root.pty.attach-surface.arg.pty_id]
 help = "要提升的目标 PTY ID"
@@ -4823,6 +4979,7 @@ help = "提升后的终端要附加到的窗格（新建后台标签页）"
 
 [cli.help._root.is-typing]
 about = "检查 Surface 当前是否正在输入（在最近 5 秒内收到过按键输入或粘贴）"
+long = "检查 Surface 当前是否正在输入（在最近 5 秒内收到过按键输入或粘贴）。\n\n输出: JSON 对象。状态在 `typing` 中。"
 
 [cli.help._root.is-typing.arg.surface]
 help = "Surface ID（默认：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -4832,7 +4989,9 @@ about = "Spawn 延迟启动的 Surface 的 PTY（若已运行则不执行操作�
 long = """
 Spawn 延迟启动的 Surface 的 PTY（若已运行则不执行操作）
 
-发送命令会自动唤醒目标；仅在需要启动 PTY 而不发送输入时使用此命令。"""
+发送命令会自动唤醒目标；仅在需要启动 PTY 而不发送输入时使用此命令。
+
+输出: JSON 对象。结果在 `woke` 中，Surface ID 在 `surface_id` 中。"""
 
 [cli.help._root.wake.arg.surface]
 help = "Surface ID（默认：$TASTY_SURFACE_ID，即调用方 Surface）"
@@ -5579,6 +5738,7 @@ about = "内部工具（SSH 连接配置档、Passkey 等）"
 
 [cli.help._root.tool.ssh]
 about = "使用已保存的 SSH 配置档打开交互式 SSH 会话（自动注入身份密钥和端口）。本地执行，不使用 IPC"
+long = "使用已保存的 SSH 配置档打开交互式 SSH 会话（自动注入身份密钥和端口）。本地执行，不使用 IPC。\n\n输出: 有 `--command` 时为文本，原样输出远程命令的输出，退出码为 ssh 的退出码。没有 `--command` 时为无，终端显示交互式 ssh 会话，tasty 自身不输出任何内容。"
 
 [cli.help._root.tool.ssh.arg.profile]
 help = "用于连接的 SSH 配置档名称"
@@ -5591,6 +5751,7 @@ about = "管理远程连接配置档（ssh 和 tasty-attach 种类）。使用�
 
 [cli.help._root.tool.remote-profile.list]
 about = "列出已保存的配置档（ssh 和 tasty-attach）"
+long = "列出已保存的配置档（ssh 和 tasty-attach）。\n\n输出: 默认为表格。使用 `--json` 时为 JSON 数组，每项的名称在 `name` 中。"
 
 [cli.help._root.tool.remote-profile.list.arg.json]
 help = "以 JSON 而非表格形式输出"
@@ -5600,6 +5761,7 @@ help = "按种类筛选：ssh | tasty-attach"
 
 [cli.help._root.tool.remote-profile.show]
 about = "显示单个配置档的详情"
+long = "显示单个配置档的详情。\n\n输出: 默认为文本，每个字段一行。使用 `--json` 时为 JSON 对象，名称在 `name` 中。"
 
 [cli.help._root.tool.remote-profile.show.arg.name]
 help = "要显示的配置档名称"
@@ -5612,7 +5774,9 @@ about = "添加 SSH 连接配置档（仅含连接详情，不含附加规格）
 long = """
 添加 SSH 连接配置档（仅含连接详情，不含附加规格）。
 
-`attach` 不接受此种类。要通过此主机附加，添加一个按名称引用它的 tasty-attach 配置档（`--ssh-ref`）。"""
+`attach` 不接受此种类。要通过此主机附加，添加一个按名称引用它的 tasty-attach 配置档（`--ssh-ref`）。
+
+输出: 文本。"""
 
 [cli.help._root.tool.remote-profile.add-ssh.arg.name]
 help = "配置档的唯一标识符"
@@ -5640,6 +5804,7 @@ help = "界面中显示的可选标签"
 
 [cli.help._root.tool.remote-profile.add-attach]
 about = "添加 tasty-attach 配置档。连接使用引用（`--ssh-ref <name>`）或内联字段（host 等）"
+long = "添加 tasty-attach 配置档。连接使用引用（`--ssh-ref <name>`）或内联字段（host 等）。\n\n输出: 文本。"
 
 [cli.help._root.tool.remote-profile.add-attach.arg.name]
 help = "配置档的唯一标识符"
@@ -5676,6 +5841,7 @@ help = "界面中显示的可选标签"
 
 [cli.help._root.tool.remote-profile.edit]
 about = "更新现有配置档的字段（仅覆盖指定字段）。保留种类"
+long = "更新现有配置档的字段（仅覆盖指定字段）。保留种类。\n\n输出: 文本。"
 
 [cli.help._root.tool.remote-profile.edit.arg.name]
 help = "要更新的配置档名称"
@@ -5715,24 +5881,28 @@ help = "界面中显示的标签"
 
 [cli.help._root.tool.remote-profile.remove]
 about = "删除配置档（保留引用的 Passkey，因为可能由多个配置档共享）"
+long = "删除配置档（保留引用的 Passkey，因为可能由多个配置档共享）。\n\n输出: 文本。"
 
 [cli.help._root.tool.remote-profile.remove.arg.name]
 help = "要删除的配置档名称"
 
 [cli.help._root.tool.remote-profile.detect]
 about = "重新检测配置档（ssh：探测远程 Shell / tasty-attach：验证远程端口）。通过 SSH 连接"
+long = "重新检测配置档（ssh：探测远程 Shell / tasty-attach：验证远程端口）。通过 SSH 连接。\n\n输出: 文本。"
 
 [cli.help._root.tool.remote-profile.detect.arg.name]
 help = "要重新检测的配置档名称"
 
 [cli.help._root.tool.remote-profile.list-local]
 about = "列出本地 SSH 配置（`~/.ssh/config` 及 Include 文件）中的 Host 别名。不建立连接"
+long = "列出本地 SSH 配置（`~/.ssh/config` 及 Include 文件）中的 Host 别名。不建立连接。\n\n输出: 默认为表格。使用 `--json` 时为 JSON 数组，每项的名称在 `name` 中。"
 
 [cli.help._root.tool.remote-profile.list-local.arg.json]
 help = "以 JSON 而非表格形式输出"
 
 [cli.help._root.tool.remote-profile.import]
 about = "将本地 SSH 配置别名导入为 SSH 配置档（仅存储别名；由 ssh 解析实际值）"
+long = "将本地 SSH 配置别名导入为 SSH 配置档（仅存储别名；由 ssh 解析实际值）。\n\n输出: 文本。"
 
 [cli.help._root.tool.remote-profile.import.arg.from]
 help = "要导入的 SSH 配置别名（`list-local` 的 ALIAS 列）"
@@ -5745,6 +5915,7 @@ help = "界面中显示的可选标签"
 
 [cli.help._root.tool.attach]
 about = "使用 tasty-attach 配置档附加到远程 Surface/工作区。`--list` 仅列出配置档。本地执行"
+long = "使用 tasty-attach 配置档附加到远程 Surface/工作区。`--list` 仅列出配置档。本地执行。\n\n输出: 文本，即目标终端的原始输出流或屏幕内容。使用 `--list` 时为列出配置档的文本。"
 
 [cli.help._root.tool.attach.arg.name]
 help = "用于附加的 tasty-attach 配置档名称（省略名称并指定 `--list` 则仅列出配置档）"
@@ -5778,6 +5949,7 @@ about = "Passkey（`~/.tasty/passkeys.toml`）：配置档按名称引用的凭�
 
 [cli.help._root.tool.passkey.add]
 about = "添加或替换 Passkey。使用 `--path <file>`（引用文件）或 `--inline`（输入机密值）"
+long = "添加或替换 Passkey。使用 `--path <file>`（引用文件）或 `--inline`（输入机密值）。\n\n输出: 一行文本。"
 
 [cli.help._root.tool.passkey.add.arg.name]
 help = "配置档引用的唯一标识符。仅允许英文字母、数字、'-' 和 '_'"
@@ -5793,12 +5965,14 @@ help = "内联值（省略则从 stdin 读取）。与 `--inline` 配合使用"
 
 [cli.help._root.tool.passkey.list]
 about = "列出已保存的 Passkey（仅名称和种类；从不显示值）"
+long = "列出已保存的 Passkey（仅名称和种类；从不显示值）。\n\n输出: 默认为表格。使用 `--json` 时为 JSON 数组，每项的名称在 `name` 中。"
 
 [cli.help._root.tool.passkey.list.arg.json]
 help = "以 JSON 而非表格形式输出"
 
 [cli.help._root.tool.passkey.show]
 about = "显示单个 Passkey 的名称和种类（从不显示值）"
+long = "显示单个 Passkey 的名称和种类（从不显示值）。\n\n输出: 默认为文本，每个字段一行。使用 `--json` 时为 JSON 对象，名称在 `name` 中。"
 
 [cli.help._root.tool.passkey.show.arg.name]
 help = "要显示的 Passkey 名称"
@@ -5808,6 +5982,7 @@ help = "以 JSON 而非表格形式输出"
 
 [cli.help._root.tool.passkey.remove]
 about = "删除 Passkey（若为 inline 种类，同时删除托管文件）"
+long = "删除 Passkey（若为 inline 种类，同时删除托管文件）。\n\n输出: 一行文本。"
 
 [cli.help._root.tool.passkey.remove.arg.name]
 help = "要删除的 Passkey 名称"
@@ -5817,6 +5992,7 @@ about = "此 Tasty 可以发送请求的机器列表(`~/.tasty/machines.json`)�
 
 [cli.help._root.tool.machine.add]
 about = "按名称登记一台机器:其他机器通过已保存的 tasty-attach 配置,本机自身用 `--this` 登记"
+long = "按名称登记一台机器:其他机器通过已保存的 tasty-attach 配置,本机自身用 `--this` 登记。\n\n输出: 一行文本。"
 
 [cli.help._root.tool.machine.add.arg.name]
 help = "机器名称:1~64 个小写字母、数字、'_'、'-'"
@@ -5829,15 +6005,18 @@ help = "登记本机自身,使发往列表的请求也可以落到本机。不�
 
 [cli.help._root.tool.machine.list]
 about = "以 JSON 输出已登记的机器"
+long = "以 JSON 输出已登记的机器。\n\n输出: JSON 数组。每项的名称在 `name` 中。"
 
 [cli.help._root.tool.machine.remove]
 about = "从列表中移除一台机器。配置保留"
+long = "从列表中移除一台机器。配置保留。\n\n输出: 一行文本。"
 
 [cli.help._root.tool.machine.remove.arg.name]
 help = "要移除的机器名称"
 
 [cli.help._root.tool.machine.status]
 about = "连接每台机器,以 JSON 输出其预算上限和当前用量"
+long = "连接每台机器,以 JSON 输出其预算上限和当前用量。\n\n输出: JSON 数组。每项的名称在 `name` 中。"
 
 [cli.help._root.tool.machine.status.arg.name]
 help = "要查询的一台机器的名称(默认:所有已登记的机器)"
@@ -5847,21 +6026,25 @@ about = "此机器的网络节点角色和标签,以及主节点通过配置机�
 
 [cli.help._root.tool.network.role]
 about = "输出此机器的网络角色。给出角色时改为该角色"
+long = "输出此机器的网络角色。给出角色时改为该角色。\n\n输出: JSON 对象。角色在 `role` 中。"
 
 [cli.help._root.tool.network.role.arg.role]
 help = "要设置的角色:`master` 发起配置、保存图,并为网络 task 选择机器,`hub` 下面还有机器,`leaf` 只应答收到的请求"
 
 [cli.help._root.tool.network.labels]
 about = "输出此机器的标签。用 `set` 替换标签"
+long = "输出此机器的标签。用 `set` 替换标签。\n\n输出: JSON 对象。列表在 `labels` 中。"
 
 [cli.help._root.tool.network.labels.set]
 about = "把此机器的标签替换为给出的标签。不给标签则全部清除"
+long = "把此机器的标签替换为给出的标签。不给标签则全部清除。\n\n输出: JSON 对象。列表在 `labels` 中。"
 
 [cli.help._root.tool.network.labels.set.arg.labels]
 help = "标签:由小写字母、数字、'_'、'-'、'.' 组成,每个 1-64 个字符"
 
 [cli.help._root.tool.network.configure]
 about = "仅主节点:向机器列表中的每台机器发送配置请求,等待应答后保存图。以 JSON 输出结果"
+long = "仅主节点:向机器列表中的每台机器发送配置请求,等待应答后保存图。以 JSON 输出结果。\n\n输出: JSON 对象。状态在 `state` 中，配置 ID 在 `config_id` 中。"
 
 [cli.help._root.tool.network.configure.arg.timeout]
 help = "等待应答的秒数(默认 10)"
@@ -5874,45 +6057,55 @@ help = "只重新配置此节点之下的部分。值为已连接节点的设备
 
 [cli.help._root.tool.network.labels.refresh]
 about = "仅主节点:重新向节点询问标签并写入图。以 JSON 输出结果"
+long = "仅主节点:重新向节点询问标签并写入图。以 JSON 输出结果。\n\n输出: JSON 对象。状态在 `state` 中。"
 
 [cli.help._root.tool.network.labels.refresh.arg.node]
 help = "要询问的节点的设备 ID。省略时询问所有已连接的节点"
 
 [cli.help._root.tool.network.membership]
 about = "以 JSON 输出此机器的归属信息:所属网络的主节点、上级节点和 depth。不属于任何网络时为 `null`。用 `leave` 退出"
+long = "以 JSON 输出此机器的归属信息:所属网络的主节点、上级节点和 depth。不属于任何网络时为 `null`。用 `leave` 退出。\n\n输出: JSON 对象。成员关系在 `membership` 中，没有时为 `null`。"
 
 [cli.help._root.tool.network.membership.leave]
 about = "退出此机器所属的网络: 删除归属并向下级节点发送解除。主节点在下次拉取时得知。以 JSON 输出结果"
+long = "退出此机器所属的网络: 删除归属并向下级节点发送解除。主节点在下次拉取时得知。以 JSON 输出结果。\n\n输出: JSON 对象。结果在 `left` 中。"
 
 [cli.help._root.tool.network.reject]
 about = "打印此机器拒绝加入的主节点的设备 ID 列表,用 `add` 和 `remove` 修改"
+long = "打印此机器拒绝加入的主节点的设备 ID 列表,用 `add` 和 `remove` 修改。\n\n输出: JSON 对象。列表在 `reject_masters` 中。"
 
 [cli.help._root.tool.network.reject.list]
 about = "打印拒绝列表"
+long = "打印拒绝列表。\n\n输出: JSON 对象。列表在 `reject_masters` 中。"
 
 [cli.help._root.tool.network.reject.add]
 about = "把主节点的设备 ID 加入拒绝列表。此机器对该主节点的配置请求回答拒绝,若属于其网络则退出"
+long = "把主节点的设备 ID 加入拒绝列表。此机器对该主节点的配置请求回答拒绝,若属于其网络则退出。\n\n输出: JSON 对象。列表在 `reject_masters` 中。"
 
 [cli.help._root.tool.network.reject.add.arg.device_id]
 help = "主节点的设备 ID,即 `tool network membership` 显示的值"
 
 [cli.help._root.tool.network.reject.remove]
 about = "从拒绝列表中移除设备 ID。该主节点下次配置时会重新加入"
+long = "从拒绝列表中移除设备 ID。该主节点下次配置时会重新加入。\n\n输出: JSON 对象。列表在 `reject_masters` 中。"
 
 [cli.help._root.tool.network.reject.remove.arg.device_id]
 help = "要移除的设备 ID"
 
 [cli.help._root.tool.network.decline-new]
 about = "打印此机器是否暂时不接收网络的新任务,或用 `on` 和 `off` 切换。开启期间,无论来自哪个主节点,都不接收新任务。已接收的任务会运行到结束,机器也仍属于该网络。Tasty 启动时始终为关闭。要持续拒绝某个主节点,请使用 `reject`"
+long = "打印此机器是否暂时不接收网络的新任务,或用 `on` 和 `off` 切换。开启期间,无论来自哪个主节点,都不接收新任务。已接收的任务会运行到结束,机器也仍属于该网络。Tasty 启动时始终为关闭。要持续拒绝某个主节点,请使用 `reject`。\n\n输出: JSON 对象。状态在 `decline_new` 中。"
 
 [cli.help._root.tool.network.decline-new.arg.state]
 help = "`on` 不接收新任务,`off` 恢复接收。省略时打印当前状态"
 
 [cli.help._root.tool.network.pending]
 about = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目。已移交的提交显示 `name` 和 `request_key`,不显示其定义和输入。本地运行的记录也以同样方式缩短显示。`run-local` 把提交从列表中取出并在此机器上运行"
+long = "以 JSON 输出此节点待上送的项目:每个项目随周期通信应答发出的次数和时间,以及上级最近一次拉取的时间。在主节点上还输出已收到的项目。已移交的提交显示 `name` 和 `request_key`,不显示其定义和输入。本地运行的记录也以同样方式缩短显示。`run-local` 把提交从列表中取出并在此机器上运行。\n\n输出: JSON 对象。列表在 `items` 中。标识提交的来源和编号在 `origin` 和 `seq` 中。"
 
 [cli.help._root.tool.network.pending.run-local]
 about = "把尚未向上发送的提交从列表中取出并在此机器上运行。之后它不会再发往网络。该 workflow 不是为此机器编写的,因此可能被拒绝或失败。已向上发送的提交以及来自下级节点的提交会被拒绝"
+long = "把尚未向上发送的提交从列表中取出并在此机器上运行。之后它不会再发往网络。该 workflow 不是为此机器编写的,因此可能被拒绝或失败。已向上发送的提交以及来自下级节点的提交会被拒绝。\n\n输出: JSON 对象。标识提交的来源和编号在 `origin` 和 `seq` 中。"
 
 [cli.help._root.tool.network.pending.run-local.arg.item]
 help = "提交的编号(`seq`),由 `tool network pending` 显示"
@@ -5922,36 +6115,43 @@ help = "创建该项目的节点的设备 ID(`origin`)。省略时为此机器"
 
 [cli.help._root.tool.network.handed-over]
 about = "以 JSON 输出此机器移交给网络的 workflow 以及主节点的最近一次答复。指定项目时,还会向主节点询问其状态和结果。答复随之后的周期通信到达,因此请在 `expected_at_ms` 之后再次运行此命令"
+long = "以 JSON 输出此机器移交给网络的 workflow 以及主节点的最近一次答复。指定项目时,还会向主节点询问其状态和结果。答复随之后的周期通信到达,因此请在 `expected_at_ms` 之后再次运行此命令。\n\n输出: JSON 对象。列表在 `items` 中。指定项目时，对象即为该提交本身。"
 
 [cli.help._root.tool.network.handed-over.arg.item]
 help = "项目的编号(`seq`),由 `tool network handed-over` 显示"
 
 [cli.help._root.tool.network.record-add]
 about = "把由 `tool network pending run-local` 启动并已结束的运行的记录发送给主节点,主节点将其显示为已结束的运行。`\"local\": true` 的 workflow 会被拒绝"
+long = "把由 `tool network pending run-local` 启动并已结束的运行的记录发送给主节点,主节点将其显示为已结束的运行。`\"local\": true` 的 workflow 会被拒绝。\n\n输出: JSON 对象。运行 ID 在 `run_id` 中。"
 
 [cli.help._root.tool.network.record-add.arg.run]
 help = "此机器上已结束的 workflow 运行的 ID"
 
 [cli.help._root.tool.network.exclude]
 about = "仅主节点: 打印所有配置都会排除的设备 ID 列表,用 `add` 和 `remove` 修改"
+long = "仅主节点: 打印所有配置都会排除的设备 ID 列表,用 `add` 和 `remove` 修改。\n\n输出: JSON 对象。列表在 `exclude` 中。"
 
 [cli.help._root.tool.network.exclude.list]
 about = "打印排除列表"
+long = "打印排除列表。\n\n输出: JSON 对象。列表在 `exclude` 中。"
 
 [cli.help._root.tool.network.exclude.add]
 about = "把设备 ID 加入排除列表。配置请求不会发往该机器,也不会经它探索其下的机器"
+long = "把设备 ID 加入排除列表。配置请求不会发往该机器,也不会经它探索其下的机器。\n\n输出: JSON 对象。列表在 `exclude` 中。"
 
 [cli.help._root.tool.network.exclude.add.arg.device_id]
 help = "设备 ID,即 `tool network show` 显示的值"
 
 [cli.help._root.tool.network.exclude.remove]
 about = "从排除列表中移除设备 ID"
+long = "从排除列表中移除设备 ID。\n\n输出: JSON 对象。列表在 `exclude` 中。"
 
 [cli.help._root.tool.network.exclude.remove.arg.device_id]
 help = "要移除的设备 ID"
 
 [cli.help._root.tool.network.show]
 about = "仅主节点:以 JSON 输出已保存的图"
+long = "仅主节点:以 JSON 输出已保存的图。\n\n输出: JSON 对象。列表在 `nodes` 中。"
 
 [cli.help._root.tool.network.show.arg.failed]
 help = "输出最近一次失败配置的地图"
@@ -5975,9 +6175,11 @@ about = "管理插件（list、install、remove、enable、disable、logs）"
 
 [cli.help._root.plugin.list]
 about = "列出已安装的插件（ID、版本、启用状态、运行状态）"
+long = "列出已安装的插件（ID、版本、启用状态、运行状态）。\n\n输出: JSON 对象。列表在 `plugins` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.plugin.show]
 about = "显示插件的完整清单、命令和运行时状态"
+long = "显示插件的完整清单、命令和运行时状态。\n\n输出: JSON 对象。"
 
 [cli.help._root.plugin.show.arg.id]
 help = "插件 ID"
@@ -5989,7 +6191,9 @@ long = """
 
 还会执行一项操作，不询问确认：启用并启动插件，除非已保存该 ID 的禁用标记。先检查 `tasty-plugin.toml`。
 
-若 Tasty 无法通过受信任的密钥验证插件签名，则该插件未经验证。除非指定 `--allow-unverified`，否则不予安装，并说明拒绝原因。此选择不会保存，每次安装都需要指定。"""
+若 Tasty 无法通过受信任的密钥验证插件签名，则该插件未经验证。除非指定 `--allow-unverified`，否则不予安装，并说明拒绝原因。此选择不会保存，每次安装都需要指定。
+
+输出: JSON 对象。插件 ID 在 `installed` 中。"""
 
 [cli.help._root.plugin.install.arg.path]
 help = "插件目录路径（必须包含 tasty-plugin.toml）"
@@ -6002,7 +6206,9 @@ about = "按 ID 移除已安装的插件"
 long = """
 按 ID 移除已安装的插件。
 
-整个插件目录都会被删除，插件保存在其中的所有内容也会一并删除。对于内置插件，还会记录移除状态，以免下次启动时重新安装。使用 `plugin upgrade-builtins --restore-removed <id>` 恢复，恢复后处于启用状态。"""
+整个插件目录都会被删除，插件保存在其中的所有内容也会一并删除。对于内置插件，还会记录移除状态，以免下次启动时重新安装。使用 `plugin upgrade-builtins --restore-removed <id>` 恢复，恢复后处于启用状态。
+
+输出: JSON 对象。插件 ID 在 `removed` 中。"""
 
 [cli.help._root.plugin.remove.arg.id]
 help = "插件 ID（例如 com.example.explorer）"
@@ -6012,7 +6218,9 @@ about = "从捆绑包重新同步所有内置插件"
 long = """
 从捆绑包重新同步所有内置插件。
 
-清单版本决定处理分支，内容决定分支内的操作：捆绑包版本较高时重写整个目录；版本相同时仅重写存在差异的内容；已安装版本高于捆绑包版本时，不读取内容，直接跳过。`--force` 用于最后一种情况。"""
+清单版本决定处理分支，内容决定分支内的操作：捆绑包版本较高时重写整个目录；版本相同时仅重写存在差异的内容；已安装版本高于捆绑包版本时，不读取内容，直接跳过。`--force` 用于最后一种情况。
+
+输出: JSON 对象。列表在 `items` 中，每项的 ID 在 `id` 中。"""
 
 [cli.help._root.plugin.upgrade-builtins.arg.force]
 help = "即使已安装版本 >= 捆绑包版本也覆盖"
@@ -6031,7 +6239,9 @@ about = "启用已禁用的插件并启动"
 long = """
 启用已禁用的插件并启动。
 
-等待插件连接、启动失败或被取消；若未连接，则以非零状态退出。响应包含启动代次及其最终状态。等待期间不接受 --response-timeout-ms；指定 --no-wait 时仅发送一次请求。"""
+等待插件连接、启动失败或被取消；若未连接，则以非零状态退出。响应包含启动代次及其最终状态。等待期间不接受 --response-timeout-ms；指定 --no-wait 时仅发送一次请求。
+
+输出: JSON 对象。插件 ID 在 `enabled` 中，启动状态在 `start` 中。"""
 
 [cli.help._root.plugin.enable.arg.id]
 help = "插件 ID"
@@ -6044,13 +6254,16 @@ about = "禁用插件（若正在运行则正常关闭）"
 long = """
 禁用插件（若正在运行则正常关闭）。
 
-禁用标记会写入磁盘，重启后仍保留，之后对同一 ID 执行 `plugin install` 也不会重新启用。这不会卸载插件：目录和插件的命令命名空间均保留，因此 `tasty <namespace> ...` 会返回 `plugin ... is not running`，而非报告未知方法。插件提供的所有功能都会移除，包括文件检测器和处理器、钩子处理器、完成判定策略、设置页面，因此此前由该插件打开的文件将改用其他处理路径。"""
+禁用标记会写入磁盘，重启后仍保留，之后对同一 ID 执行 `plugin install` 也不会重新启用。这不会卸载插件：目录和插件的命令命名空间均保留，因此 `tasty <namespace> ...` 会返回 `plugin ... is not running`，而非报告未知方法。插件提供的所有功能都会移除，包括文件检测器和处理器、钩子处理器、完成判定策略、设置页面，因此此前由该插件打开的文件将改用其他处理路径。
+
+输出: JSON 对象。插件 ID 在 `disabled` 中。"""
 
 [cli.help._root.plugin.disable.arg.id]
 help = "插件 ID"
 
 [cli.help._root.plugin.logs]
 about = "输出插件日志文件的内容"
+long = "输出插件日志文件的内容。\n\n输出: 文本。"
 
 [cli.help._root.plugin.logs.arg.id]
 help = "插件 ID"
@@ -6060,12 +6273,14 @@ help = "显示末尾内容并持续跟踪新输出（Ctrl-C 停止）"
 
 [cli.help._root.plugin.doctor]
 about = "诊断插件清单，列出提供的检测器和处理器，并标记当前宿主无法识别的规则种类"
+long = "诊断插件清单，列出提供的检测器和处理器，并标记当前宿主无法识别的规则种类。\n\n输出: 文本。"
 
 [cli.help._root.plugin.doctor.arg.id]
 help = "插件 ID（例如 com.example.foo）"
 
 [cli.help._root.plugin.grant-agent-permission]
 about = "向活跃的智能体会话授予临时权限。权限在 TTL 到期或显式撤销前有效；基础权限（在 session.issue 时授予）不受影响"
+long = "向活跃的智能体会话授予临时权限。权限在 TTL 到期或显式撤销前有效；基础权限（在 session.issue 时授予）不受影响。\n\n输出: JSON 对象。到期时间在 `expires_at_ms` 中。"
 
 [cli.help._root.plugin.grant-agent-permission.arg.agent]
 help = "智能体 ID（例如 `claude_s42`）"
@@ -6078,6 +6293,7 @@ help = "有效期，单位为秒。省略则无限期有效（直到撤销）"
 
 [cli.help._root.plugin.revoke-agent-permission]
 about = "撤销此前授予智能体会话的临时权限。不影响签发时分配的基础权限"
+long = "撤销此前授予智能体会话的临时权限。不影响签发时分配的基础权限。\n\n输出: JSON 对象。结果在 `removed` 中。"
 
 [cli.help._root.plugin.revoke-agent-permission.arg.agent]
 help = "智能体 ID"
@@ -6087,12 +6303,14 @@ help = "权限令牌"
 
 [cli.help._root.plugin.list-agent-permissions]
 about = "列出活跃智能体会话的基础权限和临时权限"
+long = "列出活跃智能体会话的基础权限和临时权限。\n\n输出: JSON 对象。列表在 `agents` 中，每项的智能体 ID 在 `agent_id` 中。"
 
 [cli.help._root.plugin.list-agent-permissions.arg.agent]
 help = "筛选指定智能体。省略则列出所有活跃会话"
 
 [cli.help._root.plugin.request-permission]
 about = "手动发布能力提升批准请求。适用于操作人员在智能体首次调用前预先授予权限。弹窗与 permission_denied 时自动提升所显示的弹窗相同"
+long = "手动发布能力提升批准请求。适用于操作人员在智能体首次调用前预先授予权限。弹窗与 permission_denied 时自动提升所显示的弹窗相同。\n\n输出: JSON 对象。批准 ID 在 `approval_id` 中。"
 
 [cli.help._root.plugin.request-permission.arg.agent]
 help = "批准后获得权限的智能体 ID"
@@ -6108,9 +6326,11 @@ about = "检查插件扩展（extends 块）"
 
 [cli.help._root.plugin.extension.list]
 about = "列出所有扩展及其当前状态"
+long = "列出所有扩展及其当前状态。\n\n输出: JSON 对象。列表在 `extensions` 中。"
 
 [cli.help._root.plugin.audit-query]
 about = "查询 IPC 审计日志。返回筛选后的记录及允许或拒绝的判定"
+long = "查询 IPC 审计日志。返回筛选后的记录及允许或拒绝的判定。\n\n输出: JSON 对象。列表在 `records` 中。"
 
 [cli.help._root.plugin.audit-query.arg.caller_kind]
 help = "按调用方种类筛选：local | internal | plugin | agent"
@@ -6135,6 +6355,7 @@ help = "返回记录数上限"
 
 [cli.help._root.plugin.audit-summary]
 about = "汇总审计记录，统计总数及调用最多的调用方和方法"
+long = "汇总审计记录，统计总数及调用最多的调用方和方法。\n\n输出: JSON 对象。总计在 `total`、`allow` 和 `deny` 中。"
 
 [cli.help._root.plugin.audit-summary.arg.caller_kind]
 help = "按调用方种类筛选：local | internal | plugin | agent"
@@ -6159,12 +6380,14 @@ help = "by_caller / by_method 列表的前 N 项上限。默认值：10"
 
 [cli.help._root.plugin.audit-clear]
 about = "删除早于 `before_ms` 的审计记录，省略则全部删除"
+long = "删除早于 `before_ms` 的审计记录，省略则全部删除。\n\n输出: JSON 对象。结果在 `removed` 中。"
 
 [cli.help._root.plugin.audit-clear.arg.before_ms]
 help = "删除 ts < before_ms 的记录。省略则全部清除"
 
 [cli.help._root.plugin.audit-follow]
 about = "持续跟踪新到达的审计记录。每隔 `interval_ms` 毫秒轮询一次，直到按下 Ctrl-C。筛选条件与 `audit-query` 相同"
+long = "持续跟踪新到达的审计记录。每隔 `interval_ms` 毫秒轮询一次，直到按下 Ctrl-C。筛选条件与 `audit-query` 相同。\n\n输出: 文本，每到达一条就输出一行 JSON 对象。"
 
 [cli.help._root.plugin.audit-follow.arg.caller_kind]
 help = "按调用方种类筛选：local | internal | plugin | agent"
@@ -6189,6 +6412,7 @@ about = "智能体记忆存储（~/.tasty/memory.db），持久化键值存储"
 
 [cli.help._root.memory.put]
 about = "在 scope/key 处存储值。默认内容类型从值推断（字符串 → text/plain，JSON 字面量 → application/json）"
+long = "在 scope/key 处存储值。默认内容类型从值推断（字符串 → text/plain，JSON 字面量 → application/json）。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.put.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6231,6 +6455,7 @@ help = "CAS 版本（必须与当前条目匹配，否则返回 cas_conflict）"
 
 [cli.help._root.memory.get]
 about = "读取单个条目"
+long = "读取单个条目。\n\n输出: JSON 对象（没有时为 `null`）。值在 `value` 中。"
 
 [cli.help._root.memory.get.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6255,6 +6480,7 @@ help = "范围内的条目键"
 
 [cli.help._root.memory.delete]
 about = "删除键"
+long = "删除键。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.memory.delete.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6282,6 +6508,7 @@ help = "CAS 版本；若已指定但不匹配，则返回 cas_conflict"
 
 [cli.help._root.memory.exists]
 about = "检查是否存在"
+long = "检查是否存在。\n\n输出: JSON 对象。结果在 `exists` 中。"
 
 [cli.help._root.memory.exists.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6306,6 +6533,7 @@ help = "范围内的条目键"
 
 [cli.help._root.memory.list]
 about = "列出范围内的条目（prefix + since/until/limit/offset）"
+long = "列出范围内的条目（prefix + since/until/limit/offset）。\n\n输出: JSON 对象。列表在 `entries` 中，每项的键在 `key` 中。"
 
 [cli.help._root.memory.list.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6342,6 +6570,7 @@ help = "跳过前 N 个匹配条目（与 --limit 配合用于分页）"
 
 [cli.help._root.memory.query]
 about = "按点分路径的值相等条件筛选 JSON 条目（`--path a.b --equals <json>`）"
+long = "按点分路径的值相等条件筛选 JSON 条目（`--path a.b --equals <json>`）。\n\n输出: JSON 对象。列表在 `entries` 中，每项的键在 `key` 中。"
 
 [cli.help._root.memory.query.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6384,6 +6613,7 @@ help = "跳过前 N 个匹配条目（与 --limit 配合用于分页）"
 
 [cli.help._root.memory.export]
 about = "将普通条目导出为 JSON（可用 `--scope` 筛选）。机密区域始终不会导出"
+long = "将普通条目导出为 JSON（可用 `--scope` 筛选）。机密区域始终不会导出。\n\n输出: JSON 对象。列表在 `entries` 中，每项的键在 `key` 中。"
 
 [cli.help._root.memory.export.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6405,6 +6635,7 @@ help = "别名：`--global` → `global`"
 
 [cli.help._root.memory.import]
 about = "从 JSON 文件（`memory export` 的输出）导入普通条目。`--replace` 覆盖现有键；默认跳过冲突"
+long = "从 JSON 文件（`memory export` 的输出）导入普通条目。`--replace` 覆盖现有键；默认跳过冲突。\n\n输出: JSON 对象。已存入和已跳过的数量在 `applied` 和 `skipped` 中。"
 
 [cli.help._root.memory.import.arg.file]
 help = "JSON 文件路径（条目数组，或 `{ \"entries\": [...] }`）"
@@ -6414,6 +6645,7 @@ help = "覆盖现有键（默认：跳过）"
 
 [cli.help._root.memory.count]
 about = "统计范围内的条目数（前缀可选）"
+long = "统计范围内的条目数（前缀可选）。\n\n输出: JSON 对象。数量在 `count` 中。"
 
 [cli.help._root.memory.count.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6438,9 +6670,11 @@ help = "仅包含以此前缀开头的键"
 
 [cli.help._root.memory.scopes]
 about = "列出当前使用的范围"
+long = "列出当前使用的范围。\n\n输出: JSON 对象。列表在 `scopes` 中。"
 
 [cli.help._root.memory.stats]
 about = "统计：条目总数和字节数（按范围或汇总）"
+long = "统计：条目总数和字节数（按范围或汇总）。\n\n输出: JSON 对象。条目数在 `entries` 中，大小在 `bytes` 中。"
 
 [cli.help._root.memory.stats.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6462,6 +6696,7 @@ help = "别名：`--global` → `global`"
 
 [cli.help._root.memory.gc]
 about = "清理过期条目（普通和机密）。读取时已过滤过期行；此操作仅回收磁盘空间和配额。仅限本地"
+long = "清理过期条目（普通和机密）。读取时已过滤过期行；此操作仅回收磁盘空间和配额。仅限本地。\n\n输出: JSON 对象。删除的数量在 `regular` 和 `secret` 中。"
 
 [cli.help._root.memory.secret]
 about = "机密记忆存储。CLI 以 `_host` 所有者身份运行；不存在 --owner 标志。按设计，CLI 无法访问插件的机密区域"
@@ -6472,6 +6707,7 @@ long = """
 
 [cli.help._root.memory.secret.put]
 about = "在 scope/key 处存储机密值"
+long = "在 scope/key 处存储机密值。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.secret.put.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6514,6 +6750,7 @@ help = "CAS 版本（必须与当前条目版本匹配）"
 
 [cli.help._root.memory.secret.get]
 about = "读取单个机密条目"
+long = "读取单个机密条目。\n\n输出: JSON 对象（没有时为 `null`）。值在 `value` 中。"
 
 [cli.help._root.memory.secret.get.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6538,6 +6775,7 @@ help = "范围内的机密键"
 
 [cli.help._root.memory.secret.delete]
 about = "删除机密（幂等）"
+long = "删除机密（幂等）。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.memory.secret.delete.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6565,6 +6803,7 @@ help = "CAS 版本（必须与当前条目版本匹配）"
 
 [cli.help._root.memory.secret.exists]
 about = "检查 scope/key 处是否存在机密"
+long = "检查 scope/key 处是否存在机密。\n\n输出: JSON 对象。结果在 `exists` 中。"
 
 [cli.help._root.memory.secret.exists.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6589,6 +6828,7 @@ help = "范围内的机密键"
 
 [cli.help._root.memory.secret.list]
 about = "列出范围内的机密条目"
+long = "列出范围内的机密条目。\n\n输出: JSON 对象。列表在 `entries` 中，每项的键在 `key` 中。"
 
 [cli.help._root.memory.secret.list.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6625,6 +6865,7 @@ help = "跳过前 N 个匹配条目（与 --limit 配合用于分页）"
 
 [cli.help._root.memory.secret.count]
 about = "统计范围内的机密数"
+long = "统计范围内的机密数。\n\n输出: JSON 对象。数量在 `count` 中。"
 
 [cli.help._root.memory.secret.count.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6649,9 +6890,11 @@ help = "仅包含以此前缀开头的键"
 
 [cli.help._root.memory.secret.scopes]
 about = "列出至少存有一个机密的范围"
+long = "列出至少存有一个机密的范围。\n\n输出: JSON 对象。列表在 `scopes` 中。"
 
 [cli.help._root.memory.secret.stats]
 about = "机密存储统计。范围选择器可选"
+long = "机密存储统计。范围选择器可选。\n\n输出: JSON 对象。条目数在 `entries` 中，大小在 `bytes` 中。"
 
 [cli.help._root.memory.secret.stats.arg.scope]
 help = "范围令牌（`global`、`surface:3`、`workspace:7` 等）"
@@ -6676,6 +6919,7 @@ about = "黑板——按工作区划分的键值集合（`tasty.bb.<name>.*`）"
 
 [cli.help._root.memory.bb.create]
 about = "创建新黑板，可选指定模式（JSON）"
+long = "创建新黑板，可选指定模式（JSON）。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.bb.create.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6688,6 +6932,7 @@ help = "模式的 JSON 字面量。原样存储，不执行验证"
 
 [cli.help._root.memory.bb.put]
 about = "写入字段值"
+long = "写入字段值。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.bb.put.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6712,6 +6957,7 @@ help = "CAS 版本（必须与当前字段版本匹配）"
 
 [cli.help._root.memory.bb.get]
 about = "读取单个字段"
+long = "读取单个字段。\n\n输出: JSON 对象（没有时为 `null`）。值在 `value` 中。"
 
 [cli.help._root.memory.bb.get.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6724,6 +6970,7 @@ help = "字段名称"
 
 [cli.help._root.memory.bb.get-all]
 about = "读取黑板的所有字段（不含 `_meta`）"
+long = "读取黑板的所有字段（不含 `_meta`）。\n\n输出: JSON 对象。列表在 `entries` 中，每项的键在 `key` 中。"
 
 [cli.help._root.memory.bb.get-all.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6733,6 +6980,7 @@ help = "黑板名称"
 
 [cli.help._root.memory.bb.get-meta]
 about = "读取 `_meta` 条目（schema/created_by/...）"
+long = "读取 `_meta` 条目（schema/created_by/...）。\n\n输出: JSON 对象（没有时为 `null`）。值在 `value` 中。"
 
 [cli.help._root.memory.bb.get-meta.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6742,6 +6990,7 @@ help = "黑板名称"
 
 [cli.help._root.memory.bb.delete-field]
 about = "删除单个字段"
+long = "删除单个字段。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.memory.bb.delete-field.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6760,7 +7009,9 @@ about = "删除整个黑板（`_meta` 和所有字段）"
 long = """
 删除整个黑板（`_meta` 和所有字段）。
 
-其快照也会一并删除。快照存储在黑板自身的键前缀下，因此快照是在黑板存在期间可回滚到的还原点，不是删除黑板后仍会保留的备份。"""
+其快照也会一并删除。快照存储在黑板自身的键前缀下，因此快照是在黑板存在期间可回滚到的还原点，不是删除黑板后仍会保留的备份。
+
+输出: JSON 对象。删除的条目数在 `removed` 中。"""
 
 [cli.help._root.memory.bb.delete.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6770,12 +7021,14 @@ help = "黑板名称"
 
 [cli.help._root.memory.bb.list]
 about = "列出工作区内的黑板名称"
+long = "列出工作区内的黑板名称。\n\n输出: JSON 对象。名称在 `names` 中。"
 
 [cli.help._root.memory.bb.list.arg.workspace]
 help = "黑板所属的工作区 ID"
 
 [cli.help._root.memory.bb.exists]
 about = "检查黑板是否存在（即 `_meta` 是否存在）"
+long = "检查黑板是否存在（即 `_meta` 是否存在）。\n\n输出: JSON 对象。结果在 `exists` 中。"
 
 [cli.help._root.memory.bb.exists.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6785,6 +7038,7 @@ help = "黑板名称"
 
 [cli.help._root.memory.bb.snapshot]
 about = "将当前黑板状态保存为快照（`tasty.bb.<name>.snapshots.<id>`）"
+long = "将当前黑板状态保存为快照（`tasty.bb.<name>.snapshots.<id>`）。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.bb.snapshot.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6797,6 +7051,7 @@ help = "快照 ID"
 
 [cli.help._root.memory.bb.snapshot-get]
 about = "读取快照 JSON"
+long = "读取快照 JSON。\n\n输出: JSON 对象（没有时为 `null`）。保存的字段在 `fields` 中。"
 
 [cli.help._root.memory.bb.snapshot-get.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6809,6 +7064,7 @@ help = "快照 ID"
 
 [cli.help._root.memory.bb.snapshot-list]
 about = "列出黑板的快照 ID"
+long = "列出黑板的快照 ID。\n\n输出: JSON 对象。快照 ID 在 `snapshot_ids` 中。"
 
 [cli.help._root.memory.bb.snapshot-list.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6818,6 +7074,7 @@ help = "黑板名称"
 
 [cli.help._root.memory.bb.snapshot-delete]
 about = "删除快照"
+long = "删除快照。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.memory.bb.snapshot-delete.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6833,7 +7090,9 @@ about = "从快照恢复黑板字段（替换当前字段）"
 long = """
 从快照恢复黑板字段（替换当前字段）。
 
-先删除所有当前字段，因此创建快照后添加的字段会被删除，不会合并。`_meta` 例外：已存在时保持不变，仅在缺失时从快照重建，因此恢复操作不会还原黑板在创建快照时的模式。"""
+先删除所有当前字段，因此创建快照后添加的字段会被删除，不会合并。`_meta` 例外：已存在时保持不变，仅在缺失时从快照重建，因此恢复操作不会还原黑板在创建快照时的模式。
+
+输出: JSON 对象。恢复的字段数在 `restored` 中。"""
 
 [cli.help._root.memory.bb.snapshot-restore.arg.workspace]
 help = "黑板所属的工作区 ID"
@@ -6849,6 +7108,7 @@ about = "计划——按工作区划分的声明式工作分解（`tasty.plan.<p
 
 [cli.help._root.memory.plan.create]
 about = "创建计划。`--steps` 接受步骤对象的 JSON 数组"
+long = "创建计划。`--steps` 接受步骤对象的 JSON 数组。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.plan.create.arg.workspace]
 help = "计划所属的工作区 ID"
@@ -6864,6 +7124,7 @@ help = "步骤的 JSON 数组（例如 `'[{\"id\":\"a\",\"title\":\"first\"}]'`�
 
 [cli.help._root.memory.plan.get]
 about = "读取完整的计划 JSON"
+long = "读取完整的计划 JSON。\n\n输出: JSON 对象（没有时为 `null`）。计划 ID 在 `id` 中，步骤在 `steps` 中。"
 
 [cli.help._root.memory.plan.get.arg.workspace]
 help = "计划所属的工作区 ID"
@@ -6873,12 +7134,14 @@ help = "计划 ID"
 
 [cli.help._root.memory.plan.list]
 about = "列出工作区中的计划 ID"
+long = "列出工作区中的计划 ID。\n\n输出: JSON 对象。计划 ID 在 `plans` 中。"
 
 [cli.help._root.memory.plan.list.arg.workspace]
 help = "计划所属的工作区 ID"
 
 [cli.help._root.memory.plan.delete]
 about = "删除计划"
+long = "删除计划。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.memory.plan.delete.arg.workspace]
 help = "计划所属的工作区 ID"
@@ -6888,6 +7151,7 @@ help = "计划 ID"
 
 [cli.help._root.memory.plan.add-step]
 about = "追加或插入步骤"
+long = "追加或插入步骤。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.plan.add-step.arg.workspace]
 help = "计划所属的工作区 ID"
@@ -6906,6 +7170,7 @@ help = "CAS 版本（必须与当前计划版本一致）"
 
 [cli.help._root.memory.plan.remove-step]
 about = "移除步骤（若被 `depends_on` 引用则拒绝）"
+long = "移除步骤（若被 `depends_on` 引用则拒绝）。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.plan.remove-step.arg.workspace]
 help = "计划所属的工作区 ID"
@@ -6921,6 +7186,7 @@ help = "CAS 版本（必须与当前计划版本一致）"
 
 [cli.help._root.memory.plan.update-step]
 about = "更新步骤状态和/或备注"
+long = "更新步骤状态和/或备注。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.plan.update-step.arg.workspace]
 help = "计划所属的工作区 ID"
@@ -6948,6 +7214,7 @@ about = "缓存——按工作区划分的 TTL 缓存（`tasty.cache.<key>`）"
 
 [cli.help._root.memory.cache.put]
 about = "存储值，必须指定 TTL（秒）"
+long = "存储值，必须指定 TTL（秒）。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.cache.put.arg.workspace]
 help = "缓存条目所属的工作区 ID"
@@ -6969,6 +7236,7 @@ help = "TTL，单位为秒（必填，> 0）"
 
 [cli.help._root.memory.cache.get]
 about = "读取缓存条目（不存在或已过期时返回 null）"
+long = "读取缓存条目（不存在或已过期时返回 null）。\n\n输出: JSON 对象（没有时为 `null`）。值在 `value` 中。"
 
 [cli.help._root.memory.cache.get.arg.workspace]
 help = "缓存条目所属的工作区 ID"
@@ -6978,6 +7246,7 @@ help = "缓存键"
 
 [cli.help._root.memory.cache.invalidate]
 about = "移除单个缓存条目（幂等）"
+long = "移除单个缓存条目（幂等）。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.memory.cache.invalidate.arg.workspace]
 help = "缓存条目所属的工作区 ID"
@@ -6987,12 +7256,14 @@ help = "缓存键"
 
 [cli.help._root.memory.cache.clear]
 about = "移除工作区中的所有缓存条目"
+long = "移除工作区中的所有缓存条目。\n\n输出: JSON 对象。删除的条目数在 `removed` 中。"
 
 [cli.help._root.memory.cache.clear.arg.workspace]
 help = "缓存条目所属的工作区 ID"
 
 [cli.help._root.memory.cache.list]
 about = "列出工作区中的缓存键"
+long = "列出工作区中的缓存键。\n\n输出: JSON 对象。键在 `keys` 中。"
 
 [cli.help._root.memory.cache.list.arg.workspace]
 help = "缓存条目所属的工作区 ID"
@@ -7006,6 +7277,7 @@ long = """
 
 [cli.help._root.memory.goal.set]
 about = "设置 Surface 的目标（覆盖已有目标）。拒绝空白目标"
+long = "设置 Surface 的目标（覆盖已有目标）。拒绝空白目标。\n\n输出: JSON 对象。结果在 `ok` 中，版本在 `version` 中。"
 
 [cli.help._root.memory.goal.set.arg.goal]
 help = "目标描述语句"
@@ -7015,12 +7287,14 @@ help = "目标 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
 
 [cli.help._root.memory.goal.get]
 about = "读取 Surface 的目标（未设置时返回 null）"
+long = "读取 Surface 的目标（未设置时返回 null）。\n\n输出: JSON 对象（没有时为 `null`）。值在 `value` 中。"
 
 [cli.help._root.memory.goal.get.arg.surface]
 help = "目标 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
 
 [cli.help._root.memory.goal.clear]
 about = "移除 Surface 的目标（幂等）"
+long = "移除 Surface 的目标（幂等）。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.memory.goal.clear.arg.surface]
 help = "目标 Surface ID（默认为调用方的 TASTY_SURFACE_ID）"
@@ -7030,9 +7304,11 @@ about = "全局设置——终端输入规则、远程传输存储和设置文�
 
 [cli.help._root.settings.get-remote-transfer]
 about = "显示远程传输（批量文件通道）的接收端存储文件夹和容量上限"
+long = "显示远程传输（批量文件通道）的接收端存储文件夹和容量上限。\n\n输出: JSON 对象。文件夹在 `dir` 中，容量上限在 `max_mb` 中。"
 
 [cli.help._root.settings.set-remote-transfer]
 about = "设置远程传输存储文件夹和/或容量上限。必须至少指定一项"
+long = "设置远程传输存储文件夹和/或容量上限。必须至少指定一项。\n\n输出: JSON 对象。已保存的值在 `remote_transfer` 中。"
 
 [cli.help._root.settings.set-remote-transfer.arg.dir]
 help = "存储文件夹路径（空字符串 = 默认值 `~/.tasty/transfers/`）"
@@ -7042,6 +7318,7 @@ help = "文件夹最大容量，单位为 MiB"
 
 [cli.help._root.settings.export]
 about = "将当前设置导出为设置文档文件（TOML）"
+long = "将当前设置导出为设置文档文件（TOML）。\n\n输出: JSON 对象。文件路径在 `path` 中。"
 
 [cli.help._root.settings.export.arg.path]
 help = "要写入的文件"
@@ -7057,6 +7334,7 @@ help = "如果文件已存在则替换"
 
 [cli.help._root.settings.import]
 about = "导入设置文档文件。导入的部分会替换当前值。本设备未安装的插件的值会被丢弃并告知"
+long = "导入设置文档文件。导入的部分会替换当前值。本设备未安装的插件的值会被丢弃并告知。\n\n输出: JSON 对象。已导入的部分在 `sections` 中，丢弃的值在 `dropped` 中，需要重启的设置在 `restart_required` 中。"
 
 [cli.help._root.settings.import.arg.path]
 help = "要读取的设置文档文件"
@@ -7069,6 +7347,7 @@ help = "只报告将发生的更改，不做任何修改"
 
 [cli.help._root.settings.import-recovery]
 about = "显示此实例启动时是否撤销了中断的导入"
+long = "显示此实例启动时是否撤销了中断的导入。\n\n输出: JSON 对象。恢复记录在 `recovery` 中。"
 
 [cli.help._root.output]
 about = "结构化输出观察器（解析器 + 输出端扇出）"
@@ -7078,6 +7357,7 @@ about = "观察器管理子命令"
 
 [cli.help._root.output.observe.start]
 about = "注册新观察器"
+long = "注册新观察器。\n\n输出: JSON 对象。观察器 ID 在 `observer_id` 中。"
 
 [cli.help._root.output.observe.start.arg.surface]
 help = "要监视的 Surface ID（省略 = 所有 Surface）"
@@ -7099,15 +7379,18 @@ help = "内存输出端的环形缓冲区上限（仅用于 --sink memory；0 = 
 
 [cli.help._root.output.observe.stop]
 about = "按 ID 停止观察器"
+long = "按 ID 停止观察器。\n\n输出: JSON 对象。观察器 ID 在 `observer_id` 中。"
 
 [cli.help._root.output.observe.stop.arg.observer]
 help = "观察器 ID（来自 `output observe list`）"
 
 [cli.help._root.output.observe.list]
 about = "列出所有活动观察器"
+long = "列出所有活动观察器。\n\n输出: JSON 对象。列表在 `observers` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.output.observe.info]
 about = "显示单个观察器的统计信息"
+long = "显示单个观察器的统计信息。\n\n输出: JSON 对象。观察器 ID 在 `id` 中。"
 
 [cli.help._root.output.observe.info.arg.observer]
 help = "观察器 ID（来自 `output observe list`）"
@@ -7124,7 +7407,9 @@ about = "请求批准并输出其 ID"
 long = """
 请求批准并输出其 ID。
 
-超时由 approval await 处理；没有等待方时，待处理请求不会自行过期。"""
+超时由 approval await 处理；没有等待方时，待处理请求不会自行过期。
+
+输出: JSON 对象。批准 ID 在 `id` 中。"""
 
 [cli.help._root.approval.request.arg.title]
 help = "弹窗 / 通知中显示的标题"
@@ -7155,6 +7440,7 @@ help = "自由格式的 JSON 元数据（字符串原样传递；必须可解析
 
 [cli.help._root.approval.respond]
 about = "提交响应"
+long = "提交响应。\n\n输出: JSON 对象。状态在 `state` 中，批准 ID 在 `request.id` 中。"
 
 [cli.help._root.approval.respond.arg.id]
 help = "批准 ID（`req_...`）"
@@ -7167,12 +7453,14 @@ help = "可选评论"
 
 [cli.help._root.approval.cancel]
 about = "取消待处理的批准（终态）"
+long = "取消待处理的批准（终态）。\n\n输出: JSON 对象。状态在 `state` 中，批准 ID 在 `request.id` 中。"
 
 [cli.help._root.approval.cancel.arg.id]
 help = "要取消的批准 ID（`req_...`）"
 
 [cli.help._root.approval.await]
 about = "阻塞直到响应 / 超时 / 取消。以 JSON 输出结果"
+long = "阻塞直到响应 / 超时 / 取消。以 JSON 输出结果。\n\n输出: JSON 对象。结果在 `outcome` 中。"
 
 [cli.help._root.approval.await.arg.id]
 help = "要等待的批准 ID（`req_...`）"
@@ -7182,12 +7470,14 @@ help = "覆盖请求的 `timeout_ms`。0 = 使用请求的值（或无限等待�
 
 [cli.help._root.approval.get]
 about = "显示单条批准记录"
+long = "显示单条批准记录。\n\n输出: JSON 对象（没有时为 `null`）。状态在 `state` 中，批准 ID 在 `request.id` 中。"
 
 [cli.help._root.approval.get.arg.id]
 help = "要显示的批准 ID（`req_...`）"
 
 [cli.help._root.approval.list]
 about = "列出批准。可按状态和工作区筛选"
+long = "列出批准。可按状态和工作区筛选。\n\n输出: JSON 对象。列表在 `entries` 中，每项的批准 ID 在 `request.id` 中。"
 
 [cli.help._root.approval.list.arg.state]
 help = "按状态筛选：pending | responded | timed_out | cancelled | terminal"
@@ -7200,6 +7490,7 @@ about = "设置或读取工作区 Markdown 摘要（仅手动写入/读取）"
 
 [cli.help._root.approval.summary.set]
 about = "用 `content`（或 `@file`）覆盖工作区摘要"
+long = "用 `content`（或 `@file`）覆盖工作区摘要。\n\n输出: JSON 对象。工作区 ID 在 `workspace_id` 中。"
 
 [cli.help._root.approval.summary.set.arg.workspace_id]
 help = "要覆盖摘要的工作区（不依赖焦点，必填）"
@@ -7209,12 +7500,14 @@ help = "内联内容，或使用 `@path` 从文件读取"
 
 [cli.help._root.approval.summary.get]
 about = "输出工作区摘要"
+long = "输出工作区摘要。\n\n输出: JSON 对象。文本在 `content` 中。"
 
 [cli.help._root.approval.summary.get.arg.workspace_id]
 help = "要输出摘要的工作区（不依赖焦点，必填）"
 
 [cli.help._root.approval.history]
 about = "查询持久化历史记录（来源为记忆存储）"
+long = "查询持久化历史记录（来源为记忆存储）。\n\n输出: JSON 对象。列表在 `entries` 中，每项的批准 ID 在 `request.id` 中。"
 
 [cli.help._root.approval.history.arg.since]
 help = "仅返回记忆中满足 `updated_at >= since` 的条目（Unix 毫秒）"
@@ -7253,7 +7546,9 @@ long = """
 
 传入上次响应的 next_offset 以继续读取。读取不会推进宿主端游标，也不会为读取较慢的客户端将事件加入队列。随着保留的事件流变化，重复读取可能返回不同的数据。
 
-事件仅存于内存。重启会清空事件并重置位置，因此每个响应都带有 `epoch` — 若它与偏移量来源的世代不同，则该偏移量属于先前的世代。"""
+事件仅存于内存。重启会清空事件并重置位置，因此每个响应都带有 `epoch` — 若它与偏移量来源的世代不同，则该偏移量属于先前的世代。
+
+输出: JSON 对象。事件在 `events` 中，下次调用的位置在 `next_offset` 中。"""
 
 [cli.help._root.events.fetch.arg.offset]
 help = "读取起始位置。默认为 0，即仍保留的最早位置"
@@ -7274,7 +7569,9 @@ long = """
 
 重新连接时使用最后的位置发起相同调用，已停止的消费端即可从上次停止处继续。如果停止时间过长，导致该位置已移出环形缓冲区，响应会明确说明，而不会静默地从最早的事件重新开始；此命令将该通知输出到 stderr，避免干扰 stdout 上的 `while read` 循环。
 
-重启 tasty 会重置位置。重新附加时，传入偏移量所属的 `--epoch`：如果 tasty 在此期间重启，此命令会在 stderr 上说明，并从新一代的起点开始。未提供该参数时，如果位置超出新事件流的末尾，也会以相同方式报告并处理。如果连接断开，此命令会输出重新附加所需的 `--offset` 和 `--epoch`，然后退出；指定 `--reconnect` 时则会持续重试并继续跟踪。"""
+重启 tasty 会重置位置。重新附加时，传入偏移量所属的 `--epoch`：如果 tasty 在此期间重启，此命令会在 stderr 上说明，并从新一代的起点开始。未提供该参数时，如果位置超出新事件流的末尾，也会以相同方式报告并处理。如果连接断开，此命令会输出重新附加所需的 `--offset` 和 `--epoch`，然后退出；指定 `--reconnect` 时则会持续重试并继续跟踪。
+
+输出: 文本，每到达一条就输出一行 JSON 对象。"""
 
 [cli.help._root.events.follow.arg.offset]
 help = "起始位置。默认为 0，即仍保留的最早位置"
@@ -7303,12 +7600,14 @@ long = """
 
 [cli.help._root.telemetry.record-batch]
 about = "一次调用记录多个事件，共用一个时间戳以保留顺序。事件之间的顺序重要时，使用此命令代替循环调用 `record`"
+long = "一次调用记录多个事件，共用一个时间戳以保留顺序。事件之间的顺序重要时，使用此命令代替循环调用 `record`。\n\n输出: JSON 对象。记录的数量在 `recorded` 中，存储键在 `keys` 中。"
 
 [cli.help._root.telemetry.record-batch.arg.events]
 help = "JSON 数组形式的事件；每个元素接受与 `record` 相同的字段（`metric`、`value`、`op`、`tags` 等）"
 
 [cli.help._root.telemetry.record]
 about = "记录单个指标事件"
+long = "记录单个指标事件。\n\n输出: JSON 对象。存储键在 `key` 中。"
 
 [cli.help._root.telemetry.record.arg.metric]
 help = "指标名称（小写，符合 `[a-z][a-z0-9_]*`，最多 64 个字符）"
@@ -7330,6 +7629,7 @@ help = "JSON 对象形式的标签（例如 `{\"model\":\"opus\",\"src\":\"shell
 
 [cli.help._root.telemetry.summary]
 about = "跨事件聚合汇总。筛选条件：metric、agent、workspace_id、since/until"
+long = "跨事件聚合汇总。筛选条件：metric、agent、workspace_id、since/until。\n\n输出: JSON 对象。列表在 `entries` 中。"
 
 [cli.help._root.telemetry.summary.arg.metric]
 help = "仅聚合此指标（省略则聚合所有指标）"
@@ -7348,6 +7648,7 @@ help = "Unix 毫秒时间戳上限（不含）"
 
 [cli.help._root.telemetry.timeseries]
 about = "按时间区间分桶的时间序列。必须指定 `--metric`"
+long = "按时间区间分桶的时间序列。必须指定 `--metric`。\n\n输出: JSON 对象。列表在 `buckets` 中。"
 
 [cli.help._root.telemetry.timeseries.arg.metric]
 help = "要分桶的指标名称（必填）"
@@ -7369,6 +7670,7 @@ help = "Unix 毫秒时间戳上限（不含）"
 
 [cli.help._root.telemetry.top]
 about = "按总和排名的前 N 个智能体或工作区"
+long = "按总和排名的前 N 个智能体或工作区。\n\n输出: JSON 对象。列表在 `entries` 中。"
 
 [cli.help._root.telemetry.top.arg.by]
 help = "分组依据：agent | workspace"
@@ -7396,6 +7698,7 @@ about = "费用上限，基于阈值执行操作（stop/pause/approval/notify）
 
 [cli.help._root.telemetry.cap.set]
 about = "定义新上限。输出生成的上限 ID"
+long = "定义新上限。输出生成的上限 ID。\n\n输出: JSON 对象。上限 ID 在 `id` 中。"
 
 [cli.help._root.telemetry.cap.set.arg.agent]
 help = "此上限适用的智能体 ID（必填，不默认使用调用方）"
@@ -7414,24 +7717,28 @@ help = "操作：stop | pause | require_approval | notify"
 
 [cli.help._root.telemetry.cap.list]
 about = "列出上限。可使用 `--agent` 筛选"
+long = "列出上限。可使用 `--agent` 筛选。\n\n输出: JSON 对象。列表在 `entries` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.telemetry.cap.list.arg.agent]
 help = "仅列出适用于此智能体 ID 的上限"
 
 [cli.help._root.telemetry.cap.remove]
 about = "按 ID 移除上限"
+long = "按 ID 移除上限。\n\n输出: JSON 对象。结果在 `removed` 中，上限 ID 在 `id` 中。"
 
 [cli.help._root.telemetry.cap.remove.arg.id]
 help = "上限 ID，由 `cap set` 或 `cap list` 输出"
 
 [cli.help._root.telemetry.cap.status]
 about = "显示各上限的当前累计值与阈值。可使用 `--agent` 筛选"
+long = "显示各上限的当前累计值与阈值。可使用 `--agent` 筛选。\n\n输出: JSON 对象。列表在 `entries` 中。"
 
 [cli.help._root.telemetry.cap.status.arg.agent]
 help = "仅报告适用于此智能体 ID 的上限"
 
 [cli.help._root.telemetry.cap.reset]
 about = "重置匹配上限的触发状态。指定 `--id` 或 `--agent`"
+long = "重置匹配上限的触发状态。指定 `--id` 或 `--agent`。\n\n输出: JSON 对象。已重置的上限 ID 在 `reset_ids` 中。"
 
 [cli.help._root.telemetry.cap.reset.arg.id]
 help = "仅重置此上限 ID"
@@ -7444,6 +7751,7 @@ about = "异常记录，检测到的异常模式（调用突增等）"
 
 [cli.help._root.telemetry.anomaly.list]
 about = "列出已持久化的异常记录。筛选条件可选"
+long = "列出已持久化的异常记录。筛选条件可选。\n\n输出: JSON 对象。列表在 `entries` 中。"
 
 [cli.help._root.telemetry.anomaly.list.arg.agent]
 help = "仅列出归属于此智能体 ID 的异常"
@@ -7459,6 +7767,7 @@ help = "检测时间上限（Unix 毫秒时间戳，不含）"
 
 [cli.help._root.telemetry.session-summary]
 about = "会话聚合汇总（指标 + 批准 + 异常）"
+long = "会话聚合汇总（指标 + 批准 + 异常）。\n\n输出: JSON 对象。摘要在 `summary` 中，默认为 Markdown 文本，使用 `--format json` 时为 JSON。"
 
 [cli.help._root.telemetry.session-summary.arg.workspace_id]
 help = "限定为单个工作区（默认为全部）"
@@ -7480,7 +7789,7 @@ about = "智能体任务、屏障、资源池、归约器和速率限制"
 
 [cli.help._root.agent.task-create]
 about = "运行一个任务：已保存的任务定义，或在此给出的命令"
-long = "运行一个任务：已保存的任务定义，或在此给出的命令。\n\n该任务会成为一个由一个 job 和一个任务组成的工作流运行，两者的名称都是 `task`，因此可以像其他运行一样列出、重试和删除。应答给出运行 ID；如果任务已开始，还会给出 `task-get` 和 `task-await` 接受的任务运行 ID。任务移交给网络时，应答中有 `handed_over` 而没有运行，并在 stderr 输出提示。\n\n使用 `task-run --action start` 显式启动任务运行器；宿主启动时不会自动启动运行器。没有运行器时，就绪任务会留在队列中，task-await 可能超时。"
+long = "运行一个任务：已保存的任务定义，或在此给出的命令。\n\n该任务会成为一个由一个 job 和一个任务组成的工作流运行，两者的名称都是 `task`，因此可以像其他运行一样列出、重试和删除。应答给出运行 ID；如果任务已开始，还会给出 `task-get` 和 `task-await` 接受的任务运行 ID。任务移交给网络时，应答中有 `handed_over` 而没有运行，并在 stderr 输出提示。\n\n使用 `task-run --action start` 显式启动任务运行器；宿主启动时不会自动启动运行器。没有运行器时，就绪任务会留在队列中，task-await 可能超时。\n\n输出: JSON 对象。工作流运行 ID 在 `run_id` 中，任务运行 ID 在 `task_run` 中。任务运行尚未创建时 `task_run` 为 null，之后可用 `workflow-get --id <run_id>` 读取。已保存的任务定义的 ID 在 `task_id` 中，之后可传给 `task-create --task`。移交给网络时，由 `handed_over` 代替运行信息。"
 
 [cli.help._root.agent.task-create.arg.name]
 help = "显示名称"
@@ -7520,6 +7829,7 @@ help = "已保存的任务定义的 ID。运行其当前版本"
 
 [cli.help._root.agent.task-list]
 about = "列出此宿主上的任务运行"
+long = "列出此宿主上的任务运行。\n\n输出: 默认为文本，每个任务运行一行，包含其 ID。使用 `--json` 时为 JSON 对象，列表在 `tasks` 中，每项的任务运行 ID 在 `run_id` 中。"
 
 [cli.help._root.agent.task-list.arg.state]
 help = "只显示这些状态（逗号分隔）。指定多个状态时，显示处于其中任意一个状态的所有任务运行（`--state ready,running,unknown` = 尚未结束的任务运行）"
@@ -7529,6 +7839,7 @@ help = "以 JSON 而非文本输出 IPC 响应"
 
 [cli.help._root.agent.task-get]
 about = "获取单个任务运行"
+long = "获取单个任务运行。\n\n输出: 默认为文本，每个字段一行。使用 `--json` 时为 JSON 对象。"
 [cli.help._root.agent.task-get.arg.id]
 help = "任务运行 ID"
 
@@ -7537,7 +7848,7 @@ help = "以 JSON 而非文本输出 IPC 响应"
 
 [cli.help._root.agent.task-await]
 about = "等待任务运行进入终态（阻塞）。检查响应的 `outcome`：退出状态 0 不代表任务成功"
-long = "等待任务运行进入终态（阻塞）。检查响应的 `outcome`：退出状态 0 不代表任务成功。\n\n未指定 `--timeout-ms` 时最多等待 10 分钟（暂定默认值）；`--timeout-ms 0` 表示无限等待。响应的 `outcome` 为 `terminal`（附带 `state`，例如 succeeded 或 failed）、`timed_out` 或 `not_found`。三者均以退出状态 0 退出，因此先读取 `outcome`，再读取 `state`。根级 `--response-timeout-ms` 仅限制 CLI 等待服务器响应的时长，并非任务的超时时间。"
+long = "等待任务运行进入终态（阻塞）。检查响应的 `outcome`：退出状态 0 不代表任务成功。\n\n未指定 `--timeout-ms` 时最多等待 10 分钟（暂定默认值）；`--timeout-ms 0` 表示无限等待。响应的 `outcome` 为 `terminal`（附带 `state`，例如 succeeded 或 failed）、`timed_out` 或 `not_found`。三者均以退出状态 0 退出，因此先读取 `outcome`，再读取 `state`。根级 `--response-timeout-ms` 仅限制 CLI 等待服务器响应的时长，并非任务的超时时间。\n\n输出: JSON 对象。结果在 `outcome` 中。仅当 `outcome` 为 `terminal` 时才有 `state`。"
 [cli.help._root.agent.task-await.arg.id]
 help = "要等待的任务运行 ID"
 
@@ -7546,16 +7857,19 @@ help = "等待指定毫秒数后停止等待。`0` = 无限等待"
 
 [cli.help._root.agent.task-cancel]
 about = "取消一个任务运行。等待它的工作流运行按其定义继续"
+long = "取消一个任务运行。等待它的工作流运行按其定义继续。\n\n输出: JSON 对象。运行 ID 在 `run_id` 中。"
 [cli.help._root.agent.task-cancel.arg.id]
 help = "要取消的任务运行 ID"
 
 [cli.help._root.agent.task-retry]
 about = "重试此任务运行所属的工作流运行中的任务及其之后的所有任务"
+long = "重试此任务运行所属的工作流运行中的任务及其之后的所有任务。\n\n输出: JSON 对象。运行 ID 在 `run_id` 中。"
 [cli.help._root.agent.task-retry.arg.id]
 help = "要重试的任务运行 ID"
 
 [cli.help._root.agent.workflow-list]
 about = "列出此宿主上的工作流运行，包括由工作流调用或 `task-create` 创建的运行"
+long = "列出此宿主上的工作流运行，包括由工作流调用或 `task-create` 创建的运行。\n\n输出: JSON 对象。列表在 `workflows` 中，每项的运行 ID 在 `run_id` 中。"
 
 [cli.help._root.agent.workflow-list.arg.include_tasks]
 help = "同时包含每个运行的输入、其 job 的结果以及其任务启动的任务运行（`task_runs`）"
@@ -7565,6 +7879,7 @@ help = "只列出用此请求键提交的工作流运行（`workflow-submit --re
 
 [cli.help._root.agent.workflow-get]
 about = "以 job 和任务的父 ID 表、JSON 或 Graphviz dot 格式输出单个工作流运行"
+long = "以 job 和任务的父 ID 表、JSON 或 Graphviz dot 格式输出单个工作流运行。\n\n输出: 默认为表格，以 ID 列出运行、job 和任务。使用 `--format json` 时为 JSON 对象，运行在 `workflow` 中。使用 `--format dot` 时为 Graphviz 文本。"
 
 [cli.help._root.agent.workflow-get.arg.id]
 help = "来自 `workflow-list` 的运行 ID"
@@ -7574,7 +7889,7 @@ help = "格式：table | json | dot。默认值：table（父 ID 表）。表中
 
 [cli.help._root.agent.workflow-submit]
 about = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开"
-long = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开。\n\n直接写在定义中的任务会先保存为任务定义，运行使用各任务当时的版本。随后校验整个运行，并以一次原子写入保存；校验失败的定义不会启动任何内容。没有前置 job 的 job 在保存后立即打开。\n\n在不是网络主节点的机器上提交没有 `\"local\": true` 的工作流时，不会在此创建运行，而是移交给网络：应答中有 `handed_over`，在 stderr 输出提示，退出码为 0。"
+long = "提交一个会被存储的工作流运行：由多个 job 组成，每个 job 是一个任务图，在其所需的 job 全部结束且开始条件成立时打开。\n\n直接写在定义中的任务会先保存为任务定义，运行使用各任务当时的版本。随后校验整个运行，并以一次原子写入保存；校验失败的定义不会启动任何内容。没有前置 job 的 job 在保存后立即打开。\n\n在不是网络主节点的机器上提交没有 `\"local\": true` 的工作流时，不会在此创建运行，而是移交给网络：应答中有 `handed_over`，在 stderr 输出提示，退出码为 0。\n\n输出: JSON 对象。运行 ID 在 `run_id` 中。移交给网络时，由 `handed_over` 代替运行信息。使用 `--dry-run` 时不创建运行，而是原样输出 `agent.workflow_validate` 的应答：JSON 对象，包含 `valid`、`warnings`、`jobs`，没有 `run_id`。"
 
 [cli.help._root.agent.workflow-submit.arg.dry_run]
 help = "仅验证工作流，不运行"
@@ -7605,6 +7920,7 @@ help = "即使 Tasty 只在内存中保存数据，也接受此运行。Tasty �
 
 [cli.help._root.agent.workflow-run]
 about = "运行已保存的工作流定义。相当于用 `workflow-def-save` 保存的文件执行 `workflow-submit`"
+long = "运行已保存的工作流定义。相当于用 `workflow-def-save` 保存的文件执行 `workflow-submit`。\n\n输出: JSON 对象。运行 ID 在 `run_id` 中。移交给网络时，由 `handed_over` 代替运行信息。使用 `--dry-run` 时不创建运行，而是原样输出 `agent.workflow_validate` 的应答：JSON 对象，包含 `valid`、`warnings`、`jobs`，没有 `run_id`。"
 
 [cli.help._root.agent.workflow-run.arg.dry_run]
 help = "仅验证工作流，不运行"
@@ -7635,6 +7951,7 @@ help = "即使 Tasty 只在内存中保存数据，也接受此运行。Tasty �
 
 [cli.help._root.agent.workflow-def-save]
 about = "按名称和版本保存工作流定义文件，之后可用 `workflow-run` 运行。定义以文件形式保存在 Tasty 数据目录的 `workflows` 文件夹中；用相同的名称和版本再次保存会替换原有文件。直接写在定义中的任务会另存为任务定义，保存的定义通过 ID 引用这些任务"
+long = "按名称和版本保存工作流定义文件，之后可用 `workflow-run` 运行。定义以文件形式保存在 Tasty 数据目录的 `workflows` 文件夹中；用相同的名称和版本再次保存会替换原有文件。直接写在定义中的任务会另存为任务定义，保存的定义通过 ID 引用这些任务。\n\n输出: JSON 对象。名称在 `name` 中，文件路径在 `path` 中。"
 
 [cli.help._root.agent.workflow-def-save.arg.file]
 help = "工作流 JSON 文件，`-` 表示标准输入"
@@ -7647,9 +7964,11 @@ help = "保存用的版本。省略 = 定义中的 `version`，没有则为 `1`"
 
 [cli.help._root.agent.workflow-def-list]
 about = "列出已保存的工作流定义及其版本和文件"
+long = "列出已保存的工作流定义及其版本和文件。\n\n输出: JSON 对象。列表在 `definitions` 中，每项的名称在 `name` 中。"
 
 [cli.help._root.agent.workflow-def-delete]
 about = "删除已保存的工作流定义"
+long = "删除已保存的工作流定义。\n\n输出: JSON 对象。结果在 `deleted` 中。"
 
 [cli.help._root.agent.workflow-def-delete.arg.definition]
 help = "以 `NAME@VERSION` 指定已保存的定义；与 `--all` 一起使用时只写 `NAME`"
@@ -7659,6 +7978,7 @@ help = "删除该名称的所有已保存版本"
 
 [cli.help._root.agent.task-def-save]
 about = "保存任务定义文件，使工作流定义可以通过 ID 引用它。任务定义以文件形式保存在 Tasty 数据目录的 `tasks` 文件夹中。用相同的 ID 保存不同的内容会新增一个版本，工作流使用最后保存的版本"
+long = "保存任务定义文件，使工作流定义可以通过 ID 引用它。任务定义以文件形式保存在 Tasty 数据目录的 `tasks` 文件夹中。用相同的 ID 保存不同的内容会新增一个版本，工作流使用最后保存的版本。\n\n输出: JSON 对象。任务 ID 在 `id` 中，版本在 `version` 中。"
 
 [cli.help._root.agent.task-def-save.arg.file]
 help = "任务 JSON 文件，`-` 表示标准输入"
@@ -7668,21 +7988,25 @@ help = "保存用的 ID（小写字母、数字、`_`、`-`）。省略 = 由内
 
 [cli.help._root.agent.task-def-list]
 about = "列出已保存的任务定义及其版本"
+long = "列出已保存的任务定义及其版本。\n\n输出: JSON 对象。列表在 `tasks` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.agent.task-def-get]
 about = "输出已保存的任务定义"
+long = "输出已保存的任务定义。\n\n输出: JSON 对象，即定义本身。"
 
 [cli.help._root.agent.task-def-get.arg.task]
 help = "以 `ID` 指定已保存的任务；若不是当前版本，则用 `ID@VERSION`"
 
 [cli.help._root.agent.task-def-delete]
 about = "删除已保存的任务定义及其所有版本。若已保存的工作流定义或此宿主上的工作流运行使用了该任务，则拒绝删除。没有正在运行的宿主时，只检查已保存的工作流定义"
+long = "删除已保存的任务定义及其所有版本。若已保存的工作流定义或此宿主上的工作流运行使用了该任务，则拒绝删除。没有正在运行的宿主时，只检查已保存的工作流定义。\n\n输出: JSON 对象。结果在 `deleted` 中。"
 
 [cli.help._root.agent.task-def-delete.arg.task]
 help = "已保存任务的 ID"
 
 [cli.help._root.agent.workflow-delete]
 about = "整体删除一个已结束的工作流运行，连同它调用的运行以及其任务的任务运行"
+long = "整体删除一个已结束的工作流运行，连同它调用的运行以及其任务的任务运行。\n\n输出: JSON 对象。结果在 `deleted` 中，运行 ID 在 `run_id` 中。"
 [cli.help._root.agent.workflow-delete.arg.run_id]
 help = "来自 `workflow-list` 的运行 ID"
 
@@ -7691,6 +8015,7 @@ help = "只报告将删除的内容，不删除任何东西"
 
 [cli.help._root.agent.workflow-cancel]
 about = "取消整个工作流运行，或其中的一个任务。指定任务 ID 时只取消该任务，运行按其定义继续"
+long = "取消整个工作流运行，或其中的一个任务。指定任务 ID 时只取消该任务，运行按其定义继续。\n\n输出: JSON 对象。运行 ID 在 `run_id` 中。"
 
 [cli.help._root.agent.workflow-cancel.arg.run_id]
 help = "来自 `workflow-list` 的运行 ID"
@@ -7700,6 +8025,7 @@ help = "该任务在运行中的 ID，由 `workflow-get` 列出。省略时取�
 
 [cli.help._root.agent.workflow-retry]
 about = "从选定的任务开始重试工作流运行：该任务及其之后的所有任务重新运行，之前的任务保持不变。后续任务仍在运行时会被拒绝"
+long = "从选定的任务开始重试工作流运行：该任务及其之后的所有任务重新运行，之前的任务保持不变。后续任务仍在运行时会被拒绝。\n\n输出: JSON 对象。运行 ID 在 `run_id` 中。"
 
 [cli.help._root.agent.workflow-retry.arg.outputs]
 help = "重试的任务用来代替之前已成功任务的输出的值，写作 `TASK=JSON`。省略时读取已记录的输出。有多个任务时可重复使用"
@@ -7712,6 +8038,7 @@ help = "该任务在运行中的 ID，由 `workflow-get` 列出"
 
 [cli.help._root.agent.workflow-report]
 about = "输出工作流运行的报告：包含每个任务根据已存储状态生成的自动部分，以及每次尝试的自定义备注。除非指定 `--include-raw`，否则不包含标准输出和标准错误"
+long = "输出工作流运行的报告：包含每个任务根据已存储状态生成的自动部分，以及每次尝试的自定义备注。除非指定 `--include-raw`，否则不包含标准输出和标准错误。\n\n输出: JSON 对象。运行在 `workflow` 中，各任务的报告在 `tasks` 中。"
 
 [cli.help._root.agent.workflow-report.arg.task]
 help = "仅此任务：该任务在运行中的 ID，由 `workflow-get` 列出"
@@ -7730,6 +8057,7 @@ about = "向当前正在运行的任务尝试的报告写入自定义备注"
 
 [cli.help._root.agent.report.append]
 about = "向本次尝试的报告块追加一条文本备注。未指定 `--address` 时，从 `TASTY_TASK_REPORT` 获取地址；任务运行器会将其传给启动的进程。超出限制的备注会被截断或计数，不会被拒绝"
+long = "向本次尝试的报告块追加一条文本备注。未指定 `--address` 时，从 `TASTY_TASK_REPORT` 获取地址；任务运行器会将其传给启动的进程。超出限制的备注会被截断或计数，不会被拒绝。\n\n输出: 无。"
 
 [cli.help._root.agent.report.append.arg.address]
 help = "报告地址（`TASTY_TASK_REPORT` 的值或智能体指令中的地址）"
@@ -7739,18 +8067,22 @@ help = "备注内容。纯文本；每次调用对应一个条目"
 
 [cli.help._root.agent.report.usage]
 about = "打印报告备注的写入方法"
+long = "打印报告备注的写入方法。\n\n输出: 文本。"
 
 [cli.help._root.agent.task-run]
 about = "启动、停止或检查此宿主的任务运行器。所有工作区共用一个运行器。重复启动具有幂等性。宿主启动时恢复已保存的状态，但保持运行器停止"
 long = """
 启动、停止或检查此宿主的任务运行器。所有工作区共用一个运行器。重复启动具有幂等性。宿主启动时恢复已保存的状态，但保持运行器停止。
 
-停止运行器会停止完成检查，不会停止其已调度的进程。这些进程的任务保持 Running 状态。正在运行的后处理除外：它会被终止并记录为已取消，其任务在运行器再次启动时失败。再次启动会恢复句柄，并检查进程是否存活或是否已保存退出结果。"""
+停止运行器会停止完成检查，不会停止其已调度的进程。这些进程的任务保持 Running 状态。正在运行的后处理除外：它会被终止并记录为已取消，其任务在运行器再次启动时失败。再次启动会恢复句柄，并检查进程是否存活或是否已保存退出结果。
+
+输出: 一行文本。"""
 [cli.help._root.agent.task-run.arg.action]
 help = "start | stop | status。默认值：status"
 
 [cli.help._root.agent.task-set-result]
 about = "手动报告任务的终态结果（succeeded | failed）。用于通知运行器线程未调度的外部或手动任务已完成"
+long = "手动报告任务的终态结果（succeeded | failed）。用于通知运行器线程未调度的外部或手动任务已完成。\n\n输出: JSON 对象。"
 [cli.help._root.agent.task-set-result.arg.id]
 help = "要报告结果的任务运行 ID"
 
@@ -7771,6 +8103,7 @@ help = "可选的类型化任务运行尝试 ID；其他尝试的报告会被拒
 
 [cli.help._root.agent.task-submit]
 about = "提交智能体任务当前尝试的结构化结果。立即按任务的输出类型校验该值，并在智能体回合结束时将其作为结果；提交成功不会结束任务。可以再次提交相同的值；同一次尝试中提交不同的值会被拒绝"
+long = "提交智能体任务当前尝试的结构化结果。立即按任务的输出类型校验该值，并在智能体回合结束时将其作为结果；提交成功不会结束任务。可以再次提交相同的值；同一次尝试中提交不同的值会被拒绝。\n\n输出: JSON 对象。结果在 `accepted` 中。"
 
 [cli.help._root.agent.task-submit.arg.id]
 help = "指令中给出的任务运行 ID"
@@ -7786,6 +8119,7 @@ help = "结果 JSON。接受内联 JSON 或 `@path/to/file.json`"
 
 [cli.help._root.agent.task-answer]
 about = "回答任务当前打开的输入等待。`human_input` 任务以该回答作为输出并结束。`task-get` 会显示打开的等待、其 ID 和选项。一个等待只接受一个回答；第二个回答会被拒绝，并附上已记录的回答"
+long = "回答任务当前打开的输入等待。`human_input` 任务以该回答作为输出并结束。`task-get` 会显示打开的等待、其 ID 和选项。一个等待只接受一个回答；第二个回答会被拒绝，并附上已记录的回答。\n\n输出: JSON 对象。输入等待 ID 在 `wait_id` 中。"
 [cli.help._root.agent.task-answer.arg.id]
 help = "任务运行 ID"
 
@@ -7806,6 +8140,7 @@ help = "纯文本回答（JSON 字符串），用于没有选项的等待"
 
 [cli.help._root.agent.task-await-input]
 about = "在运行中的任务内打开一个输入等待；使用 `--wait` 时会阻塞到有人回答为止。任务运行器通过 `TASTY_TASK_INPUT` 把地址交给 `run` 任务。使用 `--wait` 时，回答以 JSON 写到标准输出，退出码为 0；如果等待在没有回答的情况下关闭，原因写到标准错误，退出码为 3。智能体任务不用地址，而是用指令中的 `--id`、`--attempt-id` 和 `--token` 指明尝试，结束回合后把回答作为下一条提示收到"
+long = "在运行中的任务内打开一个输入等待；使用 `--wait` 时会阻塞到有人回答为止。任务运行器通过 `TASTY_TASK_INPUT` 把地址交给 `run` 任务。使用 `--wait` 时，回答以 JSON 写到标准输出，退出码为 0；如果等待在没有回答的情况下关闭，原因写到标准错误，退出码为 3。智能体任务不用地址，而是用指令中的 `--id`、`--attempt-id` 和 `--token` 指明尝试，结束回合后把回答作为下一条提示收到。\n\n输出: JSON 对象。输入等待 ID 在 `wait_id` 中。使用 `--wait` 时，以单行 JSON 输出答复。"
 
 [cli.help._root.agent.task-await-input.arg.address]
 help = "输入等待地址（`TASTY_TASK_INPUT` 的值）。省略时从环境读取"
@@ -7836,7 +8171,9 @@ about = "创建收到 N 个信号后关闭的屏障"
 long = """
 创建收到 N 个信号后关闭的屏障。
 
-过期检查在下一次 barrier-signal、barrier-state 或 barrier-list 调用时执行，不由定时器执行。超时的屏障拒绝信号，并保留至 barrier-delete 删除。"""
+过期检查在下一次 barrier-signal、barrier-state 或 barrier-list 调用时执行，不由定时器执行。超时的屏障拒绝信号，并保留至 barrier-delete 删除。
+
+输出: JSON 对象。状态在 `state` 中，名称在 `name` 中。"""
 
 [cli.help._root.agent.barrier-create.arg.name]
 help = "屏障名称（此主机内唯一）"
@@ -7849,34 +8186,39 @@ help = "可选的超时时间，单位为毫秒，从创建时起算。省略则
 
 [cli.help._root.agent.barrier-signal]
 about = "向屏障发送信号（count_signaled++）"
+long = "向屏障发送信号（count_signaled++）。\n\n输出: JSON 对象。状态在 `state` 中，名称在 `name` 中。"
 
 [cli.help._root.agent.barrier-signal.arg.name]
 help = "要发送信号的屏障名称"
 
 [cli.help._root.agent.barrier-await]
 about = "读取屏障的当前状态（barrier-state 的旧名称）。立即返回，不等待"
+long = "读取屏障的当前状态（barrier-state 的旧名称）。立即返回，不等待。\n\n输出: JSON 对象。状态在 `state` 中，名称在 `name` 中。"
 
 [cli.help._root.agent.barrier-await.arg.name]
 help = "要轮询的屏障名称"
 
 [cli.help._root.agent.barrier-state]
 about = "读取屏障的当前状态。立即返回，不等待屏障关闭"
+long = "读取屏障的当前状态。立即返回，不等待屏障关闭。\n\n输出: JSON 对象。状态在 `state` 中，名称在 `name` 中。"
 
 [cli.help._root.agent.barrier-state.arg.name]
 help = "要读取的屏障名称"
 
 [cli.help._root.agent.barrier-list]
 about = "列出此主机的所有屏障"
+long = "列出此主机的所有屏障。\n\n输出: JSON 对象。列表在 `barriers` 中，每项的名称在 `name` 中。"
 
 [cli.help._root.agent.barrier-delete]
 about = "删除屏障（不存在则不执行任何操作）"
+long = "删除屏障（不存在则不执行任何操作）。\n\n输出: JSON 对象。结果在 `deleted` 中。"
 
 [cli.help._root.agent.barrier-delete.arg.name]
 help = "要删除的屏障名称"
 
 [cli.help._root.agent.budget-reserve]
 about = "为 Tasty 之外的工作，从本机预算中预留 CPU 和内存"
-long = "为 Tasty 之外的工作，从本机预算中预留 CPU 和内存。\n\n以 JSON 输出预留。不带 `--wait` 时立即返回，`state` 为 waiting 或 granted。带 `--wait` 时持续询问直到预留获批并输出它；大于整个预算的请求立即以退出码 1 结束。命令结束后预留仍然保留：它属于 `--owner-pid`(默认是运行此命令的进程)或持续 `--ttl-ms`，用 `budget-release` 归还。没有预算时所有预留立即获批。"
+long = "为 Tasty 之外的工作，从本机预算中预留 CPU 和内存。\n\n以 JSON 输出预留。不带 `--wait` 时立即返回，`state` 为 waiting 或 granted。带 `--wait` 时持续询问直到预留获批并输出它；大于整个预算的请求立即以退出码 1 结束。命令结束后预留仍然保留：它属于 `--owner-pid`(默认是运行此命令的进程)或持续 `--ttl-ms`，用 `budget-release` 归还。没有预算时所有预留立即获批。\n\n输出: JSON 对象。预留 ID 在 `id` 中，状态在 `state` 中。"
 
 [cli.help._root.agent.budget-reserve.arg.cpu]
 help = "CPU 数量：核数(\"2\"、\"0.5\")或毫核(\"500m\")"
@@ -7898,22 +8240,25 @@ help = "等待直到预留获批"
 
 [cli.help._root.agent.budget-get]
 about = "显示一个预算预留及其等待原因"
+long = "显示一个预算预留及其等待原因。\n\n输出: JSON 对象。预留 ID 在 `id` 中，状态在 `state` 中。"
 
 [cli.help._root.agent.budget-get.arg.id]
 help = "`budget-reserve` 输出的预留 id"
 
 [cli.help._root.agent.budget-release]
 about = "归还一个预算预留。已归还的 id 不做任何事"
+long = "归还一个预算预留。已归还的 id 不做任何事。\n\n输出: JSON 对象。结果在 `released` 中。"
 
 [cli.help._root.agent.budget-release.arg.id]
 help = "`budget-reserve` 输出的预留 id"
 
 [cli.help._root.agent.budget-list]
 about = "显示本机预算、已用量以及所有等待中或已获批的条目"
+long = "显示本机预算、已用量以及所有等待中或已获批的条目。\n\n输出: JSON 对象。列表在 `entries` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.agent.budget-set]
 about = "设置本机预算(`agent.budget_*` 设置)"
-long = "设置本机预算(`agent.budget_*` 设置)。\n\n每个轴单独设置；没有值的轴不限制，这是默认值。值向下取整到毫核和 MiB。"
+long = "设置本机预算(`agent.budget_*` 设置)。\n\n每个轴单独设置；没有值的轴不限制，这是默认值。值向下取整到毫核和 MiB。\n\n输出: JSON 对象。新预算在 `budget` 中。"
 
 [cli.help._root.agent.budget-set.arg.cpu]
 help = "CPU 预算：核数(\"8\"、\"0.5\")或毫核(\"500m\")"
@@ -7941,7 +8286,7 @@ help = "删除一个具名限额。可重复给出"
 
 [cli.help._root.agent.pool-def-save]
 about = "将资源池定义保存到本机的资源池文件夹"
-long = "将资源池定义保存到本机的资源池文件夹。\n\n资源池是一组逐个借出的元素(工作文件夹、端口、设备等脚本可以命名的任何东西)。定义要么直接列出元素，要么指定创建、读取、准备和删除元素的脚本。不会向 Tasty 发送任何内容：Tasty 每次使用资源池时读取已保存的文件，因此直接编辑文件夹中的文件或复制文件进去效果相同。"
+long = "将资源池定义保存到本机的资源池文件夹。\n\n资源池是一组逐个借出的元素(工作文件夹、端口、设备等脚本可以命名的任何东西)。定义要么直接列出元素，要么指定创建、读取、准备和删除元素的脚本。不会向 Tasty 发送任何内容：Tasty 每次使用资源池时读取已保存的文件，因此直接编辑文件夹中的文件或复制文件进去效果相同。\n\n输出: JSON 对象。名称在 `name` 中，文件路径在 `path` 中。"
 
 [cli.help._root.agent.pool-def-save.arg.file]
 help = "资源池定义 JSON 文件，`-` 表示标准输入"
@@ -7951,22 +8296,25 @@ help = "资源池名称。省略 = 定义中的 `name`"
 
 [cli.help._root.agent.pool-def-list]
 about = "列出本机保存的资源池定义"
+long = "列出本机保存的资源池定义。\n\n输出: JSON 对象。列表在 `definitions` 中，每项的名称在 `name` 中。"
 
 [cli.help._root.agent.pool-def-delete]
 about = "删除已保存的资源池定义"
+long = "删除已保存的资源池定义。\n\n输出: JSON 对象。结果在 `deleted` 中。"
 
 [cli.help._root.agent.pool-def-delete.arg.pool]
 help = "资源池名称，即 `pool-def-list` 输出的值"
 
 [cli.help._root.agent.pool-list]
 about = "显示各资源池的元素、各元素的持有者和取得时间，以及等待的请求数"
+long = "显示各资源池的元素、各元素的持有者和取得时间，以及等待的请求数。\n\n输出: JSON 对象。列表在 `pools` 中，每项的名称在 `name` 中。"
 
 [cli.help._root.agent.pool-list.arg.pool]
 help = "只显示这个资源池"
 
 [cli.help._root.agent.pool-acquire]
 about = "从资源池取一个元素归本终端所有并输出"
-long = "从资源池取一个元素归本终端所有并输出。\n\n此命令结束后，元素仍留在终端。在 Tasty 终端中，终端关闭时归还；在 Tasty 之外，运行此命令的 shell 结束时归还。用 `pool-release` 归还、`--for` 指定的时间用完，或把它交给任务(`workflow-run --input-element`)时，元素也会离开终端。接收的任务成为该元素的所有者。\n\n不带 `--wait` 时，没有空闲元素的资源池会立即回答 `acquired: false`。未取得元素时，命令输出该回答并以非零状态码退出。"
+long = "从资源池取一个元素归本终端所有并输出。\n\n此命令结束后，元素仍留在终端。在 Tasty 终端中，终端关闭时归还；在 Tasty 之外，运行此命令的 shell 结束时归还。用 `pool-release` 归还、`--for` 指定的时间用完，或把它交给任务(`workflow-run --input-element`)时，元素也会离开终端。接收的任务成为该元素的所有者。\n\n不带 `--wait` 时，没有空闲元素的资源池会立即回答 `acquired: false`。未取得元素时，命令输出该回答并以非零状态码退出。\n\n输出: JSON 对象。元素在 `element` 中，元素 ID 在 `element.id` 中。"
 
 [cli.help._root.agent.pool-acquire.arg.pool]
 help = "要取元素的资源池"
@@ -7988,7 +8336,7 @@ help = "作为请求输入交给资源池脚本的 JSON 值。可写内联 JSON 
 
 [cli.help._root.agent.pool-release]
 about = "把终端持有的元素归还给资源池"
-long = "把终端持有的元素归还给资源池。\n\n连接到任务的元素在该任务结束时归还。"
+long = "把终端持有的元素归还给资源池。\n\n连接到任务的元素在该任务结束时归还。\n\n输出: JSON 对象。结果在 `released` 中。"
 
 [cli.help._root.agent.pool-release.arg.pool]
 help = "元素所属的资源池"
@@ -7998,7 +8346,7 @@ help = "元素 id，即 `pool-acquire` 和 `pool-list` 显示的值"
 
 [cli.help._root.agent.pool-clear-fault]
 about = "清除资源池元素的问题标记，使其可以再次分配"
-long = "清除资源池元素的问题标记，使其可以再次分配。\n\n元素在准备脚本或删除脚本失败时被标记，在清除标记或重启 Tasty 之前不会被分配。"
+long = "清除资源池元素的问题标记，使其可以再次分配。\n\n元素在准备脚本或删除脚本失败时被标记，在清除标记或重启 Tasty 之前不会被分配。\n\n输出: JSON 对象。结果在 `cleared` 中。"
 
 [cli.help._root.agent.pool-clear-fault.arg.pool]
 help = "元素所属的资源池"
@@ -8008,6 +8356,7 @@ help = "元素 id，即 `pool-list` 显示的值。省略则清除资源池的�
 
 [cli.help._root.agent.task-reduce]
 about = "将 N 个任务的结果合并为一个值（策略：first_success | all | merge_json | concat_text | custom:<cmd>）"
+long = "将 N 个任务的结果合并为一个值（策略：first_success | all | merge_json | concat_text | custom:<cmd>）。\n\n输出: JSON 对象。值在 `value` 中。"
 
 [cli.help._root.agent.task-reduce.arg.inputs]
 help = "要合并的任务运行 ID，以逗号分隔，按此顺序合并"
@@ -8025,7 +8374,9 @@ long = """
 
 实际会消耗令牌的指标只有一个：`ipc_calls`。以其他名称存储的桶会由 `rate-limit-list` 列出，但没有任何调用会扣除其令牌，因此不会限制任何调用。
 
-`ipc_calls` 桶在每次 IPC 调用时扣除一个令牌，超出额度的调用返回 `-32010 throttled`，并在审计日志中记录 Deny。并非所有调用都会扣除令牌：没有会话令牌的调用方（即普通 CLI）和宿主自身的调用不受限制，`telemetry.*`、`agent.rate_limit_*` 和 `system.info` 也不受限制。后两者使受限的智能体仍能读取并解除自身限制。"""
+`ipc_calls` 桶在每次 IPC 调用时扣除一个令牌，超出额度的调用返回 `-32010 throttled`，并在审计日志中记录 Deny。并非所有调用都会扣除令牌：没有会话令牌的调用方（即普通 CLI）和宿主自身的调用不受限制，`telemetry.*`、`agent.rate_limit_*` 和 `system.info` 也不受限制。后两者使受限的智能体仍能读取并解除自身限制。
+
+输出: JSON 对象。速率限制 ID 在 `id` 中。"""
 
 [cli.help._root.agent.rate-limit-set.arg.agent]
 help = "智能体 ID"
@@ -8044,15 +8395,18 @@ help = "桶容量（默认为 `limit`）"
 
 [cli.help._root.agent.rate-limit-list]
 about = "列出所有已配置的速率限制桶（含当前令牌状态）"
+long = "列出所有已配置的速率限制桶（含当前令牌状态）。\n\n输出: JSON 对象。列表在 `rate_limits` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.agent.rate-limit-remove]
 about = "按 ID 移除速率限制桶"
+long = "按 ID 移除速率限制桶。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.agent.rate-limit-remove.arg.id]
 help = "`rate-limit-list` 报告的桶 ID"
 
 [cli.help._root.agent.rate-limit-status]
 about = "查看速率限制状态，可按智能体和指标筛选"
+long = "查看速率限制状态，可按智能体和指标筛选。\n\n输出: JSON 对象。列表在 `rate_limits` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.agent.rate-limit-status.arg.agent]
 help = "仅报告属于此智能体 ID 的桶"
@@ -8065,16 +8419,20 @@ about = "文件处理器：重新加载用户配置（`~/.tasty/file-handlers.to
 
 [cli.help._root.file-handler.reload]
 about = "重新加载 `~/.tasty/file-handlers.toml`。宿主和插件条目不受影响"
+long = "重新加载 `~/.tasty/file-handlers.toml`。宿主和插件条目不受影响。\n\n输出: JSON 对象。文件路径在 `path` 中。"
 
 [cli.help._root.file-handler.detectors]
 about = "列出当前合并后的文件格式检测器，包括显示名称、图标、启用状态和规则，以及各来源（宿主、插件、用户）提供的内容"
+long = "列出当前合并后的文件格式检测器，包括显示名称、图标、启用状态和规则，以及各来源（宿主、插件、用户）提供的内容。\n\n输出: JSON 对象。列表在 `detectors` 中。"
 
 [cli.help._root.file-handler.dispatch]
 about = "通过文件处理器分派流程打开路径，与文件浏览器双击使用相同流程"
 long = """
 通过文件处理器分派流程打开路径，与文件浏览器双击使用相同流程。
 
-在一行中输出受理响应（含 `run` 编号），然后等待最终结果并在第二行输出：`state` 为 `succeeded` 或 `failed`，`result` 说明打开的内容或未能打开的原因。打开的标签页通过 `surface_id` 报告。除非最终状态为 `succeeded`，否则以退出码 1 退出。"""
+在一行中输出受理响应（含 `run` 编号），然后等待最终结果并在第二行输出：`state` 为 `succeeded` 或 `failed`，`result` 说明打开的内容或未能打开的原因。打开的标签页通过 `surface_id` 报告。除非最终状态为 `succeeded`，否则以退出码 1 退出。
+
+输出: 两行，每行一个 JSON 对象。第一行是带 `run` 编号的受理答复，第二行是带 `state` 和 `result` 的最终结果。"""
 
 [cli.help._root.file-handler.dispatch.arg.path]
 help = "要分派的路径"
@@ -8096,7 +8454,9 @@ about = "按 `run` 编号显示分派进度或最终结果"
 long = """
 按 `run` 编号显示分派进度或最终结果。
 
-仍在运行时，`done` 为 false。与钩子处理器分派合计保留最近 128 次运行；更早或未知的运行会报错。"""
+仍在运行时，`done` 为 false。与钩子处理器分派合计保留最近 128 次运行；更早或未知的运行会报错。
+
+输出: JSON 对象。状态在 `state` 中，结果在 `result` 中。"""
 
 [cli.help._root.file-handler.result.arg.run]
 help = "分派受理响应中的 `run` 编号"
@@ -8106,6 +8466,7 @@ about = "剪贴板：操作本地剪贴板"
 
 [cli.help._root.clipboard.set-text]
 about = "将文本写入本地剪贴板"
+long = "将文本写入本地剪贴板。\n\n输出: JSON 对象。结果在 `ok` 中。"
 
 [cli.help._root.clipboard.set-text.arg.text]
 help = "要写入剪贴板的文本"
@@ -8115,13 +8476,16 @@ about = "钩子处理器：共享钩子及 Webhook 处理器注册表（list / g
 
 [cli.help._root.hook-handler.list]
 about = "列出所有已注册的钩子处理器（宿主/插件/用户，含已禁用项）"
+long = "列出所有已注册的钩子处理器（宿主/插件/用户，含已禁用项）。\n\n输出: JSON 对象。列表在 `handlers` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.hook-handler.get]
 about = "按 ID 显示单个处理器，包含完整动作体"
 long = """
 按 ID 显示单个处理器，包含完整动作体。
 
-`list` 仅统计 IpcSequence 的步骤数；此命令输出实际调用。输出的 `action` 对象与 `upsert --action` 接受的格式完全一致，因此可以读取、编辑序列后再提交。"""
+`list` 仅统计 IpcSequence 的步骤数；此命令输出实际调用。输出的 `action` 对象与 `upsert --action` 接受的格式完全一致，因此可以读取、编辑序列后再提交。
+
+输出: JSON 对象。处理器 ID 在 `id` 中。"""
 
 [cli.help._root.hook-handler.get.arg.id]
 help = "要显示的钩子处理器 ID（如 `host/notify`、`user/wh-...`）"
@@ -8133,7 +8497,9 @@ long = """
 
 未提供的字段保持原样：此操作局部更新处理器而非替换，因此编辑后 ID 及所有引用它的绑定均保留。必须提供至少一个字段。更改立即写入 `~/.tasty/hook-handlers.toml`。
 
-已被 Webhook 绑定的 IpcSequence 仍执行注册时捕获的内容；重新注册 Webhook 才能应用此更改。"""
+已被 Webhook 绑定的 IpcSequence 仍执行注册时捕获的内容；重新注册 Webhook 才能应用此更改。
+
+输出: JSON 对象。处理器 ID 在 `id` 中。"""
 
 [cli.help._root.hook-handler.upsert.arg.id]
 help = "格式为 `<owner>/<short-name>` 的钩子处理器 ID（如 `user/my-handler`）"
@@ -8161,20 +8527,25 @@ about = "移除处理器中来自用户的部分。保留宿主和插件默认�
 long = """
 移除处理器中来自用户的部分。保留宿主和插件默认值。
 
-如果宿主或插件提供了相同 ID，该默认值会重新显示；响应会通过 `still_present` 表明这一点。"""
+如果宿主或插件提供了相同 ID，该默认值会重新显示；响应会通过 `still_present` 表明这一点。
+
+输出: JSON 对象。处理器 ID 在 `id` 中。"""
 
 [cli.help._root.hook-handler.remove.arg.id]
 help = "要移除的钩子处理器 ID（如 `user/my-handler`）"
 
 [cli.help._root.hook-handler.reload]
 about = "重新加载 `~/.tasty/hook-handlers.toml`（仅用户来源；宿主和插件不受影响）"
+long = "重新加载 `~/.tasty/hook-handlers.toml`（仅用户来源；宿主和插件不受影响）。\n\n输出: JSON 对象。文件路径在 `path` 中。"
 
 [cli.help._root.hook-handler.dispatch]
 about = "按 ID 手动触发已注册的钩子处理器（测试及自动化入口）"
 long = """
 按 ID 手动触发已注册的钩子处理器（测试 / 自动化入口）。
 
-对于 IpcSequence 处理器，`--body`/`--header`/`--query` 填充其 `${body.x}`/`${header.x}`/`${query.x}` 值槽。在一行中输出受理响应（含 `run` 编号），然后等待最终结果并在第二行输出：`state` 为 `succeeded`、`partial`、`failed` 或 `unknown`，`result` 说明发生了什么，`steps` 列出各个步骤。Shell 命令处理器在进程启动后即视为成功；`exit_code` 在进程退出后填充，不参与判定。除非最终状态为 `succeeded`，否则以退出码 1 退出。如果运行处理器的队列已满（Shell 命令与 Surface 钩子及全局钩子共用同一个执行队列），或该队列的工作线程无法启动，触发请求将被拒绝并返回错误，也不会执行任何操作。"""
+对于 IpcSequence 处理器，`--body`/`--header`/`--query` 填充其 `${body.x}`/`${header.x}`/`${query.x}` 值槽。在一行中输出受理响应（含 `run` 编号），然后等待最终结果并在第二行输出：`state` 为 `succeeded`、`partial`、`failed` 或 `unknown`，`result` 说明发生了什么，`steps` 列出各个步骤。Shell 命令处理器在进程启动后即视为成功；`exit_code` 在进程退出后填充，不参与判定。除非最终状态为 `succeeded`，否则以退出码 1 退出。如果运行处理器的队列已满（Shell 命令与 Surface 钩子及全局钩子共用同一个执行队列），或该队列的工作线程无法启动，触发请求将被拒绝并返回错误，也不会执行任何操作。
+
+输出: 两行，每行一个 JSON 对象。第一行是带 `run` 编号的受理答复，第二行是带 `state` 和 `result` 的最终结果。使用 `--no-wait` 时只有第一行。"""
 
 [cli.help._root.hook-handler.dispatch.arg.id]
 help = "要触发的钩子处理器 ID（例如 `host/notify`、`user/wh-...`）"
@@ -8196,7 +8567,9 @@ about = "按 `run` 编号显示分派的进度或最终结果"
 long = """
 按 `run` 编号显示分派的进度或最终结果。
 
-仍在运行时，`done` 为 false。与文件处理器请求合并计数，仅保留最近 128 次运行；更早或未知的运行会报错。"""
+仍在运行时，`done` 为 false。与文件处理器请求合并计数，仅保留最近 128 次运行；更早或未知的运行会报错。
+
+输出: JSON 对象。状态在 `state` 中，结果在 `result` 中。"""
 
 [cli.help._root.hook-handler.result.arg.run]
 help = "分派受理响应中的 `run` 编号"
@@ -8206,18 +8579,21 @@ about = "列出已注册的任务完成策略"
 
 [cli.help._root.completion-strategy.list]
 about = "列出所有已注册的完成策略（宿主/插件/用户，含已禁用的策略）"
+long = "列出所有已注册的完成策略（宿主/插件/用户，含已禁用的策略）。\n\n输出: JSON 对象。列表在 `strategies` 中。"
 
 [cli.help._root.preset]
 about = "管理布局预设（工作区 / 标签页 / 窗格）"
 
 [cli.help._root.preset.list]
 about = "列出指定种类的预设"
+long = "列出指定种类的预设。\n\n输出: JSON 对象。名称在 `presets` 中。"
 
 [cli.help._root.preset.list.arg.kind]
 help = "种类：\"workspace\" | \"tab\" | \"pane\""
 
 [cli.help._root.preset.get]
 about = "显示预设的 JSON"
+long = "显示预设的 JSON。\n\n输出: JSON 对象。预设内容在 `data` 中。"
 
 [cli.help._root.preset.get.arg.kind]
 help = "预设种类：workspace | tab | pane"
@@ -8227,6 +8603,7 @@ help = "要显示的预设名称"
 
 [cli.help._root.preset.save]
 about = "从 JSON 文件保存预设（\"-\" 表示读取 stdin）"
+long = "从 JSON 文件保存预设（\"-\" 表示读取 stdin）。\n\n输出: JSON 对象。名称在 `name` 中。"
 
 [cli.help._root.preset.save.arg.kind]
 help = "预设种类：workspace | tab | pane"
@@ -8242,6 +8619,7 @@ help = "允许覆盖现有预设"
 
 [cli.help._root.preset.delete]
 about = "删除预设"
+long = "删除预设。\n\n输出: JSON 对象。结果在 `deleted` 中。"
 
 [cli.help._root.preset.delete.arg.kind]
 help = "预设种类：workspace | tab | pane"
@@ -8251,6 +8629,7 @@ help = "要删除的预设名称"
 
 [cli.help._root.preset.rename]
 about = "重命名预设"
+long = "重命名预设。\n\n输出: JSON 对象。结果在 `renamed` 中。"
 
 [cli.help._root.preset.rename.arg.kind]
 help = "预设种类：workspace | tab | pane"
@@ -8263,6 +8642,7 @@ help = "新预设名称"
 
 [cli.help._root.preset.capture]
 about = "将当前工作区 / 标签页 / 窗格捕获为预设"
+long = "将当前工作区 / 标签页 / 窗格捕获为预设。\n\n输出: JSON 对象。名称在 `name` 中。"
 
 [cli.help._root.preset.capture.arg.kind]
 help = "预设种类：workspace | tab | pane。决定 `--source-id` 指定的对象"
@@ -8275,6 +8655,7 @@ help = "预设名称。省略 → 自动生成唯一名称"
 
 [cli.help._root.preset.apply]
 about = "应用预设。不改变焦点（不依赖焦点的 CLI）"
+long = "应用预设。不改变焦点（不依赖焦点的 CLI）。\n\n输出: JSON 对象。所创建项的 ID 依种类在 `workspace_id`、`tab_id` 或 `pane_id` 中。"
 
 [cli.help._root.preset.apply.arg.kind]
 help = "预设种类：workspace | tab | pane"
@@ -8293,15 +8674,18 @@ about = "管理工作区分类（侧边栏文件夹）—— 列出/创建/重�
 
 [cli.help._root.workspace-category.list]
 about = "列出工作区分类（侧边栏文件夹）"
+long = "列出工作区分类（侧边栏文件夹）。\n\n输出: JSON 数组。每项的 ID 在 `id` 中。"
 
 [cli.help._root.workspace-category.create]
 about = "创建新分类"
+long = "创建新分类。\n\n输出: JSON 对象。分类 ID 在 `id` 中。"
 
 [cli.help._root.workspace-category.create.arg.name]
 help = "分类名称（'normal' 为保留名称；忽略大小写，拒绝重复名称）"
 
 [cli.help._root.workspace-category.rename]
 about = "重命名分类（'normal' 分类无法重命名）"
+long = "重命名分类（'normal' 分类无法重命名）。\n\n输出: JSON 对象。分类 ID 在 `id` 中。"
 
 [cli.help._root.workspace-category.rename.arg.id]
 help = "分类 ID（必填）"
@@ -8311,6 +8695,7 @@ help = "新名称"
 
 [cli.help._root.workspace-category.delete]
 about = "删除分类；其工作区移至 'normal'（'normal' 分类无法删除）"
+long = "删除分类；其工作区移至 'normal'（'normal' 分类无法删除）。\n\n输出: JSON 对象。结果在 `deleted` 中，分类 ID 在 `id` 中。"
 
 [cli.help._root.workspace-category.delete.arg.id]
 help = "分类 ID（必填）"
@@ -8320,7 +8705,9 @@ about = "调整分类顺序（'normal' 固定在索引 0；from/to 必须 ≥ 1�
 long = """
 调整分类顺序（'normal' 固定在索引 0；from/to 必须 ≥ 1）
 
-优先使用 `--id`：分类 ID 标识其所属窗口，因此无论焦点在哪个窗口，命令含义均相同。`--from` 是窗口内的索引，因此作用于当前具有焦点的窗口。"""
+优先使用 `--id`：分类 ID 标识其所属窗口，因此无论焦点在哪个窗口，命令含义均相同。`--from` 是窗口内的索引，因此作用于当前具有焦点的窗口。
+
+输出: JSON 对象。结果在 `moved` 中。"""
 
 [cli.help._root.workspace-category.move.arg.id]
 help = "要移动的分类 ID（推荐；与 --from 互斥）"
@@ -8343,7 +8730,9 @@ long = """
 
 除非在本次启动前设置了 `tasty webhook allow-external on`，否则监听器仅监听 127.0.0.1；若已设置，则监听所有 IPv4 接口，输出的 `127.0.0.1` URL 只是便于用 curl 调用的地址，任何能访问该端口的人都能访问此 Webhook。不进行任何签名验证：`--auth-token` 是一个固定的共享机密，未指定 `--auth-*` 时，任何人的请求都会触发序列。`--persistent` 将该令牌以明文写入 `~/.tasty/webhooks.toml`。
 
-HTTP 响应是在序列运行前选定的固定确认响应，因此 `200` 仅表示调用已匹配并已移交执行，绝不表示执行成功。某个步骤失败既不会阻止后续步骤，也不会改变响应，因此序列仅部分应用也是常见结果；失败会出现在通知和日志中。"""
+HTTP 响应是在序列运行前选定的固定确认响应，因此 `200` 仅表示调用已匹配并已移交执行，绝不表示执行成功。某个步骤失败既不会阻止后续步骤，也不会改变响应，因此序列仅部分应用也是常见结果；失败会出现在通知和日志中。
+
+输出: JSON 对象。Webhook ID 在 `id` 中，URL 在 `url` 中。"""
 
 [cli.help._root.webhook.register.arg.methods]
 help = "允许的 HTTP 方法（可重复指定）。默认为 POST"
@@ -8378,15 +8767,18 @@ help = "发送方必须提供以通过认证的固定共享令牌"
 
 [cli.help._root.webhook.list]
 about = "列出所有已注册的 Webhook（URL、方法、处理器、步骤、有效期）"
+long = "列出所有已注册的 Webhook（URL、方法、处理器、步骤、有效期）。\n\n输出: JSON 对象。列表在 `webhooks` 中，每项的 ID 在 `id` 中。"
 
 [cli.help._root.webhook.info]
 about = "按 ID 显示单个 Webhook 的详情（含剩余次数 / 过期时间）"
+long = "按 ID 显示单个 Webhook 的详情（含剩余次数 / 过期时间）。\n\n输出: JSON 对象。Webhook ID 在 `id` 中，URL 在 `url` 中。"
 
 [cli.help._root.webhook.info.arg.id]
 help = "Webhook 不透明 ID（`/{id}` 路径段）"
 
 [cli.help._root.webhook.unregister]
 about = "按 ID 注销 Webhook；此后其路径返回 404"
+long = "按 ID 注销 Webhook；此后其路径返回 404。\n\n输出: JSON 对象。结果在 `unregistered` 中，Webhook ID 在 `id` 中。"
 
 [cli.help._root.webhook.unregister.arg.id]
 help = "Webhook 不透明 ID"
@@ -8396,14 +8788,18 @@ about = "清理（批量移除）所有已过期的 Webhook（超时 / 次数耗
 long = """
 清理（批量移除）所有已过期的 Webhook（超时 / 次数耗尽）。
 
-过期处理不由定时器触发，因此已过期的 Webhook 会保持注册状态，直到被检查。调用其路径会立即将其移除，并仅在该次返回 `410`，后续调用均返回 `404`；重启会丢弃已过期的持久化 Webhook，而此命令无需等待调用或重启，即可一次清除所有已过期的 Webhook。"""
+过期处理不由定时器触发，因此已过期的 Webhook 会保持注册状态，直到被检查。调用其路径会立即将其移除，并仅在该次返回 `410`，后续调用均返回 `404`；重启会丢弃已过期的持久化 Webhook，而此命令无需等待调用或重启，即可一次清除所有已过期的 Webhook。
+
+输出: JSON 对象。清除的数量在 `count` 中，被清除的 Webhook 在 `swept` 中。"""
 
 [cli.help._root.webhook.port]
 about = "显示运行中监听器的端口，或保存下次启动使用的端口"
 long = """
 显示运行中监听器的端口，或保存下次启动使用的端口。
 
-不带参数时，向运行中的 Tasty 查询监听器实际打开的地址、端口的选择方式（`argument`、`config` 或 `probe`），以及为下次启动保存的端口。指定端口时，将其保存到数据文件夹的 webhooks.toml；指定 `--unset` 时，移除已保存的端口。若 Tasty 未运行，则直接编辑文件并在输出中说明。两种更改均从下次启动起生效。已保存的端口属于显式指定：若无法打开，Tasty 将在不启用监听器的情况下运行，并留下警告通知。未保存端口且未指定 `--webhook-port` 时，Tasty 依次尝试 28429 及其后的 63 个端口，使用第一个空闲端口。"""
+不带参数时，向运行中的 Tasty 查询监听器实际打开的地址、端口的选择方式（`argument`、`config` 或 `probe`），以及为下次启动保存的端口。指定端口时，将其保存到数据文件夹的 webhooks.toml；指定 `--unset` 时，移除已保存的端口。若 Tasty 未运行，则直接编辑文件并在输出中说明。两种更改均从下次启动起生效。已保存的端口属于显式指定：若无法打开，Tasty 将在不启用监听器的情况下运行，并留下警告通知。未保存端口且未指定 `--webhook-port` 时，Tasty 依次尝试 28429 及其后的 63 个端口，使用第一个空闲端口。
+
+输出: JSON 对象。下次启动使用的端口在 `saved_port` 中。"""
 
 [cli.help._root.webhook.port.arg.port]
 help = "要保存的端口（1-65535）"
@@ -8416,19 +8812,23 @@ about = "显示或更改是否允许其他计算机调用 Webhook"
 long = """
 显示或更改是否允许其他计算机调用 Webhook。
 
-默认关闭：监听器仅监听 127.0.0.1，因此只有本机程序可以访问。`on` 使监听器从下次启动起监听所有 IPv4 接口（0.0.0.0）；届时任何能访问该端口的人都能访问已注册的 Webhook。不带参数时，显示已保存的值及运行中监听器实际打开的地址。"""
+默认关闭：监听器仅监听 127.0.0.1，因此只有本机程序可以访问。`on` 使监听器从下次启动起监听所有 IPv4 接口（0.0.0.0）；届时任何能访问该端口的人都能访问已注册的 Webhook。不带参数时，显示已保存的值及运行中监听器实际打开的地址。
+
+输出: JSON 对象。状态在 `allow_external` 中。"""
 
 [cli.help._root.webhook.allow-external.arg.value]
 help = "`on` 或 `off`"
 
 [cli.help._root.webhook.config]
 about = "已弃用：改用 `tasty webhook port`。此命令仍以相同方式工作"
+long = "已弃用：改用 `tasty webhook port`。此命令仍以相同方式工作。\n\n输出: JSON 对象。下次启动使用的端口在 `saved_port` 中。"
 
 [cli.help._root.webhook.config.arg.port]
 help = "保存监听器端口（1-65535）。从下次启动起生效"
 
 [cli.help._root.port]
 about = "将此实例的 IPC 端口输出到 stdout（远程端口自动发现链的第一步，`ssh host tasty port`）。仅读取端口文件，不使用 IPC"
+long = "将此实例的 IPC 端口输出到 stdout（远程端口自动发现链的第一步，`ssh host tasty port`）。仅读取端口文件，不使用 IPC。\n\n输出: 文本，即端口号。使用 `--record` 时为单行 JSON 对象。"
 
 [cli.help._root.port.arg.record]
 help = "输出连接记录（单行 JSON，包含端口、令牌和实例 ID），替代仅含端口号的输出"
@@ -8440,7 +8840,9 @@ long = """
 
 指定 `--surface` 时，按该终端 Surface 自身的网格大小进行离屏渲染并截图，适用于后台标签页和工作区，且不会改变焦点或当前显示的画面。否则截取整个窗口：使用 `--window` 按 ID 选择窗口（参见 `list windows`）；若省略且仅打开了一个窗口，则使用该窗口。
 
-显式指定 `--window` 时，可以指定 `list windows` 未显示的窗口，例如设置或插件模态框。只有自动选择（未指定 `--window`）才限于主窗口，且绝不会回退到碰巧获得焦点的窗口。"""
+显式指定 `--window` 时，可以指定 `list windows` 未显示的窗口，例如设置或插件模态框。只有自动选择（未指定 `--window`）才限于主窗口，且绝不会回退到碰巧获得焦点的窗口。
+
+输出: JSON 对象。文件路径在 `path` 中。"""
 
 [cli.help._root.screenshot.arg.path]
 help = "输出 PNG 路径"
@@ -8522,15 +8924,19 @@ suggestion = "建议：{}"
 
 [cli.help._root.settings.get-input-rules]
 about = "列出各应用的 Shift+Enter 规则"
+long = "列出各应用的 Shift+Enter 规则。\n\n输出: JSON 对象。规则在 `rules` 中。"
 
 [cli.help._root.settings.initialize-input-rule]
 about = "仅初始化一次缺失的规则，保留用户后续的修改和删除"
+long = "仅初始化一次缺失的规则，保留用户后续的修改和删除。\n\n输出: JSON 对象。结果在 `changed` 中。"
 
 [cli.help._root.settings.remove-input-rule]
 about = "删除应用的输入规则"
+long = "删除应用的输入规则。\n\n输出: JSON 对象。结果在 `changed` 中。"
 
 [cli.help._root.settings.set-input-rule]
 about = "设置应用的 Shift+Enter 编码（true = LF，false = 平台默认值）"
+long = "设置应用的 Shift+Enter 编码（true = LF，false = 平台默认值）。\n\n输出: JSON 对象。结果在 `changed` 中。"
 
 [cli.help._root.settings.initialize-input-rule.arg.app]
 help = "规则匹配的应用名称"
@@ -8603,12 +9009,14 @@ about = "查询通知并标记为已读"
 
 [cli.help._root.notification.counts]
 about = "按级别统计所有窗口的未读通知"
+long = "按级别统计所有窗口的未读通知。\n\n输出: JSON 对象。数量在 `error`、`warning`、`info` 和 `total` 中。"
 
 [cli.help._root.notification.counts.arg.workspace]
 help = "按来源工作区 ID 筛选，包括已关闭的工作区"
 
 [cli.help._root.notification.read]
 about = "将通知标记为已读"
+long = "将通知标记为已读。\n\n输出: JSON 对象。结果在 `read` 中。"
 
 [cli.help._root.notification.read.arg.id]
 help = "从 list notifications 获取的通知 ID"
@@ -9152,6 +9560,7 @@ create_failed_title = "Surface 初始化失败"
 
 [cli.help._root.terminal.spawn-targets]
 about = "查看、限制或清除新建子终端的工作区 ID"
+long = "查看、限制或清除新建子终端的工作区 ID。\n\n输出: JSON 对象。工作区 ID 在 `workspaces` 中。"
 
 [cli.help._root.terminal.spawn-targets.arg.surface]
 help = "父 Surface ID"

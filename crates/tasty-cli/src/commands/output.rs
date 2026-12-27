@@ -14,6 +14,8 @@ pub enum OutputCommands {
 #[derive(Subcommand)]
 pub enum OutputObserveCommands {
     /// Register a new observer
+    ///
+    /// Output: JSON object; the observer ID is in `observer_id`.
     Start {
         /// Surface ID to watch (omit = all surfaces)
         #[arg(long)]
@@ -35,14 +37,21 @@ pub enum OutputObserveCommands {
         max_records: usize,
     },
     /// Stop an observer by id
+    ///
+    /// Output: JSON object; the observer ID is in `observer_id`.
     Stop {
         /// Observer id (from `output observe list`)
         #[arg(long)]
         observer: u64,
     },
     /// List all active observers
+    ///
+    /// Output: JSON object; the list is in `observers` and each item has its ID
+    /// in `id`.
     List,
     /// Show stats for a single observer
+    ///
+    /// Output: JSON object; the observer ID is in `id`.
     Info {
         /// Observer id (from `output observe list`).
         #[arg(long)]

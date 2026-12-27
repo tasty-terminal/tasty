@@ -182,6 +182,7 @@ impl Domain {
                 | "terminal.broadcast"
                 | "terminal.respawn"
                 | "pty.write"
+                | "pty.send_key"
                 | "pty.read"
                 | "pty.wait"
                 | "surface.send"

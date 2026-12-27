@@ -26,6 +26,8 @@ pub enum WebhookCommands {
     /// worked. A step that fails neither stops the steps after it nor changes
     /// the answer, which leaves a partly applied sequence as an ordinary
     /// outcome; the failure appears in a notification and in the log.
+    ///
+    /// Output: JSON object; the webhook ID is in `id` and the URL in `url`.
     Register {
         /// Allowed HTTP methods (repeatable). Defaults to POST.
         #[arg(long = "method", value_name = "METHOD")]
@@ -67,14 +69,22 @@ pub enum WebhookCommands {
         auth_token: Option<String>,
     },
     /// List all registered webhooks (URL, methods, handler, steps, lifetime).
+    ///
+    /// Output: JSON object; the list is in `webhooks` and each item has its ID in
+    /// `id`.
     List,
     /// Show a single webhook's details by id (incl. remaining count / expiry).
+    ///
+    /// Output: JSON object; the webhook ID is in `id` and the URL in `url`.
     Info {
         /// Webhook opaque id (the `/{id}` path segment).
         #[arg(long)]
         id: String,
     },
     /// Unregister a webhook by id; its path returns 404 afterwards.
+    ///
+    /// Output: JSON object; the result is in `unregistered` and the webhook ID in
+    /// `id`.
     Unregister {
         /// Webhook opaque id.
         #[arg(long)]
@@ -87,6 +97,9 @@ pub enum WebhookCommands {
     /// answers `410` that once — every later call gets `404` — a restart drops
     /// the expired persistent ones, and this command clears the whole set at
     /// once without waiting for either.
+    ///
+    /// Output: JSON object; the number removed is in `count` and the removed
+    /// webhooks in `swept`.
     Sweep,
     /// Show the running listener's port, or save the port for the next start.
     ///
@@ -100,6 +113,8 @@ pub enum WebhookCommands {
     /// leaves a warning notification. Without a saved port and without
     /// `--webhook-port`, Tasty tries 28429 and the next 63 ports and takes the
     /// first free one.
+    ///
+    /// Output: JSON object; the port saved for the next start is in `saved_port`.
     Port {
         /// Port to save (1-65535).
         #[arg(value_parser = clap::value_parser!(u16).range(1..))]
@@ -115,12 +130,16 @@ pub enum WebhookCommands {
     /// interface (0.0.0.0) from the next start; then whoever can reach the
     /// port reaches the registered webhooks. With no argument, shows the saved
     /// value and the address the running listener actually opened.
+    ///
+    /// Output: JSON object; the state is in `allow_external`.
     AllowExternal {
         /// `on` or `off`.
         #[arg(value_parser = ["on", "off"])]
         value: Option<String>,
     },
     /// Deprecated: use `tasty webhook port` instead. It still works the same way.
+    ///
+    /// Output: JSON object; the port saved for the next start is in `saved_port`.
     Config {
         /// Save the listener port (1-65535). Applies from the next start.
         #[arg(long)]

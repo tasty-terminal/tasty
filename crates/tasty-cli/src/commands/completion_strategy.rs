@@ -5,5 +5,7 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum CompletionStrategyCommands {
     /// List every registered completion strategy (host/plugin/user, incl. disabled).
+    ///
+    /// Output: JSON object; the list is in `strategies`.
     List,
 }

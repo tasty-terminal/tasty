@@ -5,6 +5,9 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum ReadCommands {
     /// Read output since last mark
+    ///
+    /// Output: JSON object; the text is in `text` and the position for the next
+    /// read in `next_cursor`.
     #[command(name = "since-mark")]
     SinceMark {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
@@ -29,6 +32,8 @@ pub enum ReadCommands {
         max_bytes: Option<usize>,
     },
     /// Parse output since last mark with builtin parsers (path/url/prompt_boundary/exit_code)
+    ///
+    /// Output: JSON object; the list is in `items`.
     #[command(name = "parse-since-mark")]
     ParseSinceMark {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
@@ -39,6 +44,9 @@ pub enum ReadCommands {
         parsers: Option<Vec<String>>,
     },
     /// Read from a surface's message queue (consumes oldest message)
+    ///
+    /// Output: JSON object; the list is in `messages` and each item has its ID in
+    /// `id`. With `--clear`, the result is in `cleared` instead.
     Queue {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
@@ -54,6 +62,8 @@ pub enum ReadCommands {
         clear: bool,
     },
     /// Read current screen text of a surface
+    ///
+    /// Output: JSON object; the text is in `text`.
     Screen {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
@@ -73,6 +83,8 @@ pub enum ReadCommands {
         show_dim: bool,
     },
     /// List recorded shell commands (OSC 133) for a surface
+    ///
+    /// Output: JSON object; the command records are in `commands`.
     Commands {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
@@ -85,6 +97,8 @@ pub enum ReadCommands {
         since: Option<i64>,
     },
     /// Most recent recorded command for a surface
+    ///
+    /// Output: JSON object; the command record is in `command`.
     #[command(name = "last-command")]
     LastCommand {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
@@ -92,6 +106,8 @@ pub enum ReadCommands {
         surface: Option<u32>,
     },
     /// Recorded command at index (negative = from end)
+    ///
+    /// Output: JSON object; the command record is in `command`.
     #[command(name = "command-at")]
     CommandAt {
         /// Surface ID (default: $TASTY_SURFACE_ID, the calling surface)
@@ -106,12 +122,16 @@ pub enum ReadCommands {
 #[derive(Subcommand)]
 pub enum UnsetCommands {
     /// Remove a hook
+    ///
+    /// Output: JSON object; the result is in `removed`.
     Hook {
         /// Hook ID to remove
         #[arg(long)]
         hook: u64,
     },
     /// Remove a global hook by ID
+    ///
+    /// Output: JSON object; the result is in `removed`.
     GlobalHook {
         /// Hook ID to remove
         #[arg(long)]

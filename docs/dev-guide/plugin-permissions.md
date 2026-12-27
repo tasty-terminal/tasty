@@ -64,7 +64,7 @@ alias는 canonical 이름으로 판정·집계한다.
 | `fs.read` | `file_handler.dispatch` · `surface.file.open` · `image.reload` · `markdown.navigate` · `mirror.git.query` · `mirror.content.request` · `file_picker.trigger` | — |
 | `fs.write` | `image.save` · `image.export_png` | — |
 | `terminal.spawn` | `terminal.spawn` · `terminal.respawn` · `pty.spawn` · `pty.attach_surface` · `surface.wake` · `surface.respawn_terminal` · `attach.agent_call` · `attach.agent_commit` | — |
-| `terminal.write` | `surface.send` · `surface.send_key` · `surface.send_to` · `terminal.tell` · `terminal.broadcast` · `pty.write` · `pty.kill` 등 | — |
+| `terminal.write` | `surface.send` · `surface.send_key` · `surface.send_to` · `terminal.tell` · `terminal.broadcast` · `pty.write` · `pty.send_key` · `pty.kill` 등 | — |
 | `terminal.read` | `surface.read_since_mark` · `surface.screen_text` · `surface.commands` · `output.observe_*` · `pty.read` · `pty.wait` 등 | — |
 | `network` | `webhook.register` (아래 "network" 절) | — |
 | `memory.read` | `memory.get/list/query/export` · `memory.exists/count/scopes/stats` · `memory.bb_*` 조회 · `memory.plan_*` 조회 · `memory.cache_get/cache_list` · `memory.goal_get` · `approval.summary.get` | — |
@@ -146,11 +146,11 @@ plugin 은 다른 plugin 의 namespace 를 토큰 없이 부르고, 자기 names
 | 메서드 | 권한 | Surface 를 건드리는가 |
 |--------|------|----------------------|
 | `pty.spawn` | `TerminalSpawn` | 아니오 (Surface 없이 PTY 만) |
-| `pty.write` / `pty.kill` | `TerminalWrite` | 아니오 |
+| `pty.write` / `pty.send_key` / `pty.kill` | `TerminalWrite` | 아니오 |
 | `pty.read` / `pty.wait` / `pty.list` | `TerminalRead` | 아니오 |
 | `pty.attach_surface` | `SurfaceWrite, TerminalSpawn` | **예** (실제 Tab 생성 — `terminal.spawn` 과 동일 이유로 `SurfaceWrite` 추가) |
 
-**`TerminalWrite` 의 범위는 "지정한 대상에 바이트를 쓴다" 까지다.** 이 토큰으로 열리는 것은 PTY 쓰기(`pty.write`/`pty.kill`)와 대상 surface ID 를 필수로 받는 `surface.send_key` 같은 메서드이며, **OS 전역 입력 조작은 포함하지 않는다.** macOS `surface.raw_key`(`CGEventPost`의 시스템 전역 키 주입)와 `surface.switch_input_source`는 debug 전용 `local_only()`이므로 plugin에서 호출할 수 없다(이 문서). 새 메서드에 `TerminalWrite` 를 붙일 때는 그 동작이 **대상을 ID 로 받는 쓰기** 인지 확인한다 — 아니면 토큰이 아니라 표(release/debug) 선택이 잘못된 것이다.
+**`TerminalWrite` 의 범위는 "지정한 대상에 바이트를 쓴다" 까지다.** 이 토큰으로 열리는 것은 PTY 쓰기(`pty.write`/`pty.send_key`/`pty.kill`)와 대상 surface ID 를 필수로 받는 `surface.send_key` 같은 메서드이며, **OS 전역 입력 조작은 포함하지 않는다.** macOS `surface.raw_key`(`CGEventPost`의 시스템 전역 키 주입)와 `surface.switch_input_source`는 debug 전용 `local_only()`이므로 plugin에서 호출할 수 없다(이 문서). 새 메서드에 `TerminalWrite` 를 붙일 때는 그 동작이 **대상을 ID 로 받는 쓰기** 인지 확인한다 — 아니면 토큰이 아니라 표(release/debug) 선택이 잘못된 것이다.
 
 ## 새 권한 토큰 추가
 

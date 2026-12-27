@@ -5,6 +5,8 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum MoveCommands {
     /// Move a tab to a different position within the same pane
+    ///
+    /// Output: JSON object; the result is in `moved`.
     Tab {
         /// Pane ID
         #[arg(long)]
@@ -21,6 +23,8 @@ pub enum MoveCommands {
     /// Prefer `--id`: a workspace ID names the window that owns it, so the command
     /// means the same thing no matter which window is focused. `--from` is an index
     /// inside one window, so it lands on whichever window has focus.
+    ///
+    /// Output: JSON object; the result is in `moved`.
     Workspace {
         /// Workspace ID to move (preferred; mutually exclusive with --from)
         #[arg(long, conflicts_with = "from")]
@@ -37,6 +41,10 @@ pub enum MoveCommands {
 #[derive(Subcommand)]
 pub enum SendCommands {
     /// Send text to a terminal surface
+    ///
+    /// Output: JSON object; the result is in `sent` and the surface ID in
+    /// `surface_id`. With `--wait-idle`, only `sent` is present, plus `reason`
+    /// when nothing was sent.
     Text {
         /// Text to send
         text: String,
@@ -51,14 +59,22 @@ pub enum SendCommands {
         wait_idle: bool,
     },
     /// Send a key to a terminal surface (enter, tab, escape, up, down, etc.)
+    ///
+    /// Output: JSON object; the result is in `sent` and the surface ID in
+    /// `surface_id`.
     Key {
-        /// Key name
+        /// Key name: enter, tab, escape (esc), backspace, up, down, left, right,
+        /// home, end, pageup, pagedown, delete, insert, f1 to f12. Combinations:
+        /// ctrl+ with a letter, `[`, `\` or `]`, alt+ with one character. Any
+        /// other value is sent as text.
         key: String,
         /// Target surface ID (default: $TASTY_SURFACE_ID, the calling surface)
         #[arg(long)]
         surface: Option<u32>,
     },
     /// Send a message to a surface's queue
+    ///
+    /// Output: JSON object; the message ID is in `id`.
     Queue {
         /// Target surface ID
         #[arg(long)]

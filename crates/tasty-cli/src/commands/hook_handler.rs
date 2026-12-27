@@ -5,12 +5,17 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum HookHandlerCommands {
     /// List every registered hook handler (host/plugin/user, incl. disabled).
+    ///
+    /// Output: JSON object; the list is in `handlers` and each item has its ID in
+    /// `id`.
     List,
     /// Show one handler by id, including the full action body.
     ///
     /// `list` only counts the steps of an IpcSequence; this prints the calls
     /// themselves. The `action` object it prints is exactly what `upsert
     /// --action` takes, so a sequence can be read, edited and sent back.
+    ///
+    /// Output: JSON object; the handler ID is in `id`.
     Get {
         /// Hook handler id to show (e.g. `host/notify`, `user/wh-...`).
         #[arg(long)]
@@ -25,6 +30,8 @@ pub enum HookHandlerCommands {
     ///
     /// An IpcSequence that a webhook was already bound to keeps firing what it
     /// captured at registration time; re-register the webhook to pick this up.
+    ///
+    /// Output: JSON object; the handler ID is in `id`.
     Upsert {
         /// Hook handler id as `<owner>/<short-name>` (e.g. `user/my-handler`).
         #[arg(long)]
@@ -55,12 +62,16 @@ pub enum HookHandlerCommands {
     ///
     /// If host or a plugin planted the same id, that default becomes visible
     /// again; the answer says so in `still_present`.
+    ///
+    /// Output: JSON object; the handler ID is in `id`.
     Remove {
         /// Hook handler id to remove (e.g. `user/my-handler`).
         #[arg(long)]
         id: String,
     },
     /// Reload `~/.tasty/hook-handlers.toml` (user source only; host/plugin unaffected).
+    ///
+    /// Output: JSON object; the file path is in `path`.
     Reload,
     /// Manually fire a registered hook handler by id (test / automation entry point).
     ///
@@ -76,6 +87,10 @@ pub enum HookHandlerCommands {
     /// executor queue with surface and global hooks) or its worker thread
     /// cannot be started, the dispatch is refused with an error and nothing
     /// runs.
+    ///
+    /// Output: two lines, each a JSON object: the acceptance with the `run`
+    /// number, then the final result with `state` and `result`. With `--no-wait`,
+    /// only the first line.
     Dispatch {
         /// Hook handler id to fire (e.g. `host/notify`, `user/wh-...`).
         #[arg(long)]
@@ -99,6 +114,8 @@ pub enum HookHandlerCommands {
     /// `done` is false while it is still running. The last 128 runs, counted
     /// together with file handler requests, are kept; an older or unknown run
     /// is an error.
+    ///
+    /// Output: JSON object; the state is in `state` and the result in `result`.
     Result {
         /// The `run` number from the dispatch acceptance.
         #[arg(long)]

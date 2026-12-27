@@ -46,14 +46,14 @@ surface ID는 `[1, PTY_ID_BASE)`, PTY ID는 `0x8000_0000` 이상이다.
 | 상태 | 기본 동작 | 회수 조건 | 알림 레벨 |
 |---|---|---|---|
 | 실행 중, 유휴 제한 없음 | 유지 | `pty.kill`뿐이다. 출력 여부나 API 호출 간격과 관계없다 | 없음 |
-| 실행 중, `idle_timeout_secs` 지정 | 유지 | 마지막 `pty.read`·`pty.write`·`pty.wait` 뒤 지정한 초가 지나면 프로세스를 끝내고 항목을 지운다. 출력은 유휴 시각을 갱신하지 않는다 | 경고 |
+| 실행 중, `idle_timeout_secs` 지정 | 유지 | 마지막 `pty.read`·`pty.write`·`pty.send_key`·`pty.wait` 뒤 지정한 초가 지나면 프로세스를 끝내고 항목을 지운다. 출력은 유휴 시각을 갱신하지 않는다 | 경고 |
 | 이미 끝남 | 종료 결과 보존 | 종료를 처음 확인한 시각과 마지막 API 접근 중 늦은 쪽에서 5분(`EXITED_RETENTION`)이 지나면 항목을 지운다 | 정보 |
 
 - 유휴 제한은 1초 이상이어야 하며 0이면 spawn을 `invalid params`로 거절한다. 지정한 PTY에만 적용한다.
 - 유휴 제한 만료를 경고로 알리는 이유는 작업이 자연 종료 전에 중단됐지만 호출자가 고른 제한에 따른 결과라 크리티컬한 실패는 아니기 때문이다. 끝난 항목 정리는 실패가 아니므로 정보다.
 - 알림은 한 번의 정리에서 같은 이유로 지운 PTY ID를 한 항목에 모은다. PTY는 workspace에 속하지 않으므로 그 창 engine의 첫 workspace를 출처로, surface 0으로 기록하고 `NotificationCreated` host event를 보낸다. workspace가 없으면 경고 로그만 남는다.
 - 끝난 항목은 정리 전까지 `pty.wait`·`pty.list`로 종료 코드를 조회할 수 있다. 종료 확인 시각은 주기 정리나 접근 시 정리가 처음 본 시각이므로 실제 종료보다 최대 90초 늦을 수 있다.
-- Tasty가 지운 ID는 최근 256개(`RECLAIM_RECORD_LIMIT`)까지 이유와 함께 기록한다. 이 ID로 `pty.write`·`pty.read`·`pty.wait`·`pty.kill`이 오면 `invalid params`로 회수 이유를 담은 문자열을 돌려준다. 유휴 제한 만료는 `... was reclaimed by Tasty: the idle timeout of <N>s set at spawn passed ...`, 끝난 항목 정리는 `... was removed by Tasty: it had exited (exit code <c>) and its result was kept for 300s`다. 요청 라우팅도 회수 기록을 가진 engine을 그 ID의 소유자로 고르므로 이 문자열이 그대로 전달된다. 기록에 없는 ID는 지금과 같은 대상 없음 응답(라우팅의 `no live headless pty <id> ...`, 핸들러의 `headless pty <id> not found`)이다. `pty.kill`로 지운 ID와 화면에 연결한 ID는 기록하지 않는다.
+- Tasty가 지운 ID는 최근 256개(`RECLAIM_RECORD_LIMIT`)까지 이유와 함께 기록한다. 이 ID로 `pty.write`·`pty.send_key`·`pty.read`·`pty.wait`·`pty.kill`이 오면 `invalid params`로 회수 이유를 담은 문자열을 돌려준다. 유휴 제한 만료는 `... was reclaimed by Tasty: the idle timeout of <N>s set at spawn passed ...`, 끝난 항목 정리는 `... was removed by Tasty: it had exited (exit code <c>) and its result was kept for 300s`다. 요청 라우팅도 회수 기록을 가진 engine을 그 ID의 소유자로 고르므로 이 문자열이 그대로 전달된다. 기록에 없는 ID는 지금과 같은 대상 없음 응답(라우팅의 `no live headless pty <id> ...`, 핸들러의 `headless pty <id> not found`)이다. `pty.kill`로 지운 ID와 화면에 연결한 ID는 기록하지 않는다.
 - spawn/list 접근에서도 주기 타이머를 기다리지 않고 같은 회수를 적용한다.
 - Tick::PtySweep는 30초 주기, Lax slack 60초로 정리한다. 아무 호출이 없어도 기한 뒤 최대 90초 안에 회수한다.
 - GUI main·parked engine과 headless 모두 같은 `EngineMut::reclaim_standalone_ptys`를 사용한다.
@@ -78,12 +78,13 @@ PtyState의 standalone 표시가 제거되어 이후에는 surface API로 다룬
 
 | CLI | IPC method | 권한 | 목적 |
 |-----|-----------|------|------|
-| `tasty pty spawn [--cwd <dir>] [--idle-timeout <secs>] [-- <cmd>...]` | `pty.spawn` | `TerminalSpawn` | headless PTY 를 띄우고 pty id 반환. `--cwd` 의 폴더가 없으면 띄우지 않고 `cwd does not exist` 로 실패한다. command(trailing var-arg) 생략 시 bare shell, 지정 시 즉시 실행(initial stdin 주입). 선택 `idle_timeout_secs`(1 이상)를 주면 그 PTY 에만 유휴 제한을 둔다. 동시 개수로 거절하지 않으며 ID 공간 소진 때만 `-32000` 에러. |
-| `tasty pty write --id <n> "<text>"` | `pty.write` | `TerminalWrite` | 실행 중 PTY 에 stdin 을 as-is 전송(자동 제출 없음 — 개행은 호출자 포함). idle 리셋. |
-| `tasty pty read --id <n> [--lines <k>] [--show-dim]` | `pty.read` | `TerminalRead` | 현재 화면 텍스트 읽기(옵션 `lines`=내용 기준 마지막 N줄 — 하단 공백 행 건너뜀, 모자라면 스크롤백에서 채움). `surface.screen_text` 와 동일 추출이며 진단 필드(`is_terminal`·`scrollback_len`·`alt_screen`·`dim_omitted_rows`)도 같이 낸다 — N 보다 적게 왔을 때 "그게 전부" 와 "잘렸다" 를 가른다. idle 리셋. dim(ghost-suggestion, 예: Claude Code 자동완성 제안) 셀은 기본 제외 — `--show-dim`/`show_dim:true` 로 포함. |
-| `tasty pty state --id <n>` (예전 이름 `pty wait`) | `pty.wait` | `TerminalRead` | 즉시 반환 폴링(blocking 아님). exit cell 조회 → `{exited, exit_code, success}`. idle 리셋. |
-| `tasty pty kill --id <n>` | `pty.kill` | `TerminalWrite` | 소유 프로세스 종료 요청 + collection 항목 회수(실제 reap 완료와 구분)(Surface 를 닫는 게 아님 — headless 라 없음). |
-| `tasty pty list` | `pty.list` | `TerminalRead` | 등록된 headless PTY 전체 목록(`id`/`owner_agent_id`/`cwd`/`command`/`has_exited`/`exit_code`/`idle_timeout_secs`). 끝났지만 보존 중인 항목도 포함한다. 접근 시 같은 회수 정책을 적용한다(주기 타이머와 별개로 항상 돈다). |
+| `tasty pty spawn [--cwd <dir>] [--idle-timeout <secs>] [-- <cmd>...]` | `pty.spawn` | `TerminalSpawn` | headless PTY 를 띄우고 pty id 를 `pty_id` 로 반환. 다른 `pty.*` 응답도 같은 필드 이름을 쓴다. `--cwd` 의 폴더가 없으면 띄우지 않고 `cwd does not exist` 로 실패한다. command(trailing var-arg) 생략 시 bare shell, 지정 시 즉시 실행(initial stdin 주입). 선택 `idle_timeout_secs`(1 이상)를 주면 그 PTY 에만 유휴 제한을 둔다. 동시 개수로 거절하지 않으며 ID 공간 소진 때만 `-32000` 에러. |
+| `tasty pty write --id <n> "<text>"` | `pty.write` | `TerminalWrite` | 실행 중 PTY 에 stdin 을 as-is 전송(자동 제출 없음 — 개행은 호출자 포함). `{pty_id, written}` 반환. idle 리셋. |
+| `tasty pty send-key --id <n> <key>` | `pty.send_key` | `TerminalWrite` | 키 하나를 이름으로 보낸다. 이름과 `ctrl+`·`alt+` 조합은 `surface.send_key` 와 같다. 모르는 이름은 텍스트로 보내지 않고 `invalid params` 로 거절한다. `{pty_id, sent}` 반환. idle 리셋. |
+| `tasty pty read --id <n> [--lines <k>] [--show-dim]` | `pty.read` | `TerminalRead` | 현재 화면 텍스트를 `{pty_id, text}` 로 읽기(옵션 `lines`=내용 기준 마지막 N줄 — 하단 공백 행 건너뜀, 모자라면 스크롤백에서 채움). `surface.screen_text` 와 동일 추출이며 진단 필드(`is_terminal`·`scrollback_len`·`alt_screen`·`dim_omitted_rows`)도 같이 낸다 — N 보다 적게 왔을 때 "그게 전부" 와 "잘렸다" 를 가른다. idle 리셋. dim(ghost-suggestion, 예: Claude Code 자동완성 제안) 셀은 기본 제외 — `--show-dim`/`show_dim:true` 로 포함. |
+| `tasty pty state --id <n>` (예전 이름 `pty wait`) | `pty.wait` | `TerminalRead` | 즉시 반환 폴링(blocking 아님). exit cell 조회 → `{pty_id, exited, exit_code, success}`(실행 중이면 `{pty_id, exited: false}`). idle 리셋. |
+| `tasty pty kill --id <n>` | `pty.kill` | `TerminalWrite` | 소유 프로세스 종료 요청 + collection 항목 회수(실제 reap 완료와 구분)(Surface 를 닫는 게 아님 — headless 라 없음). `{pty_id, killed}` 반환. |
+| `tasty pty list` | `pty.list` | `TerminalRead` | 등록된 headless PTY 전체 목록 `ptys`(항목은 `pty_id`/`owner_agent_id`/`cwd`/`command`/`has_exited`/`exit_code`/`idle_timeout_secs`). 끝났지만 보존 중인 항목도 포함한다. 접근 시 같은 회수 정책을 적용한다(주기 타이머와 별개로 항상 돈다). |
 | `tasty pty attach-surface --pty <n> --pane <p>` | `pty.attach_surface` | `SurfaceWrite, TerminalSpawn` | headless PTY 를 Pane `p` 의 실제 Tab 으로 승격(상태 보존). `{pane_id, tab_id, surface_id}` 반환. |
 
 ### headless → 승격 흐름
@@ -100,9 +101,10 @@ PtyState의 standalone 표시가 제거되어 이후에는 surface API로 다룬
 
 - Given 끝난 항목을 포함해 이미 8개 넘게 등록됨 When `pty.spawn{command}` Then surface와 겹치지 않는 고범위 pty id 반환 + `pty.list` 에 등장, command 즉시 실행.
 - Given 실행 중 pty When `pty.write` → 종료 유발 → `pty.wait` Then Pty가 관측한 실제 exit_code 반환.
+- Given 실행 중 pty 에 개행 없이 명령을 쓴 상태 When `pty.send_key{key: "enter"}` Then 명령이 실행된다. When 모르는 키 이름 Then `invalid params` 이고 아무것도 보내지 않는다.
 - Given PTY ID 공간 소진 When `pty.spawn` Then `headless PTY ID space exhausted` 에러(자원 미생성) — panic 없음.
 - Given 유휴 제한 없이 실행 중인 pty When 출력 여부와 관계없이 `pty.*` 를 390초 넘게 부르지 않음 Then 프로세스와 `pty.list` 항목이 유지된다.
-- Given `idle_timeout_secs` 를 지정한 실행 중 pty When 그 시간 동안 read·write·wait 가 없음 Then 접근 시 정리나 최대 90초 뒤 주기 정리가 프로세스를 끝내고 Terminal/Pty를 함께 회수, 경고 알림을 남기고 같은 ID 의 `pty.*` 는 유휴 제한 만료를 밝히는 `invalid params` 를 받는다.
+- Given `idle_timeout_secs` 를 지정한 실행 중 pty When 그 시간 동안 read·write·send_key·wait 가 없음 Then 접근 시 정리나 최대 90초 뒤 주기 정리가 프로세스를 끝내고 Terminal/Pty를 함께 회수, 경고 알림을 남기고 같은 ID 의 `pty.*` 는 유휴 제한 만료를 밝히는 `invalid params` 를 받는다.
 - Given 끝난 pty When 정리 전 `pty.wait` Then `exited: true` 와 종료 코드. When 보존 기간 경과 Then 정보 알림을 남기고 같은 ID 의 `pty.*` 는 종료 코드와 보존 기간을 밝히는 `invalid params` 를 받는다.
 - Given 발급된 적 없는 고범위 ID When `pty.*` Then 지금과 같은 대상 없음 응답(`no live headless pty <id>` 또는 `headless pty <id> not found`).
 - Given 회수 기한이 지난 항목이 있음 When `pty.spawn` Then 주기 타이머를 기다리지 않고 같은 회수를 적용한 뒤 spawn 이 성공.

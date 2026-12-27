@@ -75,6 +75,13 @@ pub enum AgentCommands {
     /// Start the task runner explicitly with `task-run --action start`;
     /// host startup does not start it for you.
     /// Without a runner, ready tasks remain queued and task-await can time out.
+    ///
+    /// Output: JSON object; the workflow run ID is in `run_id` and the task run
+    /// ID in `task_run`. `task_run` is null while the task run is not created
+    /// yet; read it later with `workflow-get --id <run_id>`. The ID of the saved
+    /// task definition is in `task_id`, which a later `task-create --task` takes.
+    /// When the work is handed over to the network, `handed_over` takes the place
+    /// of the run.
     TaskCreate {
         /// Id of a saved task definition. Its current version runs.
         #[arg(long, conflicts_with_all = ["name", "command", "metadata", "local", "labels"], required_unless_present = "command")]
@@ -102,6 +109,10 @@ pub enum AgentCommands {
         run: RunInputs,
     },
     /// List the task runs on this host.
+    ///
+    /// Output: text by default, one line per task run with its ID. With `--json`,
+    /// JSON object; the list is in `tasks` and each item has its task run ID in
+    /// `run_id`.
     TaskList {
         /// Show only these states (comma-separated). With several states, every
         /// task run in any of them is shown (`--state ready,running,unknown` =
@@ -113,6 +124,8 @@ pub enum AgentCommands {
         json: bool,
     },
     /// Fetch a single task run.
+    ///
+    /// Output: text by default, one line per field. With `--json`, JSON object.
     TaskGet {
         /// Task run id.
         #[arg(long)]
@@ -129,6 +142,9 @@ pub enum AgentCommands {
     /// All three exit with status 0, so read `outcome` first and then `state`.
     /// The root `--response-timeout-ms` only bounds how long the CLI waits for the
     /// server's reply; it is not the task's timeout.
+    ///
+    /// Output: JSON object; the outcome is in `outcome`. `state` is present only when
+    /// `outcome` is `terminal`.
     TaskAwait {
         /// Task run id to wait on.
         #[arg(long)]
@@ -139,6 +155,8 @@ pub enum AgentCommands {
     },
     /// Cancel a task run. A workflow run that waits for it goes on as its
     /// definition says.
+    ///
+    /// Output: JSON object; the run ID is in `run_id`.
     TaskCancel {
         /// Task run id to cancel.
         #[arg(long)]
@@ -146,6 +164,8 @@ pub enum AgentCommands {
     },
     /// Retry the task of a workflow run that this task run belongs to, together
     /// with every task after it.
+    ///
+    /// Output: JSON object; the run ID is in `run_id`.
     TaskRetry {
         /// Task run id to retry.
         #[arg(long)]
@@ -153,6 +173,9 @@ pub enum AgentCommands {
     },
     /// List the workflow runs on this host, including the runs that a workflow
     /// call or `task-create` made.
+    ///
+    /// Output: JSON object; the list is in `workflows` and each item has its run
+    /// ID in `run_id`.
     WorkflowList {
         /// Also include the inputs of each run, the results of its jobs and the
         /// task runs its tasks started (`task_runs`).
@@ -174,6 +197,12 @@ pub enum AgentCommands {
     /// A workflow without `"local": true` that is submitted on a machine that is
     /// not a network master is handed over instead: no run is made here, the
     /// answer has `handed_over`, and a notice goes to stderr with exit status 0.
+    ///
+    /// Output: JSON object; the run ID is in `run_id`. When the work is handed
+    /// over to the network, `handed_over` takes the place of the run. With
+    /// `--dry-run`, no run is made and the answer of `agent.workflow_validate`
+    /// is printed as is: a JSON object with `valid`, `warnings` and `jobs`, and
+    /// no `run_id`.
     WorkflowSubmit {
         /// Validate the workflow without running it.
         #[arg(long)]
@@ -191,6 +220,12 @@ pub enum AgentCommands {
     },
     /// Run a saved workflow definition. Works like `workflow-submit` with the
     /// file that `workflow-def-save` stored.
+    ///
+    /// Output: JSON object; the run ID is in `run_id`. When the work is handed
+    /// over to the network, `handed_over` takes the place of the run. With
+    /// `--dry-run`, no run is made and the answer of `agent.workflow_validate`
+    /// is printed as is: a JSON object with `valid`, `warnings` and `jobs`, and
+    /// no `run_id`.
     WorkflowRun {
         /// Validate the workflow without running it.
         #[arg(long)]
@@ -209,6 +244,8 @@ pub enum AgentCommands {
     /// `workflows` folder of the Tasty data directory; saving the same name
     /// and version again replaces it. Tasks written in the definition are
     /// saved as task definitions, and the saved definition names them by id.
+    ///
+    /// Output: JSON object; the name is in `name` and the file path in `path`.
     WorkflowDefSave {
         /// Workflow JSON file, or `-` to read standard input.
         file: String,
@@ -222,8 +259,13 @@ pub enum AgentCommands {
         save_version: Option<String>,
     },
     /// List the saved workflow definitions with their versions and files.
+    ///
+    /// Output: JSON object; the list is in `definitions` and each item has its
+    /// name in `name`.
     WorkflowDefList,
     /// Delete a saved workflow definition.
+    ///
+    /// Output: JSON object; the result is in `deleted`.
     WorkflowDefDelete {
         /// Saved definition as `NAME@VERSION`, or `NAME` together with `--all`.
         definition: String,
@@ -235,6 +277,8 @@ pub enum AgentCommands {
     /// Task definitions are kept as files in the `tasks` folder of the Tasty
     /// data directory. Saving different content under the same id adds a
     /// version, and the version saved last is the one a workflow uses.
+    ///
+    /// Output: JSON object; the task ID is in `id` and the version in `version`.
     TaskDefSave {
         /// Task JSON file, or `-` to read standard input.
         file: String,
@@ -244,8 +288,13 @@ pub enum AgentCommands {
         id: Option<String>,
     },
     /// List the saved task definitions with their versions.
+    ///
+    /// Output: JSON object; the list is in `tasks` and each item has its ID in
+    /// `id`.
     TaskDefList,
     /// Print a saved task definition.
+    ///
+    /// Output: JSON object, the definition itself.
     TaskDefGet {
         /// Saved task as `ID`, or `ID@VERSION` for a version other than the
         /// current one.
@@ -254,12 +303,17 @@ pub enum AgentCommands {
     /// Delete a saved task definition with all its versions. Refused while a
     /// saved workflow definition or a workflow run on this host uses the task.
     /// With no host running, only the saved workflow definitions are checked.
+    ///
+    /// Output: JSON object; the result is in `deleted`.
     TaskDefDelete {
         /// Id of the saved task.
         task: String,
     },
     /// Delete a finished workflow run as a whole, together with the runs it
     /// called and the task runs of its tasks.
+    ///
+    /// Output: JSON object; the result is in `deleted` and the run ID in
+    /// `run_id`.
     WorkflowDelete {
         /// Run id from `workflow-list`.
         run_id: String,
@@ -269,6 +323,8 @@ pub enum AgentCommands {
     },
     /// Cancel a workflow run, or one task of it. With a task id only that task
     /// is cancelled and the run goes on as its definition says.
+    ///
+    /// Output: JSON object; the run ID is in `run_id`.
     WorkflowCancel {
         /// Run id from `workflow-list`.
         run_id: String,
@@ -279,6 +335,8 @@ pub enum AgentCommands {
     /// Retry a workflow run from one task: that task and every task after it
     /// run again, and earlier tasks stay as they are. Refused while a later
     /// task is still running.
+    ///
+    /// Output: JSON object; the run ID is in `run_id`.
     WorkflowRetry {
         /// Run id from `workflow-list`.
         run_id: String,
@@ -292,6 +350,10 @@ pub enum AgentCommands {
     },
     /// Output one workflow run as parent ID tables of its jobs and tasks, as
     /// JSON or as Graphviz dot.
+    ///
+    /// Output: table by default, with the run ID and the jobs and tasks by ID.
+    /// With `--format json`, JSON object; the run is in `workflow`. With
+    /// `--format dot`, Graphviz text.
     WorkflowGet {
         /// Run id from `workflow-list`.
         #[arg(long)]
@@ -303,6 +365,9 @@ pub enum AgentCommands {
     /// Output a workflow run's report: for each task, the automatic part projected
     /// from its stored state and the custom notes of every attempt. Standard output
     /// and error are left out unless `--include-raw` is given.
+    ///
+    /// Output: JSON object; the run is in `workflow` and the task reports in
+    /// `tasks`.
     WorkflowReport {
         /// Run id from `workflow-list`.
         run_id: String,
@@ -337,6 +402,8 @@ pub enum AgentCommands {
     /// keep the runner alive, so there is no upper bound on how long it takes to
     /// end. Until it ends, the runner state reads stopping and start does not
     /// begin a new runner. Check with the status action until it reads stopped.
+    ///
+    /// Output: text, one line.
     TaskRun {
         /// start | stop | status. Default: status.
         #[arg(long, value_enum, default_value_t = TaskRunAction::Status)]
@@ -345,6 +412,8 @@ pub enum AgentCommands {
     /// Manually report a task's terminal result (succeeded | failed).
     /// For signalling completion of external/manual tasks that the runner
     /// thread did not dispatch.
+    ///
+    /// Output: JSON object.
     TaskSetResult {
         /// Task run id whose result is being reported.
         #[arg(long)]
@@ -369,6 +438,8 @@ pub enum AgentCommands {
     /// checked against the task's output type now and becomes the result when the
     /// agent's turn ends; a successful submission does not finish the task. The same
     /// value may be submitted again; a different value for the same attempt is rejected.
+    ///
+    /// Output: JSON object; the result is in `accepted`.
     TaskSubmit {
         /// Task run id the instruction named.
         #[arg(long)]
@@ -386,6 +457,8 @@ pub enum AgentCommands {
     /// Answer a task's open input wait. A `human_input` task finishes with the
     /// answer as its output. `task-get` shows the open wait, its id and the choices.
     /// A wait takes one answer; a second one is rejected with the recorded answer.
+    ///
+    /// Output: JSON object; the input wait ID is in `wait_id`.
     TaskAnswer {
         /// Task run id.
         #[arg(long)]
@@ -413,6 +486,9 @@ pub enum AgentCommands {
     /// written to standard error and the exit code is 3. An agent task names its
     /// attempt with `--id`, `--attempt-id` and `--token` from its instruction
     /// instead, ends its turn, and gets the answer as its next prompt.
+    ///
+    /// Output: JSON object; the input wait ID is in `wait_id`. With `--wait`, the
+    /// answer as JSON on one line.
     TaskAwaitInput {
         /// Input address (`TASTY_TASK_INPUT` value). Omitted = read it from the environment.
         #[arg(long, conflicts_with_all = ["id", "attempt_id", "token"])]
@@ -445,6 +521,8 @@ pub enum AgentCommands {
     /// Expiry is checked on the next barrier-signal, barrier-state, or
     /// barrier-list call, not by a timer.
     /// A timed-out barrier rejects signals and remains until barrier-delete.
+    ///
+    /// Output: JSON object; the state is in `state` and the name in `name`.
     BarrierCreate {
         /// Barrier name (unique on this host).
         #[arg(long)]
@@ -458,26 +536,37 @@ pub enum AgentCommands {
         timeout_ms: Option<u64>,
     },
     /// Signal a barrier (count_signaled++).
+    ///
+    /// Output: JSON object; the state is in `state` and the name in `name`.
     BarrierSignal {
         /// Barrier name to signal.
         #[arg(long)]
         name: String,
     },
     /// Read a barrier's current state (older name of barrier-state). Returns immediately; it does not wait.
+    ///
+    /// Output: JSON object; the state is in `state` and the name in `name`.
     BarrierAwait {
         /// Barrier name to poll.
         #[arg(long)]
         name: String,
     },
     /// Read a barrier's current state. Returns immediately; it does not wait for the barrier to close.
+    ///
+    /// Output: JSON object; the state is in `state` and the name in `name`.
     BarrierState {
         /// Barrier name to read.
         #[arg(long)]
         name: String,
     },
     /// List all barriers of this host.
+    ///
+    /// Output: JSON object; the list is in `barriers` and each item has its name
+    /// in `name`.
     BarrierList,
     /// Delete a barrier (no-op if missing).
+    ///
+    /// Output: JSON object; the result is in `deleted`.
     BarrierDelete {
         /// Barrier name to delete.
         #[arg(long)]
@@ -493,6 +582,9 @@ pub enum AgentCommands {
     /// process that ran this command) or lasts `--ttl-ms`, and
     /// `budget-release` returns it. Without a budget every reservation is
     /// granted at once.
+    ///
+    /// Output: JSON object; the reservation ID is in `id` and the state in
+    /// `state`.
     BudgetReserve {
         /// CPU amount: cores ("2", "0.5") or millicores ("500m").
         #[arg(long)]
@@ -515,23 +607,33 @@ pub enum AgentCommands {
         wait: bool,
     },
     /// Show one budget reservation and why it waits.
+    ///
+    /// Output: JSON object; the reservation ID is in `id` and the state in
+    /// `state`.
     BudgetGet {
         /// Reservation id, as printed by `budget-reserve`.
         #[arg(long)]
         id: String,
     },
     /// Return a budget reservation. An id that is already returned does nothing.
+    ///
+    /// Output: JSON object; the result is in `released`.
     BudgetRelease {
         /// Reservation id, as printed by `budget-reserve`.
         #[arg(long)]
         id: String,
     },
     /// Show this machine's budget, what is in use and every waiting or granted entry.
+    ///
+    /// Output: JSON object; the list is in `entries` and each item has its ID in
+    /// `id`.
     BudgetList,
     /// Set this machine's budget (the `agent.budget_*` settings).
     ///
     /// Each axis is set on its own; an axis without a value has no limit,
     /// which is the default. Values round down to millicores and MiB.
+    ///
+    /// Output: JSON object; the new budget is in `budget`.
     BudgetSet {
         /// CPU budget: cores ("8", "0.5") or millicores ("500m").
         #[arg(long, conflicts_with_all = ["clear_cpu", "clear"])]
@@ -580,6 +682,8 @@ pub enum AgentCommands {
     /// delete them. Nothing is sent to Tasty: it reads the stored file the
     /// next time the pool is used, so editing or copying a file into the
     /// folder works the same.
+    ///
+    /// Output: JSON object; the name is in `name` and the file path in `path`.
     PoolDefSave {
         /// Pool definition JSON file, or `-` for standard input.
         file: String,
@@ -588,13 +692,21 @@ pub enum AgentCommands {
         name: Option<String>,
     },
     /// List the pool definitions stored on this machine.
+    ///
+    /// Output: JSON object; the list is in `definitions` and each item has its
+    /// name in `name`.
     PoolDefList,
     /// Delete a stored pool definition.
+    ///
+    /// Output: JSON object; the result is in `deleted`.
     PoolDefDelete {
         /// Pool name, as printed by `pool-def-list`.
         pool: String,
     },
     /// Show pools: their elements, who holds each one and since when, and how many requests wait.
+    ///
+    /// Output: JSON object; the list is in `pools` and each item has its name in
+    /// `name`.
     PoolList {
         /// Show only this pool.
         #[arg(long)]
@@ -612,6 +724,9 @@ pub enum AgentCommands {
     /// Without `--wait`, a pool with no free element answers at once with
     /// `acquired: false`. When no element was taken the command prints that
     /// answer and exits with a non-zero status.
+    ///
+    /// Output: JSON object; the element is in `element` and the element ID in
+    /// `element.id`.
     PoolAcquire {
         /// Pool to take an element from.
         #[arg(long)]
@@ -636,6 +751,8 @@ pub enum AgentCommands {
     /// Return an element a terminal holds to its pool.
     ///
     /// An element connected to a task goes back when that task ends.
+    ///
+    /// Output: JSON object; the result is in `released`.
     PoolRelease {
         /// Pool the element belongs to.
         #[arg(long)]
@@ -648,6 +765,8 @@ pub enum AgentCommands {
     ///
     /// An element is marked when its update or delete script fails, and stays
     /// out of use until the mark is cleared or Tasty restarts.
+    ///
+    /// Output: JSON object; the result is in `cleared`.
     PoolClearFault {
         /// Pool the elements belong to.
         #[arg(long)]
@@ -657,6 +776,8 @@ pub enum AgentCommands {
         element: Option<String>,
     },
     /// Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>).
+    ///
+    /// Output: JSON object; the value is in `value`.
     TaskReduce {
         /// Comma-separated task run ids to combine, in this order.
         #[arg(long, value_delimiter = ',')]
@@ -684,6 +805,8 @@ pub enum AgentCommands {
     /// and the host's own calls are exempt, as are `telemetry.*`,
     /// `agent.rate_limit_*` and `system.info`. The last two are what let a
     /// throttled agent read and lift its own limit.
+    ///
+    /// Output: JSON object; the rate limit ID is in `id`.
     RateLimitSet {
         /// Agent id.
         #[arg(long)]
@@ -702,14 +825,22 @@ pub enum AgentCommands {
         burst: Option<u32>,
     },
     /// List all configured rate limit buckets (with current token state).
+    ///
+    /// Output: JSON object; the list is in `rate_limits` and each item has its ID
+    /// in `id`.
     RateLimitList,
     /// Remove a rate limit bucket by id.
+    ///
+    /// Output: JSON object; the result is in `ok`.
     RateLimitRemove {
         /// Bucket id, as reported by `rate-limit-list`.
         #[arg(long)]
         id: String,
     },
     /// Inspect rate limit state, optionally filtered by agent and/or metric.
+    ///
+    /// Output: JSON object; the list is in `rate_limits` and each item has its ID
+    /// in `id`.
     RateLimitStatus {
         /// Only report buckets belonging to this agent id.
         #[arg(long)]
@@ -726,6 +857,8 @@ pub enum ReportCommands {
     /// Append one text note to the attempt's report block. Without `--address` the
     /// address comes from `TASTY_TASK_REPORT`, which the task runner gives to the
     /// processes it starts. Notes over the limits are cut or counted, not refused.
+    ///
+    /// Output: none.
     Append {
         /// Report address (`TASTY_TASK_REPORT` value or the one in an agent instruction).
         #[arg(long)]
@@ -734,6 +867,8 @@ pub enum ReportCommands {
         text: String,
     },
     /// Print how to write report notes.
+    ///
+    /// Output: text.
     Usage,
 }
 

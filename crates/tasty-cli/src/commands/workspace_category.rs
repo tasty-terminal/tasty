@@ -8,14 +8,20 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum WorkspaceCategoryCommands {
     /// List workspace categories (sidebar folders)
+    ///
+    /// Output: JSON array; each item has its ID in `id`.
     List,
     /// Create a new category
+    ///
+    /// Output: JSON object; the category ID is in `id`.
     Create {
         /// Category name ('normal' is reserved; case-insensitive duplicates rejected)
         #[arg(long)]
         name: String,
     },
     /// Rename a category (the 'normal' category cannot be renamed)
+    ///
+    /// Output: JSON object; the category ID is in `id`.
     Rename {
         /// Category ID (required)
         #[arg(long)]
@@ -25,6 +31,9 @@ pub enum WorkspaceCategoryCommands {
         name: String,
     },
     /// Delete a category; its workspaces move to 'normal' (the 'normal' category cannot be deleted)
+    ///
+    /// Output: JSON object; the result is in `deleted` and the category ID in
+    /// `id`.
     Delete {
         /// Category ID (required)
         #[arg(long)]
@@ -35,6 +44,8 @@ pub enum WorkspaceCategoryCommands {
     /// Prefer `--id`: a category ID names the window that owns it, so the command
     /// means the same thing no matter which window is focused. `--from` is an index
     /// inside one window, so it lands on whichever window has focus.
+    ///
+    /// Output: JSON object; the result is in `moved`.
     Move {
         /// Category ID to move (preferred; mutually exclusive with --from)
         #[arg(long, conflicts_with = "from")]

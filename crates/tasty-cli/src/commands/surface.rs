@@ -5,6 +5,9 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum SurfaceCommands {
     /// Stop or restart a local surface in its current slot
+    ///
+    /// Output: JSON object; the result is in `ok` and the surface ID in
+    /// `surface_id`.
     Power {
         /// Target surface ID
         #[arg(long)]
@@ -14,6 +17,9 @@ pub enum SurfaceCommands {
         state: String,
     },
     /// Report work in progress on a surface
+    ///
+    /// Output: JSON object; the state is in `busy` and the surface ID in
+    /// `surface_id`.
     SetBusy {
         /// Surface ID
         #[arg(long)]
@@ -23,6 +29,9 @@ pub enum SurfaceCommands {
         busy: bool,
     },
     /// Open a file in an existing surface using a registered kind
+    ///
+    /// Output: JSON object; the result is in `ok` and the surface ID in
+    /// `surface_id`.
     OpenFile {
         /// Target surface ID
         #[arg(long)]
@@ -34,6 +43,9 @@ pub enum SurfaceCommands {
         path: String,
     },
     /// List open files of a registered surface kind across windows
+    ///
+    /// Output: JSON object; the list is in `entries` and each item has its
+    /// surface ID in `surface_id`.
     ListFiles {
         /// Registered file surface kind
         #[arg(long)]
@@ -44,6 +56,9 @@ pub enum SurfaceCommands {
     ///
     /// The target surface is always given explicitly with --surface; it is
     /// never inferred from focus.
+    ///
+    /// Output: JSON object; the result is in `ok` and the surface ID in
+    /// `surface_id`.
     Completion {
         /// Surface ID (required)
         #[arg(long)]
@@ -57,6 +72,8 @@ pub enum SurfaceCommands {
     ///
     /// The target surface is always given explicitly with --surface; it is
     /// never inferred from focus.
+    ///
+    /// Output: JSON object; the column is in `x` and the row in `y`.
     CursorPosition {
         /// Surface ID (required)
         #[arg(long)]
@@ -69,6 +86,8 @@ pub enum SurfaceCommands {
     /// work: when tracking is on, the program consumes mouse input; when it is
     /// off, mouse sequences would land on screen as stray characters. The
     /// target surface is always given explicitly with --surface.
+    ///
+    /// Output: JSON object; the state is in `terminal_mode`.
     MouseTracking {
         /// Surface ID (required)
         #[arg(long)]
@@ -78,6 +97,9 @@ pub enum SurfaceCommands {
     ///
     /// Use it to tell whether a shell is idle or is running something. The
     /// target surface is always given explicitly with --surface.
+    ///
+    /// Output: JSON object; the process name is in `name`, its process ID in
+    /// `pid`, and `is_shell` tells whether it is the shell.
     ForegroundProcess {
         /// Surface ID (required)
         #[arg(long)]
@@ -89,6 +111,9 @@ pub enum SurfaceCommands {
     /// Use it to check that a surface you created or are waiting on has not
     /// been closed. The target surface is always given explicitly with
     /// --surface.
+    ///
+    /// Output: JSON object; the pane ID is in `pane_id`, and `exists` tells
+    /// whether the surface is still there.
     Locate {
         /// Surface ID (required)
         #[arg(long)]
@@ -101,6 +126,9 @@ pub enum SurfaceCommands {
     /// Read-only: the query never shows the banner and never counts as the
     /// user viewing the document. The target surface is always given
     /// explicitly with --surface. Not available in a headless build.
+    ///
+    /// Output: JSON object; the values for `--url` and `--fingerprint` are in
+    /// `document.url` and `document.fingerprint`.
     ScriptGate {
         /// Surface ID (required)
         #[arg(long)]
@@ -120,6 +148,9 @@ pub enum SurfaceCommands {
     /// HTTP(S) (fingerprint = null) --url <URL>
     ///
     /// HTTP(S) + --fingerprint <HEX> -> document_changed
+    ///
+    /// Output: JSON object; the result is in `result` and the surface ID in
+    /// `surface_id`.
     ScriptGateAllow {
         /// Surface ID (required)
         #[arg(long)]
@@ -147,6 +178,9 @@ pub enum SurfaceCommands {
     /// HTTP(S) (fingerprint = null) --url <URL>
     ///
     /// HTTP(S) + --fingerprint <HEX> -> document_changed
+    ///
+    /// Output: JSON object; the result is in `result` and the surface ID in
+    /// `surface_id`.
     HtmlRemoteAllow {
         /// Surface ID (required)
         #[arg(long)]
@@ -166,6 +200,9 @@ pub enum SurfaceCommands {
     /// while a load is in flight or after it failed. Read-only. The target
     /// surface is always given explicitly with --surface. Not available in a
     /// headless build.
+    ///
+    /// Output: JSON object; the address is in `url`, and `can_go_back` and
+    /// `can_go_forward` tell where it can go.
     HtmlNav {
         /// Surface ID (required)
         #[arg(long)]
@@ -178,6 +215,9 @@ pub enum SurfaceCommands {
     /// happens when there is nowhere to go; check the result with html-nav.
     /// Focus and selection stay as they are. The target surface is always
     /// given explicitly with --surface. Not available in a headless build.
+    ///
+    /// Output: JSON object; the result is in `queued` and the surface ID in
+    /// `surface_id`.
     HtmlBack {
         /// Surface ID (required)
         #[arg(long)]
@@ -190,6 +230,9 @@ pub enum SurfaceCommands {
     /// happens when there is nowhere to go; check the result with html-nav.
     /// Focus and selection stay as they are. The target surface is always
     /// given explicitly with --surface. Not available in a headless build.
+    ///
+    /// Output: JSON object; the result is in `queued` and the surface ID in
+    /// `surface_id`.
     HtmlForward {
         /// Surface ID (required)
         #[arg(long)]
@@ -203,6 +246,9 @@ pub enum SurfaceCommands {
     /// html-nav. Focus and selection stay as they are. The target surface is
     /// always given explicitly with --surface. Not available in a headless
     /// build.
+    ///
+    /// Output: JSON object; the result is in `queued` and the surface ID in
+    /// `surface_id`.
     HtmlReload {
         /// Surface ID (required)
         #[arg(long)]
@@ -212,6 +258,9 @@ pub enum SurfaceCommands {
     /// its tab and its position.
     ///
     /// The target surface is always given explicitly with --surface.
+    ///
+    /// Output: JSON object; the result is in `ok` and the surface ID in
+    /// `surface_id`.
     RespawnTerminal {
         /// Surface ID (required)
         #[arg(long)]
@@ -220,6 +269,8 @@ pub enum SurfaceCommands {
     /// Fire a surface hook by name, as if that event had just happened.
     ///
     /// The target surface is always given explicitly with --surface.
+    ///
+    /// Output: JSON object; the result is in `fired`.
     FireHook {
         /// Surface ID (required)
         #[arg(long)]
@@ -247,6 +298,8 @@ pub enum SurfaceAttentionCommands {
     /// The target surface is always given explicitly with --surface; it is
     /// never inferred from focus. Allowed while the surface is occupied by a
     /// remote attach session (this is a read-only query).
+    ///
+    /// Output: JSON object; the attention kind is in `kind`.
     Get {
         /// Surface ID (required)
         #[arg(long)]
@@ -260,6 +313,9 @@ pub enum SurfaceAttentionCommands {
     /// hard-occupied by a remote attach session, and for a mirror surface of
     /// a remote workspace: in both cases the attention belongs to the
     /// instance that owns the surface.
+    ///
+    /// Output: JSON object; the result is in `cleared` and the surface ID in
+    /// `surface_id`.
     Clear {
         /// Surface ID (required)
         #[arg(long)]

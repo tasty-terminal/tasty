@@ -5,6 +5,8 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum MemorySecretCommands {
     /// Store a secret value at scope/key.
+    ///
+    /// Output: JSON object; the result is in `ok` and the version in `version`.
     Put {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -31,6 +33,9 @@ pub enum MemorySecretCommands {
         cas: Option<u64>,
     },
     /// Read a single secret entry.
+    ///
+    /// Output: JSON object, or `null` when there is none; the value is in
+    /// `value`.
     Get {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -39,6 +44,8 @@ pub enum MemorySecretCommands {
         key: String,
     },
     /// Delete a secret (idempotent).
+    ///
+    /// Output: JSON object; the result is in `ok`.
     Delete {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -50,6 +57,8 @@ pub enum MemorySecretCommands {
         cas: Option<u64>,
     },
     /// Check whether a secret exists at scope/key.
+    ///
+    /// Output: JSON object; the result is in `exists`.
     Exists {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -58,6 +67,9 @@ pub enum MemorySecretCommands {
         key: String,
     },
     /// List secret entries in a scope.
+    ///
+    /// Output: JSON object; the list is in `entries` and each item has its key in
+    /// `key`.
     List {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -78,6 +90,8 @@ pub enum MemorySecretCommands {
         offset: Option<usize>,
     },
     /// Count secrets in a scope.
+    ///
+    /// Output: JSON object; the count is in `count`.
     Count {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -86,8 +100,13 @@ pub enum MemorySecretCommands {
         prefix: Option<String>,
     },
     /// List scopes that hold at least one secret.
+    ///
+    /// Output: JSON object; the list is in `scopes`.
     Scopes,
     /// Secret store statistics. Scope selector is optional.
+    ///
+    /// Output: JSON object; the entry count is in `entries` and the size in
+    /// `bytes`.
     Stats {
         #[command(flatten)]
         scope: ScopeArgs,

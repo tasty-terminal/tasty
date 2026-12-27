@@ -30,10 +30,13 @@
 - 취소한 workflow 자리에 [취소한 까닭](docs/design/systems/workflow.md#같은-머신-연결) `cancel_cause`(`requested`·`stopped`)가 남는다. `agent.workflow_get`이 보이고, `agent.workflow_cancel`은 맡긴 머신이 실행을 멈출 때 쓰는 `cause: "stopped"`를 받는다.
 - `tasty agent workflow-cancel <실행 id>`가 자리를 적지 않으면 [실행 전체를 취소한다](docs/design/systems/workflow.md#취소). `agent.workflow_cancel`의 `slot`도 생략할 수 있다.
 - 단축키로 메인 윈도우 사이를 [오갈 수 있다](docs/architecture/multi-window.md#윈도우-전환). `Ctrl+Alt+]`와 `Ctrl+Alt+[`는 만든 순서대로 돌고, 탭 우클릭 메뉴의 "윈도우 번호"에서 1~9를 지정한 윈도우는 `Ctrl+Alt`와 그 숫자로 고른다. 키는 설정 › 단축키 › General에서 바꾸거나 지운다. 윈도우 번호는 앱을 다시 시작하면 미지정으로 돌아간다.
+- `tasty pty send-key --id <PTY ID> <키>`(IPC `pty.send_key`)로 화면 없는 PTY에 [키를 이름으로 보낼 수 있다](docs/features/headless-pty/index.md#인터페이스). 키 이름은 `tasty send key`와 같다.
 
 ### Changed
 
 - Windows와 Linux X11에서 원하는 모니터에 마우스를 옮겨 직접 드래그해 캡처한다. [연속 캡처](docs/features/clipboard/index.md#연속-캡처와-대기열-붙여넣기)도 단건과 같은 영역 선택기를 쓴다. 한 화면을 여러 번 잘라 쓰려면 ‘고정 화면에서 연속 캡처 시작’을 선택한다.
+- (BREAK) `pty.write`·`pty.read`·`pty.wait`·`pty.kill` 응답과 `pty.list` 항목이 PTY ID를 [`pty_id`](docs/features/headless-pty/index.md#인터페이스)로 싣는다. 전에는 `id`였고 `pty.spawn`만 `pty_id`였다. 이 응답이나 `tasty pty` 출력의 `id`를 읽는 스크립트와 플러그인은 필드 이름을 바꿔야 한다. 요청 인자 `id`와 `--id`는 그대로다.
+- 모든 `tasty` 명령의 `--help`가 [출력 형식](docs/dev-guide/cli-structure.md#출력-절)과 ID가 든 필드를 알려 준다. `-h`는 전과 같이 짧다. `tasty debug` 아래 명령과 플러그인이 추가한 명령은 빠진다.
 - (BREAK) `tasty agent workflow-retry <실행 id> <자리 id>`와 `task-retry`가 고른 자리와 함께 [그 뒤의 자리를 모두 다시 돌린다](docs/design/systems/workflow.md#실패와-재시도). 전에는 고른 자리만 다시 돌렸다. 성공한 자리도 고를 수 있고, `--output <앞 자리 id>=<JSON>`으로 앞 자리의 출력 대신 읽을 값을 넣을 수 있다. 뒤 자리가 돌고 있으면 거절하므로 먼저 `workflow-cancel`로 취소한다.
 - (BREAK) `session.issue`(`tasty session issue`)가 64자를 넘는 [`agent_id`](docs/dev-guide/plugin-permissions.md#agent-caller--session-token--temp-grants)를 `-32602`로 거절한다. 더 긴 이름을 쓰던 호출은 이름을 줄여야 한다. 콜론이 든 이름은 그대로 받고, 이미 발급한 세션은 바뀌지 않는다.
 - macOS의 [기본 단축키](docs/features/keybindings/index.md#ui-토글--종료--변환)에 종료(Cmd+Q)가 들어갔다. 설정 파일에 `quit`이 이미 있으면(빈 값 포함) 그 값을 그대로 쓴다.

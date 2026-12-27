@@ -79,6 +79,37 @@ clap 이 첫 문단을 짧은 help(`-h`), 전체를 긴 help(`--help`)로 그대
 기본값·누적/교체 방식·플랫폼 차이는 실행 코드를 읽고 설명하고, 같은 이름의 옵션도
 각 명령에서 실제로 무엇을 뜻하는지 적는다.
 
+### 출력 절
+
+혼자 실행할 수 있는 모든 host 명령의 긴 설명에는 `Output:`으로 시작하는 문단을 둔다. 스크립트와
+에이전트가 명령을 실행해 보지 않고 출력 형식과 읽을 필드를 알 수 있게 한다.
+
+```rust
+/// Create a new workspace
+///
+/// Output: JSON object; the workspace ID is in `id` and the surface ID in `surface_id`.
+Workspace { … }
+```
+
+- 빈 `///` 줄 뒤에 따로 적는다. 그래야 짧은 도움말(`-h`)에는 나오지 않고 `--help`에만 나온다.
+- 형식은 `JSON object`, `JSON array`, `table`, `text`, `none` 중에서 적는다.
+- 다른 명령에 넘기는 값(ID, 토큰)은 필드 이름을 백틱으로 적는다. 목록은 감싸는 키와 항목의 ID
+  필드를 적는다.
+- `--format`이나 `--json`으로 형식이 바뀌면 기본 형식과 고를 수 있는 형식을 모두 적는다.
+- 응답의 모든 필드를 옮겨 적지 않는다.
+- 출력이 없으면 `Output: none.`이라고 적는다.
+- 하위 명령을 생략해도 실행되는 명령(`tool network labels` 등)에도 적는다. `debug` 아래 명령과
+  plugin이 등록한 명령은 대상이 아니다.
+
+문구는 실행 코드를 보고 적는다. 요청 한 번으로 끝나는 명령은 `format::format_output`의 기본 갈래가
+IPC 응답을 그대로 JSON으로 찍으므로 그 메서드의 handler가 만드는 응답을 확인한다. `format.rs`에 따로
+갈래가 있거나 `ClientCommand`로 실행되는 명령은 그 출력 코드를 확인한다. 응답 필드를 바꾸면 이
+문단과 언어 파일도 함께 고친다.
+
+`help_i18n_slots.rs`의 `every_leaf_command_states_its_output`이 문단이 있는지를, `help_i18n_catalog_parity.rs`의
+`every_translated_leaf_help_states_its_output`이 번역문에도 있는지를 검사한다. 번역 키가 없어도 실패한다.
+적은 내용이 실제 출력과 같은지는 검사하지 않는다.
+
 ### 도움말 진입점
 
 `tasty help`, `tasty -h`, `tasty --help`는 같은 명령 집합을 표시한다. 정적 트리가

@@ -82,6 +82,40 @@ fn parse_key_combo(input: &str) -> Option<Vec<u8>> {
     None
 }
 
+/// 키 이름과 `ctrl+`·`alt+` 조합을 터미널에 보낼 바이트로 바꾼다. 모르는 이름이면 `None`이다.
+pub(crate) fn key_bytes(key: &str) -> Option<Vec<u8>> {
+    let bytes = match key {
+        "enter" => b"\r".to_vec(),
+        "tab" => b"\t".to_vec(),
+        "escape" | "esc" => b"\x1b".to_vec(),
+        "backspace" => b"\x7f".to_vec(),
+        "up" => b"\x1b[A".to_vec(),
+        "down" => b"\x1b[B".to_vec(),
+        "right" => b"\x1b[C".to_vec(),
+        "left" => b"\x1b[D".to_vec(),
+        "home" => b"\x1b[H".to_vec(),
+        "end" => b"\x1b[F".to_vec(),
+        "pageup" => b"\x1b[5~".to_vec(),
+        "pagedown" => b"\x1b[6~".to_vec(),
+        "delete" => b"\x1b[3~".to_vec(),
+        "insert" => b"\x1b[2~".to_vec(),
+        "f1" => b"\x1bOP".to_vec(),
+        "f2" => b"\x1bOQ".to_vec(),
+        "f3" => b"\x1bOR".to_vec(),
+        "f4" => b"\x1bOS".to_vec(),
+        "f5" => b"\x1b[15~".to_vec(),
+        "f6" => b"\x1b[17~".to_vec(),
+        "f7" => b"\x1b[18~".to_vec(),
+        "f8" => b"\x1b[19~".to_vec(),
+        "f9" => b"\x1b[20~".to_vec(),
+        "f10" => b"\x1b[21~".to_vec(),
+        "f11" => b"\x1b[23~".to_vec(),
+        "f12" => b"\x1b[24~".to_vec(),
+        other => return parse_key_combo(other),
+    };
+    Some(bytes)
+}
+
 use crate::app::services::impl_attach::SurfaceSendOutcome as SendOutcome;
 
 /// 입력 실패를 기존 문구로 바꾼다. terminal 입력 응답도 같은 문구를 쓴다.
@@ -168,59 +202,19 @@ pub(crate) fn handle_surface_send_key(
         Err(error) => return error,
     };
 
-    let bytes: Vec<u8> = match key {
-        "enter" => b"\r".to_vec(),
-        "tab" => b"\t".to_vec(),
-        "escape" | "esc" => b"\x1b".to_vec(),
-        "backspace" => b"\x7f".to_vec(),
-        "up" => b"\x1b[A".to_vec(),
-        "down" => b"\x1b[B".to_vec(),
-        "right" => b"\x1b[C".to_vec(),
-        "left" => b"\x1b[D".to_vec(),
-        "home" => b"\x1b[H".to_vec(),
-        "end" => b"\x1b[F".to_vec(),
-        "pageup" => b"\x1b[5~".to_vec(),
-        "pagedown" => b"\x1b[6~".to_vec(),
-        "delete" => b"\x1b[3~".to_vec(),
-        "insert" => b"\x1b[2~".to_vec(),
-        "f1" => b"\x1bOP".to_vec(),
-        "f2" => b"\x1bOQ".to_vec(),
-        "f3" => b"\x1bOR".to_vec(),
-        "f4" => b"\x1bOS".to_vec(),
-        "f5" => b"\x1b[15~".to_vec(),
-        "f6" => b"\x1b[17~".to_vec(),
-        "f7" => b"\x1b[18~".to_vec(),
-        "f8" => b"\x1b[19~".to_vec(),
-        "f9" => b"\x1b[20~".to_vec(),
-        "f10" => b"\x1b[21~".to_vec(),
-        "f11" => b"\x1b[23~".to_vec(),
-        "f12" => b"\x1b[24~".to_vec(),
-        other => {
-            if let Some(combo_bytes) = parse_key_combo(other) {
-                combo_bytes
-            } else {
-                // 알 수 없는 키 이름은 호환 동작으로 일반 텍스트로 보낸다.
-                match dispatch_send(
-                    core,
-                    engine,
-                    surface_id,
-                    crate::app::command::SendPayload::Text(other.to_string()),
-                ) {
-                    SendOutcome::Sent => {
-                        return JsonRpcResponse::success(
-                            id,
-                            json!({ "sent": true, "surface_id": surface_id }),
-                        );
-                    }
-                    outcome => {
-                        return JsonRpcResponse::invalid_params(
-                            id,
-                            send_fail_message(surface_id, outcome),
-                        );
-                    }
-                }
+    let Some(bytes) = key_bytes(key) else {
+        // 알 수 없는 키 이름은 호환 동작으로 일반 텍스트로 보낸다.
+        return match dispatch_send(
+            core,
+            engine,
+            surface_id,
+            crate::app::command::SendPayload::Text(key.to_string()),
+        ) {
+            SendOutcome::Sent => {
+                JsonRpcResponse::success(id, json!({ "sent": true, "surface_id": surface_id }))
             }
-        }
+            outcome => JsonRpcResponse::invalid_params(id, send_fail_message(surface_id, outcome)),
+        };
     };
     // 호환 응답: 실제 전송 여부와 관계없이 성공을 반환한다.
     let _outcome = dispatch_send(

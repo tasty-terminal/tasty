@@ -36,6 +36,8 @@ pub struct ScopeArgs {
 pub enum MemoryCommands {
     /// Store a value at scope/key. Default content type inferred from value
     /// (string → text/plain, JSON literal → application/json).
+    ///
+    /// Output: JSON object; the result is in `ok` and the version in `version`.
     Put {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -64,6 +66,9 @@ pub enum MemoryCommands {
         cas: Option<u64>,
     },
     /// Read a single entry.
+    ///
+    /// Output: JSON object, or `null` when there is none; the value is in
+    /// `value`.
     Get {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -72,6 +77,8 @@ pub enum MemoryCommands {
         key: String,
     },
     /// Delete a key.
+    ///
+    /// Output: JSON object; the result is in `ok`.
     Delete {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -83,6 +90,8 @@ pub enum MemoryCommands {
         cas: Option<u64>,
     },
     /// Check existence.
+    ///
+    /// Output: JSON object; the result is in `exists`.
     Exists {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -91,6 +100,9 @@ pub enum MemoryCommands {
         key: String,
     },
     /// List entries in a scope (prefix + since/until/limit/offset).
+    ///
+    /// Output: JSON object; the list is in `entries` and each item has its key in
+    /// `key`.
     List {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -111,6 +123,9 @@ pub enum MemoryCommands {
         offset: Option<usize>,
     },
     /// Filter JSON entries by a dot-path equality (`--path a.b --equals <json>`).
+    ///
+    /// Output: JSON object; the list is in `entries` and each item has its key in
+    /// `key`.
     Query {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -138,12 +153,18 @@ pub enum MemoryCommands {
     },
     /// Export regular entries to JSON (optional `--scope` filter). Secret area is
     /// never exported.
+    ///
+    /// Output: JSON object; the list is in `entries` and each item has its key in
+    /// `key`.
     Export {
         #[command(flatten)]
         scope: ScopeArgs,
     },
     /// Import regular entries from a JSON file (output of `memory export`).
     /// `--replace` overwrites existing keys; default skips conflicts.
+    ///
+    /// Output: JSON object; the numbers of entries stored and skipped are in
+    /// `applied` and `skipped`.
     Import {
         /// Path to JSON file (entries array, or `{ "entries": [...] }`).
         #[arg(long)]
@@ -153,6 +174,8 @@ pub enum MemoryCommands {
         replace: bool,
     },
     /// Count entries in a scope (prefix optional).
+    ///
+    /// Output: JSON object; the count is in `count`.
     Count {
         #[command(flatten)]
         scope: ScopeArgs,
@@ -161,14 +184,21 @@ pub enum MemoryCommands {
         prefix: Option<String>,
     },
     /// List scopes currently in use.
+    ///
+    /// Output: JSON object; the list is in `scopes`.
     Scopes,
     /// Stats: total entries + bytes (per scope or aggregate).
+    ///
+    /// Output: JSON object; the entry count is in `entries` and the size in
+    /// `bytes`.
     Stats {
         #[command(flatten)]
         scope: ScopeArgs,
     },
     /// Garbage-collect expired entries (regular + secret). Reads already filter
     /// expired rows; this only reclaims disk + quota. Local-only.
+    ///
+    /// Output: JSON object; the numbers removed are in `regular` and `secret`.
     Gc,
     /// Secret memory store. CLI acts as `_host` owner; no --owner flag exists.
     /// Plugin secret areas are inaccessible from the CLI by design.

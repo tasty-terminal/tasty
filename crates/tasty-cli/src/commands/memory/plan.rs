@@ -4,6 +4,8 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum MemoryPlanCommands {
     /// Create a new plan. `--steps` accepts a JSON array of step objects.
+    ///
+    /// Output: JSON object; the result is in `ok` and the version in `version`.
     Create {
         /// Workspace id that owns the plan.
         #[arg(long)]
@@ -19,6 +21,9 @@ pub enum MemoryPlanCommands {
         steps: Option<String>,
     },
     /// Read full plan JSON.
+    ///
+    /// Output: JSON object, or `null` when there is none; the plan ID is in `id`
+    /// and the steps in `steps`.
     Get {
         /// Workspace id that owns the plan.
         #[arg(long)]
@@ -28,12 +33,16 @@ pub enum MemoryPlanCommands {
         plan_id: String,
     },
     /// List plan ids in a workspace.
+    ///
+    /// Output: JSON object; the plan IDs are in `plans`.
     List {
         /// Workspace id that owns the plan.
         #[arg(long)]
         workspace: u32,
     },
     /// Delete a plan.
+    ///
+    /// Output: JSON object; the result is in `ok`.
     Delete {
         /// Workspace id that owns the plan.
         #[arg(long)]
@@ -43,6 +52,8 @@ pub enum MemoryPlanCommands {
         plan_id: String,
     },
     /// Append or insert a step.
+    ///
+    /// Output: JSON object; the result is in `ok` and the version in `version`.
     AddStep {
         /// Workspace id that owns the plan.
         #[arg(long)]
@@ -61,6 +72,8 @@ pub enum MemoryPlanCommands {
         cas: Option<u64>,
     },
     /// Remove a step (rejected if referenced by `depends_on`).
+    ///
+    /// Output: JSON object; the result is in `ok` and the version in `version`.
     RemoveStep {
         /// Workspace id that owns the plan.
         #[arg(long)]
@@ -76,6 +89,8 @@ pub enum MemoryPlanCommands {
         cas: Option<u64>,
     },
     /// Update step state and/or notes.
+    ///
+    /// Output: JSON object; the result is in `ok` and the version in `version`.
     UpdateStep {
         /// Workspace id that owns the plan.
         #[arg(long)]

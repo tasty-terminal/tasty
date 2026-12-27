@@ -44,7 +44,7 @@ pub(crate) use query::{
 };
 pub(crate) use send::{
     decode_input_header, handle_surface_send, handle_surface_send_combo, handle_surface_send_key,
-    handle_surface_send_to, send_fail_message,
+    handle_surface_send_to, key_bytes, send_fail_message,
 };
 
 pub(in super::super) use super::super::require_surface_id;

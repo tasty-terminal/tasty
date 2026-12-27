@@ -147,3 +147,39 @@ fn group_headings_and_start_lines_exist_in_every_language() {
         assert!(missing.is_empty(), "{lang}: {missing:?}");
     }
 }
+
+/// 번역문에서 출력 형식을 적은 문단의 첫머리. 영어 원문의 표지는 `Output:` 이다.
+const OUTPUT_MARKERS: &[(&str, &str)] = &[("ko", "출력:"), ("ja", "出力:"), ("zh-Hans", "输出:")];
+
+fn has_paragraph(text: &str, marker: &str) -> bool {
+    text.split("\n\n").any(|p| p.starts_with(marker))
+}
+
+/// 영어 원문에 출력 절이 있는 도움말은 번역문에도 있어야 한다. 번역 키가 없으면 영어로 나오므로 그것도 실패로 센다.
+#[test]
+fn every_translated_leaf_help_states_its_output() {
+    let keys: Vec<String> = english_catalog()
+        .into_iter()
+        .filter(|(k, v)| k.ends_with(".long") && has_paragraph(v, "Output:"))
+        .map(|(k, _)| k)
+        .collect();
+    assert!(keys.len() >= 300, "출력 절 {}개뿐이다", keys.len());
+    for (lang, marker) in OUTPUT_MARKERS {
+        let path = repo_root().join_local(format!("lang/{lang}.toml"));
+        let value: toml::Value = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+        let mut catalog = BTreeMap::new();
+        flatten(&value, String::new(), &mut catalog);
+        let holes: Vec<&String> = keys
+            .iter()
+            .filter(|k| {
+                catalog
+                    .get(*k)
+                    .is_none_or(|text| !has_paragraph(text, marker))
+            })
+            .collect();
+        assert!(
+            holes.is_empty(),
+            "{lang}: 번역이 없거나 `{marker}` 문단이 없는 키: {holes:#?}"
+        );
+    }
+}

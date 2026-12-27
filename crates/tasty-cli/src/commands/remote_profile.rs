@@ -12,6 +12,9 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum RemoteProfileCommands {
     /// List saved profiles (ssh and tasty-attach).
+    ///
+    /// Output: table by default; with `--json`, JSON array; each item has its
+    /// name in `name`.
     List {
         /// Print as JSON instead of a table.
         #[arg(long)]
@@ -21,6 +24,9 @@ pub enum RemoteProfileCommands {
         kind: Option<String>,
     },
     /// Show the details of one profile.
+    ///
+    /// Output: text by default, one line per field. With `--json`, JSON object;
+    /// the name is in `name`.
     Show {
         /// Profile name to show.
         #[arg(long)]
@@ -33,6 +39,8 @@ pub enum RemoteProfileCommands {
     ///
     /// `attach` refuses this kind. To attach through this host, add a
     /// tasty-attach profile that references it by name (`--ssh-ref`).
+    ///
+    /// Output: text.
     AddSsh {
         /// Unique profile identifier.
         #[arg(long)]
@@ -62,6 +70,8 @@ pub enum RemoteProfileCommands {
     },
     /// Add a tasty-attach profile. The connection is either a reference
     /// (`--ssh-ref <name>`) or inline fields (host, ...).
+    ///
+    /// Output: text.
     AddAttach {
         /// Unique profile identifier.
         #[arg(long)]
@@ -105,6 +115,8 @@ pub enum RemoteProfileCommands {
     },
     /// Update fields of an existing profile (only the given fields are
     /// overwritten). The kind is kept.
+    ///
+    /// Output: text.
     Edit {
         /// Profile name to update.
         #[arg(long)]
@@ -144,6 +156,8 @@ pub enum RemoteProfileCommands {
         label: Option<String>,
     },
     /// Remove a profile (referenced passkeys are kept, since they may be shared).
+    ///
+    /// Output: text.
     Remove {
         /// Profile name to remove.
         #[arg(long)]
@@ -151,6 +165,8 @@ pub enum RemoteProfileCommands {
     },
     /// Re-detect a profile (ssh: probe the remote shell / tasty-attach: verify
     /// the remote port). Connects over SSH.
+    ///
+    /// Output: text.
     Detect {
         /// Profile name to re-detect.
         #[arg(long)]
@@ -158,6 +174,9 @@ pub enum RemoteProfileCommands {
     },
     /// List Host aliases from the local ssh config (`~/.ssh/config` plus
     /// Include files). Does not connect.
+    ///
+    /// Output: table by default; with `--json`, JSON array; each item has its
+    /// name in `name`.
     ListLocal {
         /// Print as JSON instead of a table.
         #[arg(long)]
@@ -165,6 +184,8 @@ pub enum RemoteProfileCommands {
     },
     /// Import a local ssh config alias as an ssh profile (only the alias is
     /// stored; ssh resolves the actual values).
+    ///
+    /// Output: text.
     Import {
         /// ssh config alias to import (the ALIAS column of `list-local`).
         #[arg(long)]

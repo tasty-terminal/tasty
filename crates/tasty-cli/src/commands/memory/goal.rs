@@ -8,6 +8,8 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum MemoryGoalCommands {
     /// Set the surface's goal (overwrites any existing one). Blank goals are rejected.
+    ///
+    /// Output: JSON object; the result is in `ok` and the version in `version`.
     Set {
         /// Goal sentence.
         goal: String,
@@ -16,12 +18,17 @@ pub enum MemoryGoalCommands {
         surface: Option<u32>,
     },
     /// Read the surface's goal (returns null if unset).
+    ///
+    /// Output: JSON object, or `null` when there is none; the value is in
+    /// `value`.
     Get {
         /// Target surface ID (defaults to caller's TASTY_SURFACE_ID)
         #[arg(long)]
         surface: Option<u32>,
     },
     /// Remove the surface's goal (idempotent).
+    ///
+    /// Output: JSON object; the result is in `ok`.
     Clear {
         /// Target surface ID (defaults to caller's TASTY_SURFACE_ID)
         #[arg(long)]

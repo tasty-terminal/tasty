@@ -6,12 +6,20 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum RemoteCommands {
     /// List or revoke SSH peers approved for this app session
+    ///
+    /// Output: JSON object; the list is in `profiles`.
     OfferTrust {
         /// Remove one saved profile from the session allowlist
         #[arg(long)]
         remove: Option<String>,
     },
     /// Ask an attached peer to list or offer its own resources
+    ///
+    /// Output: JSON object; a request returns only its number in `run`, and
+    /// `--cancel` returns the cancelled number in `cancelled`. Read the peer's
+    /// answer with `tasty file-handler result --run <run>`; for a list request
+    /// that succeeded, that result has `workspaces` and `terminals` at its top
+    /// level.
     RequestOffer {
         /// Holder ID in attach.list
         #[arg(long)]
@@ -27,6 +35,9 @@ pub enum RemoteCommands {
         cancel: Option<u64>,
     },
     /// Clear an individual soft marker while preserving its child relationship.
+    ///
+    /// Output: JSON object; the result is in `released` and the surface ID in
+    /// `surface_id`.
     ReleaseMarker {
         /// Local surface ID
         #[arg(long)]
@@ -36,6 +47,9 @@ pub enum RemoteCommands {
         granted_seq: u64,
     },
     /// Share local layout editing for one active workspace grant. Terminal input stays exclusive.
+    ///
+    /// Output: JSON object; the workspace ID is in `workspace_id` and the grant
+    /// number in `granted_seq`.
     Control {
         /// Local workspace ID
         #[arg(long)]
@@ -48,12 +62,18 @@ pub enum RemoteCommands {
         shared: bool,
     },
     /// Mark a local workspace as occupied without changing focus or blocking local input.
+    ///
+    /// Output: JSON object; the workspace ID is in `workspace_id` and the grant
+    /// number in `granted_seq`.
     Occupy {
         /// Local workspace ID
         #[arg(long)]
         workspace: u32,
     },
     /// Clear a workspace's soft occupancy marker. This keeps stream attachments intact.
+    ///
+    /// Output: JSON object; the result is in `released` and the workspace ID in
+    /// `workspace_id`.
     Release {
         /// Local workspace ID
         #[arg(long)]
@@ -62,6 +82,14 @@ pub enum RemoteCommands {
     /// Attach to a remote surface or workspace using a saved profile.
     ///
     /// Use --profile <NAME> to select a saved tasty-attach profile. The profile supplies connection and port discovery settings.
+    ///
+    /// Output: text, the raw terminal stream or screen contents of the target.
+    /// With `--into-gui` and no `--reverse`, JSON object instead; the remote
+    /// workspace ID is in `remote_workspace`, and attaching to an existing
+    /// workspace prints the final result as a second JSON object. With
+    /// `--into-gui --reverse`, the first JSON object has `offering` and the
+    /// request number in `run`, with no `remote_workspace`, and the final
+    /// result follows as a second JSON object.
     #[command(group(clap::ArgGroup::new("offer_target").args(["surface","workspace"])))]
     Attach {
         /// Target surface id (given explicitly, never inferred from focus).
@@ -138,6 +166,8 @@ pub enum RemoteCommands {
     /// check failed; it does not by itself show that the server stopped. The
     /// check also fails if the remote publishes only a port number, as older
     /// versions do. Argument names match `remote attach`.
+    ///
+    /// Output: text, one line.
     Check {
         /// Saved tasty-attach profile name.
         #[arg(long, required = true)]
@@ -156,6 +186,9 @@ pub enum RemoteCommands {
     /// state (focus etc.) is untouched.
     ///
     /// The local IPC method `remote.workspaces` exposes the same capability.
+    ///
+    /// Output: text by default, one line per workspace with its ID. With
+    /// `--json`, JSON array; each item has its ID in `id`.
     Workspaces {
         /// Saved tasty-attach profile name.
         #[arg(long, required = true)]
@@ -175,6 +208,9 @@ pub enum RemoteCommands {
     /// workspace remotely and attach to it in one go. The remote's active
     /// workspace does not change. To also mirror it in the local GUI, use `tasty
     /// remote attach --into-gui --new-workspace`.
+    ///
+    /// Output: text by default, with the new workspace ID. With `--json`, JSON
+    /// object; the workspace ID is in `id`.
     NewWorkspace {
         /// Saved tasty-attach profile name.
         #[arg(long, required = true)]
@@ -204,6 +240,8 @@ pub enum RemoteCommands {
     /// a manual request), the remote workspace id, the port, and whether it was
     /// decided over SSH. Up to 32 of the newest refusals are kept until the
     /// instance exits. Other connection failures are not listed. Read-only.
+    ///
+    /// Output: JSON object; the list is in `refusals`.
     Refusals,
     /// Detach a mirror from the local GUI and leave the remote workspace running.
     ///
@@ -221,6 +259,9 @@ pub enum RemoteCommands {
     /// or is neither a saved row nor a mirror with an attach session; an agent
     /// mirror is gone once disconnected. Use `tasty close surface` only when
     /// the remote workspace should close too.
+    ///
+    /// Output: JSON object; the result is in `disconnected` and the remote
+    /// workspace ID in `remote_workspace`.
     Disconnect {
         /// Local id of the mirror workspace (the `[mirror]` entry in
         /// `tasty list workspaces`), not the remote id.
@@ -236,6 +277,9 @@ pub enum RemoteCommands {
     /// result is not a success or does not arrive within 90 seconds. Fails at
     /// once if the workspace is not a saved remote workspace row, if its remote
     /// workspace is gone, or if its window is closed.
+    ///
+    /// Output: two JSON objects: the accepted reply, then the final result with
+    /// `state`.
     Connect {
         /// Local id of the saved remote workspace row (its entry in
         /// `tasty list workspaces`), not the remote id.
@@ -270,6 +314,9 @@ pub enum RemoteCommands {
     /// the results so far are printed, and the command exits with 1. The IPC method
     /// `attach.list` lists this instance's occupancies, including surfaces held on
     /// their own; to leave a mirror on this side, use `tasty remote disconnect`.
+    ///
+    /// Output: JSON object; the result is in `force_detached`. With `--all`, the
+    /// replies are in `workspaces` and `surfaces`.
     #[command(group(
         clap::ArgGroup::new("detach_target")
             .required(true)

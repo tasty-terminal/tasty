@@ -147,7 +147,7 @@ fn spawn_and_find_own_pty() {
             .as_array()
             .unwrap()
             .iter()
-            .any(|p| p["id"].as_u64() == Some(pty_id)),
+            .any(|p| p["pty_id"].as_u64() == Some(pty_id)),
         "pty.list 가 방금 spawn 한 pty 를 빠뜨림: {listed:?}"
     );
 

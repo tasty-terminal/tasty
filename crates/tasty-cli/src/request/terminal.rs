@@ -240,6 +240,7 @@ pub(super) fn pty_command_to_method_params(
             ("pty.spawn", serde_json::Value::Object(m))
         }
         P::Write { id, text } => ("pty.write", serde_json::json!({ "id": id, "text": text })),
+        P::SendKey { id, key } => ("pty.send_key", serde_json::json!({ "id": id, "key": key })),
         P::Read {
             id,
             lines,

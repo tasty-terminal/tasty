@@ -10,8 +10,13 @@ use super::remote_profile::RemoteProfileCommands;
 #[derive(Subcommand)]
 pub enum PluginCommands {
     /// List installed plugins (id, version, enabled, running).
+    ///
+    /// Output: JSON object; the list is in `plugins` and each item has its ID in
+    /// `id`.
     List,
     /// Show full manifest, commands, and runtime state for a plugin.
+    ///
+    /// Output: JSON object.
     Show {
         /// Plugin id.
         id: String,
@@ -25,6 +30,8 @@ pub enum PluginCommands {
     /// unverified. It is not installed unless `--allow-unverified` is given, and
     /// the refusal explains why. The choice is not stored, so give the flag
     /// every time.
+    ///
+    /// Output: JSON object; the plugin ID is in `installed`.
     Install {
         /// Path to plugin directory (must contain tasty-plugin.toml).
         path: String,
@@ -39,6 +46,8 @@ pub enum PluginCommands {
     /// it goes with it. For a built-in, removal is also recorded so the next boot
     /// does not put it back — bringing it back is
     /// `plugin upgrade-builtins --restore-removed <id>`, and it returns enabled.
+    ///
+    /// Output: JSON object; the plugin ID is in `removed`.
     Remove {
         /// Plugin id (e.g. com.example.explorer).
         id: String,
@@ -49,6 +58,9 @@ pub enum PluginCommands {
     /// higher bundle version rewrites the whole directory, the same version
     /// rewrites only what differs, and an installed version higher than the bundle
     /// is skipped without reading content — `--force` is for that last branch.
+    ///
+    /// Output: JSON object; the list is in `items` and each item has its ID in
+    /// `id`.
     UpgradeBuiltins {
         /// Overwrite even when installed version >= bundle version.
         #[arg(long)]
@@ -73,6 +85,9 @@ pub enum PluginCommands {
     /// exits with a non-zero status unless it connected. The reply carries the
     /// start generation and its final state. While waiting it does not take
     /// --response-timeout-ms; with --no-wait it sends the request once.
+    ///
+    /// Output: JSON object; the plugin ID is in `enabled` and the start state in
+    /// `start`.
     Enable {
         /// Plugin id.
         id: String,
@@ -90,11 +105,15 @@ pub enum PluginCommands {
     /// contributed — file detectors and handlers, hook handlers, completion
     /// strategies, settings pages — so a file it used to open now takes another
     /// route.
+    ///
+    /// Output: JSON object; the plugin ID is in `disabled`.
     Disable {
         /// Plugin id.
         id: String,
     },
     /// Print the contents of a plugin's log file.
+    ///
+    /// Output: text.
     Logs {
         /// Plugin id.
         id: String,
@@ -104,6 +123,8 @@ pub enum PluginCommands {
     },
     /// Diagnose a plugin's manifest — list contributed detectors / handlers and
     /// flag rule kinds the current host does not understand.
+    ///
+    /// Output: text.
     Doctor {
         /// Plugin id (e.g. com.example.foo).
         id: String,
@@ -111,6 +132,8 @@ pub enum PluginCommands {
     /// Grant a temporary permission to an active agent session.
     /// Permission lives until TTL expiry or explicit revoke; base permissions
     /// (issued at session.issue) are unaffected.
+    ///
+    /// Output: JSON object; the expiry time is in `expires_at_ms`.
     GrantAgentPermission {
         /// Agent id (e.g. `claude_s42`).
         #[arg(long)]
@@ -124,6 +147,8 @@ pub enum PluginCommands {
     },
     /// Revoke a previously-granted temporary permission from an agent session.
     /// Does not affect base permissions assigned at issue time.
+    ///
+    /// Output: JSON object; the result is in `removed`.
     RevokeAgentPermission {
         /// Agent id.
         #[arg(long)]
@@ -133,6 +158,9 @@ pub enum PluginCommands {
         permission: String,
     },
     /// List base + temporary permissions for active agent sessions.
+    ///
+    /// Output: JSON object; the list is in `agents` and each item has its agent
+    /// ID in `agent_id`.
     ListAgentPermissions {
         /// Filter to a specific agent. Omit to list all active sessions.
         #[arg(long)]
@@ -141,6 +169,8 @@ pub enum PluginCommands {
     /// Manually publish a capability elevation approval. Useful for operators
     /// pre-granting a permission before the agent's first call. The popup is
     /// the same one shown by automatic elevation on permission_denied.
+    ///
+    /// Output: JSON object; the approval ID is in `approval_id`.
     RequestPermission {
         /// Agent id to grant on approval.
         #[arg(long)]
@@ -158,6 +188,8 @@ pub enum PluginCommands {
         command: ExtensionCommands,
     },
     /// Query the IPC audit log. Returns filtered records with allow/deny decisions.
+    ///
+    /// Output: JSON object; the list is in `records`.
     AuditQuery {
         /// Filter by caller kind: local | internal | plugin | agent.
         #[arg(long)]
@@ -182,6 +214,8 @@ pub enum PluginCommands {
         limit: Option<u64>,
     },
     /// Aggregate audit records into totals + top callers/methods.
+    ///
+    /// Output: JSON object; the totals are in `total`, `allow` and `deny`.
     AuditSummary {
         /// Filter by caller kind: local | internal | plugin | agent.
         #[arg(long)]
@@ -206,6 +240,8 @@ pub enum PluginCommands {
         top_n: Option<u64>,
     },
     /// Delete audit records older than `before_ms`, or all if omitted.
+    ///
+    /// Output: JSON object; the result is in `removed`.
     AuditClear {
         /// Delete records with ts < before_ms. Omit to clear everything.
         #[arg(long)]
@@ -213,6 +249,8 @@ pub enum PluginCommands {
     },
     /// Tail audit records as they arrive. Polls every `interval_ms` ms until
     /// Ctrl-C. Filters are the same as `audit-query`.
+    ///
+    /// Output: text, one JSON object per line as each arrives.
     AuditFollow {
         /// Filter by caller kind: local | internal | plugin | agent.
         #[arg(long)]
@@ -238,6 +276,8 @@ pub enum PluginCommands {
 #[derive(Subcommand)]
 pub enum ExtensionCommands {
     /// List all extensions and their current state.
+    ///
+    /// Output: JSON object; the list is in `extensions`.
     List,
 }
 
@@ -247,6 +287,10 @@ pub enum ExtensionCommands {
 pub enum ToolCommands {
     /// Open an interactive ssh session using a saved ssh profile (identity and
     /// port are injected automatically). Local, no IPC.
+    ///
+    /// Output: text with `--command`, the output of the remote command as is; the
+    /// exit code is the one ssh returns. Without `--command`, none; the terminal
+    /// shows the interactive ssh session and tasty prints nothing of its own.
     Ssh {
         /// Name of the ssh profile to connect with.
         profile: String,
@@ -263,6 +307,9 @@ pub enum ToolCommands {
     },
     /// Attach to a remote surface/workspace using a tasty-attach profile.
     /// `--list` only lists the profiles. Local.
+    ///
+    /// Output: text, the raw terminal stream or screen contents of the target.
+    /// With `--list`, the profiles as text.
     Attach {
         /// Name of the tasty-attach profile to attach with (omit it together
         /// with `--list` to only list profiles).

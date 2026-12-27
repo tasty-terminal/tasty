@@ -5,8 +5,13 @@ use clap::Subcommand;
 #[derive(Subcommand)]
 pub enum NewCommands {
     /// Create a new window
+    ///
+    /// Output: JSON object; the window ID is in `window_id`.
     Window,
     /// Create a new workspace
+    ///
+    /// Output: JSON object; the workspace ID is in `id` and the surface ID in
+    /// `surface_id`.
     Workspace {
         /// Name for the new workspace
         #[arg(long)]
@@ -34,6 +39,9 @@ pub enum NewCommands {
         surface: Option<u32>,
     },
     /// Create a new tab in the specified pane
+    ///
+    /// Output: JSON object; the pane ID is in `pane_id` and the new surface ID in
+    /// `surface_id`.
     Tab {
         /// Target pane ID (required)
         #[arg(long)]
@@ -59,18 +67,24 @@ pub enum NewCommands {
 #[derive(Subcommand)]
 pub enum CloseCommands {
     /// Close a specific tab by its ID
+    ///
+    /// Output: JSON object; the result is in `closed`.
     Tab {
         /// Target tab ID (required)
         #[arg(long)]
         tab: u32,
     },
     /// Close the specified pane (unsplit)
+    ///
+    /// Output: JSON object; the result is in `closed`.
     Pane {
         /// Target pane ID (required)
         #[arg(long)]
         pane: u32,
     },
     /// Close the specified surface within a tab
+    ///
+    /// Output: JSON object; the result is in `closed`.
     Surface {
         /// Target surface ID (required)
         #[arg(long)]
@@ -88,6 +102,9 @@ pub enum CloseCommands {
     /// your own surface is refused, as is a workspace mirroring a remote attach
     /// session and the last remaining workspace - closing the window is a separate
     /// decision, see `tasty close window`.
+    ///
+    /// Output: JSON object; the result is in `closed` and the workspace ID in
+    /// `id`.
     Workspace {
         /// Target workspace ID (required)
         #[arg(long = "workspace", visible_alias = "id", value_name = "ID")]
@@ -97,12 +114,16 @@ pub enum CloseCommands {
     ///
     /// The target is always given explicitly with --window (see `tasty list windows`).
     /// The last remaining main window is refused - quitting is a user action.
+    ///
+    /// Output: JSON object; the result is in `closed` and the window ID in `id`.
     Window {
         /// Target window ID (required)
         #[arg(long = "window", visible_alias = "id", value_name = "ID")]
         id: u64,
     },
     /// Close the calling surface itself (uses TASTY_SURFACE_ID)
+    ///
+    /// Output: JSON object; the result is in `closed`.
     #[command(name = "self")]
     CloseSelf,
 }

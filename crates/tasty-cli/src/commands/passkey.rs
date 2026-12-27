@@ -8,6 +8,8 @@ use clap::Subcommand;
 pub enum PasskeyCommands {
     /// Add or replace a passkey. Use either `--path <file>` (reference a file)
     /// or `--inline` (enter a secret).
+    ///
+    /// Output: text, one line.
     Add {
         /// Unique identifier that profiles reference. Only alphanumerics, '-'
         /// and '_' are allowed.
@@ -27,12 +29,18 @@ pub enum PasskeyCommands {
         value: Option<String>,
     },
     /// List saved passkeys (name and kind only; values are never shown).
+    ///
+    /// Output: table by default; with `--json`, JSON array; each item has its
+    /// name in `name`.
     List {
         /// Print as JSON instead of a table.
         #[arg(long)]
         json: bool,
     },
     /// Show one passkey's name and kind (the value is never shown).
+    ///
+    /// Output: text by default, one line per field. With `--json`, JSON object;
+    /// the name is in `name`.
     Show {
         /// Passkey name to show.
         #[arg(long)]
@@ -42,6 +50,8 @@ pub enum PasskeyCommands {
         json: bool,
     },
     /// Remove a passkey (for the inline kind, the managed file is deleted too).
+    ///
+    /// Output: text, one line.
     Remove {
         /// Passkey name to remove.
         #[arg(long)]
