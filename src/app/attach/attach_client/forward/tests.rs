@@ -53,6 +53,27 @@ fn remote_structural_op_refuses_a_move_whose_target_is_not_mirrored() {
     );
 }
 
+/// 옮길 탭의 surface도 원격 ID로 보낸다. 매핑이 없으면 로컬 ID를 보내지 않고 거절한다.
+#[test]
+fn remote_structural_op_maps_the_moved_tab_or_refuses() {
+    let move_tab = |anchor_surface_id, tab_surface_id| StructuralOp::MoveTab {
+        anchor_surface_id,
+        tab_surface_id: Some(tab_surface_id),
+        from_index: 1,
+        to_index: 0,
+    };
+    let map: HashMap<u32, u32> = [(40, 3), (41, 4), (3, 9)].into_iter().collect();
+    assert_eq!(
+        remote_structural_op(&move_tab(4, 3), 41, &map),
+        Ok(move_tab(41, 40))
+    );
+    assert!(
+        remote_structural_op(&move_tab(4, 7), 41, &map)
+            .expect_err("unmapped tab")
+            .contains("surface 7 is outside the original mirror")
+    );
+}
+
 #[test]
 fn remote_structural_op_only_swaps_the_anchor_for_other_ops() {
     let local = StructuralOp::CloseSurface { surface_id: 4 };

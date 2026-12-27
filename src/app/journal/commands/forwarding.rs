@@ -67,11 +67,20 @@ pub(super) fn local_op(
         "intent.restore-closed" => Some(StructuralOp::RestoreClosedItem {
             anchor_surface_id: pane_anchor(id("pane")?)?,
         }),
-        "tab.move" => Some(StructuralOp::MoveTab {
-            anchor_surface_id: pane_anchor(id("pane_id")?)?,
-            from_index: request.params["from_index"].as_u64()?.try_into().ok()?,
-            to_index: request.params["to_index"].as_u64()?.try_into().ok()?,
-        }),
+        "tab.move" => {
+            let from_index = request.params["from_index"].as_u64()?.try_into().ok()?;
+            let surface = core
+                .find_pane_by_id(id("pane_id")?)?
+                .tabs
+                .get::<usize>(from_index)?
+                .first_surface_id()?;
+            Some(StructuralOp::MoveTab {
+                anchor_surface_id: surface,
+                tab_surface_id: Some(surface),
+                from_index,
+                to_index: request.params["to_index"].as_u64()?.try_into().ok()?,
+            })
+        }
         "tab.create" | "split" | "intent.create" | "surface.file.open" => {
             let spec = if request.method == "intent.create" {
                 serde_json::from_value::<super::create_spec::Spec>(request.params.clone()).ok()?

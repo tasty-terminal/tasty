@@ -178,6 +178,7 @@ fn pending_op_focus_for_non_target_ops_is_none() {
     map.insert(7u32, 70u32);
     let op = StructuralOp::MoveTab {
         anchor_surface_id: 1,
+        tab_surface_id: Some(1),
         from_index: 0,
         to_index: 1,
     };

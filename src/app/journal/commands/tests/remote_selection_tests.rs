@@ -212,3 +212,162 @@ fn a_remote_creation_leaves_the_server_selection_where_it_was() {
         "both creations ran"
     );
 }
+
+/// A client that holds the first workspace of a booted server, with one terminal per tab.
+struct Holder {
+    session: EngineSession,
+    journal: JournalApplication,
+    hub: tasty_ipc::stream_hub::StreamHub,
+    client: u32,
+    /// The connection counts as gone once its sink is dropped.
+    _sink: tasty_ipc::stream_hub::SinkReceiver,
+    pane: u32,
+    terminals: Vec<u32>,
+    next_op: u64,
+}
+
+impl Holder {
+    /// Three tabs A, B and C in one pane.
+    fn with_three_tabs() -> Self {
+        let (mut session, mut journal) = boot();
+        let (workspace, terminals) = workspace_with_terminals(&mut journal, &mut session, 2);
+        let pane = session
+            .core_state
+            .find_pane_for_surface(terminals[0])
+            .unwrap();
+        let hub = tasty_ipc::stream_hub::StreamHub::new();
+        let client = hub.alloc_id();
+        let sink = hub.register(client);
+        let lock = session
+            .live
+            .occupancy
+            .acquire_workspace(workspace, &terminals, &terminals, client)
+            .unwrap();
+        session
+            .live
+            .occupancy
+            .set_attachment_ready(client, lock.granted_seq, true);
+        Self {
+            session,
+            journal,
+            hub,
+            client,
+            _sink: sink,
+            pane,
+            terminals,
+            next_op: 1,
+        }
+    }
+
+    fn send(&mut self, op: StructuralOp) -> JsonRpcResponse {
+        let op_id = self.next_op;
+        self.next_op += 1;
+        let epoch = self.journal.runtime_epoch.unwrap();
+        self.journal
+            .admit_remote(
+                self.session.id,
+                &self.session.live,
+                epoch,
+                &self.hub,
+                InboundOp {
+                    client: self.client,
+                    op_id,
+                    op,
+                    origin: ForwardOrigin::User,
+                },
+            )
+            .expect("the holder's op is admitted");
+        complete(&mut self.journal, &mut self.session);
+        let mut results = self.journal.take_remote_results();
+        assert_eq!(results.len(), 1);
+        results.pop().unwrap().1
+    }
+
+    fn close_tab(&mut self, surface: u32) {
+        let response = self.send(StructuralOp::CloseTab {
+            anchor_surface_id: surface,
+        });
+        assert!(response.error.is_none(), "{response:?}");
+    }
+
+    /// The first surface of each tab, in tab order.
+    fn order(&self) -> Vec<u32> {
+        self.session
+            .core_state
+            .find_pane_by_id(self.pane)
+            .unwrap()
+            .tabs
+            .iter()
+            .map(|tab| tab.first_surface_id().unwrap())
+            .collect()
+    }
+}
+
+/// The client still shows A, B, C after the server closed A. Its "move B left" names B at index 1,
+/// where the server now has C. B is already first, so nothing moves; the same request to the last
+/// place moves B.
+#[test]
+fn a_remote_tab_move_follows_the_named_tab_after_an_earlier_tab_closed() {
+    let mut holder = Holder::with_three_tabs();
+    let [a, b, c] = holder.terminals[..] else {
+        panic!("three terminals")
+    };
+    assert_eq!(holder.order(), [a, b, c]);
+    holder.close_tab(a);
+    assert_eq!(holder.order(), [b, c]);
+    let move_b = |to_index| StructuralOp::MoveTab {
+        anchor_surface_id: b,
+        tab_surface_id: Some(b),
+        from_index: 1,
+        to_index,
+    };
+    let response = holder.send(move_b(0));
+    assert!(response.error.is_none(), "{response:?}");
+    assert_eq!(holder.order(), [b, c], "C must not move in place of B");
+    let response = holder.send(move_b(1));
+    assert!(response.error.is_none(), "{response:?}");
+    assert_eq!(holder.order(), [c, b]);
+}
+
+/// A closed tab is refused whether or not the anchor is still alive, and no other tab moves.
+#[test]
+fn a_remote_move_of_a_closed_tab_is_refused() {
+    let mut holder = Holder::with_three_tabs();
+    let [a, b, c] = holder.terminals[..] else {
+        panic!("three terminals")
+    };
+    holder.close_tab(b);
+    for anchor in [b, a] {
+        let response = holder.send(StructuralOp::MoveTab {
+            anchor_surface_id: anchor,
+            tab_surface_id: Some(b),
+            from_index: 1,
+            to_index: 0,
+        });
+        let error = response.error.expect("the closed tab is refused");
+        assert!(
+            error.message.contains(&format!("surface {b} "))
+                && error.message.contains("structural_op.move_tab"),
+            "{}",
+            error.message
+        );
+        assert_eq!(holder.order(), [a, c]);
+    }
+}
+
+/// A client that does not know the tab surface field still moves by index.
+#[test]
+fn a_remote_tab_move_without_a_tab_surface_uses_the_index() {
+    let mut holder = Holder::with_three_tabs();
+    let [a, b, c] = holder.terminals[..] else {
+        panic!("three terminals")
+    };
+    let response = holder.send(StructuralOp::MoveTab {
+        anchor_surface_id: a,
+        tab_surface_id: None,
+        from_index: 2,
+        to_index: 0,
+    });
+    assert!(response.error.is_none(), "{response:?}");
+    assert_eq!(holder.order(), [c, a, b]);
+}

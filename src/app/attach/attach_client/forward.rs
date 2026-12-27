@@ -338,7 +338,7 @@ fn structural_op_payload(
 }
 
 /// 로컬 mirror ID로 만든 구조 변경을 원격 ID로 바꾼다. anchor는 호출자가 이미 찾았다.
-/// MoveSurface의 target과 생성 op의 cwd 상속 원본도 로컬 ID이므로 같은 세션의 매핑으로 바꾼다.
+/// MoveSurface의 target, MoveTab의 탭 surface, 생성 op의 cwd 상속 원본도 로컬 ID이므로 같은 세션의 매핑으로 바꾼다.
 /// 매핑이 없으면 요청을 거절한다. 로컬 ID를 그대로 보내면 서버의 무관한 surface를 가리키고,
 /// 상속 원본을 조용히 빼면 서버가 자기 선택으로 다른 cwd를 고른다.
 fn remote_structural_op(
@@ -358,6 +358,12 @@ fn remote_structural_op(
             format!("structural target surface {local_target} is outside the original mirror")
         })?;
         wire = wire.with_move_target_surface_id(remote_target);
+    }
+    if let Some(local_tab) = local_op.move_tab_surface_id() {
+        let remote_tab = remote_of(local_tab).ok_or_else(|| {
+            format!("structural tab surface {local_tab} is outside the original mirror")
+        })?;
+        wire = wire.with_move_tab_surface_id(remote_tab);
     }
     if let Some(local_source) = local_op.inherit_cwd().and_then(InheritCwd::surface) {
         let remote_source = remote_of(local_source).ok_or_else(|| {

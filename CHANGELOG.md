@@ -33,6 +33,7 @@
 
 ### Fixed
 
+- 원격 워크스페이스에서 탭 순서를 바꿀 때, 서버에서 앞의 탭이 먼저 닫혔으면 [고른 탭이 아닌 다른 탭이 옮겨지던](docs/features/remote-attach/index.md) 문제를 고쳤다. 서버와 클라이언트가 모두 새 버전이어야 한다.
 - 원격 워크스페이스 조회를 시작하지 못했을 때 영어 내부 오류 대신 표시 언어의 안내를 보인다.
 - `window.open`으로 연 플러그인 창을 만들지 못하면 플러그인이 `window.closed`(사유 `crash`)를 받는다.
 - `tasty plugin disable`을 하면 [도구 메뉴](docs/features/tools-menu/index.md)와 명령 팔레트에서 그 플러그인의 항목이 바로 사라진다.

@@ -319,6 +319,7 @@ fn stream_control_structural_op_all_kinds_roundtrip() {
         },
         StructuralOp::MoveTab {
             anchor_surface_id: 8,
+            tab_surface_id: Some(8),
             from_index: 0,
             to_index: 2,
         },
@@ -405,6 +406,46 @@ fn an_unknown_origin_keeps_the_frame_and_reads_as_agent() {
     assert_eq!(origin_of(absent), ForwardOrigin::Agent);
 }
 
+/// 옛 client의 `move_tab`에는 `tab_surface_id`가 없다. 생략은 None으로 읽고, None은 키 없이 쓴다.
+#[test]
+fn a_move_tab_without_a_tab_surface_reads_and_writes_without_the_key() {
+    let raw = r#"{"kind":"move_tab","anchor_surface_id":8,"from_index":1,"to_index":0}"#;
+    let op: StructuralOp = serde_json::from_str(raw).unwrap();
+    assert_eq!(
+        op,
+        StructuralOp::MoveTab {
+            anchor_surface_id: 8,
+            tab_surface_id: None,
+            from_index: 1,
+            to_index: 0,
+        }
+    );
+    assert_eq!(
+        serde_json::to_value(&op).unwrap(),
+        serde_json::from_str::<serde_json::Value>(raw).unwrap()
+    );
+}
+
+#[test]
+fn the_tab_surface_is_replaced_only_where_a_move_tab_carries_one() {
+    let move_tab = |tab_surface_id| StructuralOp::MoveTab {
+        anchor_surface_id: 8,
+        tab_surface_id,
+        from_index: 1,
+        to_index: 0,
+    };
+    let named = move_tab(Some(8));
+    assert_eq!(named.move_tab_surface_id(), Some(8));
+    assert_eq!(named.with_move_tab_surface_id(80), move_tab(Some(80)));
+    let close = StructuralOp::CloseTab {
+        anchor_surface_id: 8,
+    };
+    for kept in [move_tab(None), close] {
+        assert_eq!(kept.move_tab_surface_id(), None);
+        assert_eq!(kept.with_move_tab_surface_id(80), kept);
+    }
+}
+
 /// `wire_kind` is a second spelling of the serde tag — it must not drift.
 #[test]
 fn wire_kind_is_the_serde_tag() {
@@ -440,6 +481,7 @@ fn wire_kind_is_the_serde_tag() {
         },
         StructuralOp::MoveTab {
             anchor_surface_id: 1,
+            tab_surface_id: None,
             from_index: 0,
             to_index: 1,
         },

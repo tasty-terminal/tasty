@@ -536,6 +536,7 @@ fn noncreation_requests_wait_for_result_and_delta_without_prelayout_or_focus_cha
         },
         StructuralOp::MoveTab {
             anchor_surface_id: anchor,
+            tab_surface_id: Some(anchor),
             from_index: 0,
             to_index: 1,
         },

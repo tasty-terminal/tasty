@@ -647,6 +647,11 @@ pub enum StructuralOp {
     /// Reorder a tab within the pane containing the anchor surface.
     MoveTab {
         anchor_surface_id: u32,
+        /// 옮길 탭에 속한 surface. 서버는 이 surface가 있는 탭을 옮긴다.
+        /// 생략하면(이 필드를 모르는 옛 client) 서버가 `from_index`로 탭을 고른다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab_surface_id: Option<u32>,
+        /// client가 본 옮길 탭의 순번. `tab_surface_id`를 모르는 옛 서버가 쓴다.
         from_index: usize,
         to_index: usize,
     },
@@ -787,6 +792,8 @@ impl StructuralOp {
     /// then swaps in the mapped **remote** id before sending. For `MoveSurface`
     /// the anchor is the source; the target is also a local id and must be
     /// replaced separately with [`with_move_target_surface_id`](Self::with_move_target_surface_id).
+    /// The tab surface of a `MoveTab` is replaced the same way with
+    /// [`with_move_tab_surface_id`](Self::with_move_tab_surface_id).
     pub fn with_anchor_surface_id(&self, remote: u32) -> StructuralOp {
         let mut cloned = self.clone();
         match &mut cloned {
@@ -824,6 +831,27 @@ impl StructuralOp {
             } => Some(*target_surface_id),
             _ => None,
         }
+    }
+
+    /// `MoveTab`이 옮길 탭을 가리키는 surface. 다른 op와 생략은 None이다.
+    pub fn move_tab_surface_id(&self) -> Option<u32> {
+        match self {
+            StructuralOp::MoveTab { tab_surface_id, .. } => *tab_surface_id,
+            _ => None,
+        }
+    }
+
+    /// `MoveTab`의 탭 surface를 원격 ID로 바꾼 사본. 필드를 생략한 `MoveTab`과 다른 op는 그대로 돌려준다.
+    pub fn with_move_tab_surface_id(&self, remote: u32) -> StructuralOp {
+        let mut cloned = self.clone();
+        if let StructuralOp::MoveTab {
+            tab_surface_id: Some(surface),
+            ..
+        } = &mut cloned
+        {
+            *surface = remote;
+        }
+        cloned
     }
 
     /// 생성 op가 싣는 cwd 상속 원본. 생성이 아닌 op와 생략은 None이다.

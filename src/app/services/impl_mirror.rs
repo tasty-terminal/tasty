@@ -223,15 +223,19 @@ pub(crate) fn build_mirror_forward_op(
             pane_id,
             tab_id,
             to_index,
-        } => Some(StructuralOp::MoveTab {
-            anchor_surface_id: pane_anchor(*pane_id)?,
-            from_index: engine
-                .find_pane_by_id(*pane_id)?
-                .tabs
-                .iter()
-                .position(|tab| tab.id == *tab_id)?,
-            to_index: *to_index,
-        }),
+        } => {
+            let surface = tab_anchor(*tab_id)?;
+            Some(StructuralOp::MoveTab {
+                anchor_surface_id: surface,
+                tab_surface_id: Some(surface),
+                from_index: engine
+                    .find_pane_by_id(*pane_id)?
+                    .tabs
+                    .iter()
+                    .position(|tab| tab.id == *tab_id)?,
+                to_index: *to_index,
+            })
+        }
         D::ConvertSurface { surface_id, target } => {
             use crate::app::command::ConvertSurfaceTarget;
             // 명시된 cwd는 그대로 보낸다. 없으면 서버가 상속 원본(변환할 surface)의 cwd를 조회한다.
@@ -317,6 +321,32 @@ mod tests {
                 &NO_VIEW,
             ),
             None
+        );
+    }
+
+    /// 탭 이동은 pane의 첫 탭이 아니라 옮길 탭의 surface를 싣는다.
+    #[test]
+    fn a_tab_move_names_the_moved_tab_by_its_surface() {
+        let (_, session) = crate::state::tests::two_pane_fixture();
+        let core = &session.core_state;
+        let tab = &core.find_pane_by_id(10).expect("pane 10").tabs[1];
+        let surface = tab.first_surface_id().expect("a surface");
+        assert_eq!(
+            build_mirror_forward_op(
+                core,
+                &DomainIntent::MoveTab {
+                    pane_id: 10,
+                    tab_id: tab.id,
+                    to_index: 0,
+                },
+                &NO_VIEW,
+            ),
+            Some(tasty_ipc::stream::StructuralOp::MoveTab {
+                anchor_surface_id: surface,
+                tab_surface_id: Some(surface),
+                from_index: 1,
+                to_index: 0,
+            })
         );
     }
 

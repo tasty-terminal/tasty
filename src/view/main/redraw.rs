@@ -761,10 +761,11 @@ impl MainView {
     ) {
         let mirror_op = engine
             .find_pane_by_id(pane_id)
-            .and_then(|p| p.tabs.get(self.state.navigation.tab_index(p)))
-            .and_then(|t| self.state.navigation.surface_id(t))
+            .and_then(|p| p.tabs.get(from_index))
+            .and_then(|t| t.first_surface_id())
             .map(|sid| crate::ipc::stream::StructuralOp::MoveTab {
                 anchor_surface_id: sid,
+                tab_surface_id: Some(sid),
                 from_index,
                 to_index,
             });

@@ -220,6 +220,27 @@ impl JournalApplication {
                     request.params = close(tasty_core::CloseTarget::Pane(pane));
                 }
                 StructuralOp::MoveTab {
+                    tab_surface_id: Some(surface),
+                    to_index,
+                    ..
+                } => {
+                    let tab = core
+                        .find_tab_for_surface(surface)
+                        .filter(|tab| core.find_pane_for_tab(*tab) == Some(pane))
+                        .ok_or_else(|| {
+                            tasty_utils::target::unowned_target_message(
+                                "surface",
+                                u64::from(surface),
+                                "structural_op.move_tab",
+                            )
+                        })?;
+                    request.method = "intent.tab-move".into();
+                    request.params =
+                        serde_json::json!({"pane_id":pane,"tab_id":tab,"to_index":to_index});
+                }
+                // 탭 surface를 싣지 않는 옛 client의 요청은 순번으로 탭을 고른다.
+                StructuralOp::MoveTab {
+                    tab_surface_id: None,
                     from_index,
                     to_index,
                     ..
