@@ -228,7 +228,7 @@ impl<'a> PathField<'a> {
             .on_hover_text(tooltip);
         };
 
-        crate::controls::inline_row::inline_row(ui, theme.input_height(), |ui| {
+        crate::controls::inline_row::inline_row(ui, None, theme.input_height(), |ui| {
             ui.spacing_mut().item_spacing.x = gap;
 
             let mut ac = crate::AutoComplete::new(self.id_salt)

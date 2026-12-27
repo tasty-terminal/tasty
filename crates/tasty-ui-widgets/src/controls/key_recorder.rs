@@ -32,7 +32,7 @@ use tasty_type_geometry::length::LogicalPx;
 
 use crate::controls::control::ControlSize;
 use crate::controls::icon_button::IconButton;
-use crate::controls::kb_record::{KbRecordSlot, kb_record_slot_drawn};
+use crate::controls::kb_record::{KbRecordSlot, kb_record_slot_drawn, kb_record_slot_width};
 
 /// 슬롯의 상태. 글자는 호스트가 정한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +185,7 @@ fn drop_held_key_presses(ui: &mut egui::Ui) {
 
 /// 슬롯과 버튼을 가로로 그리고 이번 프레임의 사용자 동작을 돌려준다.
 /// 슬롯은 `kb-record-width` 이상이고 글자가 길면 넓어진다. 버튼은 `space-xs` 뒤의 IconButton sm 이다.
+/// 줄을 바꾸는 부모에서 남은 폭이 모자라면 슬롯과 버튼이 한 덩어리로 다음 줄에 간다.
 pub fn key_recorder(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -207,7 +208,11 @@ pub fn key_recorder(
         drop_held_key_presses(ui);
     }
 
-    crate::controls::inline_row::inline_row(ui, height, |ui| {
+    // 버튼 자리는 버튼이 없는 상태에도 든다.
+    let width = kb_record_slot_width(ui, theme, slot, theme.kb_record_width())
+        + theme.spacing_xs
+        + LogicalPx(ControlSize::Sm.height(theme));
+    crate::controls::inline_row::inline_row(ui, Some(width), height, |ui| {
         ui.spacing_mut().item_spacing.x = theme.spacing_xs.value();
         let mut slot_resp = kb_record_slot_drawn(
             ui,

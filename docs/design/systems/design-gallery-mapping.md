@@ -918,9 +918,11 @@ markdown 본 spec 은 Column · Solo · Wrap 세 무대이고, 제목 단계 견
 ## Settings › Keybindings › Sub events (kbsubevents)
 
 디자인 `ui_kits/terminal/overlays/kb_sub_events_subtab.jsx` + `gallery/overlays-windows/sub-events.jsx` ↔ 갤러리
-`catalog/components/settings_pages/kb_sub_events.rs`(견본 다섯: 지정·미지정 · 보낼 키 녹화 중 · 조합 녹화 중 · 해석 실패 · 넓은 폭 720).
+`catalog/components/settings_pages/kb_sub_events.rs`(견본 여섯: 지정·미지정 · 보낼 키 녹화 중 · 조합 녹화 중 · 해석 실패 · 넓은 폭 720 · 좁은 폭 460).
 슬롯 한 줄은 공용 view `tasty_ui_widgets::sub_event_row`(`crates/tasty-ui-widgets/src/settings/sub_event_row.rs`)가 그리고,
 본체 `keybindings_tab/sub_events.rs`가 녹화 상태와 값을 넘긴다. 한 줄의 모든 컨트롤은 `kb-plugin-record-height`(28)이고 위아래가 맞는다.
+줄에 들어갈 폭이 없으면 컨트롤이 조합 칸의 x에서 다음 줄로 간다(정본 `flex-wrap`, 줄 간격 `space-xs`). 보낼 키 칸은 슬롯과
+버튼이 한 덩어리로 넘어간다. 설정 본문 폭(620)에서 조합 칸·더하기·Select가 첫 줄, 보낼 키 칸이 둘째 줄이고, 720에서는 한 줄이다.
 
 ## Settings › Keybindings › Plugins (kbplugins)
 

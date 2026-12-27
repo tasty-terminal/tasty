@@ -1495,8 +1495,8 @@ pub fn pages() -> Vec<Page> {
                 single(
                     "kbsubevents",
                     "Keybindings · Sub events",
-                    "One line per slot: shortcut, action, key to send",
-                    "title column 150 · record slots, action Select 160 and KeyRecorder on one line, every control kb-plugin-record-height 28 · the key field is left out for tab actions · set, unset, recording, invalid, wide",
+                    "One row per slot: shortcut, action, key to send — the key field wraps when the row has no room",
+                    "title column 150 · record slots, action Select 160 and KeyRecorder in one flow, every control kb-plugin-record-height 28 · without room the key field wraps to the shortcut's x · the key field is left out for tab actions · set, unset, recording, invalid, wide, narrow",
                     components::settings_pages::kb_sub_events::draw,
                 ),
                 section(

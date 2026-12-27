@@ -51,17 +51,12 @@ pub fn kb_record_slot_sized(
     kb_record_slot_drawn(ui, theme, slot, width, height, enabled, true)
 }
 
-/// [`kb_record_slot_sized`] 과 같다. `interactive` 가 거짓이면 같은 모양을 그리되 클릭·포커스·호버를 받지 않는다
-/// (갤러리의 고정 상태 표).
-pub(crate) fn kb_record_slot_drawn(
-    ui: &mut egui::Ui,
+/// 슬롯 글자의 배치. 재기와 그리기가 같은 글꼴과 글자를 읽는다.
+fn slot_galley(
+    ui: &egui::Ui,
     theme: &Theme,
     slot: KbRecordSlot<'_>,
-    width: LogicalPx,
-    height: LogicalPx,
-    enabled: bool,
-    interactive: bool,
-) -> egui::Response {
+) -> std::sync::Arc<egui::Galley> {
     let caption = theme.font_size_caption.value();
     let font = match slot {
         KbRecordSlot::Empty(_)
@@ -78,13 +73,37 @@ pub(crate) fn kb_record_slot_drawn(
         | KbRecordSlot::AnyKeyRecording(s) => s,
         KbRecordSlot::Add => "",
     };
-    let galley =
-        ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER));
-    let pad_x = theme.spacing_sm.value();
-    let size = egui::vec2(
-        width.value().max(galley.size().x + 2.0 * pad_x),
-        height.value(),
-    );
+    ui.fonts_mut(|f| f.layout_no_wrap(text.to_owned(), font, egui::Color32::PLACEHOLDER))
+}
+
+/// 글자 양옆에 `space-sm`을 둔 폭. `min_width`보다 좁아지지 않는다.
+fn slot_width(theme: &Theme, galley: &egui::Galley, min_width: LogicalPx) -> LogicalPx {
+    min_width.max(LogicalPx(galley.size().x) + theme.spacing_sm * 2.0)
+}
+
+/// 그리기 전에 재는 슬롯 폭. 슬롯을 다른 부품과 묶는 위젯이 묶음의 폭을 미리 정할 때 쓴다.
+pub(crate) fn kb_record_slot_width(
+    ui: &egui::Ui,
+    theme: &Theme,
+    slot: KbRecordSlot<'_>,
+    min_width: LogicalPx,
+) -> LogicalPx {
+    slot_width(theme, &slot_galley(ui, theme, slot), min_width)
+}
+
+/// [`kb_record_slot_sized`] 과 같다. `interactive` 가 거짓이면 같은 모양을 그리되 클릭·포커스·호버를 받지 않는다
+/// (갤러리의 고정 상태 표).
+pub(crate) fn kb_record_slot_drawn(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    slot: KbRecordSlot<'_>,
+    width: LogicalPx,
+    height: LogicalPx,
+    enabled: bool,
+    interactive: bool,
+) -> egui::Response {
+    let galley = slot_galley(ui, theme, slot);
+    let size = egui::vec2(slot_width(theme, &galley, width).value(), height.value());
     let sense = if enabled && interactive {
         egui::Sense::click()
     } else {

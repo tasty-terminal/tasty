@@ -12,6 +12,7 @@ mod inline_row_alignment;
 mod input_disabled;
 mod input_ground;
 mod input_padding_press;
+mod key_recorder_wrap;
 mod label_font_process;
 mod multi_select_focus_ring;
 mod multi_select_keyboard;

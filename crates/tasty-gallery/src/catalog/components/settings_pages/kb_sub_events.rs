@@ -1,7 +1,8 @@
 //! 설정 › 단축키 › 서브 이벤트의 슬롯 줄 예제(정본 `vendor/gallery/overlays-windows/sub-events.jsx`).
 //!
-//! 본체와 같은 `tasty_ui_widgets::sub_event_row`를 부른다. 조합 칸·Select·KeyRecorder가 한 줄에 놓일 때의 자리를
-//! 보는 예제라 실제 녹화는 하지 않는다. 동작 Select는 열 수 있지만 고른 값은 남기지 않는다.
+//! 본체와 같은 `tasty_ui_widgets::sub_event_row`를 부른다. 조합 칸·Select·KeyRecorder가 한 줄에 놓일 때와
+//! 폭이 모자라 줄이 바뀔 때의 자리를 보는 예제라 실제 녹화는 하지 않는다. 설정 본문 폭에서는 라벨이 컨트롤 옆에
+//! 있고 보낼 키 칸이 조합 칸의 x에서 다음 줄로 간다. 동작 Select는 열 수 있지만 고른 값은 남기지 않는다.
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
@@ -11,9 +12,11 @@ use tasty_ui_widgets::{
 
 use crate::i18n::{t, t_fmt};
 
-/// 라벨이 컨트롤 옆에 놓이는 넓은 폭. 정본 견본의 패널 폭과 같다. 설정 본문 폭에서는 보낼 키가 있는 줄의
-/// 라벨이 컨트롤 위로 올라간다.
+/// 모든 컨트롤이 라벨 옆 한 줄에 들어가는 폭. 정본 견본의 패널 폭과 같다.
 const WIDE_WIDTH: LogicalPx = LogicalPx(720.0);
+
+/// 동작 Select도 다음 줄로 가는 좁은 폭. Plugins 서브탭의 좁은 폭 견본과 같다.
+const NARROW_WIDTH: LogicalPx = LogicalPx(460.0);
 
 struct Row {
     keys: Option<&'static str>,
@@ -42,7 +45,7 @@ fn specimens() -> Vec<Specimen> {
     use KeyRecorderState::{Disabled, Empty, Invalid, Recording, Set};
     vec![
         Specimen {
-            caption: "set and unset — slot 1 sends a key · slot 2 switches tabs (no key field) · slot 3 is new",
+            caption: "set and unset — slot 1 sends a key · slot 2 switches tabs (no key field) · slot 3 is new · the key field wraps to the shortcut's x",
             width: None,
             rows: vec![
                 row(Some("Ctrl+Alt+1"), 0, Some(Set("Escape"))),
@@ -72,8 +75,16 @@ fn specimens() -> Vec<Specimen> {
             rows: vec![row(Some("Ctrl+Alt+2"), 0, Some(Invalid("ctrl+nokey")))],
         },
         Specimen {
-            caption: "wide (720) — the title sits beside the controls",
+            caption: "wide (720) — every control on one line",
             width: Some(WIDE_WIDTH),
+            rows: vec![
+                row(Some("Ctrl+Alt+1"), 0, Some(Set("Escape"))),
+                row(None, 0, Some(Empty)),
+            ],
+        },
+        Specimen {
+            caption: "narrow (460) — the action and the key field wrap, nothing runs past the edge",
+            width: Some(NARROW_WIDTH),
             rows: vec![
                 row(Some("Ctrl+Alt+1"), 0, Some(Set("Escape"))),
                 row(None, 0, Some(Empty)),

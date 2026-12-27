@@ -1,7 +1,9 @@
 //! 설정 › 단축키 › 서브 이벤트의 슬롯 한 줄(정본 `ui_kits/terminal/overlays/kb_sub_events_subtab.jsx`).
 //!
-//! 제목 열 뒤 한 줄에 조합 칸들, 동작 Select, (키 보내기일 때만) KeyRecorder를 놓는다. 모든 컨트롤의 높이는
-//! `kb-plugin-record-height`다. 이 위젯은 그리고 사용자 동작만 돌려주며, 녹화 상태와 값은 호스트가 바꾼다.
+//! 제목 열 뒤에 조합 칸들, 동작 Select, (키 보내기일 때만) KeyRecorder를 차례로 놓는다. 줄에 들어갈 폭이 없으면
+//! 컨트롤이 조합 칸의 x에서 다음 줄로 간다(정본 `flex-wrap`, 줄 간격 `space-xs`). KeyRecorder는 슬롯과 버튼이
+//! 한 덩어리로 넘어간다. 모든 컨트롤의 높이는 `kb-plugin-record-height`다. 이 위젯은 그리고 사용자 동작만
+//! 돌려주며, 녹화 상태와 값은 호스트가 바꾼다.
 
 use tasty_type_appearance::theme::Theme;
 
