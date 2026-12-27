@@ -131,7 +131,6 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 릴리스 검사: `bash scripts/release-epaint-check.sh`. 먼저 `cargo fetch --locked`로 포크 Git 객체를 준비하고(실패하면 그 사유로 끝난다), `official_plugins_lock`의 ignored 시험 `the_release_fork_and_lock_match_the_contract_row`를 그 이름으로 골라 돌리고, 그 시험이 정확히 한 번 통과해야 성공한다. 시험은 행과 포크의 epaint 트리를 다시 대조하고 잠금의 `epaint_patch_tree`가 행의 트리인지 본다. 도는 곳:
 
 - 태그의 `release.yml` `create-release`가 draft를 만들기 전에 그 태그 커밋에서 돌린다. 실패하면 draft와 빌드·공개가 진행되지 않는다. hotfix를 포함해 모든 릴리스가 태그 push로 이 잡을 지난다.
-- `doc-guards.yml`이 `release`·`main` push, 그 두 가지를 향한 PR, 그 두 ref의 수동 실행에서 미리 돌린다. 배포를 막지는 않는다.
 - [릴리스 절차](release.md) §1의 잠금 파일 확인과 §5의 push 직전에 손으로 돌린다.
 
 실패하면 출력의 원인부터 가른다. 포크 Git 객체를 찾지 못한 실패면 객체부터 준비한다(`cargo fetch --locked`, 또는 `TASTY_EPAINT_FORK_GIT`에 포크 clone). 객체가 있는데 행과 포크 소스가 실제로 다를 때만 계약 행과 목록을 바로잡아 그 대조가 통과하는 커밋을 만든다. 그 커밋을 넘겨 만든 플러그인 릴리스는 옛 트리를 기록하기 때문이다. 잠금의 트리만 다르면 그 커밋으로 핀을 옮긴 공식 플러그인 새 릴리스를 그 레포에 요청하고, 나오면 [잠금 파일 갱신](#잠금-파일-갱신)으로 잠금과 픽스처를 올린 뒤 다시 돌린다.
@@ -146,14 +145,14 @@ scripts/fetch-official-plugins.sh --platform <p> --out <폴더> [--all] [--lock 
 
 공식 플러그인 릴리스는 tasty 커밋을 GitHub에서 받아 빌드하므로, 잠금과의 대조가 어긋나는 계약 값을 바꿀 때는 아래 순서를 따른다. 대상은 protocol 버전((b)), epaint 버전((d))과 epaint 포크 rev((e)), `HOST_API_VERSION`의 메이저((a), 같은 메이저에서 마이너만 올리면 대조가 통과한다), `MANIFEST_VERSION`((c))이다. tasty 릴리스에서 이 값을 올리는 경우도 같다([릴리스 절차 — 계약 값을 올리는 릴리스](release.md#계약-값을-올리는-릴리스)).
 
-1. 그 tasty 커밋을 push한다. 이 커밋부터 develop의 잠금 파일은 현재 계약과 맞지 않을 수 있다. push 전 검사는 어느 값을 바꿔도 이 상태를 막지 않는다. CI는 값에 따라 다르다(아래).
+1. 그 tasty 커밋을 push한다. 이 커밋부터 develop의 잠금 파일은 현재 계약과 맞지 않을 수 있다. push 전 검사는 어느 값을 바꿔도 이 상태를 막지 않고, 브랜치 push에서는 CI가 돌지 않는다. 수동으로 실행한 CI는 값에 따라 다르다(아래).
 2. 공식 플러그인 레포가 그 커밋으로 핀을 옮겨 Release한다.
 3. [잠금 파일 갱신](#잠금-파일-갱신)으로 잠금 파일과 호스트 시험 픽스처를 그 Release로 올린다.
 
 3번 전까지 develop에서 생기는 일은 바꾼 값에 따라 다르다.
 
-- protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 마이너: develop의 CI는 이 상태를 막지 않는다. 개발 번들과 CI는 옛 계약으로 빌드된 플러그인을 받는다([CI 게이트 — 번들 플러그인 준비](ci-gates.md#번들-플러그인-준비)의 "계약 차이").
-- `HOST_API_VERSION`의 메이저, `MANIFEST_VERSION`: 받기 스크립트는 개발 스테이징(`--all`)에서도 받은 매니페스트를 현재 검증기(`validate-plugin-dirs` 예제, `Manifest::validate`)로 읽는데, 검증기는 `manifest_version`이 다르거나 `api_version`의 메이저가 맞지 않는 매니페스트를 거부한다. 그래서 옛 Release의 매니페스트를 받는 개발 번들 준비(`scripts/stage-dev-plugins.sh`)가 실패하고, develop CI `crossplatform-check.yml`의 `check-headless`·`check-linux-gui` `stage official plugins` 단계와 `check-headless`의 픽스처 대조(`sync-official-plugin-fixtures.sh --check`)도 3번까지 실패한다. 이 구간이 생기는 것을 알고 1번을 push한다.
+- protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 마이너: develop에서 수동으로 실행한 CI는 이 상태를 막지 않는다. 개발 번들과 CI는 옛 계약으로 빌드된 플러그인을 받는다([CI 게이트 — 번들 플러그인 준비](ci-gates.md#번들-플러그인-준비)의 "계약 차이").
+- `HOST_API_VERSION`의 메이저, `MANIFEST_VERSION`: 받기 스크립트는 개발 스테이징(`--all`)에서도 받은 매니페스트를 현재 검증기(`validate-plugin-dirs` 예제, `Manifest::validate`)로 읽는데, 검증기는 `manifest_version`이 다르거나 `api_version`의 메이저가 맞지 않는 매니페스트를 거부한다. 그래서 옛 Release의 매니페스트를 받는 개발 번들 준비(`scripts/stage-dev-plugins.sh`)가 실패하고, develop에서 수동으로 실행한 `crossplatform-check.yml`의 `check-headless`·`check-linux-gui` `stage official plugins` 단계와 `check-headless`의 픽스처 대조(`sync-official-plugin-fixtures.sh --check`)도 3번까지 실패한다. 이 구간이 생기는 것을 알고 1번을 push한다.
 
 잠금이 맞지 않는 상태로는 릴리스하지 않는다. 릴리스 전에 3번까지 끝낸다.
 

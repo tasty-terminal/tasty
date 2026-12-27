@@ -9,7 +9,7 @@ pub struct PushTrigger {
     pub present: bool,
     /// 그 `push:` 아래에 `paths:` 나 `paths-ignore:` 가 붙었는가.
     pub path_filtered: bool,
-    /// 태그 조건만 있고 브랜치 조건은 없는지 확인한다. 경로 필터가 없어도 태그 전용이면 일반 push 채널이 아니다.
+    /// 태그 조건만 있고 브랜치 조건은 없는가. 참이면 브랜치 push에서는 돌지 않고 태그 push에서만 돈다.
     pub tags_only: bool,
 }
 
@@ -175,7 +175,7 @@ on:
     }
 
     #[test]
-    fn a_tags_only_push_is_not_an_every_push_channel() {
+    fn a_push_naming_only_tags_is_tags_only() {
         let yaml = "on:\n  push:\n    tags: ['v*']\n  workflow_dispatch:\n";
         let t = push_trigger(yaml).unwrap();
         assert!(t.present && !t.path_filtered && t.tags_only);
@@ -205,8 +205,9 @@ on:
     }
 }
 
-/// 경로 필터 없는 push 채널이 실행하도록 설정된 테스트 범위.
-/// 자동 트리거가 하나라도 있는지 묻는 검사와 다르며 태그 전용·경로 제한 채널은 포함하지 않는다.
+/// 경로 필터 없는 push 채널이 실행하도록 설정된 테스트 범위. 태그 push에서만 도는 채널도 포함한다.
+/// 이 저장소의 검사 workflow는 버전 태그 push에서만 돌므로, 덮인다는 것은 릴리스할 때 돈다는 뜻이고 브랜치 push에서 돈다는 뜻이 아니다.
+/// 자동 트리거가 하나라도 있는지 묻는 검사와 다르며 경로 제한 채널은 포함하지 않는다.
 #[derive(Debug, Default)]
 pub struct FilterFreeCoverage {
     /// `--test <이름>` 으로 지목된 타깃 이름들.
@@ -666,7 +667,7 @@ pub fn automatic_cargo_test_tails(file: &str, yaml: &str) -> Result<Vec<String>,
         .collect())
 }
 
-/// 워크플로 디렉터리에서 경로 필터 없는 push 채널의 검사 범위를 읽는다. 판독하지 못한 파일은 Err로 반환한다.
+/// 워크플로 디렉터리에서 경로 필터 없는 push 채널(태그 전용 포함)의 검사 범위를 읽는다. 판독하지 못한 파일은 Err로 반환한다.
 /// Err 항목은 디렉터리 IO(`<디렉터리>: <오류>`), 파일 IO(`<파일>: 읽지 못했다: <오류>`), `on:` 판독 실패
 /// (`<파일>: on: 을 못 읽었다`), 잡 구조 판독 실패(`<파일>:<행> 지원하지 않는 표기: …`)다. 잡 구조는 채널 선별 전에
 /// 모든 파일에서 보고, 한 파일에서 `on:`과 잡 구조가 함께 실패하면 둘 다 낸다.
@@ -712,7 +713,7 @@ pub fn filter_free_coverage(
         let Some(trigger) = trigger else {
             continue;
         };
-        if !trigger.present || trigger.path_filtered || trigger.tags_only {
+        if !trigger.present || trigger.path_filtered {
             continue;
         }
         for inv in &invocations {
@@ -896,9 +897,9 @@ mod coverage_tests {
         );
     }
 
-    /// 등록된 패키지와 등록되지 않은 타깃을 함께 확인한다.
+    /// 이 저장소의 태그 채널에서 지목한 타깃과 패키지를 읽는지 확인한다. 덮이지 않는 답은 아래 합성 입력이 확인한다.
     #[test]
-    fn the_coverage_answers_both_yes_and_no() {
+    fn the_repo_coverage_names_the_registered_targets() {
         let c = coverage();
         assert!(
             c.named.contains("it"),
@@ -908,10 +909,40 @@ mod coverage_tests {
             c.covers("cited_coordinates_exist", "tasty-doc-guards"),
             "`tasty-doc-guards` 가 필터 없는 채널에 안 덮인다: {c:?}"
         );
+    }
+
+    /// 태그 전용 채널은 세고, 경로 필터가 있는 채널과 push가 없는 workflow는 세지 않는다.
+    #[test]
+    fn the_coverage_answers_both_yes_and_no() {
+        let dir = crate::temp_scratch::Scratch::new("tag-coverage");
+        for (file, on, package) in [
+            ("tag.yml", "  push:\n    tags: ['v*']\n", "alpha"),
+            (
+                "filtered.yml",
+                "  push:\n    branches: [main]\n    paths:\n      - 'src/**'\n",
+                "beta",
+            ),
+            ("manual.yml", "  workflow_dispatch:\n", "gamma"),
+        ] {
+            std::fs::write(
+                dir.path().join_local(file),
+                format!(
+                    "on:\n{on}jobs:\n  auto:\n    steps:\n      - run: cargo test -p {package}\n"
+                ),
+            )
+            .expect("write workflow");
+        }
+        let c = filter_free_coverage(dir.path()).expect("read workflows");
         assert!(
-            !c.covers("a_target_no_workflow_names", "tasty-plugin-sample"),
-            "이 타깃은 지목되지 않았고 패키지 전체 실행도 없는데 포함된 것으로 보고했다. 새 --workspace 실행이 생겼거나 판독 범위가 잘못됐는지 확인한다: {c:?}"
+            c.covers("any_target", "alpha"),
+            "태그 전용 채널이 도는 패키지를 덮이지 않는다고 답했다: {c:?}"
         );
+        for package in ["beta", "gamma", "delta"] {
+            assert!(
+                !c.covers("any_target", package),
+                "`{package}`는 필터 없는 push 채널이 돌지 않는데 덮인다고 답했다: {c:?}"
+            );
+        }
     }
 
     /// 각 제한 플래그를 독립된 입력으로 검사한다. 목록에서 입력을 생성하면 같은 오타를 공유할 수 있다.

@@ -1,14 +1,13 @@
 name: Format Check
 
-# 로컬 훅을 설치하지 않은 체크아웃의 변경도 검사한다.
+# 로컬 훅을 설치하지 않은 체크아웃의 변경도 릴리스 때 검사한다.
+# 버전 태그 push와 수동 실행에서만 돈다. 브랜치 push와 PR에서는 돌지 않는다(그때의 검사는 로컬 훅뿐이다). 기준: docs/dev-guide/ci-gates.md#자동으로-도는-것
 # 컴파일하지 않으므로 네이티브 GUI 의존성 없이 공용 러너에서 실행할 수 있다.
 # 워크스페이스에서 제외한 SDK는 매니페스트를 지정해 따로 검사한다.
 
 on:
   push:
-    branches: [develop, release, main]
-  pull_request:
-    branches: [develop, release, main]
+    tags: ['v*']
   workflow_dispatch:
 
 concurrency:

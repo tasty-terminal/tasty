@@ -296,7 +296,8 @@ fmt_check_all() {
 item_clippy() { cargo clippy --workspace --all-targets -- -D warnings; }
 
 # ─
-# B.8  release 설정으로 워크스페이스 컴파일
+# B.8  release 설정으로 워크스페이스 컴파일. 버전 태그를 push할 때만 돈다(BUILD_ITEMS의 범위 칸 vtag).
+#      브랜치 push의 컴파일은 B.4가 debug로 본다.
 item_release_check() { cargo check --workspace --release --locked; }
 
 # ─
@@ -326,22 +327,22 @@ root_lib_source_guards() {
     fi
 }
 
-# B.9 뒤에 도는 검사 목록이다. 한 줄이 "ID|진행·요약 제목|함수"이고 이 순서로 실행한다.
-# 제목에는 |를 쓰지 않는다.
+# B.9 뒤에 도는 검사 목록이다. 한 줄이 "ID|진행·요약 제목|함수|범위|묶음"이고 이 순서로 실행한다.
+# 제목에는 |를 쓰지 않는다. 범위는 every(언제나)이거나 vtag(버전 태그를 push할 때만)다. 묶음은 마지막 칸에 둔다.
 BUILD_ITEMS=(
-    "B.11|판정기 빌드|item_judges|compile"
-    "B.12|파일 SLOC|item_file_size|compile"
-    "B.14|Intent 규율|item_intent|compile"
-    "B.15|근거 없는 allow 래칫|item_allow_reason|compile"
-    "B.16|공용 순회 래칫|item_shared_walk|compile"
-    "B.17|구조 writer 래칫|item_core_writer|compile"
-    "B.18|셸 자산|item_shell_assets|nocompile"
-    "B.19|cargo fmt --check|fmt_check_all|nocompile"
-    "B.4|cargo clippy --workspace --all-targets -- -D warnings|item_clippy|compile"
-    "B.8|cargo check --workspace --release --locked|item_release_check|compile"
-    "B.6|cargo check --no-default-features|item_headless_check|compile"
-    "B.7|cargo test -p tasty-doc-guards|doc_guards_with_design_source|compile"
-    "B.10|cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::|root_lib_source_guards|compile"
+    "B.11|판정기 빌드|item_judges|every|compile"
+    "B.12|파일 SLOC|item_file_size|every|compile"
+    "B.14|Intent 규율|item_intent|every|compile"
+    "B.15|근거 없는 allow 래칫|item_allow_reason|every|compile"
+    "B.16|공용 순회 래칫|item_shared_walk|every|compile"
+    "B.17|구조 writer 래칫|item_core_writer|every|compile"
+    "B.18|셸 자산|item_shell_assets|every|nocompile"
+    "B.19|cargo fmt --check|fmt_check_all|every|nocompile"
+    "B.4|cargo clippy --workspace --all-targets -- -D warnings|item_clippy|every|compile"
+    "B.8|cargo check --workspace --release --locked|item_release_check|vtag|compile"
+    "B.6|cargo check --no-default-features|item_headless_check|every|compile"
+    "B.7|cargo test -p tasty-doc-guards|doc_guards_with_design_source|every|compile"
+    "B.10|cargo test -p tasty --lib --locked --no-fail-fast -- source_guards::|root_lib_source_guards|every|compile"
 )
 
 # 묶음 $2(all·nocompile·compile)에 드는 행인지 본다. B.12·B.14~B.17은 B.11이 빌드한 판정기를 읽으므로 compile이다.
@@ -350,11 +351,38 @@ item_in_group() {
     [ "$2" = all ] || [ "${1##*|}" = "$2" ]
 }
 
+# ref 줄 묶음 $1에 만들거나 옮길 버전 태그(refs/tags/v*)가 있는지 본다. 삭제할 ref는 세지 않는다.
+# 검사 workflow의 태그 조건(tags: ['v*'])처럼 / 가 든 이름은 버전 태그가 아니다.
+has_version_tag() {
+    local local_ref local_sha remote_ref _rest
+    while read -r local_ref local_sha remote_ref _rest; do
+        [ -n "${local_ref:-}" ] && [ "$local_sha" != "$GIT_NULL_SHA" ] || continue
+        case "$remote_ref" in
+            refs/tags/v*/*) ;;
+            refs/tags/v*) return 0 ;;
+        esac
+    done <<REFS
+$1
+REFS
+    return 1
+}
+
+# 행 $1이 ref 줄 묶음 $2의 push에서 도는지 본다. 직접 실행은 ref 줄이 없어 vtag 행이 돌지 않는다.
+item_applies() {
+    local scope
+    IFS='|' read -r _ _ _ scope _ <<< "$1"
+    [ "$scope" != vtag ] || has_version_tag "$2"
+}
+
 run_build_items() {
     local item id title fn
     for item in "${BUILD_ITEMS[@]}"; do
         item_in_group "$item" "$ITEM_GROUP" || continue
         IFS='|' read -r id title fn _ <<< "$item"
+        if ! item_applies "$item" "$PUSH_REFS"; then
+            printf '생략: %s — 버전 태그 push가 아님\n' "$title" >> "$SUMMARY"
+            continue
+        fi
         run_check "$id" "$title" "$fn"
     done
 }
@@ -439,14 +467,15 @@ REFS
 }
 
 # 커밋 $1의 묶음 $2에서 기대하는 검사 ID. ref 줄이 있는 커밋은 B.9부터(all·nocompile),
-# 없는 커밋(직접 실행)은 빌드 항목만 기대한다.
+# 없는 커밋(직접 실행)은 빌드 항목만 기대한다. 맡긴 실행이 받는 ref 줄이 이 커밋의 줄이므로 vtag 행도 그 줄로 정한다.
 expected_items_for() {
-    local item ids=""
-    if [ "$2" != compile ] && [ -n "$(refs_of "$1")" ]; then
+    local item refs ids=""
+    refs="$(refs_of "$1")"
+    if [ "$2" != compile ] && [ -n "$refs" ]; then
         ids="B.9"
     fi
     for item in "${BUILD_ITEMS[@]}"; do
-        item_in_group "$item" "$2" || continue
+        item_in_group "$item" "$2" && item_applies "$item" "$refs" || continue
         ids="${ids:+$ids }${item%%|*}"
     done
     printf '%s\n' "$ids"

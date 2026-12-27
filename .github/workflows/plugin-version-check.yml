@@ -1,31 +1,13 @@
 name: Plugin Version Check
 
 # 플러그인과 내부 의존 코드가 바뀌면 버전도 올렸는지 검사한다.
-# 로컬 훅과 같은 스크립트를 사용하지만 비교 범위는 이벤트의 두 커밋이다.
+# 로컬 훅과 같은 스크립트를 사용하지만 비교 범위는 이전 릴리스 태그부터 이 커밋까지다.
+# 버전 태그 push와 수동 실행에서만 돈다. 브랜치 push와 PR에서는 돌지 않는다(그때의 검사는 로컬 훅뿐이다). 기준: docs/dev-guide/ci-gates.md#자동으로-도는-것
 # 비교 조건: docs/dev-guide/release.md#플러그인-버전-비교
 
 on:
-  # vendor 등 워크스페이스 밖 path 의존성도 검사 대상이므로 경로를 좁게 열거하지 않는다.
-  # 패턴은 순서대로 적용된다. 전체 포함 → 일반 Markdown 제외 → 빌드 입력 디렉터리
-  # 재포함 → docs 제외 순서를 유지한다. src/lang/assets 아래 Markdown도 검사한다.
   push:
-    branches: [develop, release, main]
-    paths:
-      - '**'
-      - '!**/*.md'
-      - '**/src/**'
-      - '**/lang/**'
-      - '**/assets/**'
-      - '!docs/**'
-  pull_request:
-    branches: [develop, release, main]
-    paths:
-      - '**'
-      - '!**/*.md'
-      - '**/src/**'
-      - '**/lang/**'
-      - '**/assets/**'
-      - '!docs/**'
+    tags: ['v*']
   workflow_dispatch:
 
 concurrency:
@@ -40,7 +22,7 @@ jobs:
     # 실측 최대 4.6분 × 3. 기준: docs/dev-guide/ci-gates.md#잡-시간-상한
     timeout-minutes: 15
     steps:
-      # 비교할 두 커밋을 모두 읽을 수 있도록 전체 이력을 가져온다.
+      # 이전 릴리스 태그와 두 커밋 사이를 읽을 수 있도록 전체 이력과 태그를 가져온다.
       - uses: actions/checkout@v4
         with:
           clean: false
@@ -76,18 +58,12 @@ jobs:
 
       - name: Plugin version bump gate
         run: |
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            BEFORE='${{ github.event.pull_request.base.sha }}'
-            AFTER='${{ github.event.pull_request.head.sha }}'
-          else
-            BEFORE='${{ github.event.before }}'
-            AFTER='${{ github.sha }}'
+          AFTER="$GITHUB_SHA"
+          # 이 커밋에 붙은 태그는 빼고, 부모에서 닿는 가장 가까운 버전 태그를 기준으로 삼는다.
+          BEFORE="$(git describe --tags --abbrev=0 --match 'v[0-9]*' "${AFTER}^" 2>/dev/null || true)"
+          if [ -z "$BEFORE" ]; then
+            echo "[plugin-version] skip: 이전 릴리스 태그가 없다. 판정 대상 0."
+            exit 0
           fi
-          # 최초 push는 비교할 커밋이 없으므로 생략 사실을 출력한다.
-          case "$BEFORE" in
-            0000000000000000000000000000000000000000|'')
-              echo "[plugin-version] skip: 기준 커밋이 없다(브랜치 최초 생성). 판정 대상 0."
-              exit 0 ;;
-          esac
           echo "범위: $BEFORE..$AFTER"
           bash scripts/check-plugin-version-bump.sh --range "$BEFORE" "$AFTER"

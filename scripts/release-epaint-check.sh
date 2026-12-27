@@ -5,8 +5,7 @@
 #
 #   bash scripts/release-epaint-check.sh
 #
-# 태그의 create-release(release.yml)가 draft를 만들기 전에, doc-guards.yml이 release·main에서,
-# 릴리스 절차(docs/dev-guide/release.md §1·§5)가 손으로 부른다.
+# 태그의 create-release(release.yml)가 draft를 만들기 전에 부르고, 릴리스 절차(docs/dev-guide/release.md §1·§5)가 손으로 부른다.
 # 먼저 cargo fetch --locked 로 포크 Git 객체를 준비한다. 실패하면 그 사유로 끝낸다.
 # 아래 이름의 시험이 정확히 한 번 통과해야 성공이다. 이름이 바뀌어 0개가 골라져도 실패한다.
 # 통과 0, 실패 1.

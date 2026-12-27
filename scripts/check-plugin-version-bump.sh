@@ -223,7 +223,7 @@ else
     OUTSIDE=$(git diff --name-only --diff-filter=ACMRD "$BEFORE" "$AFTER" -- . ":(exclude)$SCAN_ROOT/")
 fi
 
-# src/lang/assets는 확장자에 관계없이 비교한다. 이 범위를 바꾸면 CI 경로 필터도 함께 대조한다.
+# src/lang/assets는 확장자에 관계없이 비교한다.
 build_affecting() {
     case "$1" in
         */src/*|*/lang/*|*/assets/*|*/Cargo.toml|*/tasty-plugin.toml|*/build.rs) return 0 ;;

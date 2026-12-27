@@ -8,7 +8,7 @@
 
 | 브랜치 | 뜻 | 움직이는 방법 |
 |---|---|---|
-| `develop` | 개발 중인 버전. 통합 브랜치이며 GitHub 기본 브랜치다 | 작업 브랜치가 CI를 통과하면 fast-forward로 반영한다. 기능, 버그 수정, 릴리스 후보의 수정, 버전 커밋이 모두 여기에 먼저 들어간다 |
+| `develop` | 개발 중인 버전. 통합 브랜치이며 GitHub 기본 브랜치다 | 작업 브랜치의 커밋이 검사를 통과하면 fast-forward로 반영한다. 브랜치 push에서는 CI가 돌지 않으므로 이 검사는 로컬 훅이다([CI](#ci)). 기능, 버그 수정, 릴리스 후보의 수정, 버전 커밋이 모두 여기에 먼저 들어간다 |
 | `release` | 릴리스 후보 | `develop`에서 고른 커밋으로 fast-forward한다. 직접 커밋하지 않는다 |
 | `main` | 배포된 버전. 릴리스 태그(`v*`)는 `main`의 커밋에만 붙인다 | 릴리스할 `release` 커밋으로 fast-forward한다. 직접 커밋하지 않는다 |
 
@@ -37,7 +37,7 @@ rebase까지 끝난 이 커밋이 `develop`에 반영할 커밋이다. 이 커�
 
 ## release 승격
 
-1. `release`를 `develop`에서 고른 커밋으로 fast-forward하고(`git merge --ff-only <커밋>`) push한다. `develop`의 끝이 아닌 과거 커밋을 골라도 된다. 이 push가 시작하는 Build Check의 판정과 예외는 [릴리스 단계](release.md#릴리스-단계)를 따른다.
+1. `release`를 `develop`에서 고른 커밋으로 fast-forward하고(`git merge --ff-only <커밋>`) push한다. `develop`의 끝이 아닌 과거 커밋을 골라도 된다. 이 push는 CI를 시작하지 않는다. 태그 전에 CI나 패키징을 확인하려면 수동으로 실행한다([릴리스 단계](release.md#릴리스-단계)).
 2. 그 릴리스 후보에서 실제 실행 검증을 한다. 검증에서 찾은 버그는 `develop`에 고쳐 넣고 `release`를 그 커밋으로 다시 fast-forward한다. `release`에 직접 커밋하지 않는다.
 3. 본체 버전, README 배지, CHANGELOG, 릴리스 노트를 담은 버전 커밋을 `develop`에 만들고 `release`를 그 커밋으로 fast-forward한다([릴리스 절차](release.md)).
 
@@ -47,9 +47,9 @@ rebase까지 끝난 이 커밋이 `develop`에 반영할 커밋이다. 이 커�
 
 릴리스 노트는 태그 커밋의 본문에서 만들므로 태그는 버전 커밋에 붙인다. 명령은 [릴리스 절차 §5](release.md#5-태그--push)에 있다.
 
-1. `develop`에 만든 버전 커밋을 push하고, `release`를 그 커밋으로 fast-forward해 push한다. 그 SHA를 남기고, 그 SHA의 Build Check 세 잡이 성공할 때까지 기다린다([릴리스 단계](release.md#릴리스-단계)). 실패하면 고침과 새 버전 커밋을 `develop`에 넣고 `release`를 다시 fast-forward해 그 새 SHA로 다시 기다린다.
-2. 세 잡이 성공하면 로컬 `main`을 그 SHA로 fast-forward하고(`git merge --ff-only <sha>`) 그 SHA에 태그를 붙인다(`git tag -a vX.Y.Z <sha>`). push 직전에 `main` 끝·태그 대상·`origin/release` 끝이 그 SHA와 같은지 확인하고, `main`과 태그를 한 번에 push한다(`git push --atomic origin main vX.Y.Z`). `--atomic`이라 하나라도 거부되면 둘 다 갱신되지 않는다. 기다리는 사이 `release`가 다른 커밋으로 움직여 끝이 다르면 push하지 않고, 그 새 SHA로 세 잡 확인부터 다시 한다.
-3. 태그 push가 릴리스 워크플로(`release.yml`)를 시작한다. `create-release` 잡은 태그 커밋이 `origin/main`의 조상인지 먼저 확인하고, 아니면 실패한다. `main`에 반영하지 않은 커밋에 태그를 붙여도 릴리스되지 않는다.
+1. `develop`에 만든 버전 커밋을 push하고, `release`를 그 커밋으로 fast-forward해 push한다. 그 SHA를 남긴다.
+2. 로컬 `main`을 그 SHA로 fast-forward하고(`git merge --ff-only <sha>`) 그 SHA에 태그를 붙인다(`git tag -a vX.Y.Z <sha>`). push 직전에 `main` 끝·태그 대상·`origin/release` 끝이 그 SHA와 같은지 확인하고, `main`과 태그를 한 번에 push한다(`git push --atomic origin main vX.Y.Z`). `--atomic`이라 하나라도 거부되면 둘 다 갱신되지 않는다. `release`가 다른 커밋으로 움직여 끝이 다르면 push하지 않는다.
+3. 태그 push가 릴리스 워크플로(`release.yml`)와 검사 워크플로를 함께 시작한다. 검사 워크플로의 실패는 배포를 막지 않는다. `create-release` 잡은 태그 커밋이 `origin/main`의 조상인지 먼저 확인하고, 아니면 실패한다. `main`에 반영하지 않은 커밋에 태그를 붙여도 릴리스되지 않는다.
 
 릴리스가 끝나면 `release`와 `main`은 같은 버전 커밋이고 `develop`은 그 커밋을 이미 담고 있다. 릴리스 뒤에 브랜치를 맞추는 단계는 없다.
 
@@ -79,7 +79,9 @@ rebase까지 끝난 이 커밋이 `develop`에 반영할 커밋이다. 이 커�
 
 ## CI
 
-`develop`·`release`·`main` push와 이 세 브랜치를 base로 한 PR에서 같은 검사가 돈다. 예외로 `test.yml`의 `semver-guards`는 PR에서는 돌지 않고 push와 수동 실행에서만 돈다. `release` push는 패키징 빌드(`build-check.yml`의 Build Check 세 잡)도 시작한다([CI 가이드](ci-gates.md#사람이-실행하는-검사)의 dist 빌드 행, [릴리스 단계](release.md#릴리스-단계)). 같은 커밋을 `develop`에서 `release`, `main`으로 fast-forward하면 그 커밋의 검사가 브랜치마다 한 번씩 다시 돈다. 실행 그룹은 ref마다 나뉘므로 한 브랜치의 push가 다른 브랜치의 실행을 취소하지 않는다. 트리거별 검사 목록은 [CI 가이드](ci-gates.md)에 있다.
+브랜치 push와 PR에서는 CI가 돌지 않는다. 검사 워크플로는 버전 태그(`v*`) push와 수동 실행에서만 돌고, 공급망 검사만 매주 `develop`에서 한 번 더 돈다(2026-12-27 결정). 개발 중의 검사는 debug 프로필로 도는 로컬 훅([Git 훅](git-hooks.md))이 유일하다. 훅을 설치하지 않은 체크아웃에서 push한 커밋과 외부 기여 PR은 자동으로 검사되지 않으므로, `develop`에 반영하기 전에 훅이 설치된 작업 트리에서 검사한다.
+
+패키징 빌드(`build-check.yml`)는 수동 실행에서만 돈다. 태그 push에서는 `release.yml`이 같은 패키지를 빌드한다. 태그 전에 CI 결과가 필요하면 `gh workflow run <워크플로>.yml --ref <브랜치>`로 실행한다. 트리거별 검사 목록은 [CI 가이드](ci-gates.md)에 있다.
 
 ## tasty-page와의 관계
 

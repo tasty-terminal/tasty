@@ -3,16 +3,11 @@ name: Complexity Check
 # 테스트·생성 코드를 제외하고 1000 code SLOC를 넘는 Rust 파일을 검사한다.
 # 기준: docs/dev-guide/complexity-gate.md#무엇을도구임계값
 # 함수 복잡도는 crossplatform-check.yml의 Windows Clippy에서 별도로 검사한다.
+# 버전 태그 push와 수동 실행에서만 돈다. 브랜치 push와 PR에서는 돌지 않는다(그때의 검사는 로컬 훅뿐이다). 기준: docs/dev-guide/ci-gates.md#자동으로-도는-것
 
 on:
-  # PR 없이 반영한 변경도 검사한다. 문서만 바뀐 push는 생략한다.
   push:
-    branches: [develop, release, main]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-  pull_request:
-    branches: [develop, release, main]
+    tags: ['v*']
   workflow_dispatch:
 
 # 같은 ref의 이전 실행을 취소해 러너가 중복 작업을 하지 않게 한다.

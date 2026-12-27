@@ -53,7 +53,7 @@
 
 ## 릴리스 단계
 
-커밋은 모두 `develop`에 만들고 `release`와 `main`은 fast-forward로만 옮긴다. merge 커밋은 만들지 않는다([브랜치 전략](branching.md)). 시작 전에 `release`를 `develop`에서 고른 커밋으로 fast-forward하고 push해 릴리스 후보의 CI를 돌린다([release 승격](branching.md#release-승격)).
+커밋은 모두 `develop`에 만들고 `release`와 `main`은 fast-forward로만 옮긴다. merge 커밋은 만들지 않는다([브랜치 전략](branching.md)). 시작 전에 `release`를 `develop`에서 고른 커밋으로 fast-forward하고 push한다. 이 push는 CI를 시작하지 않는다([release 승격](branching.md#release-승격)).
 
 ```bash
 git fetch origin
@@ -69,26 +69,30 @@ fast-forward가 거부되면 `release`에 `develop`에 없는 커밋이 있는 �
 
 §1~§4의 버전 커밋은 `develop`에서 만든다. 버전 커밋은 `develop` 끝에 올라가므로 릴리스에는 그때까지 `develop`에 들어온 커밋이 모두 들어간다.
 
-`release` push는 평상시 검사와 함께 `.github/workflows/build-check.yml`의 패키징 빌드(`build-macos`·`build-windows`·`build-linux-x64`)도 시작한다. 배포 패키징 스크립트의 결함을 태그 전에 드러내기 위해서다. ARM64 패키징은 여기에 없고 태그 release에서만 돈다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)). 같은 `release`에 새 push가 오면 앞선 실행은 취소되고 최신 후보만 잰다. 세 잡은 만든 패키지와 체크섬 파일을 워크플로 아티팩트로 7일 동안 남기고, 같은 커밋의 태그 실행이 그 아티팩트를 받아 Release에 올린다([Build Check 패키지 재사용](#build-check-패키지-재사용)).
+검사 워크플로와 release·dist 프로필 빌드는 버전 태그를 push할 때 처음 돈다(2026-12-27 결정, [CI 가이드](ci-gates.md#자동으로-도는-것)). 태그 전에 통과해야 하는 CI는 없다. 그래서 다음을 전제로 진행한다.
 
-- 세 잡이 모두 성공해야 §1로 넘어간다. 예외는 바로 아래의 플러그인 최소 버전 거절뿐이다. 러너가 offline이라 잡이 Queued로 남으면 결과가 나올 때까지 태그를 만들지 않는다.
-- 잠금 파일(`official-plugins.lock.toml`)의 `bundle = true` 플러그인 가운데 `min_tasty_version`이 후보 커밋의 `Cargo.toml` 버전보다 높은 것이 있으면, 버전을 올리기 전 후보의 세 잡은 모두 공식 플러그인 받기에서 실패한다. 받기가 체크아웃의 본체 버전으로 최소 버전을 판정하기 때문이다([받기 스크립트](plugin-packaging.md#받기-스크립트)). 이 실패는 §1로 넘어가는 것을 막지 않는다. 패키징은 §5에서 버전 커밋 SHA의 세 잡으로 판정하며, 거기에는 이 예외가 없다.
-  - 넘어가기 전에 세 잡이 모두 끝났는지 확인하고 실패한 잡의 로그를 모두 본다. 받기 단계의 `invalid` 줄마다 사유가 `requires Tasty <요구 버전> or newer (this is Tasty <후보 버전>)`이고, 요구 버전이 이번에 릴리스할 버전 이하여야 한다. 한 잡이라도 다른 단계나 다른 사유로 실패했으면 아래의 일반 실패로 처리한다.
-  - 받기 단계의 실패 출력은 이 `invalid` 줄뿐이어야 한다. `unreadable` 줄, 사유가 다른 `invalid` 줄, 그 밖의 오류 줄이 함께 있으면 최소 버전 거절 줄이 있어도 일반 실패로 처리한다. 거절 뒤에 늘 따라오는 마무리 줄은 오류로 세지 않는다. `<n> of <m> manifest(s) failed`와, 패키징 스크립트가 받기 실패를 알리는 `Error: could not fetch the locked official plugins for <플랫폼>`(Windows는 `fetch-official-plugins.sh failed with exit code 1`)이 그것이다.
-  - 받기 뒤의 빌드·패키징은 이 후보에서 돌지 않으므로, 그 결함은 버전 커밋의 세 잡에서 처음 드러난다. 그때는 §5의 실패 절차대로 고침과 새 버전 커밋을 만든다.
-  - 이 실패를 피하려고 받기에 `--preview-tasty-version`을 넘기지 않는다. 릴리스할 버전은 버전 커밋에서 정해지고, 미리보기로 만든 패키지는 옛 버전의 본체가 자기 번들 플러그인을 거절하는 조합이다.
-- 세 잡이 모두 성공해야 한다는 조건은 태그 전 마지막 후보에 예외 없이 적용한다. §5는 `release`를 버전 커밋으로 fast-forward해 먼저 push하고, 그 SHA의 세 잡이 성공한 뒤에 같은 SHA로 `main`과 태그를 push한다. 그 SHA는 §1~§4에서 바꾼 패키징 입력(공식 플러그인 잠금 파일과 픽스처 등)을 모두 담으므로, 태그 대상은 늘 이 성공 조건을 지난 최종 후보다.
-- 위 예외에 해당하지 않는 일반 실패면 §1로 넘어가지 않고 태그도 만들지 않는다. 잡 로그에서 실패한 단계를 찾아 원인을 `develop`에 고쳐 넣고 `release`를 그 커밋으로 fast-forward해 다시 push한다. 러너 환경(도구 미설치, 디스크 부족 등)이 원인이면 러너를 고친 뒤 실행을 다시 돌린다(`gh run rerun <run-id> --failed`).
-- 실행 결과는 `gh run list --workflow=build-check.yml --commit <sha>`로 그 SHA의 실행을 찾고 `gh run view <run-id> --json jobs`로 세 잡의 `conclusion`을 본다. 실패한 잡의 로그는 `gh run view <run-id> --log-failed`로 본다.
-  - 버전을 올리기 전 후보는 그 SHA의 실행에서 세 잡이 모두 끝났고, 잡마다 `conclusion`이 `success`이거나 로그로 확인한 위 예외의 `failure`일 때만 §1로 넘어간다. 취소(`cancelled`)·건너뜀(`skipped`)·시간 초과(`timed_out`)처럼 성공도 실패도 아닌 잡이 하나라도 있으면 넘어가지 않고, 그 실행을 다시 돌려(`gh run rerun <run-id>`) 결과를 받는다.
-  - 버전 커밋 SHA(§5)는 세 잡이 모두 `success`여야 한다.
-- hotfix도 같은 `release` push를 지나므로 같은 조건을 적용한다([hotfix](branching.md#hotfix)).
+- 배포 패키징의 결함은 태그 실행의 `release.yml`에서 처음 드러난다. 소스에 결함이 있으면 고침과 patch 버전을 올린 새 버전 커밋을 `develop`에 만들어 새 태그로 낸다. 러너 장애나 빌드 환경 문제면 같은 태그를 [이어서 배포한다](#초안에서-멈춘-릴리스-이어서-배포하기).
+- 검사 워크플로는 `release.yml`과 나란히 돌 뿐 배포를 막지 않는다. 태그 실행 뒤에 결과를 확인하고, 실패하면 원인을 `develop`에 고쳐 넣는다. 배포된 판에 영향이 있으면 patch 릴리스를 낸다.
+- Windows·macOS 코드, release에서만 컴파일되는 코드, 전체 시험은 로컬 훅이 보지 않는다. 이런 변경이 많은 릴리스는 태그 전에 수동 실행으로 확인할 수 있다.
+
+수동 실행은 선택 사항이다.
+
+```bash
+gh workflow run crossplatform-check.yml --ref release
+gh workflow run crossplatform-check-macos.yml --ref release
+gh workflow run build-check.yml --ref release   # 세 플랫폼의 dist 패키징
+gh run list --workflow=build-check.yml --commit <sha>
+gh run view <run-id> --json jobs                # 잡마다 conclusion을 본다
+```
+
+- Build Check(`build-macos`·`build-windows`·`build-linux-x64`)는 버전 커밋을 `release`에 push한 뒤, 태그를 붙이기 전에 실행하는 것이 좋다. 태그를 붙일 커밋에서 성공한 잡의 패키지는 태그 실행이 받아 올리므로 다시 빌드하지 않는다([Build Check 패키지 재사용](#build-check-패키지-재사용)). ARM64 패키징은 여기에 없고 태그 release에서만 돈다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)).
+- 버전을 올리기 전 후보에서 실행하면 공식 플러그인 받기에서 실패할 수 있다. 잠금 파일(`official-plugins.lock.toml`)의 `bundle = true` 플러그인 가운데 `min_tasty_version`이 후보 커밋의 `Cargo.toml` 버전보다 높은 것이 있을 때다. 받기가 체크아웃의 본체 버전으로 최소 버전을 판정하기 때문이다([받기 스크립트](plugin-packaging.md#받기-스크립트)). 이 실패를 피하려고 받기에 `--preview-tasty-version`을 넘기지 않는다. 버전 커밋에서 실행한다.
 
 ### 계약 값을 올리는 릴리스
 
 protocol 버전, epaint 버전·포크 rev, `HOST_API_VERSION`의 메이저, `MANIFEST_VERSION`을 올리는 릴리스는 그 변경을 §1~§4의 버전 커밋에 넣지 않는다. 공식 플러그인 Release는 push된 tasty 커밋에서 빌드되고, 잠금 파일은 그 Release가 나와야 갱신할 수 있으며, 버전 커밋은 §5에서 처음 push되기 때문이다. 릴리스 후보를 고르기 전에 아래 순서를 끝낸다([플러그인 패키징 — 계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)).
 
-1. 계약 값 변경을 별도 커밋으로 `develop`에 넣고 push한다. protocol 버전을 올리면 `crates/tasty-plugin-protocol/CHANGELOG.md`의 새 버전 정리(§1-4)도 이 커밋에 넣는다. push 전 검사는 이 커밋을 막지 않는다. protocol·epaint를 올린 경우 develop CI도 통과하지만, `HOST_API_VERSION` 메이저나 `MANIFEST_VERSION`을 올린 경우는 현재 매니페스트 검증기가 옛 Release의 매니페스트를 거부하므로 3번까지 develop CI의 번들 준비 단계와 픽스처 대조가 실패한다([플러그인 패키징 — 계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)).
+1. 계약 값 변경을 별도 커밋으로 `develop`에 넣고 push한다. protocol 버전을 올리면 `crates/tasty-plugin-protocol/CHANGELOG.md`의 새 버전 정리(§1-4)도 이 커밋에 넣는다. push 전 검사는 이 커밋을 막지 않고 브랜치 push에서는 CI가 돌지 않는다. protocol·epaint를 올린 경우 CI를 수동으로 실행해도 통과하지만, `HOST_API_VERSION` 메이저나 `MANIFEST_VERSION`을 올린 경우는 현재 매니페스트 검증기가 옛 Release의 매니페스트를 거부하므로 3번까지는 수동으로 실행한 CI의 번들 준비 단계와 픽스처 대조가 실패한다([플러그인 패키징 — 계약 값을 올릴 때](plugin-packaging.md#계약-값을-올릴-때)).
 2. 공식 플러그인 레포가 그 커밋으로 핀을 옮겨 Release를 낸다.
 3. [잠금 파일 갱신](plugin-packaging.md#잠금-파일-갱신)으로 잠금 파일과 호스트 시험 픽스처를 그 Release로 올린 커밋을 `develop`에 넣는다.
 4. 그 뒤 위 절차대로 `release` 후보를 고르고 §1부터 진행한다.
@@ -169,7 +173,7 @@ Fix the reported issue and describe the corrected behavior.
 
 릴리스 노트는 태그 커밋의 본문에서 만들므로 태그는 버전 커밋에 붙인다. `release.yml`은 태그 커밋이 `origin/main`의 조상이 아니면 실패한다.
 
-버전 커밋을 push하기 전에 `release`와 `main`이 그 커밋으로 fast-forward되는지 확인한다. 세 브랜치의 이력이 한 줄이면 늘 성공한다. 실패하면 `release`나 `main`에 `develop`에 없는 커밋이 있는 것이다. merge로 합치지 않고, 릴리스를 멈추고 그 커밋이 왜 생겼는지부터 확인한다. 이 확인을 push 전에 하므로 세 잡을 기다린 뒤에야 `main`이 fast-forward되지 않는 것을 알게 되는 일이 없다.
+버전 커밋을 push하기 전에 `release`와 `main`이 그 커밋으로 fast-forward되는지 확인한다. 세 브랜치의 이력이 한 줄이면 늘 성공한다. 실패하면 `release`나 `main`에 `develop`에 없는 커밋이 있는 것이다. merge로 합치지 않고, 릴리스를 멈추고 그 커밋이 왜 생겼는지부터 확인한다.
 
 ```bash
 git switch develop   # 끝이 §4의 버전 커밋
@@ -178,7 +182,7 @@ git merge-base --is-ancestor origin/main origin/release \
   && git merge-base --is-ancestor origin/release develop && echo ff-ok   # ff-ok가 없으면 멈춘다
 ```
 
-버전 커밋을 `develop`에 push하고, `release`를 그 커밋으로 fast-forward해 push한다. 그 SHA를 변수에 남긴다. 그 SHA의 Build Check 세 잡(`build-macos`·`build-windows`·`build-linux-x64`)이 모두 성공할 때까지 기다린다([릴리스 단계](#릴리스-단계)). 태그 실행은 이 세 잡이 남긴 패키지를 받아 올리므로 세 플랫폼을 다시 빌드하지 않는다. 아티팩트는 7일 뒤 만료된다. 그 뒤에 태그를 push하면 태그 실행이 세 플랫폼을 직접 빌드한다([Build Check 패키지 재사용](#build-check-패키지-재사용)).
+버전 커밋을 `develop`에 push하고, `release`를 그 커밋으로 fast-forward해 push한다. 그 SHA를 변수에 남긴다. 태그 전에 기다릴 CI는 없다. 패키징을 미리 확인하려면 여기서 Build Check를 수동으로 실행하고 세 잡이 끝나기를 기다린다([릴리스 단계](#릴리스-단계)).
 
 ```bash
 git push origin develop
@@ -187,13 +191,11 @@ git merge --ff-only origin/release
 git merge --ff-only develop
 git push origin release
 SHA=$(git rev-parse release)
-gh run list --workflow=build-check.yml --commit "$SHA"
-gh run view <run-id> --json jobs   # 세 잡의 conclusion이 모두 success
 ```
 
-실패하면 태그를 만들지 않는다. 이미 push한 버전 커밋은 고쳐 쓰지 않는다. 고침을 `develop`에 커밋하고, 그 위에 [§4](#4-커밋--body-로-릴리스-노트를-만든다)의 버전 커밋(노트 본문을 담은 커밋, 파일 변경이 없으면 `git commit --allow-empty`)을 다시 만들어 `develop`에 push하고, `release`를 그 커밋으로 fast-forward해 push한다. 그 새 SHA로 세 잡 확인부터 다시 한다.
+수동 Build Check나 다른 확인에서 결함을 찾으면 태그를 만들지 않는다. 이미 push한 버전 커밋은 고쳐 쓰지 않는다. 고침을 `develop`에 커밋하고, 그 위에 [§4](#4-커밋--body-로-릴리스-노트를-만든다)의 버전 커밋(노트 본문을 담은 커밋, 파일 변경이 없으면 `git commit --allow-empty`)을 다시 만들어 `develop`에 push하고, `release`를 그 커밋으로 fast-forward해 push한다. `SHA`도 새 커밋으로 바꾼다.
 
-세 잡이 성공하면 `main`의 fast-forward와 태그를 `release`의 현재 끝이 아니라 확인한 `$SHA`로 한다. push 직전에 `main` 끝·태그 대상·`origin/release` 끝이 모두 `$SHA`와 같은지 확인한다. 하나라도 다르면(기다리는 사이 `release`가 다른 커밋으로 움직였으면) `main`과 태그를 push하지 않는다. 새 끝이 버전 커밋이 아니면 위 실패 때처럼 `develop`에 버전 커밋을 다시 만들어 `release`를 그 커밋으로 fast-forward하고, 그 새 SHA로 세 잡 확인부터 다시 한다. 로컬에 만든 `main` 이동과 태그는 새 SHA로 다시 만든다.
+`main`의 fast-forward와 태그는 `release`의 현재 끝이 아니라 남겨 둔 `$SHA`로 한다. push 직전에 `main` 끝·태그 대상·`origin/release` 끝이 모두 `$SHA`와 같은지 확인한다. 하나라도 다르면(그사이 `release`가 다른 커밋으로 움직였으면) `main`과 태그를 push하지 않는다. 새 끝이 버전 커밋이 아니면 위처럼 `develop`에 버전 커밋을 다시 만들어 `release`를 그 커밋으로 fast-forward한다. 로컬에 만든 `main` 이동과 태그는 새 SHA로 다시 만든다.
 
 ```bash
 git fetch origin
@@ -208,9 +210,9 @@ bash scripts/release-epaint-check.sh  # 실패하면 push하지 않는다
 git push --atomic origin main vX.Y.Z
 ```
 
-`--atomic`이라 둘 중 하나라도 거부되면 아무것도 갱신되지 않으므로, 원격에 태그만 있거나 `main`만 앞선 상태가 생기지 않는다. 태그 push는 브랜치 push가 아니라 Build Check를 다시 부르지 않으므로 `release.yml`과 같은 러너를 겹쳐 잡지 않는다.
+`--atomic`이라 둘 중 하나라도 거부되면 아무것도 갱신되지 않으므로, 원격에 태그만 있거나 `main`만 앞선 상태가 생기지 않는다. 이 push에는 버전 태그가 있으므로 pre-push가 release 프로필 컴파일(B.8)도 검사한다. 태그 push는 Build Check를 부르지 않는다.
 
-이 push 뒤에는 태그로 시작한 release.yml 실행이 끝날 때까지 `develop`·`release`·`main` 어느 브랜치에도 push 하지 않는다. 브랜치 push 의 CI 가 같은 self-hosted 러너를 먼저 잡으면 릴리스 빌드가 그만큼 늦게 시작한다. ARM64 빌드 잡은 브랜치 CI 에 없어([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)) Windows arm64 전용 러너 `tasty-win-arm64` 와 Linux ARM64 호스트 러너는 브랜치 CI 와 겹치지 않는다. 이 push 에 포함된 `main` push 도 브랜치 CI 를 시작하므로 태그 실행과 같은 러너를 나눠 쓴다. 두 실행이 겹칠 때의 지연은 미측정이다. 실행이 끝났는지는 `gh run list --workflow=release.yml --limit 1` 의 상태나 `gh run watch <run-id>` 로 확인한다.
+태그 push는 `release.yml`과 검사 워크플로를 함께 시작해 같은 self-hosted 러너를 나눠 쓴다. 검사 잡이 러너를 먼저 잡으면 릴리스 빌드가 그만큼 늦게 시작한다. 그 지연은 미측정이다. ARM64 빌드 잡은 검사 워크플로에 없어([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)) Windows arm64 전용 러너 `tasty-win-arm64`와 Linux ARM64 호스트 러너는 겹치지 않는다. 브랜치 push는 CI를 시작하지 않으므로 릴리스 중에 `develop`에 push해도 러너를 차지하지 않는다. 릴리스가 끝났는지는 `gh run list --workflow=release.yml --limit 1`의 상태나 `gh run watch <run-id>`로, 검사 결과는 `gh run list --commit "$SHA"`로 확인한다.
 
 push 앞의 `bash scripts/release-epaint-check.sh`는 버전 커밋(`$SHA`로 옮긴 `main`)에서 도는 릴리스 검사다. 태그 실행의 `create-release`가 같은 검사로 draft 전에 멈추므로, 여기서 실패하면 push하지 않는다.
 
@@ -228,7 +230,7 @@ hotfix에 별도 경로는 없다. 수정을 `develop`에 반영하고 `develop`
 
 #### Build Check 패키지 재사용
 
-태그는 Build Check 세 잡이 성공한 커밋에 붙이므로([5. 태그 + push](#5-태그--push)), 태그 실행은 그 실행이 만든 패키지를 다시 쓴다(2026-12-15 결정). 같은 커밋을 두 번 빌드하지 않기 위해서다. 판단은 잡마다 따로 한다. 한 플랫폼은 받아 올리고 다른 플랫폼은 빌드할 수 있다.
+태그를 붙이기 전에 같은 커밋에서 Build Check를 수동으로 실행했으면([릴리스 단계](#릴리스-단계)), 태그 실행은 그 실행이 만든 패키지를 다시 쓴다(2026-12-15 결정). 실행하지 않았으면 `No Build Check run` 알림을 남기고 직접 빌드한다. 스크립트는 커밋 SHA로 실행을 찾고 실행 이벤트는 가리지 않으므로 수동 실행의 패키지도 쓴다. 같은 커밋을 두 번 빌드하지 않기 위해서다. 판단은 잡마다 따로 한다. 한 플랫폼은 받아 올리고 다른 플랫폼은 빌드할 수 있다.
 
 - 남기는 쪽: `build-check.yml`의 세 잡은 빌드 뒤 `scripts/release-reuse-packages.sh stage <잡> dist`를 부른다. 이 스크립트는 `release.yml`에서 같은 이름 잡의 업로드 줄을 읽어 그 파일들만 `dist/release-packages/`로 옮기고, 파일 집합과 체크섬을 확인한다. 빌드가 그 이름의 파일을 만들지 않았으면 Build Check 잡이 실패한다. 옮긴 폴더는 아티팩트 `packages-macos-arm64`·`packages-windows-x64`·`packages-linux-x64`로 올라가고 7일 뒤 만료된다.
 - 받는 쪽: `release.yml`의 `build-macos`·`build-windows`·`build-linux-x64`는 태그 push에서 빌드 앞에 `scripts/release-reuse-packages.sh fetch <잡> <버전> dist`를 부른다. 스크립트는 다음을 차례로 본다.
@@ -340,7 +342,7 @@ Windows 빌드 스크립트는 태그 없는 `workflow_dispatch`에서도 cleanu
 | Linux x86_64 검사 전용 | self-hosted | `X64-check` |
 | Linux aarch64 릴리스 패키징 | GitHub 호스트 | `ubuntu-24.04-arm` |
 
-`release.yml`의 x86_64 릴리스 잡과 `build-check.yml`의 x86_64 패키징(release push·수동)은 `[self-hosted, Linux, X64]`를 요구한다. 두 x86_64 러너의 검사 잡 배치는 [Linux 러너 배치](ci-gates.md#linux-러너-배치)에 있다.
+`release.yml`의 x86_64 릴리스 잡과 `build-check.yml`의 x86_64 패키징(수동)은 `[self-hosted, Linux, X64]`를 요구한다. 두 x86_64 러너의 검사 잡 배치는 [Linux 러너 배치](ci-gates.md#linux-러너-배치)에 있다.
 
 macOS/Windows 러너도 동일 패턴(라벨만 `[self-hosted, macOS]` / `[self-hosted, Windows]`).
 
@@ -357,7 +359,7 @@ Windows 호스트(x64)에는 러너가 둘 있다.
 
 예약 작업은 호스트에 로그온한 동안만 러너를 띄운다. 로그온하지 않았거나 예약 작업이 멈추면 이 러너는 offline 이고, `build-windows-arm64` 잡은 다른 러너로 넘어가지 않고 러너가 돌아올 때까지 Queued 상태로 머문다. `timeout-minutes` 는 이 대기 시간을 세지 않고, 24시간 넘게 러너를 기다린 잡은 GitHub 가 취소한다. release 실행에서 `build-windows-arm64` 가 취소되면 `publish-release` 는 `needs` 에 이 잡을 두고 `if` 에 `always()` 가 없어 건너뛰므로, 릴리스는 일부 자산만 올라간 draft 로 남고 공개되지 않는다. 복구는 [트러블슈팅](#트러블슈팅)에 있다.
 
-같은 Windows 러너를 `.github/workflows/crossplatform-check.yml` 이, macOS 러너를 `.github/workflows/crossplatform-check-macos.yml` 이 재사용한다 — dist 빌드 없이 컴파일 정합성만 확인하는 가벼운 가드다. **언제 도는가**: `develop`·`release`·`main` 에 push 될 때(문서·사이트·마크다운만 바뀐 push 는 제외) · 세 브랜치 대상 PR · 수동 dispatch. 작업 브랜치는 PR 없이 `develop` 에 직접 반영하는 흐름이라 push 가 실효 트리거이고, PR 트리거는 외부 기여 PR 과 hotfix·릴리스 PR 을 검사한다(선택 근거는 워크플로 파일 상단 주석). **무엇을 도는가**: 잡은 다섯(`check-windows` · `check-headless` · `check-linux-gui` · `check-release` · `check-android`)이고, macOS 잡 `check-macos` 는 같은 트리거의 `.github/workflows/crossplatform-check-macos.yml` 에 따로 있다. 잡별 명령은 [ci-gates](ci-gates.md) 의 표가 정본이다. `check-windows` 와 `check-macos` 는 러너의 네이티브 host 타깃(`x86_64-pc-windows-msvc` / `aarch64-apple-darwin`)으로 돌아 `--target` 을 지정하지 않는다. `check-macos` 는 debug 컴파일·단위 시험 뒤에 gui·headless release 컴파일(`cargo check --release`)도 본다. 배포 패키징이 빌드하는 두 조합이다. Windows ARM64 검사는 이 워크플로에 없다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)). `check-android` 는 x64 Linux 러너에서 `--target aarch64-linux-android` 로 터미널 코어(`tasty-terminal` · `tasty-terminal-link`)와 attach 크레이트(`tasty-attach-protocol` · `tasty-attach-client` · `tasty-attach-host`)를 교차 check 하고, `scripts/check-attach-host-deps.sh`·`scripts/check-attach-client-deps.sh` 로 두 크레이트의 의존을 검사한다. 같은 ref 의 앞선 실행을 취소하는 조건은 두 워크플로가 다르다([연속 push와 실행 취소](ci-gates.md#연속-push와-실행-취소)). (무거운 dist 빌드 검증은 `build-check.yml` 이 `release` push 와 수동 실행에서 한다. [릴리스 단계](#릴리스-단계).)
+같은 Windows 러너를 `.github/workflows/crossplatform-check.yml` 이, macOS 러너를 `.github/workflows/crossplatform-check-macos.yml` 이 재사용한다 — dist 빌드 없이 컴파일 정합성만 확인하는 가벼운 가드다. **언제 도는가**: 버전 태그(`v*`) push 와 수동 dispatch. 브랜치 push 와 PR 에서는 돌지 않는다([CI 가이드](ci-gates.md#자동으로-도는-것)). **무엇을 도는가**: 잡은 다섯(`check-windows` · `check-headless` · `check-linux-gui` · `check-release` · `check-android`)이고, macOS 잡 `check-macos` 는 같은 트리거의 `.github/workflows/crossplatform-check-macos.yml` 에 따로 있다. 잡별 명령은 [ci-gates](ci-gates.md) 의 표가 정본이다. `check-windows` 와 `check-macos` 는 러너의 네이티브 host 타깃(`x86_64-pc-windows-msvc` / `aarch64-apple-darwin`)으로 돌아 `--target` 을 지정하지 않는다. `check-macos` 는 debug 컴파일·단위 시험 뒤에 gui·headless release 컴파일(`cargo check --release`)도 본다. 배포 패키징이 빌드하는 두 조합이다. Windows ARM64 검사는 이 워크플로에 없다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)). `check-android` 는 x64 Linux 러너에서 `--target aarch64-linux-android` 로 터미널 코어(`tasty-terminal` · `tasty-terminal-link`)와 attach 크레이트(`tasty-attach-protocol` · `tasty-attach-client` · `tasty-attach-host`)를 교차 check 하고, `scripts/check-attach-host-deps.sh`·`scripts/check-attach-client-deps.sh` 로 두 크레이트의 의존을 검사한다. 같은 ref 의 앞선 실행을 취소하는 조건은 두 워크플로가 다르다([연속 push와 실행 취소](ci-gates.md#연속-push와-실행-취소)). (무거운 dist 빌드 검증은 `build-check.yml` 이 수동 실행에서 한다. [릴리스 단계](#릴리스-단계).)
 
 ### 1회 도구 설치 (러너 추가 / 새 도구 의존성 시)
 
@@ -420,7 +422,7 @@ Windows ARM64 산출물은 x64 Windows 호스트에 두 번째로 등록한 전�
   - 스테이징 폴더, 풀어 낸 ZIP·헤드리스 ZIP, MSI(같은 아키텍처는 관리 설치, 다른 아키텍처는 `dark.exe` 추출 트리)에서 `Test-PdbPair`가 `tasty.exe` 옆의 `tasty.pdb`와 exe가 기록한 GUID·Age의 짝을 확인한다. PDB가 없거나 짝이 다르면 실패한다. `Test-PluginPdbPairs`는 번들 plugin마다 exe가 기록한 PDB가 그 옆에 있고 GUID·Age가 짝인지 확인한다. 패키지 조립 전 받은 plugin 폴더와, `Test-BundledPluginTree`가 대조하는 풀어 낸 ZIP·헤드리스 ZIP·MSI 트리에서 돈다. 압축 전 스테이징 폴더에는 본체 `Test-PdbPair`만 있다([배포본의 심볼](crash-diagnostics.md#배포본의-심볼)).
   - `tasty.exe --version` 실행과 MSI 관리 설치(`msiexec /a`)는 호스트와 같은 아키텍처일 때만 한다. x64 러너의 ARM64 빌드는 실행 검사를 건너뛴다는 줄을 남기고 PE 검사로 아키텍처를 확인한다. MSI 안의 파일은 WiX `dark.exe -x`로 꺼내 `main.wxs`와 빌드 때 만든 플러그인 fragment의 File Id·Source 짝으로 원래 경로에 놓은 뒤 고지 세트 대조, PE 검사, pdb 짝 검사, 번들 plugin 대조를 한다.
   - 체크섬 파일을 다시 읽어 그 아키텍처의 배포물 전부를 담는지와 각 해시가 맞는지 확인하고, 산출물 명부(이름과 크기)를 출력한다. staging 디렉터리는 `dist\tasty-windows-<arch>`처럼 아키텍처별이라 같은 dist에서 두 아키텍처를 만들어도 서로 덮지 않는다.
-- 평상시 CI(push·PR·수동 점검)에는 Windows ARM64 검사가 없다. ARM64 타깃의 컴파일·링크·패키징은 release 의 `build-windows-arm64` 에서만 확인한다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)).
+- 검사 워크플로와 수동 Build Check에는 Windows ARM64 검사가 없다. ARM64 타깃의 컴파일·링크·패키징은 release 의 `build-windows-arm64` 에서만 확인한다([ARM64 잡은 릴리스에서만](ci-gates.md#arm64-잡은-릴리스에서만)).
 - 확인 범위: Windows x64 개발 환경에서 두 아키텍처의 GUI ZIP·MSI·헤드리스 ZIP 생성, 본체·번들 plugin의 PE, 고지 세트와 체크섬을 확인했다. 같은 dist에 양쪽 배포물과 두 체크섬 명부가 함께 유지되는 것도 확인했다. 두 아키텍처의 패키징·산출물 검사는 CI의 태그 없는 실행에서도 확인했으며, ARM64 교차 컴파일·링크와 cargo-wix의 MSI 생성·`dark.exe` 추출을 포함한다.
 - 미측정: Windows ARM 기기에서 설치·실행·제거는 확인하지 않았다. MSI 파일 추출·내용 검사는 실기기의 설치와 custom action 실행 검증을 대신하지 않는다. 제거 체크박스를 켠 삭제는 x64 Windows 11에서 시험 계정으로 확인했고, 제거 절차는 [build](build.md)의 Windows MSI 절에 있다. 검증 환경이 없다는 이유로 ARM64 산출물을 제외하지 않는다.
 - 실제 릴리스 뒤에는 받은 산출물의 PE 머신 타입을 `dumpbin /headers` 등으로 다시 확인한다. ARM64 Windows 기기를 쓸 수 있으면 설치·실행·제거를 확인하고, 없으면 미측정으로 기록한다.
@@ -559,6 +561,10 @@ staged 검사의 비교 기준과 실제 push 직전 원격 끝점은 다를 수
 pre-push는 Git이 전달한 원격·로컬 SHA를 비교한다. 원격 객체가 없으면 fetch 후 다시 검사한다.
 새 ref 생성과 삭제처럼 비교할 이전 버전이 없는 경우는 건너뛴 이유와 개수를 따로 보고한다.
 
+CI(`plugin-version-check.yml`)는 버전 태그 push와 수동 실행에서 이전 릴리스 태그와 검사하는 커밋을 비교한다.
+이전 릴리스 태그는 그 커밋의 부모에서 닿는, `v` 뒤에 숫자가 오는 가장 가까운 버전 태그(`v[0-9]*`)다. 방금 붙인 태그 자신은 기준이 되지 않는다.
+비교 범위가 릴리스 하나 전체라서, 범위 안의 어느 커밋이든 버전을 올렸으면 통과한다. push마다의 누락은 B.9가 본다.
+
 본체 B.9에서는 루트 `lang/*.toml`을 비교하지 않는다. 공식 플러그인 저장소에서는 Tasty 기준 커밋을 변경할 때 [크레이트 밖 입력](../architecture/index.md#번들-plugin)으로 비교한다. `tasty-i18n`이 이 파일을 `include_str!`로 품지만
 이 레포에는 제품용 매니페스트 플러그인이 없어 `tasty-i18n`이 어느 플러그인의 의존 폐포에도 들지 않는다.
 이 레포에 번들 플러그인이 다시 생겨 `tasty-i18n`이 그 폐포에 들어오면 이 전제가 깨진다.
@@ -583,7 +589,6 @@ Cargo.toml과 매니페스트 버전은 함께 맞추고 Cargo.lock도 갱신해
 
 남는 제한은 루트의 patch 선언이나 Cargo.lock만으로 바뀐 외부 의존 그래프,
 그리고 Windows 셸의 경로 표기다. 현재 검사가 모든 의존 변화와 모든 셸을 보장한다고 쓰지 않는다.
-CI 경로 필터도 검사 대상보다 넓어야 하며 assets 아래 Markdown을 일반 문서처럼 제외하지 않는다.
 
 ## 배포물의 고지 파일
 

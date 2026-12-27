@@ -161,13 +161,16 @@ run_push() {
     echo "$rc"
 }
 lines() { wc -l < "$1" | tr -d ' '; }
+# 버전 태그를 push할 때만 도는 검사(B.8)의 호출 기록.
+release_call='cargo check --workspace --release --locked'
 
 # 1. 정상: 원격 결과로 통과한다. 확장이 받은 인자·ref 줄은 이번 push의 것이고 이 머신의 검사 호출은 0이다.
 expect 0 "$(run_push ok '')" "원격 결과가 맞으면 통과"
 [ "$(cat "$fixture/ext-args")" = "$head" ] || bad "확장 인자: $(cat "$fixture/ext-args")"
 [ "$(cat "$fixture/ext-stdin")" = "$refs" ] || bad "확장 stdin: $(cat "$fixture/ext-stdin")"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "이 머신에서 검사가 돌았다: $(cat "$FAKE_CALLS")"
-[ "$(lines "$fixture/remote-calls")" = 15 ] || bad "원격 검사 호출 수 $(lines "$fixture/remote-calls")(B.9 하나와 빌드 항목 14개 호출)"
+[ "$(lines "$fixture/remote-calls")" = 14 ] || bad "원격 검사 호출 수 $(lines "$fixture/remote-calls")(B.9 하나와 빌드 항목 13개 호출)"
+! grep -qx "$release_call" "$fixture/remote-calls" || bad "브랜치 push의 원격 실행이 release 검사를 불렀다"
 
 # 2. 결과가 이번 push와 맞지 않으면 거절한다.
 expect 1 "$(run_push other-sha '')" "결과 줄의 커밋이 다르면 거절"
@@ -208,6 +211,12 @@ cp -p "$fixture/pre-push.orig" "$repo/.githooks/pre-push"
 # 5. 주석 태그는 커밋으로 풀어 맡긴다. 커밋으로 못 푸는 객체는 거절한다.
 expect 0 "$(run_push ok '' "refs/tags/v1 $tag_object refs/tags/v1 $null")" "주석 태그는 커밋으로 풀어 통과"
 [ "$(cat "$fixture/ext-args")" = "$head" ] || bad "태그 확장 인자: $(cat "$fixture/ext-args")"
+grep -qx "$release_call" "$fixture/remote-calls" || bad "버전 태그 push의 원격 실행이 release 검사를 부르지 않았다"
+expect 0 "$(run_push split '' "refs/tags/v1 $tag_object refs/tags/v1 $null")" "버전 태그 push를 두 묶음으로 맡겨도 통과"
+grep -qx "$release_call" "$fixture/remote-calls" || bad "버전 태그 push의 compile 묶음이 release 검사를 부르지 않았다"
+# 커밋이 다른 브랜치와 버전 태그를 함께 push하면 태그의 커밋에서만 release 검사가 돈다.
+expect 0 "$(run_push ok '' "refs/heads/side $side refs/heads/side $base"$'\n'"refs/tags/v1 $tag_object refs/tags/v1 $null")" "브랜치와 버전 태그의 커밋이 다르면 커밋마다 맞는 목록으로 통과"
+[ "$(grep -cx "$release_call" "$fixture/remote-calls" || true)" = 1 ] || bad "release 검사가 태그의 커밋에서 한 번만 돌지 않았다"
 blob="$(git -C "$repo" rev-parse "$head:original")"
 expect 1 "$(run_push ok '' "refs/tags/b $blob refs/tags/b $null")" "커밋으로 못 푸는 객체는 거절"
 [ ! -e "$fixture/ext-args" ] || bad "커밋으로 못 푸는 객체인데 확장을 불렀다"
@@ -242,7 +251,7 @@ deletes_logged 1 || bad "섞인 push의 삭제 기록이 B.9 로그에 1개가 �
 ! grep -q "$skip_note" "$fixture/out" || bad "섞인 push인데 빌드 검사를 생략한다고 알렸다"
 [ "$(cat "$fixture/ext-args")" = "$head" ] || bad "섞인 push 확장 인자: $(cat "$fixture/ext-args")"
 [ "$(cat "$fixture/ext-stdin")" = "$refs" ] || bad "섞인 push 확장 stdin: $(cat "$fixture/ext-stdin")"
-[ "$(lines "$fixture/remote-calls")" = 15 ] || bad "섞인 push의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(15여야 한다)"
+[ "$(lines "$fixture/remote-calls")" = 14 ] || bad "섞인 push의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(14여야 한다)"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "섞인 push에서 이 머신의 검사가 돌았다: $(cat "$FAKE_CALLS")"
 # 빈 Git 입력은 지금처럼 아무것도 하지 않는다.
 expect 0 "$(run_push ok '' '')" "push할 ref가 없으면 생략"
@@ -263,8 +272,19 @@ rc=0
 expect 1 "$rc" "맡긴 실행인데 확장이 또 있으면 거절"
 mv "$ext" "$fixture/ext.saved"
 expect 0 "$(run_push ok '')" "확장이 없으면 로컬 실행"
-[ "$(lines "$FAKE_CALLS")" = 15 ] || bad "로컬 검사 호출 수 $(lines "$FAKE_CALLS")(15여야 한다)"
-grep -q "^PRE_PUSH_RESULT req=none sha=$head .* items=14 rc=0\$" "$fixture/out" || bad "로컬 결과 줄이 없거나 다르다"
+[ "$(lines "$FAKE_CALLS")" = 14 ] || bad "로컬 검사 호출 수 $(lines "$FAKE_CALLS")(14여야 한다)"
+grep -q "^PRE_PUSH_RESULT req=none sha=$head .* items=13 rc=0\$" "$fixture/out" || bad "로컬 결과 줄이 없거나 다르다"
+! grep -qx "$release_call" "$FAKE_CALLS" || bad "로컬 실행의 브랜치 push가 release 검사를 불렀다"
+grep -q '^생략: cargo check --workspace --release --locked — 버전 태그 push가 아님$' "$fixture/out" || bad "release 검사를 생략한 기록이 없다"
+expect 0 "$(run_push ok '' "$refs"$'\n'"refs/tags/v1 $tag_object refs/tags/v1 $null")" "확장이 없을 때 브랜치와 버전 태그를 함께 push하면 통과"
+grep -qx "$release_call" "$FAKE_CALLS" || bad "로컬 실행의 버전 태그 push가 release 검사를 부르지 않았다"
+expect 1 "$(run_push ok "${release_call#cargo }" "refs/tags/v1 $tag_object refs/tags/v1 $null")" "버전 태그 push에서 release 검사가 실패하면 거절"
+for ref in refs/tags/nightly refs/tags/v1/rc refs/heads/v1; do
+    expect 0 "$(run_push ok '' "$ref $head $ref $null")" "$ref push는 통과"
+    ! grep -qx "$release_call" "$FAKE_CALLS" || bad "$ref push가 release 검사를 불렀다"
+done
+expect 0 "$(run_push ok '' "$refs"$'\n'"(delete) $null refs/tags/v0 $base")" "버전 태그 삭제와 브랜치를 함께 push하면 통과"
+! grep -qx "$release_call" "$FAKE_CALLS" || bad "버전 태그 삭제가 release 검사를 불렀다"
 # 로컬 실행도 같은 규칙이다. 삭제할 ref만 있으면 빌드 검사가 없고, 섞이면 전부 돌고, 직접 실행은 B.9만 뺀다.
 expect 0 "$(run_push ok '' "$deletes")" "확장이 없을 때 삭제할 ref만 있는 push는 빌드 검사 없이 통과"
 deletes_logged 2 || bad "로컬 실행의 삭제 기록이 B.9 로그에 2개가 아니다"
@@ -273,12 +293,12 @@ grep -q "$skip_note" "$fixture/out" || bad "로컬 실행의 삭제만 하는 pu
 expect 0 "$(run_push ok '' "$mixed")" "확장이 없을 때 삭제와 일반 push가 섞이면 로컬에서 모두 검사"
 deletes_logged 1 || bad "로컬 실행의 섞인 push 삭제 기록이 B.9 로그에 1개가 아니다"
 ! grep -q "$skip_note" "$fixture/out" || bad "로컬 실행의 섞인 push인데 빌드 검사를 생략한다고 알렸다"
-[ "$(lines "$FAKE_CALLS")" = 15 ] || bad "로컬 실행의 섞인 push 검사 호출 수 $(lines "$FAKE_CALLS")(15여야 한다)"
+[ "$(lines "$FAKE_CALLS")" = 14 ] || bad "로컬 실행의 섞인 push 검사 호출 수 $(lines "$FAKE_CALLS")(14여야 한다)"
 rc=0
 : > "$FAKE_CALLS"
 (cd "$repo" && bash .githooks/pre-push < /dev/null > "$fixture/out" 2>&1) || rc=$?
 expect 0 "$rc" "확장이 없을 때 직접 실행은 HEAD를 로컬에서 검사"
-[ "$(lines "$FAKE_CALLS")" = 14 ] || bad "로컬 직접 실행의 검사 호출 수 $(lines "$FAKE_CALLS")(B.9 없이 14여야 한다)"
+[ "$(lines "$FAKE_CALLS")" = 13 ] || bad "로컬 직접 실행의 검사 호출 수 $(lines "$FAKE_CALLS")(B.9 없이 13이어야 한다)"
 ! grep -q "$skip_note" "$fixture/out" || bad "직접 실행인데 빌드 검사를 생략한다고 알렸다"
 export FAKE_FAIL_SCRIPT=check-plugin-version-bump.sh
 expect 1 "$(run_push ok '')" "로컬 실행에서 B.9가 실패하면 거절"
@@ -295,7 +315,7 @@ mv "$fixture/ext.saved" "$ext"
 
 # 8. 묶음: 확장은 nocompile·compile을 따로 돌려도 된다. 둘이 모두 맞을 때만 통과하고, 묶음 선택은 맡긴 실행에서만 받는다.
 expect 0 "$(run_push split '')" "두 묶음 결과가 모두 맞으면 통과"
-[ "$(lines "$fixture/remote-calls")" = 15 ] || bad "두 묶음의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(15여야 한다)"
+[ "$(lines "$fixture/remote-calls")" = 14 ] || bad "두 묶음의 원격 검사 호출 수 $(lines "$fixture/remote-calls")(14여야 한다)"
 [ "$(lines "$FAKE_CALLS")" = 0 ] || bad "두 묶음 위임에서 이 머신의 검사가 돌았다: $(cat "$FAKE_CALLS")"
 ! grep -q '^LEAK ' "$fixture/remote-calls" || bad "맡긴 실행의 입력 변수가 검사로 넘어갔다: $(grep -m3 '^LEAK ' "$fixture/remote-calls")"
 expect 1 "$(run_push split-missing '')" "compile 묶음 결과가 빠지면 거절"

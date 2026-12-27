@@ -2,16 +2,11 @@ name: Script Gates
 
 # Intent를 우회한 상태 변경, 사유 없는 allow 속성, 공용 순회를 거치지 않는
 # read_dir 호출, Core::apply 밖의 구조 writer와 셸 스크립트를 검사한다.
+# 버전 태그 push와 수동 실행에서만 돈다. 브랜치 push와 PR에서는 돌지 않는다(그때의 검사는 로컬 훅뿐이다). 기준: docs/dev-guide/ci-gates.md#자동으로-도는-것
 
 on:
-  # 현재 검사 대상 밖인 문서·사이트 변경만 있는 push는 생략한다.
   push:
-    branches: [develop, release, main]
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-  pull_request:
-    branches: [develop, release, main]
+    tags: ['v*']
   workflow_dispatch:
 
 concurrency:

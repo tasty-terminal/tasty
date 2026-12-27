@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 같은 커밋의 Build Check 실행이 만든 배포 패키지를 태그 실행이 다시 쓰게 한다.
+# 같은 커밋에서 수동으로 실행한 Build Check가 만든 배포 패키지를 태그 실행이 다시 쓰게 한다. 그런 실행이 없으면 태그 실행이 빌드한다.
 # build-check.yml은 stage로 패키지를 아티팩트 폴더에 모으고, release.yml은 fetch로 그 아티팩트를 받아 검증한다.
 # 기준: docs/dev-guide/release.md#build-check-패키지-재사용
 #

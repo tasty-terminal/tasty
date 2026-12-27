@@ -144,8 +144,8 @@ IPC engine 핸들러는 동기 `RequestScope`의 borrowed presentation과 권한
 
 ## 재는 법
 
-`없음`·`②`·`③` 칸은 headless 두 가지 검사로 확인한다. 아래는 debug 프로필이고, release 두 조합
-(`--release` 를 더한 것)도 함께 돌린다 — debug 핸들러만 읽는 필드는 release headless 에서만
+`없음`·`②`·`③` 칸은 headless 두 가지 검사로 확인한다. 아래는 debug 프로필이다. release 두 조합
+(`--release` 를 더한 것)은 릴리스할 때 돌린다 — debug 핸들러만 읽는 필드는 release headless 에서만
 dead 가 된다. 여덟 조합 전체는 [헤드리스 정의 경계](headless-build-boundaries.md) "재는 법":
 
 ```bash

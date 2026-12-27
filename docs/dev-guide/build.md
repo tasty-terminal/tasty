@@ -72,22 +72,22 @@ IPC는 레코드를 비공개가 아닌 것으로 거절한다.
 | 프로필 | 정의 | LTO | 용도 |
 |--------|------|-----|------|
 | `dev` (기본) | `opt-level = 0` | off | 일상 개발 `cargo build` |
-| `release` | `opt-level = 3`, `strip = "debuginfo"` | **thin** | 최적화 검증 `cargo build --release` |
+| `release` | `opt-level = 3`, `strip = "debuginfo"` | **thin** | 버전 태그 릴리스의 컴파일 검사, 성능 측정 |
 | `dist` | `inherits = "release"` | **full** (`lto = true`) | 배포 산출물 `cargo build --profile dist` |
 
 - **`dev` 는 본체와 등재되지 않은 워크스페이스 크레이트가 opt 0 이다**: 외부 의존성은 `[profile.dev.package."*"]` 로 opt 3 이고, 워크스페이스 크레이트는 glob 에 안 걸려 루트 `Cargo.toml` 에 `[profile.dev.package.<이름>]` 으로 **하나씩 등재**한다. `tasty-doc-guards`는 opt 2, 나머지 등재된 크레이트는 opt 3 이다. 새 크레이트를 만들면 등재 여부를 정한다 — dev 최적화 선택과 재검토 기준은 [아키텍처 개요](../architecture/index.md).
 - **문서 가드는 개발·테스트 프로필에서 opt 2로 실행한다**: `test`가 `dev` 설정을 상속하므로 `cargo test -p tasty-doc-guards`에도 적용된다. 저장소를 반복 분석하는 실행 비용을 줄이며, debug assertions와 overflow checks는 개발 프로필의 기본값을 유지한다. 검사 대상과 실행 항목은 줄이지 않는다.
-- **`release` = thin LTO**: 크레이트 IR 요약을 공유해 cross-crate inlining 을 **병렬** 적용. 일상 "릴리즈 검증" 은 모두 이걸 쓴다.
+- **`release` = thin LTO**: 크레이트 IR 요약을 공유해 cross-crate inlining 을 **병렬** 적용. 버전 태그를 push할 때의 컴파일 검사(pre-push B.8, CI)와 성능 측정에 쓴다.
 - **`dist` = full LTO**: 모든 IR 을 단일 LLVM 모듈로 합쳐 재최적화. 최적화 비용이 커 빌드가 오래 걸림. **배포 바이너리(DMG/MSI/AppImage) 빌드 시에만** 쓴다. (AI 자체 검증 빌드에는 절대 사용 금지.) 예외로 릴리스의 Linux ARM64 잡은 환경 변수로 thin LTO 를 쓴다([호스트 러너의 도구](release.md#호스트-러너의-도구)).
 
 ```bash
 cargo build                 # debug
 cargo check                 # 타입검사만 (가장 빠름), -p <crate> 로 단일 크레이트
-cargo build --release       # thin LTO 검증
+cargo build --release       # thin LTO, 릴리스·성능 측정용
 cargo build --profile dist  # 배포용
 ```
 
-일상 개발은 `cargo build` 또는 `cargo build --release`를 쓴다. 배포 산출물(DMG / MSI / AppImage 등)은 `cargo build --profile dist`로 빌드하고 일상 빌드에는 쓰지 않는다.
+개발 중의 빌드와 검사는 모두 `dev`(debug) 프로필로 한다. `release`·`dist` 빌드와 그 프로필의 검사는 버전 태그(`v*`)를 push해 릴리스할 때만 돌린다(2026-12-27 결정). 이유는 작업 속도다. 배포 산출물(DMG / MSI / AppImage 등)은 `cargo build --profile dist`로 빌드한다. 성능·메모리 측정처럼 최적화된 바이너리가 있어야 답할 수 있는 작업은 예외로 `release`를 쓴다. 어떤 검사가 언제 도는지는 [CI 가이드](ci-gates.md#자동으로-도는-것)에 있다.
 
 ### 검사 빌드의 디버그 정보
 
@@ -167,7 +167,7 @@ cargo tree --no-default-features --edges normal -i wgpu
 코드(`src/boot/locale_font.rs` 의 `family_path`)가 그 타입을 실제로 쓴다. 빼려면 폰트 DB 를
 여는 수단 자체를 바꿔야 하고 그것은 **동작 변경**이다.
 
-gui 전용 심볼(`MainViewState.toasts` 등)을 `#[cfg(feature = "gui")]` 게이팅 없이 쓰면 gui 빌드는 통과하지만 headless 빌드만 깨진다. 이 회귀는 `.github/workflows/crossplatform-check.yml` 의 `check-headless` 잡(`cargo check --workspace --exclude tasty-gallery --no-default-features --locked`)이 `develop`·`release`·`main` push 마다 자동 검출한다(문서만 바뀐 push 는 제외).
+gui 전용 심볼(`MainViewState.toasts` 등)을 `#[cfg(feature = "gui")]` 게이팅 없이 쓰면 gui 빌드는 통과하지만 headless 빌드만 깨진다. 이 회귀는 `.github/workflows/crossplatform-check.yml` 의 `check-headless` 잡(`cargo check --workspace --exclude tasty-gallery --no-default-features --locked`)이 검출하며, 이 잡은 버전 태그(`v*`) push 와 수동 실행에서만 돈다. 개발 중(브랜치 push)에는 pre-push B.6(`cargo check --no-default-features`)이 headless debug 컴파일을 본다. 두 검사의 범위 차이는 [ci-gates](ci-gates.md#로컬-훅이-앞당겨-주는-것)에 있다.
 
 #### 공용 모듈 안의 GUI 전용 정의
 
@@ -311,12 +311,12 @@ append 하게 해서 **실행 횟수**를 세야 갈린다. 저장소 밖 임시
 | 개발 빌드 | `cargo build` |
 | workspace 전체 개발 빌드 | `cargo build --workspace` |
 | 개발 번들 준비(아래 "개발 번들") | `PROFILE=debug just build-plugins` |
-| release 컴파일·빌드 확인 | `cargo build --release` |
 | lint | `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | 포맷 | `cargo fmt --check` |
 | 문서 검사 | `export TASTY_PAGE_DIR="$(bash scripts/fetch-design-source.sh)"` 뒤 `cargo test -p tasty-doc-guards --locked`. 디자인 정본 대조 시험이 `dtcg/SOURCE` 커밋의 tasty-page를 읽는다 |
 | 전체 테스트 | `cargo test --workspace --locked` |
 | 파일 크기 | `bash scripts/check-file-size.sh` |
+| release 컴파일 확인(릴리스할 때만) | `cargo check --workspace --release --locked`. 버전 태그를 push하면 pre-push가 같은 명령을 돌린다 |
 
 셸 검사는 `check-intent-discipline.sh`, `check-allow-reason.sh`,
 `check-shared-walk-ratchet.sh`, `check-core-writer-ratchet.sh`, `check-shell-assets.sh`를 사용한다.
@@ -614,7 +614,7 @@ cargo modules / cargo depgraph    # 모듈/크레이트 의존 그래프 (크레
 
 `tasty-cli` 는 **바이너리의 진입 계층**(인자 파싱 + 그 파싱 결과로 실행되는 커맨드 구현)이다. GUI 런타임·IPC 핸들러·앱 상태(`src/`)가 그 크레이트 내부를 직접 들여다보면 의존 방향이 뒤집혀, CLI 쪽 타입 변경이 GUI 를 깨고 GUI 재사용 목적의 로직이 CLI 안에 눌러앉는다. 양쪽이 함께 쓰는 코어(ssh · remote browse · stream 등)는 CLI 가 아니라 **별도 크레이트**에 두고 본체는 그쪽을 참조한다.
 
-`src/adapters/cli.rs` 는 boot 진입점 11개(`Cli` · `Commands` · `Envelope` · `run_client_with` · `try_run_plugin_cli` · `print_augmented_help` · `print_command_tree` · `format_parse_error` · `localized_command` · `help_route` · `process_args_or_exit`)만 이름으로 재수출한다. 그 밖의 CLI 심볼은 본체에서 경로 자체가 존재하지 않는다. 재수출 밖의 경로(`tasty_cli::` 직접 참조)는 **`crates/tasty-doc-guards/tests/it/layering.rs` 가 막는다**(그 가드는 의존 0 크레이트에 살아서 `doc-guards.yml` 이 경로 필터 없이 돌린다 — `develop`·`release`·`main` push 와 PR 마다 자동으로 돈다, [ci-gates](ci-gates.md)). 목록 두 개의 성격이 다르다:
+`src/adapters/cli.rs` 는 boot 진입점 11개(`Cli` · `Commands` · `Envelope` · `run_client_with` · `try_run_plugin_cli` · `print_augmented_help` · `print_command_tree` · `format_parse_error` · `localized_command` · `help_route` · `process_args_or_exit`)만 이름으로 재수출한다. 그 밖의 CLI 심볼은 본체에서 경로 자체가 존재하지 않는다. 재수출 밖의 경로(`tasty_cli::` 직접 참조)는 **`crates/tasty-doc-guards/tests/it/layering.rs` 가 막는다**(그 가드는 의존 0 크레이트에 살아서 pre-push B.7 이 push 마다 돌리고, `doc-guards.yml` 은 버전 태그 push 와 수동 실행에서 돌린다, [ci-gates](ci-gates.md)). 목록 두 개의 성격이 다르다:
 
 | 상수 | 성격 | 내용 |
 |------|------|------|

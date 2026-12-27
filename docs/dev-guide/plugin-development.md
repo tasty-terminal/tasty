@@ -876,7 +876,7 @@ openssl pkey -in my-plugin.pem -pubout -outform DER | tail -c 32 > <plugin-dir>/
 ```bash
 # 어떤 exe 가 떠 있나: Windows  tasklist | findstr tasty  ·  Linux/macOS  ps aux | grep tasty
 # 경로로 profile 판별 (…/target/release/tasty → release, …/debug/… → debug, 설치본 → dist).
-# 개발 중이면 보통 target/release/tasty → 이하 예시도 --release.
+# 개발 중이면 보통 target/debug/tasty → 이하 예시도 debug.
 ```
 
 **1) 정지** — 실행 중인 플러그인은 설치 폴더(`~/.tasty/plugins/<id>/`)의 실행 파일을 쓴다. Windows 는 그 실행 파일을 잠가 3) 의 `upgrade-builtins` 가 설치 폴더를 덮지 못한다. 2) 의 번들 준비는 설치 폴더를 건드리지 않지만 순서를 단순하게 하려고 먼저 정지한다. 다른 OS 도 같은 순서로 한다.
@@ -886,8 +886,8 @@ tasty plugin disable com.tasty.<name>
 
 **2) 그 프로필로 번들 준비(서명 포함)**
 ```bash
-PROFILE=release just build-plugins --from-checkout     # 실행 중 tasty 와 같은 프로필. 고친 플러그인 레포 체크아웃에서 빌드
-PROFILE=release just build-plugins                     # 잠금 파일의 릴리스 산출물로 되돌릴 때
+PROFILE=debug just build-plugins --from-checkout       # 실행 중 tasty 와 같은 프로필. 고친 플러그인 레포 체크아웃에서 빌드
+PROFILE=debug just build-plugins                       # 잠금 파일의 릴리스 산출물로 되돌릴 때
 ```
 release/dist 프로필은 같은 명령이 키 준비 → 빌드(또는 받기) → `sign-bundle.sh --dir` 서명까지 한다. 서명이 없으면 다음 단계가 `untrusted: UnknownKey` 로 skip 한다. debug 호스트는 서명을 보지 않는다. release/dist 의 `upgrade-builtins` 는 workspace 소스를 읽지 않는다.
 

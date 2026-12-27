@@ -1,15 +1,14 @@
 name: Doc Guards
 
-# 문서만 바뀐 push도 검사하도록 경로 필터를 두지 않는다.
+# 버전 태그 push와 수동 실행에서만 돈다. 브랜치 push와 PR에서는 돌지 않는다(그때의 검사는 로컬 훅뿐이다). 기준: docs/dev-guide/ci-gates.md#자동으로-도는-것
+# 무엇이 바뀌었든 검사하도록 경로 필터를 두지 않는다.
 # 네이티브 의존성이 없는 tasty-doc-guards를 공용 러너에서 실행해
 # self-hosted 러너의 빌드 작업과 경합하지 않게 한다.
 # 범위: docs/dev-guide/guard-relocation.md#문서-검사를-옮길-위치
 
 on:
   push:
-    branches: [develop, release, main]
-  pull_request:
-    branches: [develop, release, main]
+    tags: ['v*']
   workflow_dispatch:
 
 jobs:
@@ -31,9 +30,3 @@ jobs:
       # 한 테스트 바이너리가 실패해도 나머지 결과를 수집한다.
       - name: cargo test -p tasty-doc-guards
         run: cargo test -p tasty-doc-guards --locked --no-fail-fast
-
-      # 릴리스 검사를 release·main에서 미리 돌린다. 배포를 막는 곳은 release.yml의 create-release다.
-      # 기준: docs/dev-guide/plugin-packaging.md#계약-호환-가드
-      - name: Release check (official plugin lock against the epaint contract row)
-        if: ${{ always() && (github.ref_name == 'release' || github.ref_name == 'main' || github.base_ref == 'release' || github.base_ref == 'main') }}
-        run: bash scripts/release-epaint-check.sh

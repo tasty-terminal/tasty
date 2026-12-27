@@ -3,17 +3,11 @@ name: Cross-platform Check (macOS)
 # macOS 컴파일과 단위 테스트를 실행한다. 트리거는 crossplatform-check.yml과 같다.
 on:
   push:
-    branches: [develop, release, main]
-    # 문서만 바뀐 push는 생략한다. 문서 검사는 doc-guards.yml에서 실행한다.
-    paths-ignore:
-      - 'docs/**'
-      - '**/*.md'
-  pull_request:
-    branches: [develop, release, main]
+    tags: ['v*']
   workflow_dispatch:
 
 # macOS 러너는 offline일 때가 있어 잡이 러너를 기다리며 끝나지 않을 수 있다.
-# 그래서 다른 OS 잡과 그룹을 나누고 새 push가 이전 run을 취소하게 둔다.
+# 그래서 다른 OS 잡과 그룹을 나누고 같은 ref(태그·수동 실행한 브랜치)의 새 실행이 이전 run을 취소하게 둔다.
 # 기준: docs/dev-guide/ci-gates.md#연속-push와-실행-취소
 concurrency:
   group: crossplatform-check-macos-${{ github.ref }}

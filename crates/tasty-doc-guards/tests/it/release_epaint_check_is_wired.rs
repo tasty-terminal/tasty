@@ -2,7 +2,7 @@
 //!
 //! 공식 플러그인 잠금과 계약 행의 epaint 트리 대조는 develop 검사에서 빠지고 이 스크립트만 본다
 //! (docs/dev-guide/plugin-packaging.md 의 "계약 호환 가드" 절). 그래서 스크립트가 고르는 시험,
-//! 태그 잡에서 draft를 막는 자리, 미리 알리는 자리, 손으로 돌리는 절차를 원문에서 확인한다.
+//! 태그 잡에서 draft를 막는 자리, 손으로 돌리는 절차를 원문에서 확인한다.
 
 use std::path::PathBuf;
 use tasty_doc_guards::local_path::LocalPathExt as _;
@@ -179,26 +179,18 @@ fn the_tag_run_stops_before_the_draft_when_the_release_check_fails() {
     }
 }
 
+/// 태그 push에서는 release.yml과 doc-guards.yml이 함께 돈다. 같은 검사를 두 번 하지 않도록 create-release에만 둔다.
 #[test]
-fn doc_guards_runs_the_release_check_early_only_on_release_and_main() {
-    let wf = read(".github/workflows/doc-guards.yml");
-    let check = step(&wf, RUN_LINE);
-    let cond = check
-        .lines()
-        .map(str::trim)
-        .find(|l| l.starts_with("if:"))
-        .expect("doc-guards 릴리스 검사 스텝에 조건이 없다");
-    for want in [
-        "github.ref_name == 'release'",
-        "github.ref_name == 'main'",
-        "github.base_ref == 'release'",
-        "github.base_ref == 'main'",
-    ] {
-        assert!(cond.contains(want), "조건에 `{want}`가 없다: {cond}");
-    }
+fn the_release_check_runs_only_in_the_release_workflow() {
+    let release = read(".github/workflows/release.yml");
     assert!(
-        !cond.contains("develop"),
-        "조건이 develop에서도 돈다: {cond}"
+        job(&release, "create-release").contains(RUN_LINE),
+        "release.yml의 create-release에 `{RUN_LINE}`이 없다"
+    );
+    let doc_guards = read(".github/workflows/doc-guards.yml");
+    assert!(
+        !doc_guards.contains(SCRIPT),
+        "doc-guards.yml이 {SCRIPT}를 부른다. 태그 push에서 release.yml의 create-release와 겹친다"
     );
 }
 
