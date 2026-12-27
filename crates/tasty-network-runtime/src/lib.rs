@@ -35,6 +35,7 @@
 //! - `outbox`: 이 노드의 "위로 올릴 목록"과 `network.pull`에 답하기.
 //! - `inbox`: 마스터의 받은 항목 목록과 한 번만 처리하기.
 //! - `poll`: 흐름상 하위를 주기마다 당기는 스레드.
+//! - `reach`: 소속이 있는 노드가 지금 닿는지와 그 변화 알리기.
 //! - `leave`: 스스로 소속 벗기와 거부한 마스터의 소속 벗기, 이탈 통지 기간의 기억.
 //! - `release`: 전하지 못한 해제의 기록과 다시 알리기.
 //! - `placement`: 마스터가 네트워크의 머신에 workflow를 맡기기와 가능 여부에 답하기.
@@ -65,6 +66,7 @@ mod membership;
 mod outbox;
 mod placement;
 mod poll;
+mod reach;
 mod refusal;
 mod relay;
 mod release;
@@ -85,6 +87,7 @@ mod view;
 pub use below::{Below, Channel, Target};
 pub use host::{Host, HostError};
 pub use master::{MAX_RESPONSE_BYTES_RANGE, TIMEOUT_MS_RANGE};
+pub use reach::ReachChange;
 pub use refusal::{ERR_NETWORK_REFUSED, Refusal};
 pub use relay::{HOST_METHODS, HostCall};
 pub use service::NetworkNodes;

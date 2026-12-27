@@ -11,9 +11,13 @@ use std::time::{Duration, SystemTime};
 use serde_json::{Value, json};
 use tasty_ipc::host_call::{HostIpcInjector, InjectError};
 use tasty_ipc::remote_link::{RequestClient, RequestError};
-use tasty_network_runtime::{Below, Channel, Host, HostError, NetworkNodes, Target};
+use tasty_network_runtime::{Below, Channel, Host, HostError, NetworkNodes, ReachChange, Target};
 use tasty_remote_profiles::{RemoteProfile, RemoteProfiles};
 use tasty_settings::NetworkSettings;
+
+use crate::i18n::{t, t_args, t_fmt, t_fmt2};
+use crate::notification::NotificationLevel;
+use crate::system_notice::SystemNotice;
 
 /// 이 프로그램이 네트워크 노드 실행에 주는 것.
 struct TastyHost {
@@ -75,9 +79,40 @@ impl Host for TastyHost {
         tasty_utils::path::tasty_home()
     }
 
+    fn reach_changed(&self, change: &ReachChange) {
+        crate::system_notice::post(reach_notice(change));
+    }
+
     fn version(&self) -> String {
         env!("CARGO_PKG_VERSION").to_string()
     }
+}
+
+/// 소속이 있는 노드의 닿음이 바뀐 것을 알리는 시스템 알림. 닿지 않은 기간이 다르면 내용이 같아도 다른
+/// 알림이다.
+fn reach_notice(change: &ReachChange) -> SystemNotice {
+    const SOURCE: &str = "network-nodes";
+    let (name, device_id) = (change.name.as_str(), change.device_id.as_str());
+    let notice = if change.reachable {
+        SystemNotice::new(
+            NotificationLevel::Info,
+            SOURCE,
+            t("network_notice.reachable_title").to_string(),
+            t_fmt2("network_notice.reachable_body", name, device_id),
+        )
+    } else {
+        let reason = match &change.reported_by {
+            Some(hub) => t_fmt("network_notice.reported_by_hub", hub),
+            None => change.reason.clone(),
+        };
+        let args = [name, reason.as_str(), device_id];
+        SystemNotice::warning(
+            SOURCE,
+            t("network_notice.unreachable_title").to_string(),
+            t_args("network_notice.unreachable_body", &args),
+        )
+    };
+    notice.of_occurrence(change.since_ms)
 }
 
 /// 데이터 폴더의 머신 목록과 attach 프로필로 여는 요청 채널.
@@ -260,6 +295,35 @@ mod tests {
         assert_eq!(shown["network_role"], "leaf");
         assert_eq!(shown["network_labels"], json!(["os.linux"]));
         assert_eq!(shown["device_id"].as_str().map(str::len), Some(64));
+    }
+
+    #[test]
+    fn a_node_that_stops_answering_is_a_warning_that_names_it_and_the_reason() {
+        let mut change = ReachChange {
+            device_id: "d1".into(),
+            name: "box".into(),
+            reachable: false,
+            since_ms: 1,
+            reason: "refused".into(),
+            reported_by: None,
+        };
+        let lost = reach_notice(&change);
+        assert_eq!(lost.level, NotificationLevel::Warning);
+        for part in ["box", "refused", "d1"] {
+            assert!(lost.body.contains(part), "{part} is not in {}", lost.body);
+        }
+        change.since_ms += 1;
+        let lost_again = reach_notice(&change);
+        assert_eq!(lost_again.body, lost.body);
+        assert_ne!(lost_again, lost);
+        change.reported_by = Some("relay-7".into());
+        let below_a_hub = reach_notice(&change).body;
+        assert!(below_a_hub.contains("relay-7") && !below_a_hub.contains("refused"));
+        change.reachable = true;
+        let back = reach_notice(&change);
+        assert_eq!(back.level, NotificationLevel::Info);
+        assert!(back.body.contains("box") && back.body.contains("d1"));
+        assert_ne!(back.title, lost.title);
     }
 
     #[test]

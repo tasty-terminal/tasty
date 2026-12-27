@@ -338,6 +338,25 @@ fn a_node_that_left_tells_why_and_carries_no_items() {
 }
 
 #[test]
+fn nodes_below_that_are_silent_or_not_heard_yet_are_told_apart() {
+    let notice = Notice {
+        silent: vec!["x".into()],
+        unheard: vec!["y".into()],
+        ..Notice::default()
+    };
+    let mut hub = leaf_with("h", 0);
+    let (response, _) = answer(&mut hub, None, "hub", notice, "m", &pull(0), 30);
+    let json = serde_json::to_value(&response.status).expect("json");
+    assert_eq!(json["silent"], json!(["x"]));
+    assert_eq!(json["unheard"], json!(["y"]));
+    let none = serde_json::to_value(Status::default()).expect("json");
+    assert_eq!((none.get("silent"), none.get("unheard")), (None, None));
+    // 이 값을 모르는 판의 답도 읽는다.
+    let old: Status = serde_json::from_value(none).expect("status");
+    assert!(old.unheard.is_empty());
+}
+
+#[test]
 fn the_puller_reads_the_membership_of_the_node_below_from_its_status() {
     let status = |master: Option<&str>, departed| Status {
         role: "leaf".into(),

@@ -28,6 +28,72 @@ fn a_run_goes_on_while_the_hub_restarts_and_its_result_arrives() {
     eventually("the attempt is settled", || settled(&net.master, &placed));
 }
 
+/// 마스터가 leaf에 대해 남긴 알림의 레벨. 처음 남긴 것이 먼저다.
+fn notices_about_the_leaf(net: &Net) -> Vec<Value> {
+    let listed = net.master.call("notification.list", json!({}));
+    let mut notices: Vec<&Value> = listed
+        .as_array()
+        .expect("notifications")
+        .iter()
+        .filter(|one| {
+            let body = one["body"].as_str().unwrap_or_default();
+            body.contains(&net.leaf_id)
+        })
+        .collect();
+    notices.sort_by_key(|one| one["id"].as_u64());
+    notices.iter().map(|one| one["level"].clone()).collect()
+}
+
+/// 맡은 노드가 꺼지면 마스터는 소속은 그대로 둔 채 닿지 않는다고 보이고 한 번 알린다. 돌아오면 다시 한 번 알리고
+/// 맡긴 회차를 이어받는다. 꺼진 동안 돌던 명령의 종료 코드는 알 수 없으므로 명령이 끝난 뒤 새 회차가 돈다.
+#[test]
+fn a_machine_that_went_off_is_shown_unreachable_and_told_once_until_it_returns() {
+    let mut net = Net::new();
+    let work = Work::new();
+    let placed = net.place(&work);
+    let leaf = |net: &Net| {
+        let graph = net.master.call("network.show", json!({}));
+        let nodes = graph["nodes"].as_array().expect("nodes");
+        let found = nodes.iter().find(|node| node["device_id"] == net.leaf_id);
+        found.expect("the leaf").clone()
+    };
+    assert_eq!(leaf(&net)["reach"]["reachable"], true);
+    net.leaf.crash();
+    eventually("the leaf is unreachable", || {
+        leaf(&net)["reach"]["reachable"] == false
+    });
+    let shown = leaf(&net);
+    assert_eq!(shown["state"], "connected", "{shown}");
+    assert!(shown["reach"]["failing_since_ms"].is_u64(), "{shown}");
+    eventually("the master tells it", || {
+        !notices_about_the_leaf(&net).is_empty()
+    });
+    // 주기 통신이 몇 번 더 실패해도 다시 알리지 않는다.
+    tasty_utils::time::sleep(Duration::from_secs(5));
+    assert_eq!(notices_about_the_leaf(&net), ["warning"]);
+
+    net.boot_leaf();
+    eventually("the leaf is reachable again", || {
+        leaf(&net)["reach"]["reachable"] == true
+    });
+    eventually("the master tells it is back", || {
+        notices_about_the_leaf(&net).len() > 1
+    });
+    eventually("the run is found again", || {
+        placed_state(&net.master, &placed.task) == "running"
+    });
+    work.stays_running();
+    assert_eq!(work.runs(), 1);
+    assert_eq!(unconfirmed(&net.master, &placed), Vec::<Value>::new());
+    work.release();
+    succeeded(&net.master, &placed);
+    let ended = unconfirmed(&net.master, &placed);
+    assert_eq!(ended.len(), 1, "{ended:?}");
+    assert_eq!(ended[0]["cause"], "result_lost");
+    assert_eq!(work.runs(), 2);
+    assert_eq!(notices_about_the_leaf(&net), ["warning", "info"]);
+}
+
 #[test]
 fn a_restarted_master_takes_over_the_run_it_placed() {
     let mut net = Net::new();

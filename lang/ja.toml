@@ -1427,6 +1427,13 @@ pty_idle_timeout_body = "作成時に指定したアイドル制限時間内に�
 pty_exited_removed_title = "終了したヘッドレス PTY を整理しました"
 pty_exited_removed_body = "終了済みの PTY {} の終了結果を 5 分間保持した後に削除しました。"
 
+[network_notice]
+unreachable_title = "ネットワークのコンピューターが応答していません"
+unreachable_body = "{0}: {1}。\nデバイス ID: {2}"
+reported_by_hub = "ハブ {} が応答なしと報告しています"
+reachable_title = "ネットワークのコンピューターが再び応答しました"
+reachable_body = "{0} がマスターに再び応答しています。\nデバイス ID: {1}"
+
 [notification_panel]
 source_plugin = "プラグイン {}"
 source_host = "Tasty"

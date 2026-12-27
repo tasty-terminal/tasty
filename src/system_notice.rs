@@ -2,8 +2,9 @@
 //! 작업 스레드는 [`post`]로 남기고, GUI·headless 메인 루프가 [`take`]로 꺼내 시스템 출처 알림
 //! intent로 바꾼다. GUI에 받을 창이 아직 없으면 다음 회차를 기다린다.
 //!
-//! 같은 출처·레벨·제목·본문의 알림은 [`REPEAT_WINDOW`] 안에서 한 번만 남긴다. 대기 상한을
-//! 넘으면 가장 오래된 항목을 버리고 경고 로그를 남긴다.
+//! 같은 출처·레벨·제목·본문의 알림은 [`REPEAT_WINDOW`] 안에서 한 번만 남긴다. 내용이 같아도 서로 다른
+//! 사건이면 만드는 쪽이 [`SystemNotice::occurrence`]로 구분해 각각 남긴다. 대기 상한을 넘으면 가장
+//! 오래된 항목을 버리고 경고 로그를 남긴다.
 
 use std::collections::VecDeque;
 use std::sync::atomic::AtomicBool;
@@ -26,6 +27,8 @@ pub(crate) struct SystemNotice {
     pub surface_id: u32,
     /// GUI `notification.created` 이벤트의 source. 저장소에는 남지 않는다.
     pub source: &'static str,
+    /// 내용이 같은 다른 사건을 반복으로 보지 않게 하는 값. 비교에만 쓰고 보이지 않는다.
+    pub occurrence: u64,
 }
 
 impl SystemNotice {
@@ -45,11 +48,17 @@ impl SystemNotice {
             body,
             surface_id: 0,
             source,
+            occurrence: 0,
         }
     }
 
     pub(crate) fn on_surface(mut self, surface_id: u32) -> Self {
         self.surface_id = surface_id;
+        self
+    }
+
+    pub(crate) fn of_occurrence(mut self, occurrence: u64) -> Self {
+        self.occurrence = occurrence;
         self
     }
 }
@@ -144,6 +153,17 @@ mod tests {
         assert!(inbox.offer(notice("a"), t0 + REPEAT_WINDOW));
         let bodies: Vec<_> = inbox.pending.iter().map(|n| n.body.as_str()).collect();
         assert_eq!(bodies, ["a", "b", "a"]);
+    }
+
+    #[test]
+    fn the_same_text_of_another_occurrence_is_kept() {
+        let mut inbox = Inbox::default();
+        let t0 = Instant::now();
+        assert!(inbox.offer(notice("a").of_occurrence(1), t0));
+        assert!(inbox.offer(notice("a").of_occurrence(2), t0 + Duration::from_secs(1)));
+        assert!(!inbox.offer(notice("a").of_occurrence(2), t0 + Duration::from_secs(2)));
+        let kept: Vec<_> = inbox.pending.iter().map(|n| n.occurrence).collect();
+        assert_eq!(kept, [1, 2]);
     }
 
     #[test]

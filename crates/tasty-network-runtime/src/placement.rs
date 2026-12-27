@@ -17,7 +17,7 @@ use tasty_network_nodes::offer::{Can, PoolView, judge};
 use tasty_network_nodes::placement::{Candidate, Choice, Failure, Found, Submitted};
 use tasty_network_nodes::weight::order;
 use tasty_network_nodes::{
-    HOLDS_METHOD, Needs, NodeState, OFFER_METHOD, Offer, Report, Weight, WorkflowNodes,
+    HOLDS_METHOD, Needs, Node, NodeState, OFFER_METHOD, Offer, Report, Weight, WorkflowNodes,
 };
 use tasty_settings::NetworkRole;
 use tasty_utils::local_path::LocalPathExt as _;
@@ -48,6 +48,14 @@ struct Listed {
     candidate: Candidate,
     labels: Vec<String>,
     here: bool,
+}
+
+/// 노드의 머신 이름. 마스터(`me`)의 목록에 있는 이름이 먼저고, 없으면 그 노드를 지정한 허브의 이름이다.
+pub(crate) fn machine_name<'a>(node: &'a Node, me: &str) -> Option<&'a str> {
+    let named = node.names.iter().find(|name| name.hub == me);
+    named
+        .or(node.names.first())
+        .map(|name| name.machine.as_str())
 }
 
 /// 요청 채널이 낸 오류 객체가 뜻하는 실패.
@@ -178,17 +186,11 @@ impl NetworkNodes {
             if node.state != NodeState::Connected {
                 continue;
             }
-            // 이 마스터의 목록에 있는 이름이 먼저고, 없으면 그 노드를 지정한 허브의 이름이다.
-            let name = node
-                .names
-                .iter()
-                .find(|name| name.hub == me)
-                .or(node.names.first())
-                .map_or(device_id, |name| &name.machine);
+            let name = machine_name(node, &me).unwrap_or(device_id);
             listed.push(Listed {
                 candidate: Candidate {
                     device_id: device_id.clone(),
-                    name: name.clone(),
+                    name: name.to_string(),
                 },
                 labels: node.labels.clone(),
                 here: false,

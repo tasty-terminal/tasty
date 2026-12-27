@@ -66,10 +66,24 @@ struct Polled {
     last_pulled_at_ms: Option<u64>,
     /// 마지막으로 성공한 뒤 이어서 실패한 횟수.
     failures: u32,
+    /// 이어지는 실패의 첫 시각. 실패가 없으면 없다.
+    failing_since_ms: Option<u64>,
     /// 주기 통신용 채널을 연 횟수.
     opens: u32,
     error: Option<String>,
     status: Option<Status>,
+}
+
+/// 하위 하나를 당긴 결과의 사본. 그 하위와 그 아래가 닿는지를 정하는 데 쓴다.
+pub(crate) struct Pull {
+    /// 마지막으로 성공한 시각.
+    pub(crate) last_ms: Option<u64>,
+    /// 마지막으로 성공한 뒤 이어서 실패한 횟수.
+    pub(crate) failures: u32,
+    pub(crate) failing_since_ms: Option<u64>,
+    pub(crate) error: Option<String>,
+    /// 마지막 답. 답을 받은 적이 없으면 없다.
+    pub(crate) status: Option<Status>,
 }
 
 /// 위 방향의 상태: 목록의 메모리 사본과 주기 통신 스레드가 나눠 쓰는 것.
@@ -343,14 +357,21 @@ impl NetworkNodes {
         }
     }
 
-    /// 당기는 하위마다 이어서 실패한 횟수와 마지막 답을 `pick`에 넘겨 고른 것.
-    pub(crate) fn pulled<T>(
-        &self,
-        pick: impl Fn(u32, Option<Status>) -> Option<T>,
-    ) -> Vec<(String, T)> {
+    /// 당기는 하위마다의 결과. 잠금 한 번으로 읽으므로 값이 모두 같은 때의 것이다. 한 판정에서는 이것을 한 번만
+    /// 읽는다.
+    pub(crate) fn pulls(&self) -> BTreeMap<String, Pull> {
         lock(&self.inner.upward.polled)
             .iter()
-            .filter_map(|(id, one)| Some((id.clone(), pick(one.failures, one.status.clone())?)))
+            .map(|(id, one)| {
+                let pull = Pull {
+                    last_ms: one.last_pulled_at_ms,
+                    failures: one.failures,
+                    failing_since_ms: one.failing_since_ms,
+                    error: one.error.clone(),
+                    status: one.status.clone(),
+                };
+                (id.clone(), pull)
+            })
             .collect()
     }
 
@@ -413,18 +434,20 @@ impl NetworkNodes {
         }
     }
 
-    fn pull_failed(&self, below: &str, error: String) {
+    pub(crate) fn pull_failed(&self, below: &str, error: String) {
         let mut polled = lock(&self.inner.upward.polled);
         let entry = polled.entry(below.to_string()).or_default();
         entry.failures = entry.failures.saturating_add(1);
+        entry.failing_since_ms.get_or_insert_with(now_ms);
         entry.error = Some(error);
     }
 
-    fn pull_answered(&self, below: &str, status: Status) {
+    pub(crate) fn pull_answered(&self, below: &str, status: Status) {
         let mut polled = lock(&self.inner.upward.polled);
         let entry = polled.entry(below.to_string()).or_default();
         entry.last_pulled_at_ms = Some(now_ms());
         entry.failures = 0;
+        entry.failing_since_ms = None;
         entry.error = None;
         entry.status = Some(status);
     }
@@ -578,6 +601,7 @@ impl NetworkNodes {
                     "device_id": device_id,
                     "last_pulled_at_ms": polled.last_pulled_at_ms,
                     "failures": polled.failures,
+                    "failing_since_ms": polled.failing_since_ms,
                     "opens": polled.opens,
                     "error": polled.error,
                     "status": polled.status,
@@ -602,6 +626,7 @@ fn manage(inner: &Weak<Inner>) {
                 *lock(&service.inner.upward.plan) = None;
                 lock(&service.inner.upward.polled).clear();
                 lock(&service.inner.upward.gone).clear();
+                service.forget_reach();
                 return;
             }
         }
@@ -616,6 +641,7 @@ fn manage(inner: &Weak<Inner>) {
         }
         service.mind_departure();
         let wait = service.plan_pulls(inner);
+        service.mind_reach();
         drop(service);
         tasty_utils::time::sleep(wait);
     }

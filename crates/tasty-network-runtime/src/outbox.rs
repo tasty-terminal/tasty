@@ -104,7 +104,7 @@ impl NetworkNodes {
         let now = now_ms();
         // 당긴 쪽의 네트워크에서 소속을 벗었으면 그 까닭을 답하고 항목을 싣지 않는다.
         let notice = self
-            .notice_for(&request.master)
+            .notice_for(&request.master, membership.as_ref())
             .map_err(|refusal| refusal.error())?;
         let response = self
             .with_outbox(|outbox| {

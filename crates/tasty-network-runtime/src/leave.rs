@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tasty_network_nodes::upward::{Departure, Notice};
 use tasty_network_nodes::{Membership, StoppedRun, Undelivered};
 
+use crate::poll::Pull;
 use crate::service::lock;
 use crate::store::{load_membership, remove_membership};
 use crate::view::lock_io;
@@ -325,17 +326,33 @@ impl NetworkNodes {
 
     /// 마스터가 `master`인 네트워크의 주기 통신에 실을 것. 벗은 까닭은 그 마스터를 거부하는 동안에는 "거부함"이고,
     /// 그 밖에는 이탈 통지 기간 동안 기억한 까닭이다. 그 네트워크를 벗은 것이 아니면 아래 노드의 상태만 싣는다.
-    pub(crate) fn notice_for(&self, master: &str) -> Result<Notice, Refusal> {
+    /// `own`은 이 노드의 지금 소속이다.
+    pub(crate) fn notice_for(
+        &self,
+        master: &str,
+        own: Option<&Membership>,
+    ) -> Result<Notice, Refusal> {
         self.mind_departure();
         let kept = lock(&self.inner.departure)
             .clone()
             .filter(|kept| kept.master == master);
         let rejected = self.rejects(master).then_some(Departure::Rejected);
         if kept.is_none() && rejected.is_none() {
-            let (settling, silent) = self.told_below();
+            let pulls = self.pulls();
+            let told = self.told_in(&pulls);
+            // 하위는 소속 정보에서 읽는다. 다시 뜬 허브는 당길 대상을 정하기 전에도 답한다.
+            let mut unheard = told.unheard;
+            unheard.extend(
+                own.into_iter()
+                    .flat_map(|own| &own.below)
+                    .map(|child| &child.device_id)
+                    .filter(|id| pulls.get(*id).is_none_or(Pull::is_unheard))
+                    .cloned(),
+            );
             return Ok(Notice {
-                settling,
-                silent,
+                settling: told.settling.into_iter().collect(),
+                silent: told.silent.into_iter().collect(),
+                unheard: unheard.into_iter().collect(),
                 ..Notice::default()
             });
         }

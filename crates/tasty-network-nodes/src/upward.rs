@@ -97,6 +97,10 @@ pub struct Status {
     /// 이 노드 아래에서 주기 통신에 답하지 않는 노드.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub silent: Vec<String>,
+    /// 이 노드 아래의 흐름에서, 이 프로세스가 뜬 뒤 아직 주기 통신의 답을 받지도 이어서 3번 실패하지도 않은 노드.
+    /// 아래에서 올라온 것을 합친다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unheard: Vec<String>,
     /// 소속을 벗은 노드와 그 아래에서 멈춘 것을 확인한 workflow.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stopped: Vec<StoppedRun>,
@@ -144,6 +148,7 @@ pub struct Notice {
     pub undelivered: Vec<String>,
     pub settling: Vec<String>,
     pub silent: Vec<String>,
+    pub unheard: Vec<String>,
     pub stopped: Vec<StoppedRun>,
 }
 
@@ -503,6 +508,7 @@ pub fn answer(
         undelivered: notice.undelivered,
         settling: notice.settling,
         silent: notice.silent,
+        unheard: notice.unheard,
         stopped: notice.stopped,
         local_runs: outbox.running_here().count(),
     };

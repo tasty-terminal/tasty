@@ -140,7 +140,7 @@ pub(crate) fn record(
 }
 
 impl NetworkNodes {
-    /// 저장된 그래프(메모리의 사본)에 주기 통신의 지금 상태(`poll`)를 붙인 것. `failed`면 마지막으로 실패한 구성의 지도다. 구성을 한 번도 하지 않은 마스터의
+    /// 저장된 그래프(메모리의 사본)에 주기 통신의 지금 상태(`poll`, 노드마다 `reach`)를 붙인 것. `failed`면 마지막으로 실패한 구성의 지도다. 구성을 한 번도 하지 않은 마스터의
     /// 그래프에는 마스터 자신만 있고 `config`가 없다.
     pub fn show(&self, failed: bool) -> Result<Value, Refusal> {
         if self.settings().role != NetworkRole::Master {
@@ -158,11 +158,7 @@ impl NetworkNodes {
         })?;
         match stored {
             Some(graph) if failed => Ok(json!(*graph)),
-            Some(graph) => {
-                let mut shown = json!(*graph);
-                shown["poll"] = self.poll_view();
-                Ok(shown)
-            }
+            Some(graph) => Ok(self.with_polling(&graph)),
             None if failed => Ok(Value::Null),
             None => {
                 let master = self.self_info(self.seen_device_id()?);
@@ -172,11 +168,21 @@ impl NetworkNodes {
                     &[],
                     now_ms(),
                 );
-                let mut shown = json!(alone);
+                let mut shown = self.with_polling(&alone);
                 shown["config"] = Value::Null;
-                shown["poll"] = self.poll_view();
                 Ok(shown)
             }
         }
+    }
+
+    /// 그래프에 하위별 주기 통신의 상태(`poll`)와 노드마다 닿는지(`reach`)를 붙인다.
+    fn with_polling(&self, graph: &Graph) -> Value {
+        let mut shown = json!(graph);
+        shown["poll"] = self.poll_view();
+        let nodes = shown["nodes"].as_array_mut().into_iter().flatten();
+        for (node, reach) in nodes.zip(self.reach_view(graph)) {
+            node["reach"] = reach;
+        }
+        shown
     }
 }

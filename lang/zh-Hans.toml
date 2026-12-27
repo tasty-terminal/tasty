@@ -1434,6 +1434,13 @@ pty_idle_timeout_body = "在 Spawn 时选定的空闲超时时间内，未收到
 pty_exited_removed_title = "已移除退出的无界面 PTY"
 pty_exited_removed_body = "PTY {} 已退出。其退出结果保留了 5 分钟，现已移除。"
 
+[network_notice]
+unreachable_title = "网络中的计算机无响应"
+unreachable_body = "{0}：{1}。\n设备 ID：{2}"
+reported_by_hub = "中枢 {} 报告其无响应"
+reachable_title = "网络中的计算机已恢复响应"
+reachable_body = "{0} 已恢复对主节点的响应。\n设备 ID：{1}"
+
 [notification_panel]
 source_plugin = "插件 {}"
 source_host = "Tasty"

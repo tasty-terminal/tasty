@@ -1441,6 +1441,14 @@ pty_idle_timeout_body = "Tasty ended the process of PTY {} because the idle time
 pty_exited_removed_title = "Exited headless PTYs removed"
 pty_exited_removed_body = "PTY {} had already exited. Its exit result was kept for 5 minutes and has been removed."
 
+# 마스터가 소속 노드의 닿음 변화를 알린다. 이름, 까닭, 기기 ID 순서다. 다시 닿음에는 까닭이 없다.
+[network_notice]
+unreachable_title = "Network computer not responding"
+unreachable_body = "{0}: {1}.\nDevice ID: {2}"
+reported_by_hub = "the hub {} reports that it does not answer"
+reachable_title = "Network computer responding again"
+reachable_body = "{0} answers the master again.\nDevice ID: {1}"
+
 [notification_panel]
 source_plugin = "Plugin {}"
 source_host = "Tasty"

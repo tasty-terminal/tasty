@@ -48,6 +48,10 @@ impl Host for SimHost {
             .answer_as_program(&self.id, method, &params, key)
             .map_err(crate::HostError::Answered)
     }
+
+    fn reach_changed(&self, change: &crate::ReachChange) {
+        lock(&self.net.reach).push(change.clone());
+    }
 }
 
 /// 프로필 하나가 가리키는 상대.
@@ -105,6 +109,8 @@ struct Net {
     listing: Mutex<Option<Result<Duration, String>>>,
     /// 다음에 넘기는 요청의 답을 한 번 잃을 상대. 상대는 요청을 처리하고, 답 전에 채널이 끊긴다.
     lost: Mutex<BTreeMap<String, OnLost>>,
+    /// 노드들이 알린 닿음의 변화.
+    reach: Mutex<Vec<crate::ReachChange>>,
 }
 
 struct SimBelow {
@@ -931,6 +937,9 @@ mod membership;
 
 #[path = "sim_poll_tests.rs"]
 mod poll;
+
+#[path = "sim_reach_tests.rs"]
+mod reach;
 
 #[path = "sim_carried_tests.rs"]
 mod carried;

@@ -54,10 +54,10 @@ surface 수(`needs_input_count`·`completion_count`)를 보여준다. 자세한 
 
 ### 작업 스레드의 시스템 알림
 
-사용자 입력에서 시작하지 않은 작업(웹훅 리스너 시작, 자동 훅·웹훅 실행 실패, [Lua 자동실행](../lua-hooks/index.md#실행-결과-전달)의 실패·차단·억제 등)은 `src/system_notice.rs`의 대기열에 알림을 남긴다. GUI는 메인 루프의 `about_to_wait`에서, headless는 루프 회차마다 시스템 출처 알림으로 저장한다. surface를 지정한 알림(surface 훅)은 그 surface가 속한 workspace와 surface가 받는다. 나머지와 surface가 이미 사라진 알림은 표시할 엔진을 고른 뒤 호스트 출처로 남긴다. GUI는 받을 창이 생길 때까지만 대기한다. 작업 공간이 하나도 없어도 시스템 알림과 복원 경고, 이상 탐지·사용량 상한 경고를 엔진에 저장한다.
+사용자 입력에서 시작하지 않은 작업(웹훅 리스너 시작, 자동 훅·웹훅 실행 실패, [Lua 자동실행](../lua-hooks/index.md#실행-결과-전달)의 실패·차단·억제, 마스터의 네트워크에서 [답하지 않게 되거나 다시 답하는 노드](../network-nodes/index.md#닿지-않는-노드) 등)은 `src/system_notice.rs`의 대기열에 알림을 남긴다. GUI는 메인 루프의 `about_to_wait`에서, headless는 루프 회차마다 시스템 출처 알림으로 저장한다. surface를 지정한 알림(surface 훅)은 그 surface가 속한 workspace와 surface가 받는다. 나머지와 surface가 이미 사라진 알림은 표시할 엔진을 고른 뒤 호스트 출처로 남긴다. GUI는 받을 창이 생길 때까지만 대기한다. 작업 공간이 하나도 없어도 시스템 알림과 복원 경고, 이상 탐지·사용량 상한 경고를 엔진에 저장한다.
 
 - 서로 다른 사건은 저장소의 500ms 합치기를 거치지 않는다. 대기열의 알림은 `NotificationMerge::Separate`로 `add_separate`에 넣으므로 같은 workspace·surface·레벨로 이어져도 제목·본문·미확인 수가 각각 남는다. 터미널 OSC·벨, `notification.create` 등 나머지 알림은 `Coalesce`로 기존 합치기를 따른다.
-- 같은 source·레벨·제목·본문의 알림은 10초(`REPEAT_WINDOW`) 안에 한 번만 남긴다. 이 억제는 내용이 같은 반복에만 적용되어 반복 실패가 목록을 덮지 않게 한다.
+- 같은 source·레벨·제목·본문의 알림은 10초(`REPEAT_WINDOW`) 안에 한 번만 남긴다. 이 억제는 내용이 같은 반복에만 적용되어 반복 실패가 목록을 덮지 않게 한다. 노드의 닿음 알림은 닿지 않은 기간이 다르면 내용이 같아도 각각 남긴다.
 - 대기열 상한은 32건이며 넘으면 가장 오래된 항목을 버리고 경고 로그를 남긴다.
 - GUI `notification.created`의 `source`는 사건을 만든 기능 이름이다. `notification.list`의 `source_kind`는 이동과 집계에 사용하는 출처 종류다.
 

@@ -12,12 +12,36 @@ use tasty_network_nodes::upward::{PushError, Status};
 use tasty_network_nodes::{StopCause, StoppedRun};
 use tasty_settings::NetworkRole;
 
+use crate::poll::Pull;
 use crate::service::lock;
 use crate::view::lock_io;
 use crate::{NetworkNodes, Refusal};
 
 /// 이어서 이만큼 답하지 않은 하위는 주기 통신에 답하지 않는 노드다.
 pub(crate) const SILENT_AFTER: u32 = 3;
+
+impl Pull {
+    /// 주기 통신에 답하지 않는 하위인가.
+    pub(crate) fn is_silent(&self) -> bool {
+        self.failures >= SILENT_AFTER
+    }
+
+    /// 이 프로세스가 답하는지를 아직 모르는 하위인가.
+    pub(crate) fn is_unheard(&self) -> bool {
+        self.status.is_none() && !self.is_silent()
+    }
+}
+
+/// 당긴 결과에서 읽은 아래 노드의 상태.
+#[derive(Debug, Default)]
+pub(crate) struct ToldBelow {
+    /// 멈추는 중인 노드.
+    pub(crate) settling: BTreeSet<String>,
+    /// 주기 통신에 답하지 않는 노드.
+    pub(crate) silent: BTreeSet<String>,
+    /// 답하는지를 위의 허브가 아직 모르는 노드. 이 노드가 직접 당기는 하위는 들지 않는다.
+    pub(crate) unheard: BTreeSet<String>,
+}
 
 /// 흐름에서 빠진 하위. 멈춤 확인을 들으려고 더 당긴다.
 #[derive(Debug, Clone)]
@@ -221,11 +245,11 @@ impl NetworkNodes {
             .filter(|(_, one)| one.master == master)
             .map(|(id, _)| id.clone())
             .collect();
-        let polled = self.told_by_pulled();
-        let mut settling: Vec<String> = polled
+        let mut settling: Vec<String> = self
+            .pulls()
             .into_iter()
-            .filter(|(id, _)| behind.contains(id))
-            .filter_map(|(_, told)| told)
+            .filter(|(id, pull)| behind.contains(id) && !pull.is_silent())
+            .filter_map(|(_, pull)| pull.status)
             .flat_map(|status| status.settling)
             .collect();
         settling.sort();
@@ -233,39 +257,34 @@ impl NetworkNodes {
         settling
     }
 
-    /// 이 노드 아래에서 멈추는 중인 노드와 주기 통신에 답하지 않는 노드. 흐름에서 빠져 더 당기는 하위는 다른 길로
-    /// 마스터에 답하고 있을 수 있으므로, 그 하위와 그 아래에서는 멈추는 중인 노드만 본다.
-    pub(crate) fn told_below(&self) -> (Vec<String>, Vec<String>) {
-        let behind: BTreeSet<String> = lock(&self.inner.stops.lingering).keys().cloned().collect();
-        let (mut settling, mut silent) = (BTreeSet::new(), BTreeSet::new());
-        for (id, told) in self.told_by_pulled() {
-            let in_flow = !behind.contains(&id);
-            match told {
-                Some(status) => {
-                    settling.extend(status.settling);
-                    if in_flow {
-                        silent.extend(status.silent);
-                    }
-                }
-                None if !in_flow => {}
-                None => {
-                    silent.insert(id);
-                }
-            }
-        }
-        (settling.into_iter().collect(), silent.into_iter().collect())
+    /// 이 노드 아래의 지금 상태.
+    pub(crate) fn told_below(&self) -> ToldBelow {
+        self.told_in(&self.pulls())
     }
 
-    /// 당기는 하위마다의 마지막 답. 주기 통신에 답하지 않는 하위는 `None`이고, 아직 답을 받은 적이 없는 하위는
-    /// 없다.
-    fn told_by_pulled(&self) -> Vec<(String, Option<Status>)> {
-        self.pulled(|failures, status| {
-            if failures >= SILENT_AFTER {
-                Some(None)
-            } else {
-                status.map(Some)
+    /// 당긴 결과 `pulls`에서 읽은 이 노드 아래의 상태. 흐름에서 빠져 더 당기는 하위는 다른 길로 마스터에 답하고
+    /// 있을 수 있으므로, 그 하위와 그 아래에서는 멈추는 중인 노드만 본다.
+    pub(crate) fn told_in(&self, pulls: &BTreeMap<String, Pull>) -> ToldBelow {
+        let behind: BTreeSet<String> = lock(&self.inner.stops.lingering).keys().cloned().collect();
+        let mut told = ToldBelow::default();
+        for (id, pull) in pulls {
+            let in_flow = !behind.contains(id);
+            if pull.is_silent() {
+                if in_flow {
+                    told.silent.insert(id.clone());
+                }
+                continue;
             }
-        })
+            let Some(status) = &pull.status else {
+                continue;
+            };
+            told.settling.extend(status.settling.iter().cloned());
+            if in_flow {
+                told.silent.extend(status.silent.iter().cloned());
+                told.unheard.extend(status.unheard.iter().cloned());
+            }
+        }
+        told
     }
 
     /// 하위의 답에서 멈춤 확인과 멈추는 중인 노드를 읽는다. `master`는 그 하위를 당긴 네트워크의 마스터다.
@@ -365,7 +384,7 @@ impl NetworkNodes {
         };
         let route = graph.and_then(|graph| graph.route_to(device_id));
         let reached = route.is_some_and(|route| {
-            let (_, silent) = self.told_below();
+            let silent = self.told_below().silent;
             !route.iter().any(|id| silent.contains(id))
         });
         if reached {

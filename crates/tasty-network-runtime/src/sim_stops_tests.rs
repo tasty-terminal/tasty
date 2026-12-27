@@ -267,8 +267,8 @@ fn a_leaf_that_waits_for_its_release_behind_a_slow_one_is_not_given_up() {
     Programs::install(&net);
     // 당기던 하위라야 흐름에서 빠진 뒤에도 더 당긴다.
     eventually("the master pulls the second leaf", || {
-        let pulled = master.pulled(|_, status| status);
-        pulled.iter().any(|(id, _)| id == "b")
+        let pulls = master.pulls();
+        pulls.get("b").is_some_and(|pull| pull.status.is_some())
     });
     entrust(master, "b", "k");
     exclude(master, &["a", "b"]);
@@ -326,9 +326,11 @@ fn a_node_that_is_out_of_the_flow_is_not_told_as_silent() {
     let net = Net::new();
     let (master, hub, _leaf) = chain(&net);
     net.swap("l", Peer::Down);
-    eventually("the leaf is silent", || hub.told_below().1 == ["l"]);
+    eventually("the leaf is silent", || {
+        hub.told_below().silent.contains("l")
+    });
     net.relist("h", &[]);
     assert_eq!(configure(&master)["state"], "completed");
     eventually("the hub pulls it as one that left", || hub.has_lingering());
-    assert_eq!(hub.told_below().1, Vec::<String>::new());
+    assert!(hub.told_below().silent.is_empty());
 }

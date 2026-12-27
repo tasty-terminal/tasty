@@ -9,7 +9,7 @@ use super::*;
 /// 시험에서 쓰는 당기는 간격.
 const INTERVAL_MS: u64 = 100;
 
-fn fast() -> NetworkSettings {
+pub(super) fn fast() -> NetworkSettings {
     NetworkSettings {
         poll_interval_ms: INTERVAL_MS,
         ..Default::default()
@@ -17,7 +17,7 @@ fn fast() -> NetworkSettings {
 }
 
 /// 마스터 → 허브 → leaf. 구성까지 마친다.
-fn chain() -> (Arc<Net>, NetworkNodes, NetworkNodes, NetworkNodes) {
+pub(super) fn chain() -> (Arc<Net>, NetworkNodes, NetworkNodes, NetworkNodes) {
     let net = Net::new();
     let master = net.add_with("m", NetworkRole::Master, &["h"], fast());
     let hub = net.add_with("h", NetworkRole::Hub, &["l"], fast());
@@ -26,7 +26,7 @@ fn chain() -> (Arc<Net>, NetworkNodes, NetworkNodes, NetworkNodes) {
     (net, master, hub, leaf)
 }
 
-fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
+pub(super) fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
     let until = Instant::now() + Duration::from_secs(20);
     while !holds() {
         assert!(Instant::now() < until, "not in time: {what}");
@@ -34,7 +34,7 @@ fn eventually(what: &str, mut holds: impl FnMut() -> bool) {
     }
 }
 
-fn intervals(count: u64) {
+pub(super) fn intervals(count: u64) {
     tasty_utils::time::sleep(Duration::from_millis(INTERVAL_MS * count));
 }
 
@@ -70,7 +70,7 @@ fn handled(master: &NetworkNodes) -> Vec<(String, u64)> {
 }
 
 /// 그래프 조회에 붙은 하위 하나의 주기 통신 상태. 아직 없으면 `null`이다.
-fn polled(graph: &Value, id: &str) -> Value {
+pub(super) fn polled(graph: &Value, id: &str) -> Value {
     graph["poll"]
         .as_array()
         .expect("poll")

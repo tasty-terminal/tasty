@@ -5,6 +5,8 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use crate::ReachChange;
+
 /// 네트워크 노드가 도는 프로그램. 기기 ID와 데이터 폴더, 버전은 프로그램마다 정하는 곳이 달라 여기서
 /// 받는다.
 pub trait Host: Send + Sync + 'static {
@@ -28,6 +30,11 @@ pub trait Host: Send + Sync + 'static {
         key: Option<&str>,
         wait: Duration,
     ) -> Result<Value, HostError>;
+
+    /// 마스터에서, 소속이 있는 노드가 답하지 않게 됐거나 다시 답한다. 닿지 않는 동안 한 번, 다시 닿으면 한
+    /// 번 부른다. 네트워크 스레드가 부르므로 오래 기다리지 않는다. 알릴 곳이 없는 프로그램은 아무것도 하지
+    /// 않는다.
+    fn reach_changed(&self, _change: &ReachChange) {}
 }
 
 /// [`Host::call`]의 실패.

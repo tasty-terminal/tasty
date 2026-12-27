@@ -1,5 +1,6 @@
 //! 역할과 라벨, 구성의 진행 상태를 든 서비스.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -58,6 +59,8 @@ pub(crate) struct Inner {
     pub(crate) departure: Mutex<Option<crate::leave::Departed>>,
     /// 멈춰야 하는 회차와 멈춤 확인.
     pub(crate) stops: crate::stops::Stops,
+    /// 마스터에서 닿지 않는 노드. 메모리에만 있어 다시 시작하면 다시 센다.
+    pub(crate) unreached: Mutex<BTreeMap<String, crate::reach::Unreached>>,
     /// 이 머신을 머신 목록에 한 번 올리는 동안 쥔다.
     pub(crate) seeding: Mutex<()>,
     /// 이 프로그램이 workflow를 맡지 않는 까닭. 맡으면 없다.
@@ -100,6 +103,7 @@ impl NetworkNodes {
                 releases: crate::release::Releases::default(),
                 departure: Mutex::new(None),
                 stops: crate::stops::Stops::default(),
+                unreached: Mutex::default(),
                 seeding: Mutex::new(()),
                 takes_no_work: OnceLock::new(),
                 intake: Arc::default(),

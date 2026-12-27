@@ -174,7 +174,7 @@ regular(`put/get/delete/list/exists/count/scopes/stats/query/export/import`) · 
 
 - 요청: `{master, config_id, ack, replies?, status_only?}`. `replies` 는 이 하위로 내려보내는 답 `{origin, seq, body}` 의 목록이다. `status_only: true` 면 상태만 답하고 `ack` 와 항목과 답을 주고받지 않는다.
 - 응답: `{status, items, next, took_replies?}`. `took_replies: true` 는 요청에 실린 답을 저장했다는 뜻이다. 보낸 쪽은 이것을 받은 뒤에만 답을 지운다.
-- `status`: `{role, master, config_id, departed?, undelivered?, settling?, silent?, stopped?, local_runs?}`. 비었거나 0이면 뺀다. `departed` 는 소속을 벗은 까닭(`released`·`rejected`·`left`), `undelivered` 는 해제를 전하지 못한 노드다. `settling` 은 소속을 벗고 맡은 workflow 를 멈추거나 해제를 전파하는 중인 노드, `silent` 는 그 아래의 흐름에서 주기 통신에 답하지 않는 노드, `stopped` 는 소속을 벗은 뒤 멈춘 것을 확인한 workflow 다. `local_runs` 는 끝나지 않은 로컬 실행의 수다.
+- `status`: `{role, master, config_id, departed?, undelivered?, settling?, silent?, unheard?, stopped?, local_runs?}`. 비었거나 0이면 뺀다. `departed` 는 소속을 벗은 까닭(`released`·`rejected`·`left`), `undelivered` 는 해제를 전하지 못한 노드다. `settling` 은 소속을 벗고 맡은 workflow 를 멈추거나 해제를 전파하는 중인 노드, `silent` 는 그 아래의 흐름에서 주기 통신에 답하지 않는 노드, `unheard` 는 그 흐름에서 위의 노드가 시작한 뒤 아직 답을 받지도 이어서 3번 실패하지도 않은 노드, `stopped` 는 소속을 벗은 뒤 멈춘 것을 확인한 workflow 다. `local_runs` 는 끝나지 않은 로컬 실행의 수다.
 
 #### workflow 명령의 거절
 

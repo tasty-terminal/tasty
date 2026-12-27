@@ -1427,6 +1427,13 @@ pty_idle_timeout_body = "생성할 때 고른 유휴 제한 시간 동안 읽기
 pty_exited_removed_title = "종료된 화면 없는 PTY 정리"
 pty_exited_removed_body = "이미 종료된 PTY {}의 종료 결과를 5분 동안 보관한 뒤 정리했습니다."
 
+[network_notice]
+unreachable_title = "네트워크 컴퓨터 응답 없음"
+unreachable_body = "{0}: {1}.\n기기 ID: {2}"
+reported_by_hub = "{} 허브가 응답 없음을 알렸습니다"
+reachable_title = "네트워크 컴퓨터가 다시 응답함"
+reachable_body = "{0} 컴퓨터가 마스터에 다시 응답합니다.\n기기 ID: {1}"
+
 [notification_panel]
 source_plugin = "플러그인 {}"
 source_host = "Tasty"
