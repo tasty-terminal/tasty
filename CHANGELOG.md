@@ -38,6 +38,7 @@
 
 ### Fixed
 
+- macOS에서 메모리가 가장 부족할 때 [메모리 압박 보류](docs/dev-guide/agent-runner.md#장비-예산)가 풀려 예산을 정한 장비가 새 작업을 시작하던 문제를 고쳤다. 이제 macOS 커널의 메모리 압박 수준으로 판정한다.
 - Tasty를 다시 켠 직후 복원된 터미널에서 실행된 `tasty` 명령이 이전 포트로 연결하다 실패해 에이전트 세션이 복원되지 않던 문제를 고쳤다. 명령은 Tasty가 요청을 받을 수 있을 때까지 [최대 10초 기다린다](docs/features/remote-attach/index.md#남은-포트-파일).
 - 원격 워크스페이스에서 탭 순서를 바꿀 때, 서버에서 앞의 탭이 먼저 닫혔으면 [고른 탭이 아닌 다른 탭이 옮겨지던](docs/features/remote-attach/index.md) 문제를 고쳤다. 서버와 클라이언트가 모두 새 버전이어야 한다.
 - 원격 Tasty가 느려 workspace 만들기의 답이 늦을 때 실패로 알리고, 다시 만들면 하나 더 생기던 문제를 고쳤다. 이제 [처음 요청의 결과를 다시 물어](docs/features/remote-attach/index.md#원격-요청-채널) 30초까지 기다린다.

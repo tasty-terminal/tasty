@@ -253,6 +253,25 @@ fn memory_pressure_holds_new_grants_only() {
 }
 
 #[test]
+fn a_kernel_pressure_level_holds_new_grants_until_it_is_normal() {
+    let mut l = Ledger::default();
+    let at = |level| Context {
+        pressure: PressureReading::KernelLevel(level),
+        ..ctx(mem_budget(32), 0)
+    };
+    assert_eq!(
+        runner_request(&mut l, 1, "a", mem(4), &at(2)),
+        GateDecision::Waiting(vec![WaitReason::MemoryPressure])
+    );
+    assert!(l.state.pressure_hold);
+    assert_eq!(
+        runner_request(&mut l, 1, "a", mem(4), &at(1)),
+        GateDecision::Granted
+    );
+    assert!(!l.state.pressure_hold);
+}
+
+#[test]
 fn a_runner_entry_is_granted_only_in_its_own_dispatch_attempt() {
     let mut l = Ledger::default();
     let c = ctx(mem_budget(8), 0);

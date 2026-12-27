@@ -21,7 +21,7 @@ pub(crate) mod sessions;
 mod sessions_tests;
 mod usage;
 pub(crate) use boot::boot_id;
-pub use memory::SystemMemory;
+pub use memory::{SystemMemory, total_memory_mib};
 pub use usage::{SessionUsage, session_averages};
 
 /// 이 장비의 메모리를 잰다. 시험은 가짜 값을 넣는다.

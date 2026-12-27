@@ -494,6 +494,43 @@ fn memory_pressure_holds_new_grants_until_the_release_line() {
     assert_eq!(exec.try_acquire_budget(&task), Ok(true));
 }
 
+/// 시험이 정한 판정 입력을 그대로 돌려주는 측정기.
+struct FixedReading(std::sync::Mutex<budget::PressureReading>);
+
+impl crate::budget::MemoryProbe for FixedReading {
+    fn read(&self) -> budget::PressureReading {
+        *self.0.lock().unwrap()
+    }
+}
+
+#[test]
+fn a_kernel_pressure_level_holds_and_releases_new_grants() {
+    use budget::PressureReading::KernelLevel;
+    let (_td, ctx) = fresh_ctx();
+    ctx.budget.set_budget(mem_budget(8));
+    let probe = std::sync::Arc::new(FixedReading(std::sync::Mutex::new(KernelLevel(2))));
+    ctx.budget.set_probe(probe.clone());
+    let task =
+        ctx.with_store(|mem| create(mem, serde_json::json!({"resources": {"memory": "1Gi"}})));
+    let mut exec = HostExecutor::new(ctx.clone());
+    let view = || {
+        ctx.with_store(|mem| {
+            let ledger = LedgerStore::new(mem, HOST_OWNER).load().unwrap();
+            budget::view(&ledger, &ctx.budget.snapshot(1).context())
+        })
+    };
+    assert_eq!(exec.try_acquire_budget(&task), Ok(false));
+    let held = view();
+    assert_eq!(held.pressure, Some(budget::PressureStatus::Hold));
+    assert_eq!(
+        held.entries[0].reasons,
+        vec![budget::WaitReason::MemoryPressure]
+    );
+    *probe.0.lock().unwrap() = KernelLevel(1);
+    assert_eq!(exec.try_acquire_budget(&task), Ok(true));
+    assert_eq!(view().pressure, Some(budget::PressureStatus::Normal));
+}
+
 /// 지금 회차의 handle 을 저장한다.
 fn put_handle(
     mem: &mut dyn MemoryStorage,

@@ -86,15 +86,9 @@ pub(crate) fn other_instances() -> Vec<tasty_agent::budget::instances::InstanceR
 /// 세션의 `(종류, 세션 프로세스 pid)` 다.
 #[cfg(feature = "gui")]
 pub(crate) fn facts(sessions: &[(String, u32)]) -> crate::settings_ui::BudgetFacts {
-    use tasty_agent::budget::PressureReading;
-    use tasty_task_runtime::budget::MemoryProbe as _;
-    let memory_mib = match tasty_task_runtime::budget::SystemMemory.read() {
-        PressureReading::Measured { total_mib, .. } => Some(total_mib),
-        PressureReading::Unmeasured => None,
-    };
     crate::settings_ui::BudgetFacts {
         cores: std::thread::available_parallelism().ok().map(|n| n.get()),
-        memory_mib,
+        memory_mib: tasty_task_runtime::budget::total_memory_mib(),
         other_instance: !other_instances().is_empty(),
         averages: tasty_task_runtime::budget::session_averages(sessions)
             .into_iter()

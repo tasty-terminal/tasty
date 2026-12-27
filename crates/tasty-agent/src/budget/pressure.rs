@@ -2,11 +2,15 @@
 //!
 //! 진입선 E = max(4 GiB, 전체의 10%) 아래로 가용 메모리가 내려가면 보류하고, 해제선
 //! R = min(1.5 × E, E + (전체 − E) / 2) 이상으로 회복하면 푼다. 전체가 E 이하인 장비는 늘
-//! 진입선을 밑돌아 영구 보류가 되므로 압박 보류를 하지 않는다.
+//! 진입선을 밑돌아 영구 보류가 되므로 압박 보류를 하지 않는다. 커널이 압박 수준을 주는 OS 는 문턱 대신
+//! 그 수준으로 판정한다.
 
 use serde::{Deserialize, Serialize};
 
 const FLOOR_MIB: u64 = 4 * 1024;
+
+/// 새 승인을 보류하기 시작하는 커널 압박 수준(warning).
+const KERNEL_WARNING: u32 = 2;
 
 /// 이 장비의 메모리를 잰 값.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,6 +19,9 @@ pub enum PressureReading {
         available_mib: u64,
         total_mib: u64,
     },
+    /// 커널이 직접 판정한 압박 수준. macOS `kern.memorystatus_vm_pressure_level` 의 1 normal,
+    /// 2 warning, 4 critical 이다. 측정기는 1 이상만 싣는다.
+    KernelLevel(u32),
     /// 이 OS·환경에서 잴 수 없다.
     Unmeasured,
 }
@@ -25,7 +32,7 @@ pub enum PressureReading {
 pub enum PressureStatus {
     /// 판정했고 보류하지 않는다.
     Normal,
-    /// 가용 메모리가 진입선 아래로 내려가 새 승인을 보류하는 중이다.
+    /// 가용 메모리가 진입선 아래로 내려갔거나 커널 압박 수준이 warning 이상이라 새 승인을 보류하는 중이다.
     Hold,
     /// 잴 수 없어 판정하지 않는다.
     PressureUnmeasured,
@@ -45,20 +52,18 @@ pub fn thresholds(total_mib: u64) -> Option<(u64, u64)> {
 
 /// 지난 보류 여부와 새로 잰 값으로 다음 보류 여부와 상태를 정한다.
 pub fn next(reading: PressureReading, was_hold: bool) -> (bool, PressureStatus) {
-    let PressureReading::Measured {
-        available_mib,
-        total_mib,
-    } = reading
-    else {
-        return (false, PressureStatus::PressureUnmeasured);
-    };
-    let Some((enter, release)) = thresholds(total_mib) else {
-        return (false, PressureStatus::PressureDisabledSmallMemory);
-    };
-    let hold = if was_hold {
-        available_mib < release
-    } else {
-        available_mib < enter
+    let hold = match reading {
+        PressureReading::Measured {
+            available_mib,
+            total_mib,
+        } => {
+            let Some((enter, release)) = thresholds(total_mib) else {
+                return (false, PressureStatus::PressureDisabledSmallMemory);
+            };
+            available_mib < if was_hold { release } else { enter }
+        }
+        PressureReading::KernelLevel(level) => level >= KERNEL_WARNING,
+        PressureReading::Unmeasured => return (false, PressureStatus::PressureUnmeasured),
     };
     let status = if hold {
         PressureStatus::Hold
@@ -111,5 +116,22 @@ mod tests {
             next(PressureReading::Unmeasured, true),
             (false, PressureStatus::PressureUnmeasured)
         );
+    }
+
+    #[test]
+    fn a_kernel_level_holds_from_warning_and_releases_at_normal() {
+        for was_hold in [false, true] {
+            assert_eq!(
+                next(PressureReading::KernelLevel(1), was_hold),
+                (false, PressureStatus::Normal)
+            );
+            for level in [2, 3, 4] {
+                assert_eq!(
+                    next(PressureReading::KernelLevel(level), was_hold),
+                    (true, PressureStatus::Hold),
+                    "level {level}"
+                );
+            }
+        }
     }
 }
