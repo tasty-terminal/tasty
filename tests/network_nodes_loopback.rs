@@ -204,9 +204,13 @@ fn another_master_fails_the_configure_and_keeps_the_flow_graph() {
     assert_eq!(map["config"]["outcome"]["state"], "failed");
     assert_eq!(node(&map, &leaf_id)["state"], "other_master");
     assert_eq!(map["links"][0]["result"], "other_master");
-    // 주기 통신의 상태(`poll`)는 그래프가 아니라 조회할 때 붙는 값이라 비교에서 뺀다.
+    // 주기 통신의 상태(`poll`)와 노드마다 닿는지(`reach`)는 그래프가 아니라 조회할 때 붙는 값이라 비교에서 뺀다. 두
+    // 조회 사이에 주기 통신이 돌면 달라진다.
     let stored = |mut shown: Value| {
         shown.as_object_mut().expect("graph").remove("poll");
+        for node in shown["nodes"].as_array_mut().expect("nodes") {
+            node.as_object_mut().expect("node").remove("reach");
+        }
         shown
     };
     let kept = stored(master.call("network.show", json!({})));

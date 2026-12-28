@@ -571,7 +571,7 @@ fn the_desktop_actions_are_those_of_the_registry() {
         .filter(|a| a.takes_keys(Platform::Linux))
         .map(|a| a.name)
         .collect();
-    assert_eq!(app.len(), 107);
+    assert_eq!(app.len(), 108);
     assert_eq!(app, registry);
 }
 

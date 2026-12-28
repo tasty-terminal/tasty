@@ -6067,7 +6067,7 @@ dependencies = [
 [[package]]
 name = "tasty-account-doc"
 version = "0.1.0"
-source = "git+https://github.com/tasty-terminal/tasty-account?rev=076ed10eac7b513dcbdb7ca4bd792804def82538#076ed10eac7b513dcbdb7ca4bd792804def82538"
+source = "git+https://github.com/tasty-terminal/tasty-account?rev=9d8d40f28634a4c1d3573d676f61eb5411d444d6#9d8d40f28634a4c1d3573d676f61eb5411d444d6"
 dependencies = [
  "toml_edit 0.22.27",
 ]
@@ -6075,7 +6075,7 @@ dependencies = [
 [[package]]
 name = "tasty-account-envelope"
 version = "0.1.0"
-source = "git+https://github.com/tasty-terminal/tasty-account?rev=076ed10eac7b513dcbdb7ca4bd792804def82538#076ed10eac7b513dcbdb7ca4bd792804def82538"
+source = "git+https://github.com/tasty-terminal/tasty-account?rev=9d8d40f28634a4c1d3573d676f61eb5411d444d6#9d8d40f28634a4c1d3573d676f61eb5411d444d6"
 dependencies = [
  "argon2",
  "base64 0.23.1",
@@ -6092,7 +6092,7 @@ dependencies = [
 [[package]]
 name = "tasty-account-hub"
 version = "0.1.0"
-source = "git+https://github.com/tasty-terminal/tasty-account?rev=076ed10eac7b513dcbdb7ca4bd792804def82538#076ed10eac7b513dcbdb7ca4bd792804def82538"
+source = "git+https://github.com/tasty-terminal/tasty-account?rev=9d8d40f28634a4c1d3573d676f61eb5411d444d6#9d8d40f28634a4c1d3573d676f61eb5411d444d6"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",

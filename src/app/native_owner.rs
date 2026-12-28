@@ -359,13 +359,14 @@ impl super::App {
         )
     }
 
-    fn publish_domain(&mut self) {
+    /// Moves the app's state into a domain. The session thread does not see it until it is published.
+    fn lend_domain(&mut self) -> Domain {
         self.capture_published_input_targets();
         let inputs = self.journal_window_inputs();
         let presentations = self.capture_session_presentations();
         let (windows, main_count, focus) = self.native_window_targets();
         let owner = &mut self.native_owner;
-        let domain = Domain {
+        Domain {
             startup: self.state.boot.take(),
             initial_published: false,
             terminal: std::mem::take(&mut owner.terminal),
@@ -389,7 +390,12 @@ impl super::App {
             accepted: Vec::new(),
             window_calls: std::mem::take(&mut self.native_calls),
             effects: Vec::new(),
-        };
+        }
+    }
+
+    fn publish_domain(&mut self) {
+        let domain = self.lend_domain();
+        let owner = &self.native_owner;
         *owner.domain.lock().expect("session worker") = Some(domain);
         owner.wake.published.store(true, Ordering::Release);
         // Always provide a park token. A concurrent signal can otherwise see the old
@@ -397,31 +403,29 @@ impl super::App {
         owner.wake.unpark();
     }
 
-    /// The session thread's next wake with the current queues.
+    /// The session thread's next wake with the current queues. The domain is not published, so the
+    /// session thread cannot serve those queues before they are measured.
     #[cfg(all(test, target_os = "linux"))]
     pub(in crate::app) fn session_deadline_for_test(&mut self) -> Option<std::time::Instant> {
-        self.publish_domain();
-        let deadline = self
-            .native_owner
-            .domain
-            .lock()
-            .expect("session worker")
-            .as_ref()
-            .expect("published session")
-            .deadline();
-        self.reclaim_domain();
+        let domain = self.lend_domain();
+        let deadline = domain.deadline();
+        self.restore_domain(domain);
         deadline
     }
 
     fn reclaim_domain(&mut self) {
         let owner = &self.native_owner;
         owner.wake.published.store(false, Ordering::Release);
-        let mut domain = owner
+        let domain = owner
             .domain
             .lock()
             .expect("session worker")
             .take()
             .expect("published session");
+        self.restore_domain(domain);
+    }
+
+    fn restore_domain(&mut self, mut domain: Domain) {
         if domain.initial_published {
             domain.sessions.reclaim_initial();
             domain

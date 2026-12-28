@@ -38,6 +38,8 @@ fn an_upgraded_bundle_is_conformed_to_its_new_declaration() {
         Some(PluginSettingValue::Integer(80)),
         "옛 선언에 맞는 값을 바꿨다"
     );
+    // 프로세스는 뜬 뒤 스스로 PID 를 적는다. 적기 전에 교체가 끝내면 아래에서 셀 옛 PID 가 남지 않는다.
+    assert_eq!(plugin::wait_started_pids(dir.path(), 1).len(), 1);
 
     let mgr = app.plugin_manager.as_mut().expect("manager");
     let swap = mgr.begin_file_swap(ID, true);
