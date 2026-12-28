@@ -1,5 +1,5 @@
 //! Commands carry a weak reference to the invoking view. Never use the focused window.
-use super::{App, CaptureDestination, ToastKind};
+use super::{App, CaptureDestination, Selection, ToastKind};
 use crate::app::screenshot::ScreenshotCommand;
 use crate::app::screenshot::screenshot_queue::run::StartPaste;
 use std::sync::Weak;
@@ -25,12 +25,17 @@ impl App {
                 self.start_screenshot_capture(engine, origin, CaptureDestination::Clipboard);
                 return;
             }
-            ScreenshotCommand::StartQueue => {
+            ScreenshotCommand::StartQueue | ScreenshotCommand::StartFrozenQueue => {
                 if let Ok(session) = self.screenshot_queue.begin_capture_session(window) {
+                    let selection = if matches!(command, ScreenshotCommand::StartFrozenQueue) {
+                        Selection::Frozen
+                    } else {
+                        Selection::Direct
+                    };
                     self.start_screenshot_capture(
                         engine,
                         origin,
-                        CaptureDestination::Queue { session },
+                        CaptureDestination::Queue { session, selection },
                     );
                 }
                 return;

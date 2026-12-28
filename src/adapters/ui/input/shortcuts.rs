@@ -199,6 +199,7 @@ pub(crate) fn command_target_gone(
         "close_surface"
         | "screenshot_to_clipboard"
         | "screenshot_queue_start"
+        | "screenshot_queue_frozen"
         | "screenshot_queue_paste_one"
         | "screenshot_queue_paste_all"
         | "zoom_in"

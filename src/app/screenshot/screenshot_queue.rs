@@ -81,6 +81,7 @@ pub(crate) struct CaptureSession {
     pub(crate) id: SessionId,
     pub(crate) origin_window: WindowId,
     pub(crate) selecting: bool,
+    pub(crate) added: bool,
 }
 
 /// 이미 진행 중인 캡처가 있다.
@@ -372,6 +373,7 @@ impl ScreenshotQueue {
             id,
             origin_window,
             selecting: false,
+            added: false,
         });
         self.emit(QueueEvent::SessionStarted(id));
         Ok(id)
@@ -443,6 +445,9 @@ impl ScreenshotQueue {
             },
         );
         self.queue.push(id);
+        if let Some(active) = &mut self.session {
+            active.added = true;
+        }
         self.emit(QueueEvent::Added(id));
         Ok(id)
     }

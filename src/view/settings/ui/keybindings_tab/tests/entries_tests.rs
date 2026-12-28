@@ -331,8 +331,8 @@ fn a_row_without_bindings_is_one_none_slot_without_add() {
         .collect();
     assert_eq!(
         singles.len(),
-        4,
-        "바인딩을 지운 행과 기본 키 없는 캡처 명령 세 행은 슬롯이 하나다: {rects:?}"
+        5,
+        "바인딩을 지운 행과 기본 키 없는 캡처 명령 네 행은 슬롯이 하나다: {rects:?}"
     );
     for none in singles {
         let shape = slots

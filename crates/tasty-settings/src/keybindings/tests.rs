@@ -163,7 +163,7 @@ fn set_field_unknown_returns_false() {
 
 #[test]
 fn general_binding_fields_count() {
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 85);
+    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 86);
 }
 
 #[test]
@@ -1293,6 +1293,7 @@ fn sub_event_presets_reset_only_combos_and_incomplete_slots_do_not_conflict() {
 fn queue_commands_start_unbound_and_conflict_with_each_other() {
     let keys = [
         "screenshot_queue_start",
+        "screenshot_queue_frozen",
         "screenshot_queue_paste_one",
         "screenshot_queue_paste_all",
     ];

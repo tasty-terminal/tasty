@@ -71,7 +71,9 @@ fn an_admitted_capture_moves_into_the_queue_folder_and_is_announced() {
     let file = f.capture_file();
     let source = file.path().to_path_buf();
     let (_, seq) = f.queue.events_since(0);
+    assert!(!f.queue.capture_session().unwrap().added);
     let id = f.queue.admit_capture(f.session, file).expect("admitted");
+    assert!(f.queue.capture_session().unwrap().added);
     assert!(!source.exists(), "the worker file was moved");
     let original = f.original(id);
     assert!(original.starts_with(f.dir.path().join_local("queue")));

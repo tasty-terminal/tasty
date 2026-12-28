@@ -35,7 +35,7 @@ Surface 종류(kind)마다의 명세는 제공 주체와 관계없이 [`surfaces
 | [machines](machines/index.md) — 머신 목록 (요청을 보낼 수 있는 머신 등록 · 접속 통로 · 한도와 사용량 조회) | 로컬 사용자 · AI Agent | 없음 (headless 전용) |
 | [network-nodes](network-nodes/index.md) — 네트워크 노드 (마스터·허브·leaf 역할 · 구성과 그래프 · 허브를 거친 맡기기 · 주기 통신 · 닿지 않는 노드의 표시(`network show`의 `reach`)와 알림 — 일부 구현) | 로컬 사용자 · AI Agent | 없음 (디자인 대기) |
 | [remote-attach](remote-attach/index.md) — 원격 attach (저장된 프로필로 연결·점유/mirror·workspace별 구조 통지·HTML 파일 entry·원격 요청 채널 `workspace.overview`·`workspace.create`) | 원격 · AI Agent · 로컬(force-detach — GUI·IPC·CLI) | [GUI mirror](remote-attach/index.md#화면) |
-| [스크린샷을 클립보드로](remote-screenshot-clipboard/index.md) — 로컬 화면을 캡처해 로컬 클립보드에 이미지와 경로 복사 | 로컬 사용자 | 없음 (토스트만) |
+| [스크린샷을 클립보드로](remote-screenshot-clipboard/index.md) — 모니터에서 영역을 직접 선택해 로컬 클립보드에 이미지와 경로 복사 · [연속 캡처](clipboard/index.md#연속-캡처와-대기열-붙여넣기) | 로컬 사용자 | 없음 (토스트만) |
 | [listening-ports](listening-ports/index.md) — 리스닝 포트 뷰어·비동기 즐겨찾기 저장 | 로컬 사용자 | [팝업](listening-ports/index.md#화면) |
 | [keybindings](keybindings/index.md) — 단축키 (KeybindingSettings 도메인, bundle Export 명령/receipt) | 로컬 사용자 | [설정 탭](settings/screens/settings.md) |
 | [clipboard](clipboard/index.md) — 클립보드 (복사/붙여넣기/선택·접근 실패 안내, 네이티브 Wayland 는 Tasty 의 data device 로 외부 앱과 주고받음) | 로컬 사용자 | [뷰어 plugin](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/clipboard-viewer/index.md) |

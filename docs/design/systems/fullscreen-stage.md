@@ -66,7 +66,7 @@ popup 버튼으로 여는 무대는 **알림 무대**(`notifications`)다: popup
 `on_close` 가 그것을 지운다.
 
 연속 캡처의 **영역 선택 무대**(`screenshot_selector`, `src/adapters/ui/overlays/capture_queue/selector.rs`)는 popup 버튼을
-거치지 않는다. 연속 캡처 시작 명령(`screenshot_queue_start`, 기본 키 없음)으로 화면 캡처가 끝나면, 그 창에
+거치지 않는다. 고정 화면에서 연속 캡처 시작 명령(`screenshot_queue_frozen`, 기본 키 없음)으로 화면 캡처가 끝나면, 그 창에
 다른 무대가 없을 때 `App::drain_screenshot_capture_results`(`src/app/screenshot/screenshot_capture.rs`)가 연다. 기능 설명은
 [클립보드](../../features/clipboard/index.md)에 있다.
 
@@ -185,7 +185,7 @@ grid 로 돌아온다.
 
 `set_fullscreen` 은 사용자가 보는 창을 바꾸므로 `docs/principles/control-and-data.md`의 주체별 기준 의 사용자 상태다.
 release IPC/CLI 에 창 전환 API 를 노출하지 않는다 — 전환은 무대 상태를 따라갈 뿐이고, 무대
-진입 경로(popup 버튼 / 연속 캡처 시작 / debug 전용 `debug.fullscreen.open`)만이 그 전환을 부른다. 터미널 이스케이프로 창을 조작하는
+진입 경로(popup 버튼 / 고정 화면에서 연속 캡처 시작 / debug 전용 `debug.fullscreen.open`)만이 그 전환을 부른다. 터미널 이스케이프로 창을 조작하는
 경로도 없다([터미널 (Terminal)](../../surfaces/terminal/index.md) 의 거부 결정 그대로).
 
 ### 플랫폼별 확인 결과
@@ -357,7 +357,7 @@ API 는 `#[cfg(feature = "gui")]` 안에 있고, `MainViewState::fullscreen_stag
 
 ## 기능 명세 — 상태 · 인터페이스 · Acceptance Criteria
 
-- **Status**: Partial — 무대 코어(상태 · 정의 테이블 · 렌더 파이프라인 게이트) + OS 창 전체화면 전환 + 첫 콘텐츠(알림 무대) + 연속 캡처 영역 선택 무대 + 사용자 진입 경로(popup 타이틀바 전체화면 버튼, 연속 캡처 시작 명령) + 셸 종료 버튼 + 입력 라우팅 게이트 + 설정 가능한 종료 단축키(`fullscreen_stage_exit`, 기본 ESC) + 에이전트 진입/조회(debug 전용 IPC/CLI)까지 있다. release 표면은 없다.
+- **Status**: Partial — 무대 코어(상태 · 정의 테이블 · 렌더 파이프라인 게이트) + OS 창 전체화면 전환 + 첫 콘텐츠(알림 무대) + 연속 캡처 영역 선택 무대 + 사용자 진입 경로(popup 타이틀바 전체화면 버튼, 고정 화면에서 연속 캡처 시작 명령) + 셸 종료 버튼 + 입력 라우팅 게이트 + 설정 가능한 종료 단축키(`fullscreen_stage_exit`, 기본 ESC) + 에이전트 진입/조회(debug 전용 IPC/CLI)까지 있다. release 표면은 없다.
 - **주체**: 로컬 사용자
 - **코드**: `src/adapters/ui/overlays/fullscreen.rs` · `src/adapters/ui/overlays/fullscreen/defs.rs` · `src/adapters/ui/overlays/fullscreen/notifications.rs` · `src/adapters/ui/overlays/capture_queue/selector.rs` · `src/adapters/ui/popup/draw.rs`(진입 버튼) · `src/state.rs` · `src/gfx/gpu.rs` · `src/app/frame/view_frame.rs` · `src/view/main/redraw.rs` · `src/view/main/keys/keyboard.rs` · `src/view/main/pointer/mouse.rs` · `src/view/main/fullscreen_window.rs`(OS 창 전환 + 상태 덤프) · `src/app/requests_in/ipc/debug_methods.rs`(debug IPC) · `crates/tasty-settings/src/keybindings.rs`(종료 바인딩)
 - **화면**: 없음 — 무대 자체가 화면이다. 동작 모델은 이 문서 위 절들
@@ -383,7 +383,7 @@ API 는 `#[cfg(feature = "gui")]` 안에 있고, `MainViewState::fullscreen_stag
   조용히 폴백하지 않는다). 파라미터·응답 상세는
   [`dev-guide/debug-ipc.md`](../../dev-guide/debug-ipc.md).
 - **사용자 트리거**: 무대를 선언한 popup(`PopupDef.fullscreen_stage`)의 타이틀바 전체화면
-  버튼(현재 알림 popup)과 연속 캡처 시작 명령(영역 선택 무대). 버튼을 누르면 무대가 뜨고 **원본 popup 은 열린 채 남는다**. 종료는 무대
+  버튼(현재 알림 popup)과 고정 화면에서 연속 캡처 시작 명령(영역 선택 무대). 버튼을 누르면 무대가 뜨고 **원본 popup 은 열린 채 남는다**. 종료는 무대
   우측 상단의 종료 버튼 또는 `fullscreen_stage_exit` 단축키(기본 ESC). 알림 무대의 진입
   단축키는 없다.
 - **설정 UI**: 설정 > 단축키 > 일반에 "전체화면 무대 종료" 엔트리로 노출된다. 발견성 때문에

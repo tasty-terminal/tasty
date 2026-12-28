@@ -395,6 +395,7 @@ impl MainView {
             "open_file_picker" => Self::open_file_picker_tool(state, engine, target),
             "screenshot_to_clipboard"
             | "screenshot_queue_start"
+            | "screenshot_queue_frozen"
             | "screenshot_queue_paste_one"
             | "screenshot_queue_paste_all" => {
                 Self::queue_capture_command(state, engine, target, proxy, action_id)

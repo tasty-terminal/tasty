@@ -119,6 +119,10 @@ impl KeybindingSettings {
             "settings.keybindings.screenshot_queue_start_label",
         ),
         (
+            "screenshot_queue_frozen",
+            "settings.keybindings.screenshot_queue_frozen_label",
+        ),
+        (
             "screenshot_queue_paste_one",
             "settings.keybindings.screenshot_queue_paste_one_label",
         ),
@@ -429,6 +433,7 @@ impl KeybindingSettings {
             "restore_closed" => self.restore_closed.as_slice(),
             "screenshot_to_clipboard" => self.screenshot_to_clipboard.as_slice(),
             "screenshot_queue_start" => self.screenshot_queue_start.as_slice(),
+            "screenshot_queue_frozen" => self.screenshot_queue_frozen.as_slice(),
             "screenshot_queue_paste_one" => self.screenshot_queue_paste_one.as_slice(),
             "screenshot_queue_paste_all" => self.screenshot_queue_paste_all.as_slice(),
             "quit" => self.quit.as_slice(),
@@ -548,6 +553,7 @@ impl KeybindingSettings {
             "restore_closed" => &mut self.restore_closed,
             "screenshot_to_clipboard" => &mut self.screenshot_to_clipboard,
             "screenshot_queue_start" => &mut self.screenshot_queue_start,
+            "screenshot_queue_frozen" => &mut self.screenshot_queue_frozen,
             "screenshot_queue_paste_one" => &mut self.screenshot_queue_paste_one,
             "screenshot_queue_paste_all" => &mut self.screenshot_queue_paste_all,
             "quit" => &mut self.quit,

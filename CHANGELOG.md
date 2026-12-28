@@ -30,6 +30,7 @@
 
 ### Changed
 
+- Windows와 Linux X11에서 원하는 모니터에 마우스를 옮겨 직접 드래그해 캡처한다. [연속 캡처](docs/features/clipboard/index.md#연속-캡처와-대기열-붙여넣기)도 단건과 같은 영역 선택기를 쓴다. 한 화면을 여러 번 잘라 쓰려면 ‘고정 화면에서 연속 캡처 시작’을 선택한다.
 - (BREAK) `tasty agent workflow-retry <실행 id> <자리 id>`와 `task-retry`가 고른 자리와 함께 [그 뒤의 자리를 모두 다시 돌린다](docs/design/systems/workflow.md#실패와-재시도). 전에는 고른 자리만 다시 돌렸다. 성공한 자리도 고를 수 있고, `--output <앞 자리 id>=<JSON>`으로 앞 자리의 출력 대신 읽을 값을 넣을 수 있다. 뒤 자리가 돌고 있으면 거절하므로 먼저 `workflow-cancel`로 취소한다.
 - (BREAK) `session.issue`(`tasty session issue`)가 64자를 넘는 [`agent_id`](docs/dev-guide/plugin-permissions.md#agent-caller--session-token--temp-grants)를 `-32602`로 거절한다. 더 긴 이름을 쓰던 호출은 이름을 줄여야 한다. 콜론이 든 이름은 그대로 받고, 이미 발급한 세션은 바뀌지 않는다.
 - macOS의 [기본 단축키](docs/features/keybindings/index.md#ui-토글--종료--변환)에 종료(Cmd+Q)가 들어갔다. 설정 파일에 `quit`이 이미 있으면(빈 값 포함) 그 값을 그대로 쓴다.

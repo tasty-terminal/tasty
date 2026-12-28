@@ -206,6 +206,11 @@ const ENTRY_PLACEMENT: &[(&str, KeybindingsSubTab, Option<&str>)] = &[
     ),
     ("screenshot_queue_start", KeybindingsSubTab::Clipboard, None),
     (
+        "screenshot_queue_frozen",
+        KeybindingsSubTab::Clipboard,
+        None,
+    ),
+    (
         "screenshot_queue_paste_one",
         KeybindingsSubTab::Clipboard,
         None,

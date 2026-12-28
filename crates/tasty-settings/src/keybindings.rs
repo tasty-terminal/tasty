@@ -152,6 +152,8 @@ pub struct KeybindingSettings {
     #[serde(default)]
     pub screenshot_queue_start: Vec<String>,
     #[serde(default)]
+    pub screenshot_queue_frozen: Vec<String>,
+    #[serde(default)]
     pub screenshot_queue_paste_one: Vec<String>,
     #[serde(default)]
     pub screenshot_queue_paste_all: Vec<String>,

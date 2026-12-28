@@ -161,7 +161,10 @@ fn queue_outcome(path: std::path::PathBuf) -> ScreenshotCaptureOutcome {
         .expect("session");
     ScreenshotCaptureOutcome {
         engine: engine.id,
-        destination: CaptureDestination::Queue { session },
+        destination: CaptureDestination::Queue {
+            selection: Selection::Direct,
+            session,
+        },
         source_view: None,
         source_window: None,
         result: Ok(CapturedFile {
@@ -210,7 +213,10 @@ fn a_refused_queue_capture_is_a_session_event_not_a_toast() {
     let (_, seq) = queue.events_since(0);
     let toast = admission_failure(
         &mut queue,
-        CaptureDestination::Queue { session },
+        CaptureDestination::Queue {
+            selection: Selection::Direct,
+            session,
+        },
         &CaptureAdmissionError::Busy,
     );
     assert!(toast.is_none(), "no toast for a queue capture");
@@ -234,21 +240,33 @@ fn a_pending_request_of_an_ended_session_does_not_start() {
     let ended = queue.begin_capture_session(window).expect("session");
     assert!(pending_capture_may_start(
         &queue,
-        CaptureDestination::Queue { session: ended }
+        CaptureDestination::Queue {
+            selection: Selection::Direct,
+            session: ended
+        }
     ));
     assert!(queue.end_capture_session(ended));
     assert!(!pending_capture_may_start(
         &queue,
-        CaptureDestination::Queue { session: ended }
+        CaptureDestination::Queue {
+            selection: Selection::Direct,
+            session: ended
+        }
     ));
     let current = queue.begin_capture_session(window).expect("next session");
     assert!(!pending_capture_may_start(
         &queue,
-        CaptureDestination::Queue { session: ended }
+        CaptureDestination::Queue {
+            selection: Selection::Direct,
+            session: ended
+        }
     ));
     assert!(pending_capture_may_start(
         &queue,
-        CaptureDestination::Queue { session: current }
+        CaptureDestination::Queue {
+            selection: Selection::Direct,
+            session: current
+        }
     ));
     assert!(pending_capture_may_start(
         &queue,
@@ -309,7 +327,7 @@ fn screenshot_crop_keeps_original_pixels_across_a_display_boundary() {
 
 #[cfg(target_os = "linux")]
 #[test]
-#[ignore = "requires an isolated X11 display, GPU and a noninteractive region capture tool"]
+#[ignore = "requires an isolated X11 display, GPU, three drags and Escape"]
 fn mirror_screenshots_stay_on_the_local_desktop() {
     use crate::app::attach::attach_client::tests::test_session_with_frames;
     use crate::app::attach::auto_attach::test_rig::{ROW, with_window};
@@ -322,7 +340,7 @@ fn mirror_screenshots_stay_on_the_local_desktop() {
         std::env::var("DISPLAY").unwrap()
     );
     let settle = |app: &mut App| {
-        assert!(holds_by(Instant::now() + Duration::from_secs(15), || {
+        assert!(holds_by(Instant::now() + Duration::from_secs(30), || {
             app.poll_screenshot_captures();
             !app.screenshot_workers.has_pending()
         }));
@@ -360,10 +378,29 @@ fn mirror_screenshots_stay_on_the_local_desktop() {
         let path = clipboard.get_text().unwrap();
         let image = clipboard.get_image().unwrap();
         let saved = image::open(&path).unwrap().into_rgba8();
+        assert_eq!(saved.dimensions(), (120, 80));
         assert_eq!(image.bytes.as_ref(), saved.as_raw());
         assert!(frames.try_recv().is_err());
 
-        app.handle_screenshot_command(origin, ScreenshotCommand::StartQueue);
+        app.handle_screenshot_command(origin.clone(), ScreenshotCommand::StartQueue);
+        settle(app);
+        let queue = &app.screenshot_queue;
+        assert!(
+            queue.capture_session().is_none(),
+            "Esc ends direct selection"
+        );
+        assert_eq!(queue.queue().len(), 2);
+        for (&item, size) in queue.queue().iter().zip([(90, 60), (100, 80)]) {
+            assert_eq!(
+                image::image_dimensions(queue.item(item).unwrap().original).unwrap(),
+                size
+            );
+        }
+        assert_eq!(clipboard.get_text().unwrap(), path);
+        assert_eq!(clipboard.get_image().unwrap().bytes, image.bytes);
+        assert!(frames.try_recv().is_err());
+
+        app.handle_screenshot_command(origin, ScreenshotCommand::StartFrozenQueue);
         settle(app);
         for x in [10, 40] {
             let main = app
@@ -383,8 +420,8 @@ fn mirror_screenshots_stay_on_the_local_desktop() {
             settle(app);
         }
         let queue = &app.screenshot_queue;
-        assert_eq!(queue.queue().len(), 2);
-        for &item in queue.queue() {
+        assert_eq!(queue.queue().len(), 4);
+        for &item in queue.queue().iter().skip(2) {
             assert_eq!(
                 image::image_dimensions(queue.item(item).unwrap().original).unwrap(),
                 (20, 15)

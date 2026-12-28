@@ -459,6 +459,7 @@ impl MainView {
     ) -> bool {
         for action in [
             "screenshot_queue_start",
+            "screenshot_queue_frozen",
             "screenshot_queue_paste_one",
             "screenshot_queue_paste_all",
             "screenshot_to_clipboard",
@@ -907,6 +908,7 @@ impl MainView {
         let mode = match action {
             "screenshot_to_clipboard" => return Some(ScreenshotCommand::Copy),
             "screenshot_queue_start" => return Some(ScreenshotCommand::StartQueue),
+            "screenshot_queue_frozen" => return Some(ScreenshotCommand::StartFrozenQueue),
             "screenshot_queue_paste_one" => PasteMode::One,
             "screenshot_queue_paste_all" => PasteMode::All,
             _ => return None,

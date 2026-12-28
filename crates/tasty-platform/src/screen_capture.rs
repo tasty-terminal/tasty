@@ -1,5 +1,5 @@
-//! OS 도구로 화면을 캡처한다. macOS는 screencapture -i, Linux는 grim/slurp 또는
-//! gnome-screenshot/scrot/import를 사용하며 Windows는 PowerShell로 가상 화면에서 선택한 영역을 캡처한다.
+//! Single shots and sequential captures use the same desktop region picker.
+//! Only the optional frozen preview uses desktop_png.
 //!
 //! 결과는 파일 존재·종료 상태·도구의 취소 메시지를 함께 보고 분류한다. 도구가 취소를
 //! 구별 가능한 신호로 알리지 않는 결과(정상 종료인데 파일이 없음 등)는 [`CaptureError::NoOutput`]
@@ -7,6 +7,10 @@
 //! `docs/features/remote-screenshot-clipboard/index.md` 의 "결과 분류" 절에 있다.
 
 mod desktop;
+#[cfg(target_os = "linux")]
+mod portal;
+#[cfg(target_os = "linux")]
+mod x11;
 pub use desktop::desktop_png;
 use std::path::{Path, PathBuf};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -137,9 +141,14 @@ fn discard_partial(path: &Path) {
 
 #[cfg(target_os = "macos")]
 fn capture_to_path(path: &Path) -> Result<(), CaptureError> {
+    macos_region(Command::new("screencapture"), path)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_region(mut tool: Command, path: &Path) -> Result<(), CaptureError> {
     // `-i` = interactive(영역/윈도우 선택). 취소의 종료 상태가 macOS 버전마다 달라
     // 파일 없는 결과는 취소로 확정하지 않는다. 대체 도구가 없어 폴백도 없다.
-    let output = match Command::new("screencapture").arg("-i").arg(path).output() {
+    let output = match tool.arg("-i").arg(path).output() {
         Ok(output) => output,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             return Err(CaptureError::Unavailable("screencapture not found".into()));
@@ -220,7 +229,30 @@ fn capture_to_path(path: &Path, style: &str) -> Result<(), CaptureError> {
 fn capture_to_path(path: &Path) -> Result<(), CaptureError> {
     let wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
     let search = std::env::var_os("PATH").unwrap_or_default();
-    linux::run_candidates(linux::candidates(wayland), path, &search)
+    #[cfg(target_os = "linux")]
+    if !wayland {
+        match x11::select() {
+            Ok(Some(region)) => {
+                return region.write_png(path).map_err(|error| {
+                    discard_partial(path);
+                    CaptureError::Storage(error)
+                });
+            }
+            Ok(None) => return Err(CaptureError::Cancelled),
+            Err(error) => tracing::debug!(%error, "X11 region picker unavailable"),
+        }
+    }
+    let result = linux::run_candidates(linux::candidates(wayland), path, &search);
+    #[cfg(target_os = "linux")]
+    if wayland
+        && matches!(
+            result,
+            Err(CaptureError::Unavailable(_) | CaptureError::Tool(_))
+        )
+    {
+        return portal::capture(path);
+    }
+    result
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -452,20 +484,18 @@ function Check($actual,$x,$y,$w,$h) {
         throw "Unexpected rectangle $actual, expected $x $y $w $h"
     }
 }
-Check ([RegionPicker]::Fit((Size 400 300),(Size 100 100))) 150 100 100 100
 $image = Size 5760 2160
-$box = [RegionPicker]::Fit((Size 1440 900),$image)
-Check $box 0 180 1440 540
-$box.Offset(-1440,-300)
-Check ([RegionPicker]::Crop($box,$image,(Point 44 700),(Point -1500 -200),4)) 0 0 5760 2160
-Check ([RegionPicker]::Crop($box,$image,(Point -100 300),(Point -120 -80),4)) 5280 160 80 1520
+# The secondary display starts 1920 physical pixels left of the primary.
+Check ([RegionPicker]::Crop($image,(Point 0 0),(Point 5760 2160),4)) 0 0 5760 2160
+Check ([RegionPicker]::Crop($image,(Point 2000 300),(Point 1900 10),4)) 1900 10 100 290
+Check ([RegionPicker]::Crop($image,(Point 5900 2300),(Point 5700 2000),4)) 5700 2000 60 160
 foreach ($dpi in 96,120,144,192) {
     $min = [RegionPicker]::ToPixels(4,$dpi)
     if ($min -ne $dpi/24) { throw "Wrong minimum at $dpi DPI" }
-    $a = Point -200 0
-    Check ([RegionPicker]::Crop($box,$image,$a,(Point (-200+$min) $min),$min)) 4960 480 ($min*4) ($min*4)
-    Check ([RegionPicker]::Crop($box,$image,$a,(Point (-201+$min) $min),$min)) 0 0 0 0
-    Check ([RegionPicker]::Crop($box,$image,$a,(Point (-200+$min) ($min-1)),$min)) 0 0 0 0
+    $a = Point 200 0
+    Check ([RegionPicker]::Crop($image,$a,(Point (200+$min) $min),$min)) 200 0 $min $min
+    Check ([RegionPicker]::Crop($image,$a,(Point (199+$min) $min),$min)) 0 0 0 0
+    Check ([RegionPicker]::Crop($image,$a,(Point (200+$min) ($min-1)),$min)) 0 0 0 0
 }
 "#;
         let result = std::process::Command::new("powershell.exe")
@@ -478,6 +508,56 @@ foreach ($dpi in 96,120,144,192) {
             "{}",
             String::from_utf8_lossy(&result.stderr)
         );
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_picker_uses_interactive_selection_without_a_display_limit() {
+        let temp = tempfile::tempdir().unwrap();
+        let fixture = temp.path().join_local("fixture.png");
+        let saved = temp.path().join_local("region.png");
+        std::fs::write(&fixture, png_fixture()).unwrap();
+        let mut tool = Command::new("/bin/sh");
+        tool.args([
+            "-c",
+            r#"test "$#" = 2 && test "$1" = -i && cp "$FIXTURE" "$2""#,
+            "screencapture",
+        ])
+        .env("FIXTURE", &fixture);
+        macos_region(tool, &saved).unwrap();
+        assert_eq!(std::fs::read(&saved).unwrap(), png_fixture());
+        std::fs::remove_file(&saved).unwrap();
+        assert!(matches!(
+            macos_region(Command::new("/usr/bin/true"), &saved),
+            Err(CaptureError::NoOutput(_))
+        ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a macOS test process without Screen Recording access"]
+    fn denied_screen_recording_stops_before_the_picker_opens() {
+        assert!(!crate::macos_permissions::screen_recording_authorized());
+        assert!(matches!(
+            capture_interactive(),
+            Err(CaptureError::PermissionDenied)
+        ));
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    #[ignore = "requires an isolated display with a region selection and cancellation"]
+    fn interactive_region_then_cancel() {
+        let _home = tasty_test_support::TastyHomeGuard::new();
+        let saved = capture_interactive().unwrap();
+        let header = std::fs::read(&saved).unwrap();
+        assert_eq!(u32::from_be_bytes(header[16..20].try_into().unwrap()), 120);
+        assert_eq!(u32::from_be_bytes(header[20..24].try_into().unwrap()), 80);
+        std::fs::remove_file(saved).unwrap();
+        assert!(matches!(
+            capture_interactive(),
+            Err(CaptureError::Cancelled | CaptureError::NoOutput(_))
+        ));
     }
 
     #[test]

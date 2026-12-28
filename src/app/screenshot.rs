@@ -5,6 +5,7 @@
 pub(crate) enum ScreenshotCommand {
     Copy,
     StartQueue,
+    StartFrozenQueue,
     Paste(
         screenshot_queue::run::PasteMode,
         crate::runtime::surfaces::surface_binding::SurfaceBinding,

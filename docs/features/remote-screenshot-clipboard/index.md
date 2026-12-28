@@ -8,11 +8,12 @@
 
 ### 캡처 (OS 네이티브, 인터랙티브)
 
-단축키와 명령 팔레트는 요청한 View를 `AppEvent::Screenshot`에 담는다. `ScreenshotCommand::Copy`는 단건 캡처를 시작하고 `StartQueue`는 연속 캡처를 시작한다. 붙여넣기 명령인 `Paste`만 대상 Surface를 지정한다. OS의 영역 선택과 파일 디코딩은 백그라운드에서 실행한다.
+단축키와 명령 팔레트는 요청한 View를 `AppEvent::Screenshot`에 담는다. `ScreenshotCommand::Copy`와 `StartQueue`는 같은 영역 선택기를 쓴다. `StartFrozenQueue`는 시작 시점의 화면을 미리보기로 연다. 붙여넣기 명령인 `Paste`만 대상 Surface를 지정한다. 화면 읽기, 영역 선택 대기와 PNG 디코딩은 백그라운드에서 실행한다.
 
-- **macOS**: `screencapture -i` (사용자가 영역 선택, Esc 로 취소 가능).
-- **Linux**: Wayland 는 `grim`+`slurp` → `gnome-screenshot -a` 순, X11 은 `gnome-screenshot -a` → `scrot -s` → ImageMagick `import` 순으로 시도한다. 후보는 `PATH` 에서 실행 가능한 파일을 찾아 고른다. `grim`+`slurp` 는 둘 다 있을 때만 후보가 되므로 `slurp` 만 있으면 선택 UI를 열지 않고 다음 후보로 넘어간다.
-- **Windows**에서는 PowerShell의 별도 STA에서 WinForms 선택 창을 띄운다. 가상 화면을 메모리로 복사하고 창보다 큰 그림은 비율을 유지해 축소한다. 선택 전과 한 축이라도 최소 거리보다 짧은 동안에는 그림 전체를 어둡게 표시한다. 두 축 모두 최소 거리 이상이면 선택 영역의 원래 색과 흰색·검은색 이중 테두리를 표시한다. 안내 띠에는 저장될 원본 픽셀 크기가 나온다. 두 축 모두 4 논리 픽셀 이상 끌고 놓으면 선택 영역만 원본 해상도로 저장한다. Esc, 창 닫기, 클릭, 기준보다 짧은 끌기는 클립보드와 파일을 바꾸지 않는다.
+- **Windows**에서는 PowerShell의 별도 STA에서 가상 화면 전체를 메모리로 복사한다. 테두리가 없는 WinForms 창을 가상 화면과 같은 위치와 크기로 열어 원본 픽셀을 그대로 표시한다. 주 모니터 왼쪽이나 위쪽에 있는 모니터도 포함한다. 안내 띠 위에서도 드래그할 수 있으며, 띠가 선택 영역과 겹치면 옮기거나 숨긴다. 양쪽 변이 모두 4 논리 픽셀 이상이어야 저장한다. Esc, 창 닫기, 너무 짧은 드래그, 선택 중 디스플레이 배치 변경은 취소로 처리한다.
+- **macOS**에서는 화면 기록 권한을 확인한 후 `screencapture -i`로 영역이나 창을 선택한다. 모니터를 지정하지 않는다. 모니터 경계를 넘는 선택과 취소는 macOS가 처리한다.
+- **Linux X11**에서는 루트 윈도우를 픽스맵에 복사한다. XRandR로 연결한 모니터 전체에 어두운 선택 창을 띄우고 드래그한 부분만 원래 색으로 그린다. 원본에서 자른 영역을 PNG로 저장하므로 선택선은 찍히지 않는다. 내장 선택기를 쓸 수 없으면 `gnome-screenshot -a`, `scrot -s`, ImageMagick `import` 순서로 시도한다.
+- **Linux Wayland**에서는 `slurp`로 고른 영역을 `grim`으로 캡처한다. 두 도구를 함께 사용할 수 없거나 실패하면 `gnome-screenshot -a`를 시도한다. 두 방식 모두 사용할 수 없거나 실패하면 XDG Screenshot 포털에서 영역 선택(`AvailableTargets`에 `4` 포함)을 지원하는지 확인한다. 지원하면 `target=4`와 `interactive=true`를 요청하고 포털이 돌려준 로컬 PNG를 복사한다. 포털이 관리하는 원본은 그대로 둔다. 구형 포털에서는 전체 화면이 자동으로 반복 저장될 수 있어 영역을 지정할 수 없으면 요청하지 않는다.
 - 저장 위치: `~/.tasty/screenshots/screenshot-<epoch_ms>.png`.
 
 ### 결과 분류
@@ -37,11 +38,13 @@
 | 도구 | 사용자 취소 | 출력 없음 | 근거 |
 |---|---|---|---|
 | `scrot -s` | 종료 코드 1과 `aborting shot` 메시지 | 정상 종료인데 파일 없음 | scrot 1.10 실측: Esc 에 `Key was pressed, aborting shot` 와 종료 코드 1, 저장 경로 오류에 `Saving to file … failed` 와 종료 코드 1, X 디스플레이 없음에 종료 코드 1 |
-| `slurp` | 종료 코드 1과 `selection cancelled` 메시지 | 정상 종료인데 선택 영역이 비었음 | 소스 기준. Wayland 도구가 없는 환경이라 실제 실행은 하지 않았다 |
+| `slurp` | 종료 코드 1과 `selection cancelled` 메시지 | 정상 종료인데 선택 영역이 비었음 | Sway에서 Esc로 취소하면 다음 도구를 열지 않는다 |
 | `grim` | 없음 | 정상 종료인데 파일 없음 | 비정상 종료는 영역 선택 이후의 도구 실패로 보고 다음 후보를 시도한다 |
 | `gnome-screenshot -a` | 없음 | 정상 종료인데 파일 없음 | gnome-screenshot 41.0 실측: Esc 에 종료 코드 0과 파일 없음. 종료 상태로 취소와 실패를 구별할 수 없다 |
 | `import` | 없음 | 정상 종료인데 파일 없음 | 설치되지 않은 환경이라 실제 실행은 하지 않았다 |
 | `screencapture -i` (macOS) | 없음 | 파일 없음(종료 상태와 무관) | 취소의 종료 코드가 macOS 버전마다 달라 파일이 없으면 출력 없음으로 둔다. 실 기기 측정은 하지 않았다 |
+| X11 내장 선택기 | Esc, 창 닫기, 너비 또는 높이가 0인 선택 | 없음 | 선택 전 화면을 보관한 연결을 닫아 키보드와 포인터를 해제한다. |
+| XDG Screenshot 포털 | 응답 코드 1 | 없음 | 코드 0이며 로컬 PNG를 받았을 때만 저장한다. |
 | PowerShell (Windows) | 선택 창 종료 코드 20 | 없음 | 그 밖의 비정상 종료와 정상 종료 뒤 파일이 없는 경우는 도구 실패다. |
 
 ### 화면 기록 권한 (macOS)

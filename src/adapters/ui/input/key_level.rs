@@ -162,6 +162,7 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("prev_tab", L(Tab)),
     ("screenshot_to_clipboard", L(Surface)),
     ("screenshot_queue_start", L(Surface)),
+    ("screenshot_queue_frozen", L(Surface)),
     ("screenshot_queue_paste_one", L(Surface)),
     ("screenshot_queue_paste_all", L(Surface)),
     ("find", L(Surface)),

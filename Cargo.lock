@@ -6747,6 +6747,7 @@ dependencies = [
  "windows 0.61.3",
  "winit",
  "x11-dl",
+ "x11rb",
 ]
 
 [[package]]

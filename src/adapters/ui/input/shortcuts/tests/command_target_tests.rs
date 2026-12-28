@@ -294,6 +294,10 @@ fn only_pasting_a_screenshot_requires_a_surface() {
         command("screenshot_queue_start"),
         Some(ScreenshotCommand::StartQueue)
     ));
+    assert!(matches!(
+        command("screenshot_queue_frozen"),
+        Some(ScreenshotCommand::StartFrozenQueue)
+    ));
     assert!(command("screenshot_queue_paste_one").is_none());
     assert!(command("screenshot_queue_paste_all").is_none());
 }

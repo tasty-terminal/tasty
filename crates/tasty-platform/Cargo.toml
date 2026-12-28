@@ -54,6 +54,7 @@ windows = { version = "0.61", features = [
 gtk = { version = "0.18", optional = true }
 gdkx11 = { version = "0.18", optional = true }
 # 에이전트 창의 X11 포커스·쌓임 요청(`window_stacking`). 본체가 이미 같은 버전을 쓴다.
+x11rb = { version = "0.13", features = ["image", "render"], optional = true }
 x11-dl = { version = "2.21", optional = true }
 # winit 이 연 Wayland 연결의 소켓을 얻는다(`window_chrome::os_close`). 본체가 이미 같은 버전을 쓴다.
 wayland-backend = { version = "0.3.14", features = ["client_system"], optional = true }
@@ -89,6 +90,7 @@ gui = [
     "dep:gdkx11",
     "dep:tasty-type-appearance",
     "dep:x11-dl",
+    "dep:x11rb",
     "dep:wayland-backend",
     "dep:libc",
 ]
