@@ -823,6 +823,21 @@ plugin `api_version` 이 호스트와 호환될 때만 열린다(`open_popup_ins
 
 <a id="egui-mesh-banner-채널-a3"></a>
 
+### 계정 창의 페이지
+
+[계정 창](../features/plugin-system/index.md#계정-창)의 페이지는 팝업 인스턴스를 메인 창의 팝업 셸 대신 계정 창 안에 그린 것이다. 메시지와 SDK 도우미(`EguiMeshPopup`)는 팝업과 같고 다음만 다르다.
+
+- `width_px`·`height_px`는 선언한 크기가 아니라 창의 페이지 영역이다.
+- 팝업 셸(배경막·제목 줄·바깥 클릭 닫기)이 없고 메인 창의 팝업 순서와 포커스 노드에 들지 않는다. 호스트는 이 인스턴스를 메인 창에 배치하지 않는다(`PluginManager::is_account_page`).
+- 키·텍스트·IME·편집은 페이지 영역이 창 안에서 키보드 포커스를 가질 때만 보낸다. Esc는 페이지에 보내지 않고 창을 닫는다.
+- Tab은 페이지가 먼저 받는다. 내용의 끝을 지나면 SDK가 그 프레임의 `PopupPaintFrame`에 `focus_exit`(`forward`·`backward`)을 싣고, 창은 포커스가 아직 페이지에 있을 때 다음 자리(닫기 버튼·목록)로 옮긴다. 그림이 그대로여도 이 알림이 있으면 프레임을 보낸다. 다른 팝업은 이 값을 쓰지 않으며 Tab이 내용 안에서 돈다.
+- Tab으로 페이지에 들어오면 그 Tab도 페이지로 보낸다. SDK는 지난번 포커스를 버리고 들어온 쪽 끝의 정지점을 고른다.
+- `focus_exit`을 모르는 이전 SDK의 페이지에서는 Tab이 나가지 않는다.
+- 복사·잘라내기·붙여넣기는 회신을 기다리지 않고 이벤트로 보낸다. 페이지가 복사한 글은 계정 창의 클립보드로 쓴다.
+- 닫은 뒤 늦게 온 프레임은 버퍼만 해제하고 버린다.
+
+구현은 `src/plugin_bridge/popup_render/page.rs`(`MeshPage`)와 `src/app/modal/accounts.rs`, SDK 쪽 Tab 판정은 `crates/tasty-plugin-sdk/src/egui_surface/focus_edge.rs`다.
+
 ## egui-mesh banner 채널
 
 surface·popup 에 이어 **plugin banner 콘텐츠도 egui-mesh 로 자가 렌더**할 수 있다. popup

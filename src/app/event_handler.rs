@@ -167,6 +167,9 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::OpenPlugins => {
                 self.open_plugins_modal(event_loop);
             }
+            AppEvent::OpenAccounts => {
+                self.open_accounts_modal(event_loop);
+            }
             AppEvent::SessionOutputReady => self.deliver_terminal_wakes(),
             AppEvent::IpcReady => {
                 #[cfg(target_os = "macos")]
@@ -694,6 +697,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.dispatch_pending_script_confirm();
         self.dispatch_plugin_popup_events();
         self.process_plugins_window_actions();
+        self.sync_accounts_window();
         // 위 단계들이 낸 열기 요청을 같은 회차에 시작한다.
         self.poll_os_opens();
         let setup = self
@@ -918,6 +922,7 @@ impl App {
         if invalidated_popups.is_empty() {
             return;
         }
+        self.repaint_account_page(&invalidated_popups);
         for main in self.main_windows_iter_mut() {
             if crate::plugin_bridge::popup_scope::queue_repaints(
                 &mut main.state,

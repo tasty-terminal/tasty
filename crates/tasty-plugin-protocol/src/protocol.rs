@@ -459,6 +459,16 @@ pub struct PluginResponse {
     pub error_code: Option<i32>,
 }
 
+/// Tab 이 popup 내용의 끝을 지난 방향.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FocusExitWire {
+    /// 마지막 정지점에서 Tab.
+    Forward,
+    /// 첫 정지점에서 Shift+Tab.
+    Backward,
+}
+
 /// plugin → 호스트 비동기 알림 (요청 응답이 아님).
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -526,6 +536,10 @@ pub enum PluginEvent {
         /// [`PluginEvent::PaintFrame::ime_cursor`] 와 동일 의미 — popup 콘텐츠 영역 로컬.
         #[serde(default)]
         ime_cursor: Option<ImeCursorWire>,
+        /// 이 frame 을 그린 입력의 Tab 이 popup 내용의 마지막(또는 첫) 정지점을 지났다. 계정 창은 포커스를 다음 자리로
+        /// 옮기고 다른 popup 은 쓰지 않는다. 보내지 않는 구버전 plugin 에서는 Tab 이 내용 안에서 돈다.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        focus_exit: Option<FocusExitWire>,
     },
     /// egui-mesh banner(A3): plugin 이 banner 인스턴스용 mesh 를 commit 했음을 알린다.
     /// [`PluginEvent::PopupPaintFrame`] 의 banner 대응 — `instance_id` 로 키잉한다.

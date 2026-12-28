@@ -15,6 +15,7 @@ fn stage_band(th: &Theme) -> (egui::Rect, Painted) {
     let items = [
         band::tools(),
         band::plugins(2),
+        band::accounts(),
         band::settings(),
         band::collapse(BaySide::Top),
     ];
@@ -96,7 +97,7 @@ fn the_top_bar_draws_its_separator_on_its_bottom_edge() {
     assert!(found, "no separator at y {y}");
 }
 
-/// 길이를 주지 않은 위젯은 내용 길이다. 배율 1의 Stage 바(760)에는 셋이 다 들어가 스크롤하지 않고, 도구 모음의
+/// 길이를 주지 않은 위젯은 내용 길이다. 배율 1의 Stage 바(860)에는 셋이 다 들어가 스크롤하지 않고, 도구 모음의
 /// 마지막 항목(Collapse)은 위젯 끝에서 여백 `space-xs`만 남긴다(라벨이 줄지도, 남는 자리도 없다).
 #[test]
 fn content_length_widgets_end_on_their_content() {
@@ -136,10 +137,11 @@ fn content_length_widgets_end_on_their_content() {
     );
 }
 
-fn default_items() -> [ToolbarItemSpec<'static>; 4] {
+fn default_items() -> [ToolbarItemSpec<'static>; 5] {
     [
         band::tools(),
         band::plugins(2),
+        band::accounts(),
         band::settings(),
         band::collapse(BaySide::Top),
     ]

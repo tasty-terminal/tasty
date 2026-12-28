@@ -131,6 +131,7 @@ const ENTRY_PLACEMENT: &[(&str, KeybindingsSubTab, Option<&str>)] = &[
     ("new_window", KeybindingsSubTab::General, None),
     ("new_display_window", KeybindingsSubTab::General, None),
     ("display_windows", KeybindingsSubTab::General, None),
+    ("open_accounts", KeybindingsSubTab::General, None),
     (
         "quit",
         KeybindingsSubTab::General,

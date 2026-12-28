@@ -26,6 +26,8 @@ use tasty_model::LogicalPx;
 use tasty_ui_widgets::CollapsedPlacement;
 
 mod cover_layers;
+pub(crate) mod page;
+mod placement;
 mod plugin_keys;
 mod prepared;
 
@@ -33,6 +35,7 @@ pub(crate) use prepared::{PreparedPopups, prepare_plugin_popups};
 
 pub(crate) use cover_layers::window_cover;
 
+use placement::place_visible;
 use plugin_keys::{KeyRoutes, pass_keys, send_undrawn_releases};
 
 /// `size_hint`를 생략한 팝업의 크기. 실행 중 선언과 같은 값을 쓰도록 매니페스트 크레이트의 상수를 읽는다.
@@ -137,7 +140,7 @@ fn draw_plugin_popups_with_keys(
     // 열린 동안 같은 팝업을 근거로 여러 번 사용자 요청을 보낼 수 있다(docs/features/file-handler/index.md).
     state
         .plugin_popup_user_activated
-        .retain(|id| live_plugins.contains_key(&id));
+        .retain(|id| live_plugins.contains_key(&id) || mgr.is_account_page(id));
     // 닫힌 팝업에 줄 선 편집 요청은 받을 곳이 없다. 그 보류는 App이 대상 닫힘으로 끝낸다.
     state
         .plugin_popup_edit_requests
@@ -481,10 +484,6 @@ fn draw_plugin_popups_with_keys(
             // 첫 프레임 전에는 콘텐츠 자리가 비어 있다. 구멍을 내면 페이지 대신 빈 자리가 보인다.
             state.popup_paint.plugin_clips.remove(&snap.instance_id);
         }
-        let w_px = physical.width.value().round().max(1.0) as u32;
-        let h_px = physical.height.value().round().max(1.0) as u32;
-        let geom = (w_px, h_px, ppp.to_bits());
-        let has_input = !raw_input.events.is_empty();
         if sends_edit(&raw_input) {
             state
                 .plugin_popup_edit_sent
@@ -495,48 +494,35 @@ fn draw_plugin_popups_with_keys(
                 .plugin_popup_user_activated
                 .insert(snap.instance_id, snap.plugin_id.clone());
         }
+        // 비동기 조회 결과와 플러그인 자체 repaint 요청도 크기·입력 변경 없이 전달한다.
+        let need_repaint = state
+            .plugin_mesh_popup_pending_repaint
+            .remove(&snap.instance_id);
         let fwd = state
             .plugin_mesh_popup_forward
             .entry(snap.instance_id)
             .or_default();
         fwd.pointer = route;
-        let need_bootstrap = fwd.need_bootstrap(has_frame);
-        fwd.watch_blank(
-            has_frame,
-            format_args!(
-                "popup instance {} (plugin '{}')",
-                snap.instance_id, snap.plugin_id
-            ),
-            &snap.plugin_id,
+        let params = context_to_send(
+            fwd,
+            &MeshContent {
+                instance_id: snap.instance_id,
+                plugin_id: &snap.plugin_id,
+                region: physical,
+                ppp,
+                theme: &current_theme,
+                has_frame,
+            },
+            raw_input,
+            need_repaint,
         );
-        let geom_changed = fwd.geom_changed(geom);
-        let theme_changed = fwd.theme_changed(&current_theme);
-        let need_full = fwd.take_pending_full();
-        // 비동기 조회 결과와 플러그인 자체 repaint 요청도 크기·입력 변경 없이 전달한다.
-        let need_repaint = state
-            .plugin_mesh_popup_pending_repaint
-            .remove(&snap.instance_id);
-        if geom_changed || has_input || need_bootstrap || theme_changed || need_full || need_repaint
-        {
-            state
-                .plugin_mesh_popup_forward
-                .entry(snap.instance_id)
-                .or_default()
-                .record_sent(geom, &current_theme, has_frame);
+        if let Some(params) = params {
             state.dispatch_intent(
                 crate::intent::Intent::Frame(
                     crate::app::frame::frame_effect::DrawEffect::PluginDisplay(
                         crate::app::plugins::plugin_display::PluginDisplayRequest::Popup {
                             plugin: snap.plugin_id.clone(),
-                            params: PopupSetContextParams {
-                                instance_id: snap.instance_id,
-                                width_px: w_px,
-                                height_px: h_px,
-                                pixels_per_point: ppp,
-                                raw_input,
-                                theme: Some(current_theme.clone()),
-                                need_full_textures: need_full,
-                            },
+                            params,
                         },
                     )
                     .into(),
@@ -573,6 +559,65 @@ fn draw_plugin_popups_with_keys(
     }
 
     send_undrawn_releases(ctx, state, &live_plugins, &collected, &keys, &key_routes);
+}
+
+/// 그린 자리 하나에 놓인 mesh 인스턴스.
+struct MeshContent<'a> {
+    instance_id: u64,
+    plugin_id: &'a str,
+    region: tasty_model::PhysicalRect,
+    ppp: f32,
+    theme: &'a ThemeWire,
+    has_frame: bool,
+}
+
+/// 크기·테마·입력이 바뀌었거나 첫 프레임·전체 텍스처·다시 그리기를 기다리면 보낼 context를 만들고 그렇게 기록한다.
+/// 팝업과 계정 창의 페이지가 함께 쓴다.
+fn context_to_send(
+    fwd: &mut crate::plugin_bridge::MeshForwardCommon,
+    content: &MeshContent<'_>,
+    raw_input: RawInputWire,
+    need_repaint: bool,
+) -> Option<PopupSetContextParams> {
+    let MeshContent {
+        instance_id,
+        plugin_id,
+        region,
+        ppp,
+        theme,
+        has_frame,
+    } = *content;
+    let width_px = region.width.value().round().max(1.0) as u32;
+    let height_px = region.height.value().round().max(1.0) as u32;
+    let geom = (width_px, height_px, ppp.to_bits());
+    let need_bootstrap = fwd.need_bootstrap(has_frame);
+    fwd.watch_blank(
+        has_frame,
+        format_args!("popup instance {instance_id} (plugin '{plugin_id}')"),
+        plugin_id,
+    );
+    let geom_changed = fwd.geom_changed(geom);
+    let theme_changed = fwd.theme_changed(theme);
+    let need_full = fwd.take_pending_full();
+    let changed = geom_changed
+        || !raw_input.events.is_empty()
+        || need_bootstrap
+        || theme_changed
+        || need_full
+        || need_repaint;
+    if !changed {
+        return None;
+    }
+    fwd.record_sent(geom, theme, has_frame);
+    Some(PopupSetContextParams {
+        instance_id,
+        width_px,
+        height_px,
+        pixels_per_point: ppp,
+        raw_input,
+        theme: Some(theme.clone()),
+        need_full_textures: need_full,
+    })
 }
 
 /// 누름을 팝업에 나눈다. 상자 안이면 앞으로 가져오고, 상자 밖이면 host와 같은 범위 규칙(`press::outside_press`)대로
@@ -701,64 +746,6 @@ fn mesh_snapshots<'manager, 'view>(
     // Snapshot iteration order must remain stable for scrim selection.
     mesh_snaps.sort_by_key(|s| s.z_seq);
     mesh_snaps
-}
-
-/// 표시 상태를 정하고 배치한다. 논리 범위가 숨으면 펼친 팝업도 그리지 않는다. 펼친 팝업은 배치 범위가
-/// 창이고 창 가운데에 둔다. 창보다 크면 프레임을 창에 맞추고 내용은 필요 크기를 유지한다(`place_expanded`). 범위가 선언 크기보다 작으면 범위 안 보기 버튼
-/// 프레임으로 접는다. `frames`는 라벨·아이콘 버튼 프레임 크기다.
-fn place_visible(
-    snaps: Vec<MeshSnap>,
-    layout: Option<&LayoutContext>,
-    screen_rect: Rect,
-    pointer_pos: Option<Pos2>,
-    is_expanded: impl Fn(u64) -> bool,
-    frames: (Vec2, Vec2),
-) -> Vec<(MeshSnap, Rect)> {
-    snaps
-        .into_iter()
-        .filter_map(|mut snap| {
-            if !PopupManager::is_scope_visible(&snap.logical_scope, layout) {
-                return None;
-            }
-            if is_expanded(snap.instance_id) {
-                snap.scope = PopupScope::Window;
-                snap.display = SnapDisplay::Expanded;
-                // 프레임은 창에 맞추고 내용은 필요 크기를 유지한다(host 펼침과 같은 공용 함수).
-                let size = snap.size + Vec2::new(0.0, popup::title_bar_height().value());
-                let centered = Rect::from_center_size(screen_rect.center(), size).min;
-                let placed = tasty_ui_widgets::place_expanded(screen_rect, centered, size);
-                return Some((snap, placed.frame));
-            }
-            let scope_rect = (snap.scope != PopupScope::Window)
-                .then(|| PopupManager::scope_rect(&snap.scope, layout))
-                .flatten();
-            let input = display::FitInput {
-                scope_rect,
-                fit: snap.layout.fit,
-                scope_inset: snap.layout.scope_inset,
-                needed: snap.size,
-                anchor: (snap.anchor == PopupAnchor::Cursor)
-                    .then_some(pointer_pos)
-                    .flatten(),
-            };
-            let inset_cap = crate::theme::theme().spacing_sm.value();
-            if let Some(frame) = display::collapse_placement(input, inset_cap, frames) {
-                // 범위보다 큰 프레임은 범위 안에서만 그리므로 포인터 상자도 그 부분이다.
-                let shown = scope_rect.map_or(frame.rect, |scope| frame.rect.intersect(scope));
-                snap.display = SnapDisplay::Collapsed(frame);
-                return Some((snap, shown));
-            }
-            let rect = place_popup(
-                snap.anchor,
-                &snap.scope,
-                snap.size,
-                layout,
-                screen_rect,
-                pointer_pos,
-            )?;
-            Some((snap, rect))
-        })
-        .collect()
 }
 
 /// 창마다 플러그인 팝업에 편집을 보낸 순서. 모든 창이 함께 쓰므로 가장 최근에 보낸 창을 고를 수 있다.
@@ -1099,54 +1086,6 @@ fn scrim_plan(
         paints[i] = p;
     }
     (rects, paints)
-}
-
-/// 범위가 보이지 않으면 None을 반환한다. 경계는 호스트 팝업과 같은 scope_bounds를 쓰며
-/// surface 안쪽 여백은 spacing_sm으로 정한다.
-fn place_popup(
-    anchor: PopupAnchor,
-    scope: &PopupScope,
-    size: Vec2,
-    layout: Option<&LayoutContext>,
-    screen_rect: Rect,
-    pointer_pos: Option<Pos2>,
-) -> Option<Rect> {
-    if !PopupManager::is_scope_visible(scope, layout) {
-        return None;
-    }
-    let bounds = PopupManager::scope_bounds(
-        scope,
-        layout,
-        screen_rect,
-        crate::theme::theme().spacing_sm.value(),
-    );
-    // GPU에서 합성하는 콘텐츠는 egui layer clip만으로 잘리지 않으므로 크기도 경계 안으로 줄인다.
-    let size = Vec2::new(size.x.min(bounds.width()), size.y.min(bounds.height()));
-    let pos = clamp_to_bounds(anchor_pos(anchor, size, bounds, pointer_pos), size, bounds);
-    Some(Rect::from_min_size(pos, size))
-}
-
-fn clamp_to_bounds(pos: Pos2, size: Vec2, bounds: Rect) -> Pos2 {
-    egui::pos2(
-        pos.x
-            .clamp(bounds.min.x, (bounds.max.x - size.x).max(bounds.min.x)),
-        pos.y
-            .clamp(bounds.min.y, (bounds.max.y - size.y).max(bounds.min.y)),
-    )
-}
-
-// 가운데 정렬은 화면이 아닌 소속 범위를 기준으로 한다.
-fn anchor_pos(anchor: PopupAnchor, size: Vec2, bounds: Rect, pointer_pos: Option<Pos2>) -> Pos2 {
-    let centered = egui::pos2(
-        bounds.center().x - size.x / 2.0,
-        bounds.center().y - size.y / 2.0,
-    );
-    match anchor {
-        PopupAnchor::ScreenCenter => centered,
-        PopupAnchor::Cursor => pointer_pos.unwrap_or(centered),
-        // 대상을 다시 찾지 않고 바인딩된 scope의 중앙을 사용한다.
-        PopupAnchor::ActiveSurfaceCenter => centered,
-    }
 }
 
 #[cfg(test)]

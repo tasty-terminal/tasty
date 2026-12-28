@@ -257,6 +257,7 @@ pub(crate) fn sidebar_contents_with(
         tools_label: t("sidebar.tools_button"),
         collapse_label: t("sidebar.collapse_button"),
         plugins_label: t("button.plugins"),
+        accounts_label: t("accounts_window.title"),
         settings_label: t("button.settings"),
         new_workspace_label: t("button.new_workspace"),
         workspaces_heading: t("sidebar.workspaces_heading"),
@@ -661,7 +662,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("row", "dot + running count + name + badge"),
             ("active row", "surface-active + 2px inset accent"),
             ("mirror", "REMOTE pill line"),
-            ("footer", "Tools·Plugins·Settings, border-top"),
+            ("footer", "Tools·Plugins·Accounts·Settings, border-top"),
         ],
         &[
             TokenChip::new("bg-sidebar", "sidebar fill", theme.bg_sidebar().into()),

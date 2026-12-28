@@ -74,6 +74,16 @@ struct RowMark {
 pub struct ListCtrlOutput {
     /// 이번 프레임에 클릭된 행의 인덱스 (`items` 기준). disabled 행은 제외.
     pub clicked: Option<usize>,
+    /// 선택 행의 상자. 선택이 없거나 목록이 비면 `None`.
+    pub selected_rect: Option<egui::Rect>,
+}
+
+/// 목록이 Tab 정지점 하나일 때 키 포커스를 보이는 링의 색. 선택 행 안쪽에 `focus_ring_width` 로 그린다.
+#[derive(Clone, Copy, Debug)]
+pub struct ListCtrlFocusRing {
+    pub rest: egui::Color32,
+    /// 포인터가 선택 행 위에 있을 때.
+    pub hovered: egui::Color32,
 }
 
 /// ListCtrl 빌더. 프레젠테이션 설정만 담고, 상태(`items`/`selected`)는 `show` 인자.
@@ -89,6 +99,10 @@ pub struct ListCtrl<'a> {
     ground: Ground,
     /// 글자 열의 최소 폭. 없으면 trailing이 쓰고 남은 폭을 글자에 준다.
     text_min_width: Option<LogicalPx>,
+    /// 행이 키 포커스를 받지 않는다. 호출부가 목록 전체를 Tab 정지점 하나로 둘 때 쓴다.
+    single_stop: bool,
+    /// 선택 행 안쪽의 포커스 링.
+    focus_ring: Option<ListCtrlFocusRing>,
 }
 
 impl Default for ListCtrl<'_> {
@@ -101,6 +115,8 @@ impl Default for ListCtrl<'_> {
             active: None,
             ground: Ground::Panel,
             text_min_width: None,
+            single_stop: false,
+            focus_ring: None,
         }
     }
 }
@@ -126,6 +142,14 @@ impl<'a> ListCtrl<'a> {
     /// 폭을 넘겨 그리면 글자 열이 이 폭보다 좁아진다.
     pub fn text_min_width(mut self, width: LogicalPx) -> Self {
         self.text_min_width = Some(width);
+        self
+    }
+
+    /// 목록 전체가 Tab 정지점 하나다. 행은 누르기만 받고, 목록이 키 포커스를 쥔 동안 `ring`으로 선택 행 안쪽에
+    /// 링을 그린다. 포커스와 방향키는 호출부가 맡는다.
+    pub fn single_stop(mut self, ring: Option<ListCtrlFocusRing>) -> Self {
+        self.single_stop = true;
+        self.focus_ring = ring;
         self
     }
 
@@ -165,10 +189,14 @@ impl<'a> ListCtrl<'a> {
 
         if items.is_empty() {
             self.empty_state(ui, theme, width);
-            return ListCtrlOutput { clicked: None };
+            return ListCtrlOutput {
+                clicked: None,
+                selected_rect: None,
+            };
         }
 
         let mut clicked = None;
+        let mut selected_rect = None;
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for (i, item) in items.iter().enumerate() {
@@ -178,12 +206,19 @@ impl<'a> ListCtrl<'a> {
                     active: self.active == Some(i),
                     is_last,
                 };
-                if self.row(ui, theme, item, width, state) {
+                let resp = self.row(ui, theme, item, width, state);
+                if state.selected {
+                    selected_rect = Some(resp.rect);
+                }
+                if !item.disabled && resp.clicked() {
                     clicked = Some(i);
                 }
             }
         });
-        ListCtrlOutput { clicked }
+        ListCtrlOutput {
+            clicked,
+            selected_rect,
+        }
     }
 
     /// 빈 목록 상태 — space-lg 패딩, 중앙, muted, body.
@@ -204,7 +239,7 @@ impl<'a> ListCtrl<'a> {
         ui.painter().galley(pos, galley, egui::Color32::PLACEHOLDER);
     }
 
-    /// 행 하나. 클릭되면 true.
+    /// 행 하나.
     #[allow(clippy::too_many_arguments)]
     fn row(
         &self,
@@ -213,7 +248,7 @@ impl<'a> ListCtrl<'a> {
         item: &ListCtrlItem<'_>,
         width: f32,
         mark: RowMark,
-    ) -> bool {
+    ) -> egui::Response {
         let RowMark {
             selected: is_selected,
             active,
@@ -241,6 +276,8 @@ impl<'a> ListCtrl<'a> {
 
         let sense = if item.disabled {
             egui::Sense::hover()
+        } else if self.single_stop {
+            egui::Sense::CLICK
         } else {
             egui::Sense::click()
         };
@@ -392,7 +429,17 @@ impl<'a> ListCtrl<'a> {
                 .galley(egui::pos2(x, y), g, egui::Color32::PLACEHOLDER);
         }
 
-        !item.disabled && resp.clicked()
+        if let Some(ring) = self.focus_ring.filter(|_| is_selected) {
+            let color = if hovered { ring.hovered } else { ring.rest };
+            crate::controls::focus_ring::paint_inset_ring(
+                ui.painter(),
+                theme,
+                rect,
+                LogicalPx(0.0),
+                color,
+            );
+        }
+        resp
     }
 }
 

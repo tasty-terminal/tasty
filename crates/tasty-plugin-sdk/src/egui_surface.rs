@@ -1,12 +1,16 @@
 //! 플러그인의 egui Context로 그린 결과를 공유 버퍼로 전달한다.
 //! 호스트의 set_context 입력을 받아 egui 실행, tessellation과 mesh 인코딩을 한다.
-//! 출력 해시와 IME 위치가 직전과 같으면 송신을 생략하되 전체 텍스처 복구 요청은 처리한다.
+//! 출력 해시와 IME 위치가 직전과 같으면 송신을 생략하되 전체 텍스처 복구 요청과 Tab 이 끝을 지난 알림은 보낸다.
 //!
 //! Context와 폰트 atlas는 플러그인 소유다. 호스트와 글꼴을 맞추려면
 //! context().set_fonts로 같은 폰트를 설치한다.
 
 mod clock;
 pub mod edit;
+mod focus_edge;
+#[cfg(test)]
+#[path = "egui_surface/tests/focus_edge_tests.rs"]
+mod focus_edge_tests;
 mod input;
 #[cfg(test)]
 #[path = "egui_surface/tests/press_look_tests.rs"]
@@ -33,9 +37,9 @@ use egui::{
 };
 use tasty_plugin_protocol::mesh_wire::encode_paint;
 use tasty_plugin_protocol::{
-    BannerSetContextParams, ImeCursorWire, ImeWire, ModifiersWire, PointerButtonWire,
-    PopupSetContextParams, RawInputEventWire, RawInputWire, RectWire, SurfaceSetContextParams,
-    ThemeWire,
+    BannerSetContextParams, FocusExitWire, ImeCursorWire, ImeWire, ModifiersWire,
+    PointerButtonWire, PopupSetContextParams, RawInputEventWire, RawInputWire, RectWire,
+    SurfaceSetContextParams, ThemeWire,
 };
 
 #[cfg(any(unix, windows))]
@@ -106,6 +110,8 @@ struct EguiMeshCore {
     reported_edits: edit::Reported,
     /// egui에 넘길 프레임 시각. 호스트가 시각을 보내지 않으면 플러그인 단조 시계로 채운다.
     clock: clock::FrameClock,
+    /// Tab 이 내용의 끝을 지난 것을 알릴 팝업만 둔다.
+    focus_edge: Option<focus_edge::FocusEdge>,
 }
 
 /// 한 번의 렌더가 만든 송신 후보 frame — 인코드된 mesh 바이트 + full 마킹.
@@ -156,6 +162,7 @@ impl EguiMeshCore {
             edit_outcomes: Vec::new(),
             reported_edits: edit::Reported::default(),
             clock: clock::FrameClock::new(),
+            focus_edge: None,
         }
     }
 
@@ -253,7 +260,12 @@ impl EguiMeshCore {
         self.last_ime_cursor
     }
 
-    /// 렌더링과 인코딩 후 출력 해시와 IME 위치를 비교한다. 둘 다 같으면 None을 반환한다.
+    /// 직전 렌더에서 Tab 이 내용의 끝을 지난 방향.
+    fn focus_exit(&self) -> Option<FocusExitWire> {
+        self.focus_edge.as_ref().and_then(|edge| edge.exit())
+    }
+
+    /// 렌더링과 인코딩 후 출력 해시와 IME 위치를 비교한다. 둘 다 같고 알릴 Tab 이 없으면 None을 반환한다.
     /// need_full이면 해시 비교로 생략하지 않고 누적 텍스처 전체를 넣는다.
     /// 편집 요청이 있으면 패스를 여럿 돌린다([`edit`]). 그림·IME·다음 렌더 요청은 마지막 패스의 것이고
     /// 텍스처 변경은 모든 패스의 것을 순서대로 합친다.
@@ -266,12 +278,24 @@ impl EguiMeshCore {
         let mut textures_delta = TexturesDelta::default();
         let mut copied_text = None;
         let mut last = None;
+        if let Some(edge) = self.focus_edge.as_mut() {
+            edge.start_render();
+        }
         for mut pass in passes {
             hold_modifiers(&self.ctx, &mut pass.raw, pass.modifiers);
             if let Some((edit_id, request)) = &pass.edit {
                 edit::begin(&self.ctx, *edit_id, request);
             }
-            let mut full = self.ctx.run_pass(pass.raw, &mut run_ui);
+            let edge = &mut self.focus_edge;
+            let mut full = self.ctx.run_pass(pass.raw, |ctx| {
+                if let Some(edge) = edge.as_mut() {
+                    edge.begin(ctx);
+                }
+                run_ui(ctx);
+                if let Some(edge) = edge.as_mut() {
+                    edge.end(ctx);
+                }
+            });
             let copied = pick_copied_text(&full.platform_output);
             match &pass.edit {
                 Some((edit_id, request)) => {
@@ -319,8 +343,8 @@ impl EguiMeshCore {
         textures_delta.clear();
 
         let hash = hash_bytes(&bytes);
-        if !need_full && self.last_hash == Some(hash) && self.last_sent_ime == self.last_ime_cursor
-        {
+        let unchanged = self.last_hash == Some(hash) && self.last_sent_ime == self.last_ime_cursor;
+        if !need_full && unchanged && self.focus_exit().is_none() {
             return None;
         }
         self.last_hash = Some(hash);
@@ -907,9 +931,11 @@ impl EguiMeshPopup {
     /// `instance_id` 에 대응하는 새 egui-mesh popup 을 만든다. egui `default_fonts` 가
     /// 설치된 독립 [`Context`] 를 소유한다.
     pub fn new(instance_id: u64) -> Self {
+        let mut core = EguiMeshCore::new();
+        core.focus_edge = Some(focus_edge::FocusEdge::default());
         Self {
             instance_id,
-            core: EguiMeshCore::new(),
+            core,
             #[cfg(any(unix, windows))]
             self_repaint_armed: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         }
@@ -996,6 +1022,7 @@ impl EguiMeshPopup {
             frame_seq: self.core.next_frame_seq(),
             full_textures: frame.full_textures,
             ime_cursor: self.core.ime_cursor(),
+            focus_exit: self.core.focus_exit(),
         })?;
         Ok(Some(generation))
     }
@@ -1032,6 +1059,7 @@ impl EguiMeshPopup {
             frame_seq: self.core.next_frame_seq(),
             full_textures: frame.full_textures,
             ime_cursor: self.core.ime_cursor(),
+            focus_exit: self.core.focus_exit(),
         })?;
         Ok(Some(generation))
     }

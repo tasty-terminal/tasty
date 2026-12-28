@@ -57,7 +57,7 @@ fn the_palette_stage_draws_the_four_commands() {
 }
 
 /// Keybindings › General 화면을 자른 칸: L1 탭(Keybindings 선택), L2 목록(General 선택), 두 명령의 주변 General 행이
-/// 함께 보이고, 두 명령은 None 슬롯 하나씩이다. 라벨 열은 화면의 모든 행으로 잰 폭이고 칸 높이는 320이다.
+/// 함께 보이고, 두 명령은 None 슬롯 하나씩이다. 라벨 열은 화면의 모든 행으로 잰 폭이고 칸 높이는 360이다.
 #[test]
 fn the_keybindings_view_is_the_general_screen_cut_to_its_top() {
     use crate::catalog::components::settings_pages::settings_control_metrics::{
@@ -67,7 +67,7 @@ fn the_keybindings_view_is_the_general_screen_cut_to_its_top() {
     let mut seen = None;
     let painted = paint(|ui| seen = Some(keybindings_general_crop(ui, &th, 860.0)));
     let crop = seen.expect("drawn");
-    assert_eq!(crop.crop.height(), 320.0);
+    assert_eq!(crop.crop.height(), 360.0);
     assert_eq!(crop.crop.width(), 860.0);
     let inside = |text: &str| {
         painted

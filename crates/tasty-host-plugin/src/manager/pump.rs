@@ -36,6 +36,8 @@ struct CollectedPluginEvents {
     new_event_unsubscribes: Vec<(String, u64)>,
     new_paint_frames: Vec<(u32, super::EguiMeshFrame)>,
     new_popup_paint_frames: Vec<(u64, super::EguiMeshFrame)>,
+    /// (플러그인, 인스턴스, 방향). 최신 프레임만 남는 위 목록과 달리 빠뜨리지 않는다.
+    new_popup_focus_exits: Vec<(String, u64, tasty_plugin_protocol::FocusExitWire)>,
     new_banner_paint_frames: Vec<(u64, super::EguiMeshFrame)>,
     // surface의 무입력 갱신 요청. 호스트가 pump 이후 가져간다.
     new_invalidated: Vec<u32>,
@@ -551,7 +553,12 @@ impl PluginManager {
                 frame_seq,
                 full_textures,
                 ime_cursor,
+                focus_exit,
             } => {
+                if let Some(exit) = focus_exit {
+                    out.new_popup_focus_exits
+                        .push((id.to_string(), instance_id, exit));
+                }
                 out.new_popup_paint_frames.push((
                     instance_id,
                     super::EguiMeshFrame {
@@ -675,6 +682,7 @@ impl PluginManager {
             new_event_unsubscribes,
             new_paint_frames,
             new_popup_paint_frames,
+            new_popup_focus_exits,
             new_banner_paint_frames,
             new_invalidated,
             new_invalidated_popups,
@@ -702,8 +710,22 @@ impl PluginManager {
             if disconnected.contains(&frame.plugin_id) {
                 continue;
             }
+            // 닫은 뒤에 도착한 프레임이다. 받아 두면 지울 계기가 없다.
+            if !self.popup_instances.contains_key(&instance_id) {
+                self.release_plugin_buffer(&frame.plugin_id, frame.buffer_id);
+                continue;
+            }
             self.popup_mesh_frames.insert(instance_id, frame);
             self.fresh_frame_popups.insert(instance_id);
+        }
+        for (plugin, instance_id, exit) in new_popup_focus_exits {
+            let owned = self
+                .popup_instances
+                .get(&instance_id)
+                .is_some_and(|inst| inst.plugin_id == plugin);
+            if owned && self.is_account_page(instance_id) && !disconnected.contains(&plugin) {
+                self.account_page_exit = Some(exit);
+            }
         }
         for (instance_id, frame) in new_banner_paint_frames {
             if disconnected.contains(&frame.plugin_id) {
@@ -1343,6 +1365,15 @@ mod tests {
     #[test]
     fn arriving_popup_frames_wake_the_owner_without_requesting_another_paint() {
         let mut mgr = mgr();
+        mgr.insert_popup_instance_for_test(
+            7,
+            crate::manager::PopupInstance {
+                plugin_id: "com.tasty.image".into(),
+                popup_id: "view".into(),
+                contribute: toml::from_str("id = \"view\"").expect("a popup declaration"),
+                z_seq: 1,
+            },
+        );
         for first in [1, 3] {
             let mut out = CollectedPluginEvents::default();
             for generation in [first, first + 1] {
@@ -1355,6 +1386,7 @@ mod tests {
                         frame_seq: generation,
                         full_textures: false,
                         ime_cursor: None,
+                        focus_exit: None,
                     },
                     &mut out,
                 );
@@ -1364,6 +1396,72 @@ mod tests {
             assert!(mgr.take_fresh_frame_popups().is_empty());
             assert!(mgr.take_invalidated_popups().is_empty());
         }
+    }
+
+    #[test]
+    fn a_popup_frame_that_arrives_after_the_close_is_dropped() {
+        let mut mgr = mgr();
+        let mut out = CollectedPluginEvents::default();
+        mgr.classify_event(
+            "com.tasty.image",
+            PluginEvent::PopupPaintFrame {
+                instance_id: 7,
+                buffer_id: SharedBufferId(1),
+                generation: 1,
+                frame_seq: 1,
+                full_textures: false,
+                ime_cursor: None,
+                focus_exit: None,
+            },
+            &mut out,
+        );
+        mgr.apply_collected_events(out);
+        assert!(mgr.take_fresh_frame_popups().is_empty());
+        assert!(!mgr.popup_mesh_frames.contains_key(&7));
+    }
+
+    /// 계정 페이지가 알린 Tab 은 뒤의 프레임이 덮어도 남고 한 번만 꺼낸다. 다른 팝업과 남의 인스턴스의 것은 버린다.
+    #[test]
+    fn only_the_account_page_reports_a_focus_exit() {
+        use tasty_plugin_protocol::FocusExitWire;
+        let mut mgr = mgr();
+        let owner = "com.tasty.image";
+        for id in [7, 8] {
+            mgr.insert_popup_instance_for_test(
+                id,
+                crate::manager::PopupInstance {
+                    plugin_id: owner.into(),
+                    popup_id: format!("view{id}"),
+                    contribute: toml::from_str("id = \"view\"").expect("a popup declaration"),
+                    z_seq: id,
+                },
+            );
+        }
+        mgr.account_page = Some(7);
+        let mut report = |plugin: &str, id: u64, exits: &[Option<FocusExitWire>]| {
+            let mut out = CollectedPluginEvents::default();
+            for exit in exits {
+                mgr.classify_event(
+                    plugin,
+                    PluginEvent::PopupPaintFrame {
+                        instance_id: id,
+                        buffer_id: SharedBufferId(1),
+                        generation: 1,
+                        frame_seq: 1,
+                        full_textures: false,
+                        ime_cursor: None,
+                        focus_exit: *exit,
+                    },
+                    &mut out,
+                );
+            }
+            mgr.apply_collected_events(out);
+            [mgr.take_account_page_exit(7), mgr.take_account_page_exit(7)]
+        };
+        let exit = Some(FocusExitWire::Forward);
+        assert_eq!(report(owner, 7, &[exit, None]), [exit, None]);
+        assert_eq!(report(owner, 8, &[exit]), [None, None]);
+        assert_eq!(report("com.example.other", 7, &[exit]), [None, None]);
     }
 
     /// 새 frame을 받은 surface는 호스트가 다시 그리도록 한 번 넘긴다. 플러그인이 입력 없이 보낸

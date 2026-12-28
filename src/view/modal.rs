@@ -9,7 +9,7 @@ use crate::view::ui::View;
 /// - 생성 직후엔 invisible, 첫 프레임 렌더 이후 show (깜빡임 방지)
 ///
 /// Esc로 닫히는지는 공통 특성이 아니다. 기본 [`ModalView::on_escape`]는 `ViewAction::Close`지만
-/// 이를 부르는 것은 종료 확인 창(`QuitView`)뿐이다. 설정 창(`SettingsView`)과 플러그인 창
+/// 이를 부르는 것은 종료 확인 창(`QuitView`)과 계정 창(`AccountsView`)이다. 설정 창(`SettingsView`)과 플러그인 창
 /// (`PluginsView`)은 `on_escape`를 부르지 않으므로 Esc로 닫히지 않는다. 그 창들의 Esc는
 /// 창 안의 팝업·확인·편집이 쓴다. 설정 창을 닫는 키는 `toggle_settings` 바인딩뿐이라, 사용자가
 /// 그 바인딩에 Esc를 걸었을 때만 Esc로 닫힌다.

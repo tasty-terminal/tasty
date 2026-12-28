@@ -1,0 +1,15 @@
+manifest_version = 1
+id = "org.example.accounts-tool"
+name = "Accounts example tool"
+version = "0.1.0"
+api_version = "1.2"
+lang_dir = "lang"
+
+[entry]
+type = "process"
+command = "account_page"
+
+[[contributes.tool]]
+id = "accounts"
+label_i18n_key = "accounts_tool.page_title"
+action = { kind = "open_popup", popup_id = "org.example.accounts-tool/accounts" }

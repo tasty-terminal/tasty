@@ -522,7 +522,7 @@ Tasty는 합성 키를 사용자 입력으로 처리하지 않는다. 예를 들
 입력 처리에는 두 경로가 있다.
 
 - **직접 해석**: `WindowEvent::KeyboardInput`을 읽어 단축키·PTY·녹화로 전달한다. X11에서는 차단 전 합성 `F4`로 탭 이름 변경이 열리고, `Escape`를 누른 채 종료 확인창으로 옮기면 창이 닫혔다. 차단 뒤에는 두 현상이 발생하지 않았고 직접 누른 키는 동작했다.
-- **egui 전달**: `handle_egui_event`로 이벤트를 넘긴다. `MainView`·`SettingsView`·`PresetView`·`PluginsView`·`QuitView` 다섯 View가 사용하며 PresetView·PluginsView는 이 경로만 사용한다. `KeyboardInput` 패턴 검색만으로는 찾을 수 없다.
+- **egui 전달**: `handle_egui_event`로 이벤트를 넘긴다. `MainView`·`SettingsView`·`PresetView`·`PluginsView`·`AccountsView`·`QuitView` 여섯 View가 사용하며 PresetView·PluginsView는 이 경로만 사용한다. `KeyboardInput` 패턴 검색만으로는 찾을 수 없다.
 
 확인한 egui-winit 0.37.0은 합성 `Pressed`를 자체적으로 버리지만 `Released`는 버리지 않는다. 따라서 합성 `Enter`가 egui의 종료 확인 버튼을 누르는 현상은 재현되지 않았다. 다만 이는 의존성의 구현 세부이며 위젯 포커스가 안전을 보장하는 것은 아니다. Tasty는 두 이벤트 모두 자기 진입부에서 차단한다.
 

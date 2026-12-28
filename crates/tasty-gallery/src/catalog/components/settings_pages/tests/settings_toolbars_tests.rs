@@ -10,7 +10,7 @@ fn texts_of(view: &ToolbarsView, frame: ToolbarsFrame<'_>) -> Vec<String> {
     p.texts.iter().map(|t| t.text.clone()).collect()
 }
 
-/// 기본: Toolbar 1 · Left sidebar가 골라졌고 항목 행 셋(Tools에는 Menu 태그)과 Add item이 그려진다.
+/// 기본: Toolbar 1 · Left sidebar가 골라졌고 항목 행 넷(Tools에는 Menu 태그)과 Add item이 그려진다.
 #[test]
 fn the_default_view_draws_toolbar_ones_rows() {
     let texts = texts_of(&default_view(), ToolbarsFrame::default());
@@ -23,6 +23,7 @@ fn the_default_view_draws_toolbar_ones_rows() {
         chosen.as_str(),
         t("sidebar.tools_button"),
         t("button.plugins"),
+        t("accounts_window.title"),
         t("button.settings"),
         t("settings.toolbars.kind_menu"),
         t("settings.toolbars.add_item"),

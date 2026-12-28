@@ -90,6 +90,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("tools", "tools"),
     ("settings", "settings"),
     ("plug", "plug"),
+    ("user", "user"),
     ("unknownItem", "unknown_item"),
     ("rocket", "rocket"),
     ("command", "command"),

@@ -46,7 +46,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 
 ### 영역 구성
 
-펼친 사이드바는 그 변의 설정 위젯 목록(`[bars.left] widgets`·`[bars.right] widgets`)을 위에서부터 쌓는다. 기본은 왼쪽 사이드바의 로고(40)·워크스페이스(채우기)·알림(60)·도구 모음 1(92)이다(정본 `DEFAULT_BARS`). 위젯 항목은 `{ kind, length, n }`이고 해석은 설정 crate의 `BarsSettings::resolve` 하나가 한다(디스크 정규화와 라이브 읽기가 같은 함수, [상단바·하단바 — 설정](../top-bottom-bars/index.md)). 자리 계산은 [Bay 레이아웃](../../dev-guide/bay-layout.md#bay-안의-위젯-목록)의 `solve_stack`이 한다.
+펼친 사이드바는 그 변의 설정 위젯 목록(`[bars.left] widgets`·`[bars.right] widgets`)을 위에서부터 쌓는다. 기본은 왼쪽 사이드바의 로고(40)·워크스페이스(채우기)·알림(60)·도구 모음 1(120)이다(정본 `DEFAULT_BARS`). 위젯 항목은 `{ kind, length, n }`이고 해석은 설정 crate의 `BarsSettings::resolve` 하나가 한다(디스크 정규화와 라이브 읽기가 같은 함수, [상단바·하단바 — 설정](../top-bottom-bars/index.md)). 자리 계산은 [Bay 레이아웃](../../dev-guide/bay-layout.md#bay-안의-위젯-목록)의 `solve_stack`이 한다.
 
 | 위젯 | `kind` | 자식 id salt | 길이 |
 |---|---|---|---|
@@ -55,13 +55,13 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 | 알림 | `notifications` | `tasty.notifications` | 설정 px |
 | 도구 모음 | `toolbar` | `(tasty.toolbar, n)` | 설정 px |
 
-- 길이는 사용자 값이고 UI 배율 안의 px다(설정 값 × `appearance.ui_scale`). 내용을 따라 늘거나 줄지 않는다. 내용이 길이보다 길면 위젯 끝에서 잘리고, 짧으면 위젯 시작에 선다. 유효한 정수는 1 ~ 8192이고 그 밖(없음·0·음수·엉뚱한 문자열·로고 등의 `"fill"`)은 그 종류의 시작 길이(로고 40, 알림 60, 도구 모음 92, 워크스페이스 채우기)로 읽고 정규화가 고친다. 8192 위는 8192다.
-- 기본 사이드바는 머리 행이 40, 알림이 60, 도구 모음이 92다.
+- 길이는 사용자 값이고 UI 배율 안의 px다(설정 값 × `appearance.ui_scale`). 내용을 따라 늘거나 줄지 않는다. 내용이 길이보다 길면 위젯 끝에서 잘리고, 짧으면 위젯 시작에 선다. 유효한 정수는 1 ~ 8192이고 그 밖(없음·0·음수·엉뚱한 문자열·로고 등의 `"fill"`)은 그 종류의 시작 길이(로고 40, 알림 60, 도구 모음 120, 워크스페이스 채우기)로 읽고 정규화가 고친다. 8192 위는 8192다.
+- 기본 사이드바는 머리 행이 40, 알림이 60, 도구 모음이 120이다.
 - 고정 길이의 합이 사이드바보다 길면 사이드바 전체가 세로로 스크롤된다. 워크스페이스 목록은 제 길이 안에서 따로 스크롤한다.
 - 워크스페이스 위젯은 좌·우 사이드바에만 선다. 로고·워크스페이스·알림은 창 전체에서 한 번만, 도구 모음은 번호마다 한 번만 놓인다. 여러 번 적혔으면 변 순서 왼쪽 → 위 → 오른쪽 → 아래, 목록 앞의 첫 것만 남는다(꺼진 바도 센다). 목록은 본체가 해석해 위젯 한 건씩(`SidebarWidgetSpec`: 종류·길이·도구 모음 항목·번호·열린 Tools)으로 넘기고(`adapters::ui::bars::SidebarWidgets`), 사이드바 crate는 받은 목록만 그린다.
 - **머리 행 접기 버튼.** 사이드바에 로고가 있고 그 사이드바 도구 모음 어디에도 Collapse 항목이 없으면 로고 줄 끝에 접기 버튼을 그린다(기본 배치). Collapse 항목이 하나라도 있으면 로고만 그린다. 다시 여는 탭은 그 사이드바의 접기 버튼(머리 행 버튼 또는 목록 순서로 첫 Collapse 항목)의 마지막 높이에 서고, 둘 다 없으면 변의 기본 자리다. 설정이 바뀌어 원천이 달라지면 옛 높이를 버린다(`MainViewState::sidebar_collapse_source`).
 - **위젯 사이 선.** 첫 위젯이 아닌 위젯은 위 끝에 1px 선(`border-width`, `separator`, 사이드바 전폭, 들임 없음)을 갖는다. 예외는 워크스페이스 목록 하나다. 이 목록은 카테고리 설정과 관계없이 제 머리(카테고리 꺼짐이면 heading과 그 아래 선, 켜짐이면 첫 카테고리 헤더의 위 테두리)로 시작하므로 그 위에는 선이 없다. 첫 위젯 앞과 마지막 위젯 뒤에도 선이 없어 위젯이 하나이거나 없으면 선도 없다. 그래서 기본 배치는 머리 행 아래에 선이 없고 알림 위·도구 모음 위에 하나씩 있다. 첫 자리의 알림·도구 모음은 위 선이 없고, 첫 자리가 아닌 머리 행은 위 선이 생긴다. 선은 사이드바 목록(`widgets::draw_stack`)이 위젯 자리 위 끝에 긋고, 그리기만 하며 포인터를 받지 않는다(정본 `bay.jsx` 위젯 사이 선 규칙, tasty-page 6a46b01ddd). 상·하단바의 위젯 사이 선(모든 이웃 사이, `band-separator-inset` 들임)은 따로다([상단바·하단바](../top-bottom-bars/index.md)).
-- **도구 모음.** `[bars.toolbars]`의 그 번호 목록을 위에서부터 그린다. 앱 항목은 `tools`(드롭다운)·`plugins`(확인 필요 배지)·`settings`·`collapse`(아이콘만, 그 사이드바를 접음)다. 앱이 모르는 id는 저장 목록에 그대로 남고, 행 시작(`space-xs` 들임)에 `unknownItem` 글리프만 있는 아이콘 항목으로 선다. 툴팁은 id이고 누르면 아무 일도 없다. 빈 목록은 바탕과 길이만 차지한다. 항목은 설정 창 Appearance › Toolbars에서 고친다. 같은 사이드바의 도구 모음 둘은 자식 id·앵커·Tools 메뉴가 위젯 자리로 갈린다.
+- **도구 모음.** `[bars.toolbars]`의 그 번호 목록을 위에서부터 그린다. 앱 항목은 `tools`(드롭다운)·`plugins`(확인 필요 배지)·`accounts`·`settings`·`collapse`(아이콘만, 그 사이드바를 접음)다. 앱이 모르는 id는 저장 목록에 그대로 남고, 행 시작(`space-xs` 들임)에 `unknownItem` 글리프만 있는 아이콘 항목으로 선다. 툴팁은 id이고 누르면 아무 일도 없다. 빈 목록은 바탕과 길이만 차지한다. 항목은 설정 창 Appearance › Toolbars에서 고친다. 같은 사이드바의 도구 모음 둘은 자식 id·앵커·Tools 메뉴가 위젯 자리로 갈린다.
 
 위젯별 내용:
 
@@ -125,14 +125,14 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 - 카테고리 토글 off: New workspace 버튼으로 새 Workspace 가 생성된다 (우클릭 시 프리셋).
 - 카테고리 토글 on: New workspace 버튼이 숨고, 워크스페이스 영역이 카테고리 섹션으로 그룹 렌더된다 (섹션·생성 경로의 세부 AC 는 [`features/workspace-category/`](../workspace-category/index.md)).
 - 다른 client 가 점유 중인 Workspace 카드에 점유 인디케이터가 표시된다.
-- 도구/플러그인/설정 버튼이 각각 도구 메뉴 / 플러그인 창 / 설정 창을 연다.
+- 도구/플러그인/계정/설정 버튼이 각각 도구 메뉴 / 플러그인 창 / 계정 창 / 설정 창을 연다.
 
 > GUI 컴포넌트라 시각 검증은 스크린샷, 전환/생성 동작은 IPC/CLI(workspace 조작) + 스크린샷 병행.
 
 ## 구현
 
 - `src/adapters/ui/chrome/sidebar/full.rs` (사이드바), `src/adapters/ui/chrome/sidebar/reopen.rs` (다시 여는 탭), `src/adapters/ui/draw.rs` (보임 분기와 접기 버튼 높이 기록), `crates/tasty-sidebar/src/view.rs` (props·action 타입), `crates/tasty-sidebar/src/widgets/` (펼친 쪽의 헤더/목록/하단 위젯 — 카테고리 on 시 섹션 헤더는 `workspaces.rs`), `src/adapters/ui/chrome/sidebar/tools.rs` (도구 버튼 → 도구 메뉴).
-- 헤더 로고: `assets/icons/tasty-icon.svg`. 하단 버튼 아이콘: `icons::{TOOLS, PLUG, SETTINGS}`.
+- 헤더 로고: `assets/icons/tasty-icon.svg`. 하단 버튼 아이콘: `icons::{TOOLS, PLUG, USER, SETTINGS}`.
 
 ## 화면
 
@@ -189,6 +189,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
 - **하단 버튼**:
   - **도구** (`icons::TOOLS`) — 클릭 시 **도구 메뉴**를 연다 (리스닝 포트 등 빌트인 진단/유틸 항목 모음). → [`features/tools-menu/`](../tools-menu/index.md)
   - **플러그인** (`icons::PLUG`) — **플러그인 관리 창**을 연다 (설치/활성·비활성). → [`features/plugin-system/`](../plugin-system/index.md)
+  - **계정** (`icons::USER`) — **계정 창**을 연다 (플러그인이 등록한 계정 페이지). → [`features/plugin-system/`](../plugin-system/index.md#계정-창)
   - **설정** (`icons::SETTINGS`) — **설정 창**을 연다 (탭별 환경설정). → [`features/settings/`](../settings/index.md)
 
 ### 상태별 시각

@@ -16,7 +16,7 @@ tasty 화면 구조는 객체 계층 하나와, 그 위의 **두 레벨 레이�
 | 구현체 | 계열 (supertrait) | 무엇 |
 |--------|-------------------|------|
 | **`MainView`** | `View` + `sealed::Sealed` 직접 구현 | 사이드바 + 워크스페이스를 호스팅하는 주 윈도우. 여러 개 가능. ← 이 문서가 주로 다루는 것 |
-| `SettingsView` / `PluginsView` / `QuitView` | `ModalView` | 모달 윈도우 — 전역 1개, 활성 시 입력 차단 |
+| `SettingsView` / `PluginsView` / `AccountsView` / `QuitView` | `ModalView` | 모달 윈도우 — 전역 1개, 활성 시 입력 차단 |
 | `PresetView` | `View` + `sealed::Sealed` 직접 구현 | 에디터 윈도우 — modeless |
 
 **App**은 프로세스의 진입점·서비스·통신·실행 조정을 맡는다. IPC 서버와 포트는 App의 Hub가 소유하고, GUI의 View 목록과 모달은 ViewRegistry가 관리한다.

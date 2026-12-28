@@ -80,9 +80,16 @@ fn widget(widget: &BarWidget) -> Option<DocWidget> {
     })
 }
 
-/// 문서의 배치를 저장하는 꼴로 바꾸고, 놓이지 않아 앱이 버리는 도구 모음의 경로를 `dropped`에 적는다.
-pub(crate) fn apply(section: &Bars, settings: &mut BarsSettings, dropped: &mut Vec<String>) {
+/// 문서의 배치를 저장하는 꼴로 바꾸고, 놓이지 않아 앱이 버리는 도구 모음의 경로를 `dropped`에 적는다. `defaulted`는
+/// 문서에 없던 자리다.
+pub(crate) fn apply(
+    section: &Bars,
+    settings: &mut BarsSettings,
+    defaulted: &[String],
+    dropped: &mut Vec<String>,
+) {
     let mut bars = from_doc(section);
+    take_app_defaults(&mut bars, defaulted);
     let kept: BTreeMap<String, Vec<String>> = bars
         .resolve()
         .toolbars
@@ -97,6 +104,18 @@ pub(crate) fn apply(section: &Bars, settings: &mut BarsSettings, dropped: &mut V
     );
     bars.toolbars = kept;
     *settings = bars;
+}
+
+/// 문서 읽기가 채우는 기본 배치에는 계정 항목이 없어 앱의 기본값과 다르다. 문서에 없던 자리는 앱의 기본값으로 채운다.
+fn take_app_defaults(bars: &mut BarsSettings, defaulted: &[String]) {
+    let lacks = |path: &str| defaulted.iter().any(|found| found == path);
+    let default = BarsSettings::default();
+    if lacks("bars.left") || lacks("bars.left.widgets") {
+        bars.left.widgets = default.left.widgets;
+    }
+    if lacks("bars.toolbars") {
+        bars.toolbars = default.toolbars;
+    }
 }
 
 fn from_doc(section: &Bars) -> BarsSettings {

@@ -5,10 +5,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use tasty_account_doc::{Document, KeyToken, Modifiers, ReadSection, Section};
 use tasty_host_plugin::host_actions::is_inheritable;
 use tasty_host_plugin::registry_state::ShortcutOverride;
-use tasty_settings::{KeybindingSettings, PluginSettingValue, Settings, SwitchAxis};
+use tasty_settings::{PluginSettingValue, Settings, SwitchAxis};
 use toml::Value;
 
 use crate::import::{child, leaves};
+use crate::sections::keybindings::shared_actions;
 use crate::{DroppedValue, InstalledPlugins, PluginShortcuts};
 
 const ACTIONS: &str = "keybindings.actions";
@@ -44,9 +45,8 @@ pub(crate) fn lacking(read: &ReadSection, document: &Document) -> Vec<String> {
             out.push("terminal_input.rules".to_owned());
         }
         Section::Keybindings(section) => {
-            let missing = KeybindingSettings::binding_fields()
-                .filter(|(id, _)| !section.actions.contains_key(*id));
-            out.extend(missing.map(|(id, _)| child(ACTIONS, id)));
+            let missing = shared_actions().filter(|id| !section.actions.contains_key(*id));
+            out.extend(missing.map(|id| child(ACTIONS, id)));
         }
         _ => {}
     }

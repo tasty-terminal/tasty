@@ -799,6 +799,7 @@ impl Drop for GuiTestInstance {
 pub enum ModalKind {
     Settings,
     Plugins,
+    Accounts,
     Quit,
     /// 알 수 없는 종류를 모달 부재와 구별한다.
     Unknown(String),
@@ -809,6 +810,7 @@ impl ModalKind {
         match raw {
             "settings" => Self::Settings,
             "plugins" => Self::Plugins,
+            "accounts" => Self::Accounts,
             "quit" => Self::Quit,
             other => Self::Unknown(other.to_string()),
         }

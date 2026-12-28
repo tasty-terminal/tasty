@@ -56,6 +56,7 @@ impl KeybindingSettings {
             "settings.keybindings.open_preset_window_label",
         ),
         ("open_tutorial", "settings.keybindings.open_tutorial_label"),
+        ("open_accounts", "settings.keybindings.open_accounts_label"),
         (
             "open_file_picker",
             "settings.keybindings.open_file_picker_label",
@@ -416,6 +417,7 @@ impl KeybindingSettings {
             "open_remote_tool" => self.open_remote_tool.as_slice(),
             "open_preset_window" => self.open_preset_window.as_slice(),
             "open_tutorial" => self.open_tutorial.as_slice(),
+            "open_accounts" => self.open_accounts.as_slice(),
             "open_file_picker" => self.open_file_picker.as_slice(),
             "close_pane" => self.close_pane.as_slice(),
             "close_surface" => self.close_surface.as_slice(),
@@ -536,6 +538,7 @@ impl KeybindingSettings {
             "open_remote_tool" => &mut self.open_remote_tool,
             "open_preset_window" => &mut self.open_preset_window,
             "open_tutorial" => &mut self.open_tutorial,
+            "open_accounts" => &mut self.open_accounts,
             "open_file_picker" => &mut self.open_file_picker,
             "close_pane" => &mut self.close_pane,
             "close_surface" => &mut self.close_surface,

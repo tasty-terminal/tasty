@@ -1,6 +1,7 @@
 //! winit 창, egui 입력과 렌더링, 모달·포커스를 관리하는 GUI 어댑터.
 //! View trait은 src/view/ui.rs에 있다.
 
+pub(crate) mod accounts;
 pub(crate) mod base;
 pub(crate) mod file_chooser;
 pub(crate) mod hub_themes;
@@ -44,7 +45,7 @@ pub(crate) fn unbox_main(w: Box<dyn ui::View>) -> Option<Box<MainView>> {
     any.downcast::<MainView>().ok()
 }
 
-/// 자체 키 처리를 가진 egui 전용 창(설정·종료 확인·Preset·Plugins)이 다시 그리기 전에 부른다. 편집 키
+/// 자체 키 처리를 가진 egui 전용 창(설정·종료 확인·Preset·Plugins·계정)이 다시 그리기 전에 부른다. 편집 키
 /// 판정이 보류했다 푼 이벤트를 받은 순서대로 `handle`(egui와 창 자체 처리)에 다시 준다. 원래 키는 판정한
 /// 편집으로 한 번만 넘기고, 보류 중에 온 이벤트는 그 도착 시각으로 판정부터 다시 거친다. 창이 닫히면 그 결과를
 /// 돌려준다.
@@ -97,6 +98,7 @@ pub(crate) struct ViewCtx<'a> {
 pub(crate) enum ModalKind {
     Settings,
     Plugins,
+    Accounts,
     Quit,
 }
 
@@ -107,6 +109,7 @@ impl ModalKind {
         match self {
             Self::Settings => "settings",
             Self::Plugins => "plugins",
+            Self::Accounts => "accounts",
             Self::Quit => "quit",
         }
     }

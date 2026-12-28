@@ -88,6 +88,10 @@ pub(crate) fn place_opened_popup(
     mgr: &mut PluginManager,
     opened: OpenedPopup<'_>,
 ) {
+    // 계정 창이 그리는 페이지다. 이 창에는 장착할 것도 포커스를 줄 것도 없다.
+    if mgr.is_account_page(opened.instance_id) {
+        return;
+    }
     crate::plugin_bridge::popup_scope::mount_opened_popup(
         state,
         mgr,

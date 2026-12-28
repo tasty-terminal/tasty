@@ -36,6 +36,7 @@ pub enum ItemAction {
     /// 도구 메뉴를 연다(드롭다운).
     Tools,
     Plugins,
+    Accounts,
     Settings,
     /// 이 바를 접는다(아이콘만 있는 항목).
     Collapse,
@@ -101,6 +102,7 @@ pub enum BarAction {
     About,
     Collapse,
     Plugins,
+    Accounts,
     Settings,
     /// Tools 항목을 눌렀다. `widget`은 그 도구 모음의 목록 위치, `rect`는 항목 사각형이다.
     Tools {
@@ -568,6 +570,7 @@ fn draw_toolbar(
                     rect: response.rect,
                 }),
                 ItemAction::Plugins => result.actions.push(BarAction::Plugins),
+                ItemAction::Accounts => result.actions.push(BarAction::Accounts),
                 ItemAction::Settings => result.actions.push(BarAction::Settings),
                 ItemAction::Collapse => result.actions.push(BarAction::Collapse),
                 ItemAction::None => {}
@@ -581,6 +584,7 @@ fn anchor_of(action: ItemAction) -> Option<crate::SidebarAnchor> {
     match action {
         ItemAction::Tools => Some(crate::SidebarAnchor::Tools),
         ItemAction::Plugins => Some(crate::SidebarAnchor::Plugins),
+        ItemAction::Accounts => Some(crate::SidebarAnchor::Accounts),
         ItemAction::Settings => Some(crate::SidebarAnchor::Settings),
         ItemAction::Collapse => Some(crate::SidebarAnchor::Collapse),
         ItemAction::None => None,

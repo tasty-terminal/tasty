@@ -216,6 +216,16 @@ impl App {
             }
             return;
         }
+        // 계정 창도 OS 닫기 버튼이 없으면 머리의 닫기를 쓴다.
+        if let Some(accounts) = self.view.views.get_mut(&id).and_then(|view| {
+            view.as_any_mut()
+                .downcast_mut::<crate::view::accounts::AccountsView>()
+        }) {
+            if accounts.halted_close_click(&event) {
+                self.close_active_modal();
+            }
+            return;
+        }
         let Some(main) = self
             .view
             .views

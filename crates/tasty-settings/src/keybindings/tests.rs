@@ -163,7 +163,7 @@ fn set_field_unknown_returns_false() {
 
 #[test]
 fn general_binding_fields_count() {
-    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 86);
+    assert_eq!(KeybindingSettings::GENERAL_BINDING_FIELDS.len(), 87);
 }
 
 #[test]

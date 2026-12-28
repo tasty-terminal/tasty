@@ -114,17 +114,17 @@ fn a_move_names_the_bar_off_before_sidebars_only() {
 #[test]
 fn an_across_start_takes_the_longer_of_the_table_and_the_content() {
     let wide = |kind: WidgetKind, items: &[String]| match kind {
-        WidgetKind::Toolbar => 280.0 + items.len() as f32,
+        WidgetKind::Toolbar => 380.0 + items.len() as f32,
         _ => 10.0,
     };
-    let items = ["tools", "plugins", "settings"].map(str::to_string);
+    let items = ["tools", "plugins", "accounts", "settings"].map(str::to_string);
     assert_eq!(
         start_length(WidgetKind::Toolbar, BarEdge::Top, &wide, &items),
-        WidgetLength::Px(284)
+        WidgetLength::Px(384)
     );
     assert_eq!(
         start_length(WidgetKind::Toolbar, BarEdge::Top, &no_content, &items),
-        WidgetLength::Px(272)
+        WidgetLength::Px(376)
     );
     assert_eq!(
         start_length(WidgetKind::Logo, BarEdge::Bottom, &wide, &[]),
@@ -132,14 +132,14 @@ fn an_across_start_takes_the_longer_of_the_table_and_the_content() {
     );
     assert_eq!(
         start_length(WidgetKind::Toolbar, BarEdge::Left, &wide, &items),
-        WidgetLength::Px(92)
+        WidgetLength::Px(120)
     );
     // 도구 모음 1을 위로 옮기면 그 항목으로 잰다.
     let mut bars = with_top_on();
     assert!(bars.move_widget_to(BarEdge::Left, 3, BarEdge::Top, &wide));
     assert_eq!(
         kinds(&bars, BarEdge::Top),
-        vec![(WidgetKind::Toolbar, WidgetLength::Px(284), Some(1))]
+        vec![(WidgetKind::Toolbar, WidgetLength::Px(384), Some(1))]
     );
 }
 
@@ -162,7 +162,7 @@ fn adding_numbers_a_toolbar_and_refuses_a_placed_widget() {
         added,
         Some(BarWidget {
             kind: WidgetKind::Toolbar,
-            length: WidgetLength::Px(272),
+            length: WidgetLength::Px(376),
             n: Some(2)
         })
     );

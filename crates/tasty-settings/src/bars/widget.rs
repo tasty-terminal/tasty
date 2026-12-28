@@ -58,10 +58,10 @@ impl WidgetKind {
             (Self::Workspaces, _) => return WidgetLength::Fill,
             (Self::Logo, true) => 40,
             (Self::Notifications, true) => 60,
-            (Self::Toolbar, true) => 92,
+            (Self::Toolbar, true) => 120,
             (Self::Logo, false) => 100,
             (Self::Notifications, false) => 232,
-            (Self::Toolbar, false) => 272,
+            (Self::Toolbar, false) => 376,
         };
         WidgetLength::Px(px)
     }

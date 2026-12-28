@@ -172,30 +172,43 @@ mod tests {
             .expect("the widget moved to the top bar")
     }
 
-    /// 알림 요약의 내용 길이(배지 포함, UI 배율 1).
-    fn notifications_content(badges: BarBadges) -> f32 {
+    /// 위젯의 내용 길이(배지 포함, UI 배율 1).
+    fn content_of(kind: WidgetKind, items: &[String], badges: BarBadges) -> f32 {
         let ctx = tasty_egui_theme::new_context();
         let mut out = 0.0;
         // 글꼴은 패스 안에서만 잴 수 있다. 출력 도형은 읽지 않는다.
         ctx.run_pass(egui::RawInput::default(), |ctx| {
-            out = across_content(ctx, WidgetKind::Notifications, &[], badges);
+            out = across_content(ctx, kind, items, badges);
         })
         .textures_delta
         .clear();
         out
     }
 
-    /// 본체 Plugins 항목이 배지를 그리고 있으면 위 바로 옮긴 도구 모음은 배지 폭까지 담는 더 긴 길이로 시작한다.
+    /// 위 바에서 내용 길이가 `content`인 위젯이 시작하는 길이.
+    fn start_length(kind: WidgetKind, content: f32) -> WidgetLength {
+        match kind.start_length(false) {
+            WidgetLength::Px(px) => WidgetLength::Px(px.max((content / 4.0).ceil() as i64 * 4)),
+            WidgetLength::Fill => WidgetLength::Fill,
+        }
+    }
+
+    /// 본체 Plugins 항목이 배지를 그리고 있으면 도구 모음의 내용 길이가 그만큼 길고, 위 바로 옮긴 도구 모음은 그 길이
+    /// (4로 올림)와 표의 시작 길이 중 큰 값에서 시작한다.
     #[test]
-    fn a_toolbar_moved_under_a_plugins_badge_starts_longer() {
-        let plain = moved_length(WidgetKind::Toolbar, BarBadges::default());
-        let badged = moved_length(WidgetKind::Toolbar, PLUGINS);
-        match (plain, badged) {
-            (WidgetLength::Px(plain), WidgetLength::Px(badged)) => assert!(
-                badged > plain,
-                "the badge widens the start length: {plain} -> {badged}"
-            ),
-            other => panic!("a moved toolbar starts at a fixed length, got {other:?}"),
+    fn a_toolbar_moved_under_a_plugins_badge_starts_from_its_width() {
+        let items = BarsSettings::default().resolve().items(1).to_vec();
+        let content = |badges: BarBadges| content_of(WidgetKind::Toolbar, &items, badges);
+        let (plain, badged) = (content(BarBadges::default()), content(PLUGINS));
+        assert!(
+            badged > plain,
+            "the badge widens the content: {plain} -> {badged}"
+        );
+        for (badges, content) in [(BarBadges::default(), plain), (PLUGINS, badged)] {
+            assert_eq!(
+                moved_length(WidgetKind::Toolbar, badges),
+                start_length(WidgetKind::Toolbar, content)
+            );
         }
     }
 
@@ -203,17 +216,13 @@ mod tests {
     /// 중 큰 값에서 시작한다. 배지 폭이 표 길이를 넘으면 배지 없을 때보다 길게 시작한다.
     #[test]
     fn notifications_moved_under_unread_badges_start_from_their_width() {
-        let plain = notifications_content(BarBadges::default());
-        let badged = notifications_content(UNREAD);
+        let plain = content_of(WidgetKind::Notifications, &[], BarBadges::default());
+        let badged = content_of(WidgetKind::Notifications, &[], UNREAD);
         assert!(
             badged > plain,
             "the badges widen the content: {plain} -> {badged}"
         );
-        let table = WidgetKind::Notifications.start_length(false);
-        let start = |content: f32| match table {
-            WidgetLength::Px(px) => WidgetLength::Px(px.max((content / 4.0).ceil() as i64 * 4)),
-            WidgetLength::Fill => WidgetLength::Fill,
-        };
+        let start = |content| start_length(WidgetKind::Notifications, content);
         assert_eq!(
             moved_length(WidgetKind::Notifications, BarBadges::default()),
             start(plain)

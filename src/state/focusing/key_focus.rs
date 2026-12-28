@@ -19,6 +19,8 @@ pub(crate) struct ModalOpenRequests {
     pub(crate) settings: bool,
     /// plugin 창 열기 요청이 있었다.
     pub(crate) plugins: bool,
+    /// 계정 창 열기 요청이 있었다.
+    pub(crate) accounts: bool,
 }
 
 /// 프레임마다 정한 키 포커스 값들.
@@ -51,7 +53,7 @@ impl super::super::MainViewState {
         )
     }
 
-    /// 그리기가 남긴 설정·plugin 모달 열기 요청을 꺼내고 지운다. 다시 그리기 첫머리(`prepare_redraw`의
+    /// 그리기가 남긴 설정·plugin·계정 모달 열기 요청을 꺼내고 지운다. 다시 그리기 첫머리(`prepare_redraw`의
     /// `dispatch_pending_modal_opens`)가 프레임 키 포커스를 채우기 전에 부른다. 그래서 그리는 중 생긴 설정 요청은
     /// 프레임 사이의 입력만 보고, 다음 프레임 첫머리 키 포커스 값에는 설정 요청 갈래([`key_focus_of`])가 나타나지
     /// 않는다.
@@ -59,6 +61,7 @@ impl super::super::MainViewState {
         ModalOpenRequests {
             settings: std::mem::take(&mut self.settings_open_requested),
             plugins: std::mem::take(&mut self.plugins_open),
+            accounts: std::mem::take(&mut self.accounts_open),
         }
     }
 

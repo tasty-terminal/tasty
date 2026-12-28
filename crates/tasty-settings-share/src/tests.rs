@@ -15,6 +15,7 @@ use tasty_settings::{
 use tasty_themes::{LATTE_TOML_TEXT, MOCHA_TOML_TEXT, PartialSurfaceTheme, ThemeEntry, ThemeFile};
 use tasty_type_appearance::color::HexColor;
 
+use crate::sections::keybindings::NOT_IN_DOCUMENT;
 use crate::*;
 
 mod missing_tests;
@@ -602,14 +603,30 @@ fn a_language_that_follows_the_device_leaves_the_one_here() {
 
 #[test]
 fn the_desktop_actions_are_those_of_the_registry() {
-    let app: BTreeSet<&str> = KeybindingSettings::binding_fields().map(|f| f.0).collect();
+    let mut app: BTreeSet<&str> = KeybindingSettings::binding_fields().map(|f| f.0).collect();
     let registry: BTreeSet<&str> = actions::ACTIONS
         .iter()
         .filter(|a| a.takes_keys(Platform::Linux))
         .map(|a| a.name)
         .collect();
-    assert_eq!(app.len(), 108);
+    assert_eq!(app.len(), 109);
+    for id in NOT_IN_DOCUMENT {
+        assert!(app.remove(id), "{id} is an action of the app");
+    }
     assert_eq!(app, registry);
+}
+
+/// 문서에 없는 동작은 내보내기를 막지 않고, 가져와도 이 기기의 키가 남는다.
+#[test]
+fn an_action_the_registry_lacks_stays_on_this_device() {
+    let mut device = Device::new(booted());
+    let keys = &mut device.settings.keybindings;
+    keys.set_field("open_accounts", "ctrl+alt+u");
+    let document = device.document(&[SectionKind::Keybindings]);
+    assert!(!document.as_str().contains("open_accounts"));
+    let plan = device.plan(&document, &[SectionKind::Keybindings]);
+    let after = plan.settings.keybindings.get_bindings("open_accounts");
+    assert_eq!(after.expect("an action"), ["ctrl+alt+u"]);
 }
 
 #[test]

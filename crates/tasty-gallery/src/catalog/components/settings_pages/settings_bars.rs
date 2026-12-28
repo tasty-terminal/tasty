@@ -56,7 +56,7 @@ fn four() -> BarsView {
                 true,
                 "",
                 vec![
-                    app(WidgetKind::Toolbar, Some(1), WidgetLength::Px(272)),
+                    app(WidgetKind::Toolbar, Some(1), WidgetLength::Px(376)),
                     WidgetView {
                         widget: RowWidget::Plugin {
                             id: "k8s-lens".to_string(),
@@ -68,7 +68,7 @@ fn four() -> BarsView {
             edge(
                 true,
                 "narrow",
-                vec![app(WidgetKind::Toolbar, Some(2), WidgetLength::Px(92))],
+                vec![app(WidgetKind::Toolbar, Some(2), WidgetLength::Px(120))],
             ),
             edge(true, "", Vec::new()),
         ],
@@ -98,7 +98,7 @@ fn widths() -> BarsView {
     view.edges[2] = edge(
         true,
         "wide",
-        vec![app(WidgetKind::Toolbar, Some(2), WidgetLength::Px(92))],
+        vec![app(WidgetKind::Toolbar, Some(2), WidgetLength::Px(120))],
     );
     view.next_toolbar = 3;
     view
@@ -115,7 +115,7 @@ fn no_sidebar() -> BarsView {
                 vec![
                     app(WidgetKind::Logo, None, WidgetLength::Px(100)),
                     app(WidgetKind::Notifications, None, WidgetLength::Px(232)),
-                    app(WidgetKind::Toolbar, Some(1), WidgetLength::Px(272)),
+                    app(WidgetKind::Toolbar, Some(1), WidgetLength::Px(376)),
                 ],
             ),
             edge(false, "narrow", Vec::new()),
@@ -747,7 +747,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "start length (px, UI scale 1)",
-                "down: Logo 40 · Notifications 60 · Toolbar 92 · across: the larger of Logo 100, Notifications 232, Toolbar 272 and the content's length in the app (its font and language, rounded up to 4px) · Workspaces starts at Fill (Fixed starts it at 240)",
+                "down: Logo 40 · Notifications 60 · Toolbar 120 · across: the larger of Logo 100, Notifications 232, Toolbar 376 and the content's length in the app (its font and language, rounded up to 4px) · Workspaces starts at Fill (Fixed starts it at 240)",
             ),
             (
                 "moving a widget",

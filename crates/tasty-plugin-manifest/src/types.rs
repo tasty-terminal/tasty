@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use super::validators::{is_reserved_ipc_prefix, is_valid_ipc_prefix};
 
 /// 호스트가 지원하는 plugin API의 메이저와 마이너. 호환 판정은 [`crate::supports_api`]가 맡는다.
-pub const HOST_API_VERSION: &str = "1.1";
+pub const HOST_API_VERSION: &str = "1.2";
 
 /// 매니페스트 스키마 버전 (이 파일 형식 자체의 버전).
 pub const MANIFEST_VERSION: u32 = 1;
@@ -492,6 +492,9 @@ pub struct Contributes {
     /// 호스트 설정 화면에 추가할 페이지와 항목.
     #[serde(default)]
     pub settings_pages: Vec<SettingsPageContribute>,
+    /// 계정 창에 보일 페이지. 호스트 API 1.2부터 읽는다.
+    #[serde(default)]
+    pub account_pages: Vec<AccountPageContribute>,
     /// hook.set/surface.fire_hook 검증에 사용할 이벤트 이름 목록.
     #[serde(default)]
     pub hook_events: Vec<HookEventDecl>,
@@ -848,6 +851,20 @@ pub struct ToolContribute {
     pub action: ToolAction,
     #[serde(default = "default_tool_order_hint")]
     pub order_hint: i32,
+}
+
+/// 계정 창(`[[contributes.account_pages]]`)의 페이지. 창은 제목을 목록의 한 행으로 보이고, 고르면 `popup_id`를
+/// 페이지 영역 안에 연다. 메인 창의 팝업으로는 뜨지 않는다.
+///
+/// - `id`: plugin 안에서 고유한 페이지 id.
+/// - `title_key`: 목록에 보일 제목의 번역 키. 카탈로그에 없으면 원문을 보인다.
+/// - `popup_id`: 페이지를 그리는 팝업. plugin이 실행 중 `popup.declare`로 선언한다. 호스트는 그 선언의 크기·배치·
+///   닫기 규칙을 쓰지 않고 페이지 영역의 크기를 준다. 도구 메뉴의 `open_popup`과 id를 같이 쓰지 않는다.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct AccountPageContribute {
+    pub id: String,
+    pub title_key: String,
+    pub popup_id: String,
 }
 
 fn default_tool_order_hint() -> i32 {

@@ -76,7 +76,7 @@ fn the_bottom_bar_popup_opens_above_the_summary_over_the_status_bar() {
     }
 }
 
-/// 상단바 끝의 요약(폭 680 창): 요약 아래에 놓은 팝업이 창을 넘어 왼쪽으로 옮겨지고, 오른쪽 끝이 창 오른쪽 끝이다.
+/// 상단바 끝의 요약(폭 800 창): 요약 아래에 놓은 팝업이 창을 넘어 왼쪽으로 옮겨지고, 오른쪽 끝이 창 오른쪽 끝이다.
 /// 세로 자리는 그대로 요약 아래 + `space-xs`다.
 #[test]
 fn keep_in_room_puts_the_popup_right_edge_on_the_window() {

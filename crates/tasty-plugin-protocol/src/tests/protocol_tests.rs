@@ -537,12 +537,41 @@ fn paint_frame_ime_cursor_round_trips() {
         frame_seq: 3,
         full_textures: false,
         ime_cursor: Some(ime),
+        focus_exit: None,
     };
     let s = serde_json::to_string(&ev).unwrap();
     let parsed: PluginEvent = serde_json::from_str(&s).unwrap();
     match parsed {
         PluginEvent::PopupPaintFrame { ime_cursor, .. } => assert_eq!(ime_cursor, Some(ime)),
         other => panic!("expected PopupPaintFrame, got {other:?}"),
+    }
+}
+
+/// 구버전 plugin 의 프레임에는 focus_exit 이 없고, 새 plugin 도 알릴 것이 없으면 싣지 않는다.
+#[test]
+fn popup_focus_exit_is_optional_on_the_wire() {
+    let frame = |focus_exit| PluginEvent::PopupPaintFrame {
+        instance_id: 7,
+        buffer_id: SharedBufferId(1),
+        generation: 2,
+        frame_seq: 3,
+        full_textures: false,
+        ime_cursor: None,
+        focus_exit,
+    };
+    let quiet = serde_json::to_value(frame(None)).unwrap();
+    assert!(quiet.get("focus_exit").is_none());
+    for (exit, wire) in [
+        (None, None),
+        (Some(FocusExitWire::Forward), Some("forward")),
+        (Some(FocusExitWire::Backward), Some("backward")),
+    ] {
+        let sent = serde_json::to_value(frame(exit)).unwrap();
+        assert_eq!(sent.get("focus_exit").and_then(|v| v.as_str()), wire);
+        match serde_json::from_value(sent).unwrap() {
+            PluginEvent::PopupPaintFrame { focus_exit, .. } => assert_eq!(focus_exit, exit),
+            other => panic!("expected PopupPaintFrame, got {other:?}"),
+        }
     }
 }
 

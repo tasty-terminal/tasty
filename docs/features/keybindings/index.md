@@ -27,6 +27,7 @@ ESC·Enter처럼 당연하게 쓰이는 기본 조작을 제외한 Tasty 자체 
 `open_tutorial`, `toggle_workflow_list`, `open_file_picker`. 팔레트와 workflow 목록을 제외한 다섯
 항목은 네 프리셋 모두 기본값이 비어 있다. 새 기본값을 넣으면 기존 사용자 조합과 충돌할
 수 있고, `remove_conflicts_from_defaults`가 충돌한 기본값을 제거할 수 있기 때문이다.
+[계정 창](../plugin-system/index.md#계정-창)을 여는 `open_accounts`도 네 프리셋에서 비어 있다.
 plugin 도구의 단축키는 `[[contributes.commands]]`로 선언하고 Plugins 서브탭에서 관리한다.
 
 ### 입력칸 바인딩 — `TEXT_FIELD_BINDING_FIELDS`
@@ -365,6 +366,7 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | 필드 | Tasty | Mac | Windows | Linux |
 |------|-------|-----|---------|-------|
 | toggle_settings | ctrl+, | alt+, | ctrl+, | ctrl+, |
+| open_accounts | (없음) | (없음) | (없음) | (없음) |
 | toggle_notifications | ctrl+shift+i | alt+shift+i | ctrl+shift+i | ctrl+shift+i |
 | toggle_workflow_list | alt+y | alt+y | alt+y | alt+y |
 | toggle_child_graph | alt+g | alt+g | alt+g | alt+g |
@@ -416,7 +418,7 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 
 ### 가져오기 / 내보내기
 
-단축키는 [설정 파일](../settings/index.md#가져오기--내보내기)의 `keybindings` 섹션으로 옮긴다. 플러그인 단축키 override도 같은 섹션에 든다. 스크립트에 붙인 단축키는 파일에 넣지 않는다.
+단축키는 [설정 파일](../settings/index.md#가져오기--내보내기)의 `keybindings` 섹션으로 옮긴다. 플러그인 단축키 override도 같은 섹션에 든다. 스크립트에 붙인 단축키는 파일에 넣지 않는다. `open_accounts`(계정 창)의 키도 넣지 않고, 가져와도 이 기기의 키를 남긴다. 설정 문서의 동작 목록(`tasty-account-doc`)에 이 동작이 아직 없어서다(`NOT_IN_DOCUMENT`, `crates/tasty-settings-share/src/sections/keybindings.rs`).
 
 Settings › Keybindings › **Import / Export**에는 그 화면으로 가는 두 행만 있다. L2 목록의 맨 끝이고 위에 구분선이 붙는다(필터 검색 중에는 숨긴다).
 

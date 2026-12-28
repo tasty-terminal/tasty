@@ -377,6 +377,6 @@ fn add_item_puts_the_first_free_item_at_the_end_of_the_toolbar() {
     assert_eq!(w.st.toolbars.menu, None);
     assert_eq!(
         w.draft_bars().resolve().items(1),
-        ["tools", "plugins", "settings", "collapse"]
+        ["tools", "plugins", "accounts", "settings", "collapse"]
     );
 }

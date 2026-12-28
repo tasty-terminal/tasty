@@ -1,0 +1,5 @@
+[accounts_two]
+page_title = "Example storage"
+name_hint = "Account name"
+add = "Add"
+remove = "Remove"

@@ -100,8 +100,22 @@ body = "設定ウィンドウを開けませんでした。他のウィンドウ
 title = "プラグインウィンドウを開けません"
 body = "プラグインウィンドウを開けませんでした。他のウィンドウの作業はそのまま続行します。原因: {}"
 
+[window_error.accounts]
+title = "アカウントウィンドウを開けません"
+body = "アカウントウィンドウを開けませんでした。他のウィンドウの作業はそのまま続行します。原因: {}"
+
 [window_error.quit_confirm]
 skipped = "確認ウィンドウを開けなかったため、確認なしで終了します。"
+
+[accounts_window]
+title = "アカウント"
+empty_title = "管理するアカウントがありません"
+empty_body = "アカウントを管理するプラグインがここに表示されます。"
+loading = "アカウントを読み込み中"
+stopped_title = "このページを表示できません"
+stopped_body = "{} が停止したか、ページを開けませんでした。"
+retry = "再試行"
+close = "閉じる"
 
 [plugins]
 attn_no_approval_label = "未承認"
@@ -689,6 +703,7 @@ open_port_scanner_label = "ポートスキャナを開く:"
 open_remote_tool_label = "リモートツールを開く:"
 open_preset_window_label = "プリセット窓を開く:"
 open_tutorial_label = "チュートリアルを開く:"
+open_accounts_label = "アカウントウィンドウを開く:"
 open_file_picker_label = "ファイルピッカを開く:"
 fullscreen_stage_exit_label = "フルスクリーンステージ終了:"
 fullscreen_stage_exit_desc = "フルスクリーンステージの表示中だけ動作します。ショートカットの設定中に Escape を押すと割り当てを消去するため、ここでは Escape を再指定できません。既定値に戻すにはプリセットを再適用してください。"

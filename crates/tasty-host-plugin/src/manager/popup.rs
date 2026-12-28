@@ -139,6 +139,33 @@ impl PluginManager {
         Some(instance_id)
     }
 
+    /// 계정 창이 보일 페이지 인스턴스를 연다. 이 인스턴스는 계정 창이 그리므로 메인 창에 장착하지 않는다
+    /// ([`Self::is_account_page`]). 선언의 범위는 보지 않는다. 같은 선언이 이미 팝업으로 열려 있으면 `None` 이다.
+    /// 먼저 닫아야 한다.
+    pub fn open_account_page(&mut self, plugin_id: &str, popup_id: &str) -> Option<u64> {
+        if self.find_open_popup_instance(plugin_id, popup_id).is_some() {
+            return None;
+        }
+        let id = self.open_targeted_popup_instance(plugin_id, popup_id, serde_json::Value::Null)?;
+        self.account_page = Some(id);
+        Some(id)
+    }
+
+    /// 계정 창이 그리는 인스턴스인지. 플러그인이 같은 팝업을 `popup.show`로 요청해도 창에 장착하지 않게 한다.
+    pub fn is_account_page(&self, instance_id: u64) -> bool {
+        self.account_page == Some(instance_id)
+    }
+
+    /// 계정 페이지 `instance_id` 의 Tab 이 끝을 지난 방향을 한 번 꺼낸다.
+    pub fn take_account_page_exit(
+        &mut self,
+        instance_id: u64,
+    ) -> Option<tasty_plugin_protocol::FocusExitWire> {
+        self.is_account_page(instance_id)
+            .then(|| self.account_page_exit.take())
+            .flatten()
+    }
+
     /// plugin 이 `popup.open` 에 오류로 답했다. 그 인스턴스는 열리지 않았으므로 호스트 쪽 인스턴스를 지우고
     /// (plugin 에 `popup.closed` 는 보내지 않는다) 호스트가 포커스·결속을 풀 수 있게 기록한다.
     ///

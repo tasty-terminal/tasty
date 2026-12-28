@@ -232,7 +232,7 @@ Terminal › Frame rate 는 다시 그리기 빈도 상한 두 행이다. 행마
 
 ### 바 배치 — Appearance › Bars
 
-메인 창의 바 배치(최상위 표 `[bars]`)는 Appearance › Bars 에서, 도구 모음의 항목은 Appearance › Toolbars 에서 고친다. 네 변의 바 `[bars.left]`·`[bars.right]`(`on`·`width`·`widgets`, 기본 왼쪽만 켜짐)·`[bars.top]`·`[bars.bottom]`(`on`·`widgets`), 모서리 `[bars.corners]`, 도구 모음 번호마다의 항목 `[bars.toolbars]`(기본 `"1" = ["tools", "plugins", "settings"]`), 다음 도구 모음 번호 `[bars] next_toolbar`(기본 2)가 여기에 든다. 위젯 항목은 `{ kind, length, n }`이고 폭 단계는 `narrow`·`medium`·`wide`(기본 `medium`)다. 예전 `[bars] sidebar`는 은퇴한 키다(경고 로그, 값을 옮기지 않음, 다음 저장에서 빠짐). `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로도 바꾼다.
+메인 창의 바 배치(최상위 표 `[bars]`)는 Appearance › Bars 에서, 도구 모음의 항목은 Appearance › Toolbars 에서 고친다. 네 변의 바 `[bars.left]`·`[bars.right]`(`on`·`width`·`widgets`, 기본 왼쪽만 켜짐)·`[bars.top]`·`[bars.bottom]`(`on`·`widgets`), 모서리 `[bars.corners]`, 도구 모음 번호마다의 항목 `[bars.toolbars]`(기본 `"1" = ["tools", "plugins", "accounts", "settings"]`), 다음 도구 모음 번호 `[bars] next_toolbar`(기본 2)가 여기에 든다. 위젯 항목은 `{ kind, length, n }`이고 폭 단계는 `narrow`·`medium`·`wide`(기본 `medium`)다. 예전 `[bars] sidebar`는 은퇴한 키다(경고 로그, 값을 옮기지 않음, 다음 저장에서 빠짐). `config.toml` 을 고친 뒤 다시 시작하거나(실행 중인 Tasty 는 파일을 다시 읽지 않는다) debug 빌드의 `tasty debug settings apply` 로도 바꾼다.
 
 - 위에 메인 창 그림이 있다. 켜진 바는 위젯 칩과 함께, 꺼진 바는 점선 자리(`+`, 도움말 `{변}: Off`)로 그리고, 모서리는 그 모서리를 가진 바가 차지한다. 변을 누르면 그 바를 고르고(처음은 왼쪽 사이드바), 모서리 버튼(도움말 `모서리 이름` + `Taken by {바}`)은 그 모서리를 만나는 다른 바에 준다.
 - 고른 바의 이름 아래에 `Use this bar` 스위치, 사이드바면 `Width`(Narrow·Medium·Wide) 가 선다.
@@ -240,7 +240,7 @@ Terminal › Frame rate 는 다시 그리기 빈도 상한 두 행이다. 행마
 - `Add widget` 메뉴와 Move to 메뉴는 놓을 수 없는 항목을 흐리게 두고 이유(`Sidebars only`·`This bar is off`·`Already placed`)를 도움말로 보인다. 메뉴는 포인터로 열어도 연 버튼에 포커스가 가고, ↑·↓·Enter·Space 로 고르며 Esc 로 닫는다(버튼에 포커스가 돌아온다). Tab·Shift+Tab 은 메뉴를 닫고 버튼 옆 컨트롤로 간다. 도구 모음 번호가 소진되면 새 도구 모음 항목은 나오지 않는다. 새 도구 모음은 `next_toolbar` 번호를 받고 `[bars.toolbars]` 에 빈 목록으로 생기며, 도구 모음을 지우면 그 목록도 지운다.
 - 새 위젯의 길이: 사이드바에서는 표의 시작 길이(워크스페이스는 Fill), 위·아래 바에서는 표의 시작 길이와 UI 배율 1 에서 잰 내용 길이(4 의 배수로 올림) 중 큰 값이다. 워크스페이스는 사이드바에만 놓이고, 그 길이를 Fixed 로 바꾸면 240 에서 시작한다.
 - 다른 변으로 옮긴 위젯의 길이: 위·아래 바로 옮기면 어느 바에서 왔든(위에서 아래로도) 새 위젯과 같은 가로 시작 길이에서 다시 시작한다. 사이드바로 옮기면 Fill 은 Fill 로, 다른 사이드바에서 온 고정 길이는 그대로 남고, 위·아래 바에서 왔으면 표의 세로 시작 길이다.
-- Toolbars 는 위에 `Toolbar` 선택(놓인 도구 모음을 번호 순서로 `Toolbar N · 바 이름`, 꺼진 바에 놓인 것 포함)을 두고, 그 아래 미리보기(그 바가 그리는 모양: 사이드바면 그 폭 단계로 세로, 상·하 바면 가로, UI 배율 1, 누름·키·포커스를 받지 않고 앱이 모르는 항목만 포인터를 올리면 id 툴팁을 보임)와 항목 목록(번호, 아이콘, 이름, 메뉴를 여는 항목이면 `Menu` 태그, 위·아래 이동, 지우기)을 둔다. `Add item` 메뉴는 앱 항목(Tools·Plugins·Settings·Collapse)만 갖고, 이 도구 모음에 이미 있는 항목은 `Already in this toolbar` 이유와 함께 흐리게 둔다. Collapse 글리프는 도구 모음이 선 변을 따른다. 앱이 모르는 id 는 미리보기에 `unknownItem` 아이콘으로, 행에 그 글리프와 적힌 그대로의 id(mono, 한 줄, 말줄임, 툴팁은 id 전체)로 서고 위·아래·지우기는 저장 목록 위치로 한다. 항목이 없으면 `No items in this toolbar.`, 놓인 도구 모음이 없으면 `No toolbar is placed. Add one to a bar in Bars.` 가 선다. 고른 번호가 사라지면 첫 번호를 보인다. Bars 와 같은 초안을 읽어 Bars 에서 더한 도구 모음이 바로 보인다.
+- Toolbars 는 위에 `Toolbar` 선택(놓인 도구 모음을 번호 순서로 `Toolbar N · 바 이름`, 꺼진 바에 놓인 것 포함)을 두고, 그 아래 미리보기(그 바가 그리는 모양: 사이드바면 그 폭 단계로 세로, 상·하 바면 가로, UI 배율 1, 누름·키·포커스를 받지 않고 앱이 모르는 항목만 포인터를 올리면 id 툴팁을 보임)와 항목 목록(번호, 아이콘, 이름, 메뉴를 여는 항목이면 `Menu` 태그, 위·아래 이동, 지우기)을 둔다. `Add item` 메뉴는 앱 항목(Tools·Plugins·Accounts·Settings·Collapse)만 갖고, 이 도구 모음에 이미 있는 항목은 `Already in this toolbar` 이유와 함께 흐리게 둔다. Collapse 글리프는 도구 모음이 선 변을 따른다. 앱이 모르는 id 는 미리보기에 `unknownItem` 아이콘으로, 행에 그 글리프와 적힌 그대로의 id(mono, 한 줄, 말줄임, 툴팁은 id 전체)로 서고 위·아래·지우기는 저장 목록 위치로 한다. 항목이 없으면 `No items in this toolbar.`, 놓인 도구 모음이 없으면 `No toolbar is placed. Add one to a bar in Bars.` 가 선다. 고른 번호가 사라지면 첫 번호를 보인다. Bars 와 같은 초안을 읽어 Bars 에서 더한 도구 모음이 바로 보인다.
 - 그리기만 해서는 `[bars]` 를 바꾸지 않는다. 편집(바 켬·폭·모서리 포함)은 성공하면 `[bars]` 를 정규화한 꼴로 쓴다. 고른 변은 창이 열린 동안 남고(Save 가 거절돼도 남는다), 다른 L1·L2 항목으로 가면 열린 메뉴와 입력 중인 길이를 버린다(고른 도구 모음은 남는다).
 
 설정 창 Save 는 `[bars]` 를 한 값으로 병합한다: 창이 `[bars]` 를 건드리지 않았으면 현재 값이 그대로 남고, 창과 현재가 다르게 바꿨으면 창의 `[bars]` 전체를 쓰고 충돌 `bars` 하나를 알린다. 동작 규칙: [사이드바 — 영역 구성](../sidebar/index.md#영역-구성), [상단바·하단바](../top-bottom-bars/index.md).
@@ -277,7 +277,7 @@ top_left = "top"
 top_right = "top"
 ```
 
-- `length`가 없거나 1 미만(0·음수)이거나 정수가 아니면(`length = "x"` 같은 글자, 상·하 바의 `"fill"`) 그 종류의 가로 시작 길이(UI 배율 1에서 로고 100, 알림 232, 도구 모음 272)로 읽는다.
+- `length`가 없거나 1 미만(0·음수)이거나 정수가 아니면(`length = "x"` 같은 글자, 상·하 바의 `"fill"`) 그 종류의 가로 시작 길이(UI 배율 1에서 로고 100, 알림 232, 도구 모음 376)로 읽는다.
 - 모르는 `kind`와 상·하 바의 `"workspaces"`(사이드바에만 놓임)는 버린다. 로고·워크스페이스·알림은 창 전체에서 한 번, 도구 모음은 번호마다 한 번만 남는다: 켜짐과 무관하게 변 순서 왼쪽 → 위 → 오른쪽 → 아래, 목록 안에서는 앞에서부터 첫 것만 남는다. 그래서 로고를 상단바에 놓으려면 사이드바 목록에서 빼야 한다. `n`이 없거나 범위 밖인 도구 모음은 새 번호(`[bars] next_toolbar`부터)와 빈 목록을 받는다. 모르는 폭 단계는 `medium`, 모르는 모서리 값은 기본 변으로 읽는다.
 - `kind`·모서리 값·`length`의 글자는 문자열이고 `length`·`n`의 숫자는 부호 있는 정수라, 모르는 값·0·음수는 파일 읽기를 지난다. `length = true`·`n = "1"`·`on = 1`처럼 타입이 틀린 값만 파싱 오류(파일 전체를 기본값으로 읽음)가 된다.
 - 위 규칙은 읽는 쪽(배치·그리기)과 설정 정규화(첫 GUI 부팅, 새 창)가 같은 함수로 적용하고, 정규화는 고친 값을 파일에 쓸 꼴로 바꾼다. 설정 창의 편집도 성공하면 같은 꼴로 되쓴다: 네 변의 `widgets`(버린 항목을 빼고 `length`와 도구 모음 `n`을 채운 꼴), `[bars.toolbars]`(놓인 번호의 목록만, 목록 안 중복 id는 첫 것만), `next_toolbar`, 모르는 `width`·모서리 값(기본으로)이다. `on`은 켜거나 끈 바의 것만 바뀐다.

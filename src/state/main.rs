@@ -89,6 +89,9 @@ pub struct MainViewState {
     /// 플러그인 모달 열기 요청. dispatch_pending_modal_opens가 처리한 뒤 지운다.
     #[cfg(feature = "gui")]
     pub(crate) plugins_open: bool,
+    /// 계정 창 열기 요청. dispatch_pending_modal_opens가 처리한 뒤 지운다.
+    #[cfg(feature = "gui")]
+    pub(crate) accounts_open: bool,
     #[cfg(feature = "gui")]
     pub(crate) display_window: bool,
     /// 일반 메인 윈도우 전환의 이 창 번호와 창 목록.

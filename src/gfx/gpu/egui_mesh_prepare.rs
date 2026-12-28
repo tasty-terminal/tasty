@@ -872,7 +872,7 @@ impl GpuState {
     }
 
     /// Discard decoded bodies that have no drawing region in this frame.
-    pub(super) fn retain_drawn_mesh_popups(&mut self, regions: &[(u64, PhysicalRect)]) {
+    pub(crate) fn retain_drawn_mesh_popups(&mut self, regions: &[(u64, PhysicalRect)]) {
         prune_mesh_targets(&mut self.egui_mesh_popup_targets, regions);
     }
 

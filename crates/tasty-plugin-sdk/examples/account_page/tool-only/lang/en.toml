@@ -1,0 +1,5 @@
+[accounts_tool]
+page_title = "Example tool"
+name_hint = "Account name"
+add = "Add"
+remove = "Remove"

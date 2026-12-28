@@ -11,6 +11,7 @@ use winit::keyboard::{Key, ModifiersState, PhysicalKey};
 use crate::adapters::ui::input::edit_key::{
     self, Capability, EditBindings, EditKey, EditKeyHold, LineItem, Outcome, Release, Verdict,
 };
+use crate::plugin_bridge::popup_render::page::page_has_focus;
 
 /// A held edit in a window whose frames stopped (minimized or hidden) is taken back out of egui's
 /// input and its key replayed once this long has passed since the edit went in. A window that still
@@ -711,6 +712,11 @@ impl<E: HeldEvent> EditKeyState<E> {
         match text.filter(|t| !t.is_empty()) {
             Some(text) => {
                 events.push(egui::Event::Paste(text));
+                if page_has_focus(ctx) {
+                    // The page's own egui pastes; no pass of this window can show the result.
+                    self.resolve_now(Outcome::Acted);
+                    return;
+                }
                 held.phase = Phase::Injected;
                 held.since = now;
                 held.cuts_ahead = self.cuts;
@@ -1100,6 +1106,9 @@ enum Start {
 /// Judges `edit` with no unprocessed input before it, and puts the edit into `cx.events` when held.
 fn start(edit: EditKey, cx: KeyCx<'_>) -> Start {
     let tag = focus_tag(cx.ctx);
+    if page_has_focus(cx.ctx) {
+        return start_for_page(edit, tag, cx);
+    }
     let mut clip = None;
     let verdict = edit_key::verdict(Some(edit), |edit| {
         let target = match edit {
@@ -1150,6 +1159,23 @@ fn start(edit: EditKey, cx: KeyCx<'_>) -> Start {
         }
         (EditKey::Paste, _) => return Start::Pass,
     })
+}
+
+/// [`start`] for a plugin page that holds the focus (the accounts window). The page's own egui runs
+/// the edit, and it answers through the plugin copy path, so the key is done once the edit is in
+/// this window's input. An empty paste goes on as the original key.
+fn start_for_page(edit: EditKey, tag: u64, cx: KeyCx<'_>) -> Start {
+    let event = match edit {
+        EditKey::Copy => egui::Event::Copy,
+        EditKey::Cut => egui::Event::Cut,
+        EditKey::Paste => match (cx.clipboard)(tag) {
+            ClipText::Text(text) => egui::Event::Paste(text),
+            ClipText::Pending => return Start::Hold(Phase::AwaitText { tag }),
+            ClipText::Empty => return Start::Pass,
+        },
+    };
+    cx.events.push(event);
+    Start::Act
 }
 
 /// Input whose focus move egui may apply only at the start of the next pass. egui 0.31 keeps the

@@ -94,6 +94,7 @@ fn props<'a>(
         tools_label: "Tools",
         collapse_label: "Collapse",
         plugins_label: "Plugins",
+        accounts_label: "Accounts",
         settings_label: "Settings",
         new_workspace_label: "New Workspace",
         workspaces_heading: "WORKSPACES",
@@ -263,7 +264,7 @@ fn only_the_workspace_list_is_limited_to_the_left_and_right_sides() {
 }
 
 #[test]
-fn the_default_toolbar_lists_tools_plugins_settings_from_the_top() {
+fn the_default_toolbar_lists_tools_plugins_accounts_settings_from_the_top() {
     let theme = theme(1.0);
     let ctx = context(&theme);
     let kb = tasty_settings::KeybindingSettings::default();
@@ -272,8 +273,8 @@ fn the_default_toolbar_lists_tools_plugins_settings_from_the_top() {
     drop(frame(&ctx, &props, 600.0, Vec::new()));
     let drawn = frame(&ctx, &props, 600.0, Vec::new());
 
-    let ys = ["Tools", "Plugins", "Settings"].map(|label| drawn.text_pos(label).y);
-    assert!(ys[0] < ys[1] && ys[1] < ys[2], "{ys:?}");
+    let ys = ["Tools", "Plugins", "Accounts", "Settings"].map(|label| drawn.text_pos(label).y);
+    assert!(ys.is_sorted_by(|a, b| a < b), "{ys:?}");
 }
 
 // ── 선언 길이와 실제 내용 ──
@@ -424,6 +425,12 @@ fn clicks_reach_the_widgets_and_carry_the_clicked_rect() {
     assert!(matches!(
         drawn.actions.as_slice(),
         [SidebarFullAction::Plugins]
+    ));
+
+    let drawn = click(&ctx, &props, HEIGHT, inside("Accounts"), primary);
+    assert!(matches!(
+        drawn.actions.as_slice(),
+        [SidebarFullAction::Accounts]
     ));
 
     let drawn = click(&ctx, &props, HEIGHT, inside("Settings"), primary);

@@ -29,7 +29,7 @@ pub(super) struct PassKeyEvent {
     pub(super) key: egui::Key,
     pub(super) pressed: bool,
     repeat: bool,
-    modifiers: egui::Modifiers,
+    pub(super) modifiers: egui::Modifiers,
 }
 
 /// 이 패스 egui 입력의 키 사건(사건 순서). 키 결속(`PluginKeyBindings::route`)과 그리지 않는 인스턴스의 뗌 전송

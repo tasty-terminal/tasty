@@ -14,7 +14,7 @@ fn ids(list: &[&str]) -> Vec<String> {
 }
 
 /// 빈 파일의 해석은 정본 `DEFAULT_BARS`·`DEFAULT_TOOLBARS`다: 왼쪽 사이드바만, 로고 40·워크스페이스 채우기·알림 60·
-/// 도구 모음 1(92), 도구 모음 1은 Tools·Plugins·Settings, 다음 번호 2.
+/// 도구 모음 1(120), 도구 모음 1은 Tools·Plugins·Accounts·Settings, 다음 번호 2.
 #[test]
 fn an_empty_file_resolves_to_the_default_layout() {
     let settings = parse("");
@@ -41,13 +41,16 @@ fn an_empty_file_resolves_to_the_default_layout() {
             },
             BarWidget {
                 kind: WidgetKind::Toolbar,
-                length: WidgetLength::Px(92),
+                length: WidgetLength::Px(120),
                 n: Some(1)
             },
         ]
     );
     assert!(resolved.top.is_empty() && resolved.right.is_empty() && resolved.bottom.is_empty());
-    assert_eq!(resolved.items(1), ids(&["tools", "plugins", "settings"]));
+    assert_eq!(
+        resolved.items(1),
+        ids(&["tools", "plugins", "accounts", "settings"])
+    );
     assert_eq!(resolved.next_toolbar, 2);
     let mut normalized = settings.clone();
     assert!(!normalized.normalize().changed);
@@ -74,9 +77,9 @@ fn a_length_resolves_by_its_kind_and_axis() {
             WidgetLength::Px(8192)
         ]
     );
-    // 위의 알림은 왼쪽 알림이 앞서 빠진다. 아래 도구 모음은 가로 시작 길이 272.
+    // 위의 알림은 왼쪽 알림이 앞서 빠진다. 아래 도구 모음은 가로 시작 길이 376.
     assert!(r.top.is_empty());
-    assert_eq!(r.bottom[0].length, WidgetLength::Px(272));
+    assert_eq!(r.bottom[0].length, WidgetLength::Px(376));
 
     let r = parse(
         "[bars.left]\nwidgets = [{ kind = \"workspaces\", length = 140 }]\n\
@@ -243,7 +246,10 @@ fn a_step_six_file_resolves_without_conversion() {
     assert_eq!(kinds(&r.top), vec![(WidgetKind::Toolbar, Some(2))]);
     assert!(r.bottom.is_empty());
     assert_eq!(r.items(2), Vec::<String>::new());
-    assert_eq!(r.items(1), ids(&["tools", "plugins", "settings"]));
+    assert_eq!(
+        r.items(1),
+        ids(&["tools", "plugins", "accounts", "settings"])
+    );
     assert_eq!(r.next_toolbar, 3);
     assert!(settings.normalize().changed);
     assert_eq!(
@@ -277,7 +283,7 @@ fn normalize_writes_the_resolved_bars_and_is_stable() {
         vec![
             BarWidgetSettings::new(WidgetKind::Logo, WidgetLength::Px(40)),
             BarWidgetSettings::new(WidgetKind::Workspaces, WidgetLength::Fill),
-            BarWidgetSettings::toolbar(2, WidgetLength::Px(92)),
+            BarWidgetSettings::toolbar(2, WidgetLength::Px(120)),
         ]
     );
     assert_eq!(

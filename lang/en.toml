@@ -100,8 +100,22 @@ body = "The settings window could not be opened. Your other windows keep running
 title = "Could not open Plugins"
 body = "The plugins window could not be opened. Your other windows keep running. Cause: {}"
 
+[window_error.accounts]
+title = "Could not open Accounts"
+body = "The accounts window could not be opened. Your other windows keep running. Cause: {}"
+
 [window_error.quit_confirm]
 skipped = "The confirmation window could not be opened, so Tasty is quitting without asking."
+
+[accounts_window]
+title = "Accounts"
+empty_title = "No accounts to manage"
+empty_body = "Plugins that manage accounts show up here."
+loading = "Loading accounts"
+stopped_title = "Can't show this page"
+stopped_body = "{} stopped or didn't open its page."
+retry = "Try again"
+close = "Close"
 
 [plugins]
 attn_no_approval_label = "Not approved"
@@ -690,6 +704,7 @@ open_port_scanner_label = "Open port scanner:"
 open_remote_tool_label = "Open remote tools:"
 open_preset_window_label = "Open preset window:"
 open_tutorial_label = "Open tutorial:"
+open_accounts_label = "Open accounts:"
 open_file_picker_label = "Open file picker:"
 fullscreen_stage_exit_label = "Exit fullscreen stage:"
 fullscreen_stage_exit_desc = "Works only while a fullscreen stage is open. When recording a shortcut, Escape clears the binding, so you cannot assign it here. Reapply a preset to restore the default."

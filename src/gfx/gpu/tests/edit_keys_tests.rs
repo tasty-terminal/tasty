@@ -767,3 +767,68 @@ fn pointer_input_waits_while_the_edit_is_in_the_input() {
 
 #[path = "edit_keys_hold_tests.rs"]
 mod hold;
+
+/// Gives the focus to a plugin page of the accounts window, drawn alone.
+fn focus_page(ui: &Ui) {
+    let stop = crate::plugin_bridge::popup_render::page::page_stop();
+    ui.ctx.memory_mut(|m| m.request_focus(stop));
+    for _ in 0..2 {
+        let mut output = ui.ctx.run_pass(egui::RawInput::default(), |ctx| {
+            ctx.root_ui(|root| {
+                let area = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(100.0, 100.0));
+                root.interact(area, stop, egui::Sense::click());
+            });
+        });
+        output.textures_delta.clear();
+    }
+    assert!(page_has_focus(&ui.ctx));
+}
+
+/// A plugin page runs the edit in its own egui: each edit goes in once and the key ends there,
+/// though this window has no selection or text field.
+#[test]
+fn a_focused_page_takes_each_edit_and_ends_the_key() {
+    let mut ui = Ui::new();
+    focus_page(&ui);
+    let mut state = bound();
+    for (letter, event) in [
+        ("c", egui::Event::Copy),
+        ("x", egui::Event::Cut),
+        ("v", egui::Event::Paste("CLIP".into())),
+    ] {
+        let mut pending = Vec::new();
+        assert_eq!(
+            ui.judge(&mut state, &press(letter), &mut pending, Instant::now()),
+            EguiKey::Taken,
+            "{letter}"
+        );
+        assert_eq!(pending, vec![event]);
+        assert!(!state.busy(), "{letter} leaves nothing held");
+    }
+    ui.clipboard = ClipText::Empty;
+    let mut pending = Vec::new();
+    assert_eq!(
+        ui.judge(&mut state, &press("v"), &mut pending, Instant::now()),
+        EguiKey::Pass(EditKey::Paste)
+    );
+    assert!(pending.is_empty());
+}
+
+/// A clipboard read that finishes later reaches the page once and consumes the key.
+#[test]
+fn a_late_paste_reaches_the_focused_page() {
+    let mut ui = Ui::new();
+    focus_page(&ui);
+    ui.clipboard = ClipText::Pending;
+    let mut state = bound();
+    let mut pending = Vec::new();
+    let now = Instant::now();
+    assert_eq!(
+        ui.judge(&mut state, &press("v"), &mut pending, now),
+        EguiKey::Taken
+    );
+    assert!(pending.is_empty());
+    state.text_arrived(Some("LATE".into()), &ui.ctx, &mut pending, now);
+    assert_eq!(pending, vec![egui::Event::Paste("LATE".into())]);
+    assert!(released(&mut state).replay.is_none());
+}

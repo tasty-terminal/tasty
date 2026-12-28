@@ -1,0 +1,15 @@
+manifest_version = 1
+id = "org.example.accounts-two"
+name = "Accounts example two"
+version = "0.1.0"
+api_version = "1.2"
+lang_dir = "lang"
+
+[entry]
+type = "process"
+command = "account_page"
+
+[[contributes.account_pages]]
+id = "main"
+title_key = "accounts_two.page_title"
+popup_id = "accounts"

@@ -156,6 +156,10 @@ impl PluginManager {
         instance_id: u64,
     ) -> Option<(super::PopupInstance, Option<NodeKey>)> {
         let inst = self.popup_instances.remove(&instance_id)?;
+        if self.account_page == Some(instance_id) {
+            self.account_page = None;
+            self.account_page_exit = None;
+        }
         let key = self
             .popup_keys
             .remove(instance_id, &inst.plugin_id, &inst.popup_id);

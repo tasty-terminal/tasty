@@ -40,6 +40,8 @@ pub struct KeybindingSettings {
     pub open_preset_window: Vec<String>,
     /// 튜토리얼 주제 popup 열기 (도구 메뉴).
     pub open_tutorial: Vec<String>,
+    /// 계정 창을 연다. 이미 열려 있으면 앞으로 가져온다.
+    pub open_accounts: Vec<String>,
     /// 파일 피커 popup 열기 (도구 메뉴).
     pub open_file_picker: Vec<String>,
     pub close_pane: Vec<String>,

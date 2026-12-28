@@ -9,6 +9,7 @@ use super::view::WorkAreaSide;
 pub struct ItemLabels<'a> {
     pub tools: &'a str,
     pub plugins: &'a str,
+    pub accounts: &'a str,
     pub settings: &'a str,
     pub collapse: &'a str,
 }
@@ -35,6 +36,14 @@ pub fn app_item_spec<'a>(
             labels.plugins,
             false,
             plugin_alert,
+            false,
+        ),
+        "accounts" => (
+            ItemAction::Accounts,
+            tasty_icons::USER,
+            labels.accounts,
+            false,
+            0,
             false,
         ),
         "settings" => (
@@ -84,7 +93,7 @@ pub fn unknown_item_spec(id: &str) -> ToolbarItemSpec<'_> {
 }
 
 /// 도구 모음의 항목 id 목록을 저장 목록 순서 그대로 그리기 항목으로. 앱 항목은 Tools(드롭다운)·Plugins(배지)·
-/// Settings·Collapse(아이콘만, 놓인 변의 접기 글리프)이고, 앱이 모르는 id는 [`unknown_item_spec`]이다.
+/// Accounts·Settings·Collapse(아이콘만, 놓인 변의 접기 글리프)이고, 앱이 모르는 id는 [`unknown_item_spec`]이다.
 pub fn toolbar_item_specs<'a>(
     ids: &'a [String],
     work_area: WorkAreaSide,

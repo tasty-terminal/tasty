@@ -119,7 +119,7 @@ fn a_set_length_follows_the_ui_scale() {
     }
 }
 
-/// 정본 `sidebar-scrolls`: 워크스페이스 길이 140과 여섯 항목의 도구 모음이 높이 300보다 길어 사이드바가 세로로
+/// 정본 `sidebar-scrolls`: 워크스페이스 길이 140과 일곱 항목의 도구 모음이 높이 300보다 길어 사이드바가 세로로
 /// 스크롤한다. 워크스페이스 위젯은 받은 길이(UI 배율을 곱한 값)를 차지한다.
 #[test]
 fn the_sidebar_scrolls_down_when_its_widgets_are_longer() {
@@ -143,7 +143,7 @@ fn the_sidebar_scrolls_down_when_its_widgets_are_longer() {
     }
 }
 
-/// 정본 `widget-content-fit`의 사이드바 액자: 도구 모음 길이 64에서 첫 행(Tools)은 다 그려지고 셋째 행(Settings)은
+/// 정본 `widget-content-fit`의 사이드바 액자: 도구 모음 길이 64에서 첫 행(Tools)은 다 그려지고 셋째 행(Accounts)은
 /// 위젯 끝에서 잘린다(배율에 따라 안 보이거나 윗부분만 보인다). 위젯 합이 바보다 짧아 스크롤하지 않는다.
 #[test]
 fn a_short_sidebar_toolbar_cuts_its_third_row_at_the_widget_end() {
@@ -158,10 +158,10 @@ fn a_short_sidebar_toolbar_cuts_its_third_row_at_the_widget_end() {
                 scrolls,
                 SidebarAnchor::Tools.rect_in(ctx, CUT_SCOPE),
                 SidebarAnchor::Plugins.rect_in(ctx, CUT_SCOPE),
-                SidebarAnchor::Settings.rect_in(ctx, CUT_SCOPE),
+                SidebarAnchor::Accounts.rect_in(ctx, CUT_SCOPE),
             ));
         }));
-        let (bar, scrolls, tools, plugins, settings) = seen.expect("drawn");
+        let (bar, scrolls, tools, plugins, accounts) = seen.expect("drawn");
         assert!(!scrolls, "{zoom}");
         let end = bar.top() + SIDE_TOOLBAR_LEN.value() * zoom;
         let tools = tools.expect("Tools is inside the widget");
@@ -172,8 +172,8 @@ fn a_short_sidebar_toolbar_cuts_its_third_row_at_the_widget_end() {
         );
         // 배율에 따라 셋째 행의 윗부분이 위젯 끝 앞에 조금 보일 수 있다. 보이는 부분은 위젯 끝에서 잘린다.
         assert!(
-            settings.is_none_or(|s| s.bottom() <= end + 0.5 && s.height() < tools.height()),
-            "{zoom}: Settings {settings:?} is not cut at {end}"
+            accounts.is_none_or(|s| s.bottom() <= end + 0.5 && s.height() < tools.height()),
+            "{zoom}: Accounts {accounts:?} is not cut at {end}"
         );
     }
 }

@@ -1,0 +1,5 @@
+[accounts_one]
+page_title = "예제 메일"
+name_hint = "계정 이름"
+add = "추가"
+remove = "제거"

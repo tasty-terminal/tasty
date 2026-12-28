@@ -29,8 +29,8 @@ use crate::i18n::t;
 /// 정본 Stage와 View의 `MainWindow` 640 × 480.
 const FRAME_W: LogicalPx = LogicalPx(640.0);
 const FRAME_H: LogicalPx = LogicalPx(480.0);
-/// 정본 View `notifications-from-bar-keep-in-room`의 창 폭 680(높이는 480).
-const END_W: LogicalPx = LogicalPx(680.0);
+/// 정본 View `notifications-from-bar-keep-in-room`의 창 폭 800(높이는 480).
+const END_W: LogicalPx = LogicalPx(800.0);
 
 /// 정본 `NotifLayer`의 `mode`: 어느 바의 요약에서 열었는지, 또는 요약 없이 키로 열었는지.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,8 +88,8 @@ fn paint_notif_bar(
     summary_at_end: bool,
     summary: &mut Option<egui::Rect>,
 ) {
-    let [tools, plugins, settings] = band::default_toolbar(0);
-    let items = [tools, plugins, settings, band::collapse(side)];
+    let [tools, plugins, accounts, settings] = band::default_toolbar(0);
+    let items = [tools, plugins, accounts, settings, band::collapse(side)];
     match side {
         BaySide::Left => {
             let none = band::summary(NONE_UNREAD, false, false);
@@ -261,7 +261,7 @@ pub(crate) fn stage_windows() -> [(&'static str, NotifWindow); 2] {
     ]
 }
 
-/// 정본 View `notifications-from-bar-keep-in-room`의 창: 폭 680, 요약이 상단바 끝.
+/// 정본 View `notifications-from-bar-keep-in-room`의 창: 폭 800, 요약이 상단바 끝.
 pub(crate) fn keep_in_room_window() -> NotifWindow {
     NotifWindow {
         bars: TOP,
@@ -336,7 +336,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             labelled(
                 ui,
                 theme,
-                "680 window · the summary after the toolbar · the popup moved left, its right edge on the window's",
+                "800 window · the summary after the toolbar · the popup moved left, its right edge on the window's",
                 &keep_in_room_window(),
             );
         },

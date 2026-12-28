@@ -40,10 +40,11 @@ pub(crate) const CUT_WIDGETS: [BayWidget; 2] = [BayWidget::Toolbar, BayWidget::N
 pub(crate) const CUT_LENGTHS: [Option<LogicalPx>; 2] = [Some(SIDE_TOOLBAR_LEN), Some(NOTIF_LEN)];
 
 /// 정본 `many`: 기본 도구 모음에 Git·Palette와 Collapse를 더한 항목.
-fn many(side: BaySide) -> [ToolbarItemSpec<'static>; 6] {
+fn many(side: BaySide) -> [ToolbarItemSpec<'static>; 7] {
     [
         band::tools(),
         band::plugins(0),
+        band::accounts(),
         band::settings(),
         band::git(),
         band::palette(),
@@ -86,7 +87,7 @@ fn stage(ui: &mut egui::Ui, th: &Theme) {
     );
 }
 
-/// 위젯이 사이드바보다 길 때: 워크스페이스 길이 140과 여섯 항목의 도구 모음이 높이 300보다 길어 바가 세로로
+/// 위젯이 사이드바보다 길 때: 워크스페이스 길이 140과 일곱 항목의 도구 모음이 높이 300보다 길어 바가 세로로
 /// 스크롤한다.
 /// 바 사각형과 바가 세로로 스크롤하는지를 돌려준다.
 pub(crate) fn sidebar_scrolls(ui: &mut egui::Ui, th: &Theme) -> (egui::Rect, bool) {
@@ -117,7 +118,7 @@ pub(crate) fn sidebar_scrolls(ui: &mut egui::Ui, th: &Theme) -> (egui::Rect, boo
 pub(crate) const SCROLLS_SCOPE: SidebarScope = SidebarScope("gallery.bars.fit.scrolls");
 pub(crate) const CUT_SCOPE: SidebarScope = SidebarScope("gallery.bars.fit.side_cut");
 
-/// 정본 `widget-content-fit`의 사이드바 액자: 도구 모음 길이 64에서 셋째 행(Settings)이 위젯 끝에서 잘리고, 알림은
+/// 정본 `widget-content-fit`의 사이드바 액자: 도구 모음 길이 64에서 셋째 행(Accounts)이 위젯 끝에서 잘리고, 알림은
 /// 길이 120에 선다.
 /// 바 사각형과 바가 세로로 스크롤하는지를 돌려준다.
 pub(crate) fn sidebar_cut(ui: &mut egui::Ui, th: &Theme) -> (egui::Rect, bool) {
@@ -209,7 +210,7 @@ fn widget_content_fit(ui: &mut egui::Ui, th: &Theme) {
         caption(
             ui,
             th,
-            "the toolbar beside it at length 160: every label gives way (Tools to nothing, Plugins and Settings to their first letter) and no item is cut",
+            "the toolbar beside it at length 160: every label gives way to nothing and no item is cut",
         );
     });
     let one = [band::tools()];
@@ -236,7 +237,7 @@ fn widget_content_fit(ui: &mut egui::Ui, th: &Theme) {
     captioned(
         ui,
         th,
-        "sidebar · toolbar at length 64: the third row, Settings, is cut at the widget's end · notifications at length 120: the label ends in …",
+        "sidebar · toolbar at length 64: the third row, Accounts, is cut at the widget's end and Settings is past it · notifications at length 120: the label ends in …",
         |ui| {
             sidebar_cut(ui, th);
         },
@@ -244,7 +245,7 @@ fn widget_content_fit(ui: &mut egui::Ui, th: &Theme) {
 }
 
 /// 정본 `toolbar-start-length-across`: 상단바(폭 520)로 옮긴 도구 모음 1. 길이는 앱과 같은 규칙
-/// (`tasty_settings::start_length`: 표 길이 272와 UI 배율 1에서 잰 항목 길이를 4로 올린 값 중 큰 값)으로 정하므로
+/// (`tasty_settings::start_length`: 표 길이 376과 UI 배율 1에서 잰 항목 길이를 4로 올린 값 중 큰 값)으로 정하므로
 /// 라벨이 모두 온전하다.
 fn toolbar_start_length_across(ui: &mut egui::Ui, th: &Theme) {
     let counts = band::summary(COUNTS, false, false);
@@ -263,7 +264,7 @@ fn toolbar_start_length_across(ui: &mut egui::Ui, th: &Theme) {
     captioned(
         ui,
         th,
-        "Toolbar 1 moved to the top bar: the app starts it at the larger of 272 and its items' length measured in the app, so every label starts whole",
+        "Toolbar 1 moved to the top bar: the app starts it at the larger of 376 and its items' length measured in the app, so every label starts whole",
         |ui| {
             band::framed_band(
                 ui,
@@ -307,7 +308,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     view(
         ui,
         theme,
-        "toolbar-start-length-across · a toolbar's start length across a top or bottom bar: the larger of 272 and its items' length in the app, so every label starts whole",
+        "toolbar-start-length-across · a toolbar's start length across a top or bottom bar: the larger of 376 and its items' length in the app, so every label starts whole",
         |ui| toolbar_start_length_across(ui, theme),
     );
     spec::meta(

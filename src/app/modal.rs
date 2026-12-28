@@ -2,6 +2,7 @@
 //! 종료 확인은 다른 모달과 달리 열기 실패 때도 종료를 계속한다.
 //! 공통 첫 프레임 처리는 present_first_frame에 두고 각 창의 실패 정책은 호출부에 남긴다.
 
+pub(crate) mod accounts;
 pub(crate) mod plugins;
 pub(crate) mod preset;
 pub(crate) mod quit;
@@ -112,6 +113,11 @@ impl App {
             if let (Some(owner), Some(edits)) = (owner, execution_edits) {
                 self.apply_settings_edits(owner, edits);
             }
+        } else if let Some(accounts) = modal
+            .as_any_mut()
+            .downcast_mut::<view::accounts::AccountsView>()
+        {
+            self.finish_accounts_view(accounts);
         } else if modal.as_any().is::<view::PluginsView>() {
             for main in self.main_windows_iter_mut() {
                 main.state.plugins_open = false;

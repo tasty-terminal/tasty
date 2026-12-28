@@ -45,6 +45,10 @@ impl<'a> PluginDisplay<'a> {
     pub(crate) fn popup_mesh_frame(self, instance: u64) -> Option<&'a EguiMeshFrame> {
         self.manager.popup_mesh_frame(instance)
     }
+    /// 계정 창이 그리는 인스턴스인지. 메인 창의 팝업 목록에는 없다.
+    pub(crate) fn is_account_page(self, instance: u64) -> bool {
+        self.manager.is_account_page(instance)
+    }
     pub(crate) fn banner_mesh_frame(self, instance: u64) -> Option<&'a EguiMeshFrame> {
         self.manager.banner_mesh_frame(instance)
     }

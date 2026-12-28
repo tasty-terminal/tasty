@@ -442,49 +442,13 @@ impl GpuState {
         }
         self.submit_commands(std::iter::once(encoder.finish()));
 
-        for (id, image_delta) in full_output
-            .textures_delta
-            .set
-            .iter()
-            .flat_map(|(id, deltas)| deltas.iter().map(move |delta| (id, delta)))
-        {
-            self.egui_renderer
-                .update_texture(&self.device, &self.queue, *id, image_delta);
-        }
-        let mut egui_encoder =
-            self.device
-                .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                    label: Some("modal_egui"),
-                });
-        self.egui_renderer.update_buffers(
-            &self.device,
-            &self.queue,
-            &mut egui_encoder,
+        // 플러그인 본문을 담은 창(계정 창)은 그 자리에서 끊어 합성한다. 본문이 없으면 egui 패스 하나다.
+        self.render_egui_pass_and_mesh_popups(
+            &view,
+            &full_output.textures_delta,
             &paint_jobs,
             &screen_descriptor,
         );
-        {
-            let render_pass = egui_encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("modal_egui_pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    depth_slice: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: None,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            let mut render_pass = render_pass.forget_lifetime();
-            self.egui_renderer
-                .render(&mut render_pass, &paint_jobs, &screen_descriptor);
-        }
-        self.submit_commands(std::iter::once(egui_encoder.finish()));
 
         for id in &full_output.textures_delta.free {
             self.egui_renderer.free_texture(id);

@@ -213,6 +213,8 @@ impl RequestContext {
             #[cfg(feature = "gui")]
             plugins_open: false,
             #[cfg(feature = "gui")]
+            accounts_open: false,
+            #[cfg(feature = "gui")]
             display_window: false,
             #[cfg(feature = "gui")]
             window_switch: Default::default(),

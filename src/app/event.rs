@@ -130,6 +130,9 @@ pub(crate) enum AppEvent {
     OpenSettings,
     #[cfg(feature = "gui")]
     OpenPlugins,
+    /// 계정 창을 연다. 이미 열려 있으면 앞으로 가져온다.
+    #[cfg(feature = "gui")]
+    OpenAccounts,
     #[cfg(feature = "gui")]
     ReviewPluginUpgrade {
         body: String,

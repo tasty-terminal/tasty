@@ -92,13 +92,16 @@ fn the_chosen_toolbar_falls_back_to_the_first_number() {
     assert_eq!(ToolbarsView::from_settings(&bars).chosen(None), None);
 }
 
-/// Add item은 앱 항목 넷이고, 이 도구 모음에 이미 있는 항목은 이유와 함께 비활성이다(다른 도구 모음에 있는 것은 막지
+/// Add item은 앱 항목 다섯이고, 이 도구 모음에 이미 있는 항목은 이유와 함께 비활성이다(다른 도구 모음에 있는 것은 막지
 /// 않는다). Collapse 글리프는 도구 모음이 선 변을 따른다.
 #[test]
 fn add_item_refuses_an_item_already_in_this_toolbar() {
     let entries = add_entries(&copy, BarEdge::Left, &["tools".to_string()]);
     let keys: Vec<&str> = entries.iter().map(|(e, _)| e.key.as_str()).collect();
-    assert_eq!(keys, ["tools", "plugins", "settings", "collapse"]);
+    assert_eq!(
+        keys,
+        ["tools", "plugins", "accounts", "settings", "collapse"]
+    );
     let reasons: Vec<Option<&str>> = entries.iter().map(|(e, _)| e.reason.as_deref()).collect();
     assert_eq!(
         reasons,
@@ -106,10 +109,11 @@ fn add_item_refuses_an_item_already_in_this_toolbar() {
             Some("settings.toolbars.reason_in_toolbar"),
             None,
             None,
+            None,
             None
         ]
     );
-    let glyph = |side| add_entries(&copy, side, &[])[3].0.icon.map(|i| i.uri);
+    let glyph = |side| add_entries(&copy, side, &[])[4].0.icon.map(|i| i.uri);
     assert_eq!(glyph(BarEdge::Left), Some(tasty_icons::CHEVRONS_LEFT.uri));
     assert_eq!(glyph(BarEdge::Top), Some(tasty_icons::CHEVRON_UP.uri));
 }

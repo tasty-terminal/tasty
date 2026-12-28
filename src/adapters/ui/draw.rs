@@ -76,6 +76,9 @@ fn draw_sidebar(
     if r.plugins_clicked {
         state.plugins_open = true;
     }
+    if r.accounts_clicked {
+        state.accounts_open = true;
+    }
     if r.settings_clicked {
         state.settings_open_requested = true;
     }

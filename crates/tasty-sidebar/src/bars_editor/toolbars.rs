@@ -137,6 +137,7 @@ fn work_area(edge: BarEdge) -> WorkAreaSide {
 struct Names {
     tools: String,
     plugins: String,
+    accounts: String,
     settings: String,
     collapse: String,
 }
@@ -146,6 +147,7 @@ impl Names {
         Self {
             tools: copy("sidebar.tools_button"),
             plugins: copy("button.plugins"),
+            accounts: copy("accounts_window.title"),
             settings: copy("button.settings"),
             collapse: copy("sidebar.collapse_button"),
         }
@@ -155,13 +157,14 @@ impl Names {
         ItemLabels {
             tools: &self.tools,
             plugins: &self.plugins,
+            accounts: &self.accounts,
             settings: &self.settings,
             collapse: &self.collapse,
         }
     }
 }
 
-/// Add item 항목: 앱 항목 넷. 이 도구 모음에 이미 있으면 비활성이고 이유를 보인다.
+/// Add item 항목: 앱 항목 다섯. 이 도구 모음에 이미 있으면 비활성이고 이유를 보인다.
 pub(super) fn add_entries(
     copy: BarsCopy<'_>,
     side: BarEdge,

@@ -27,7 +27,7 @@ fn default_view() -> ToolbarsView {
 fn two(items: &[&str]) -> ToolbarsView {
     let mut view = default_view();
     view.places.push((2, BarEdge::Top));
-    view.items = BTreeMap::from([(1, ids(&["tools", "plugins", "settings"])), (2, ids(items))]);
+    view.items = BTreeMap::from([(1, view.items[&1].clone()), (2, ids(items))]);
     view
 }
 
@@ -47,7 +47,7 @@ fn no_toolbar() -> ToolbarsView {
     ToolbarsView::from_settings(&bars)
 }
 
-/// 열어 둔 Add item 메뉴의 높이: 앱 항목 넷과 패널 여백·테두리, 버튼과의 틈.
+/// 열어 둔 Add item 메뉴의 높이: 앱 항목 다섯과 패널 여백·테두리, 버튼과의 틈.
 fn menu_room(th: &Theme, frame: &ToolbarsFrame<'_>) -> f32 {
     if !frame.add_open {
         return 0.0;
@@ -131,7 +131,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     view(
         ui,
         th,
-        "settings-toolbars-default · the default: Toolbar 1 on the left sidebar · Tools (Menu), Plugins, Settings · preview down the sidebar",
+        "settings-toolbars-default · the default: Toolbar 1 on the left sidebar · Tools (Menu), Plugins, Accounts, Settings · preview down the sidebar",
         |ui| {
             en(
                 ui,
@@ -203,7 +203,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     view(
         ui,
         th,
-        "settings-toolbars-add-item · Add item open · Tools, Plugins and Settings already in this toolbar, disabled · the tooltip on Tools open",
+        "settings-toolbars-add-item · Add item open · Tools, Plugins, Accounts and Settings already in this toolbar, disabled · the tooltip on Tools open",
         |ui| {
             en(
                 ui,
@@ -299,7 +299,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 crate::i18n::t("settings.toolbars.add_item"),
-                "the app's items only: Tools, Plugins, Settings, Collapse · one already in this toolbar: disabled, tooltip Already in this toolbar",
+                "the app's items only: Tools, Plugins, Accounts, Settings, Collapse · one already in this toolbar: disabled, tooltip Already in this toolbar",
             ),
             (
                 "unknown id",
@@ -323,7 +323,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         th,
-        "Copy. settings.toolbars.* and settings.appearance.subtab.toolbars; the app's item names keep their keys (Tools, Plugins, Settings, Collapse). The unknown item's tooltip is its id alone, with no copy of its own; the ids drawn are examples.",
+        "Copy. settings.toolbars.* and settings.appearance.subtab.toolbars; the app's item names keep their keys (Tools, Plugins, Settings, Collapse), and Accounts is accounts_window.title. The unknown item's tooltip is its id alone, with no copy of its own; the ids drawn are examples.",
     );
     spec::dont(
         ui,

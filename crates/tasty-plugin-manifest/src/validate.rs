@@ -302,6 +302,7 @@ impl Manifest {
         self.validate_contributed_commands()?;
         self.validate_surface_menu()?;
         self.validate_contributed_settings_pages()?;
+        self.validate_contributed_account_pages()?;
         self.validate_contributed_detectors()?;
         self.validate_contributed_handlers()?;
         self.validate_contributed_hook_handlers()?;
@@ -776,6 +777,37 @@ impl Manifest {
                     }
                 }
                 crate::settings_rule::check_relation_rules(page)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_contributed_account_pages(&self) -> anyhow::Result<()> {
+        let mut seen = HashSet::new();
+        for page in &self.contributes.account_pages {
+            if !is_valid_settings_id(&page.id) {
+                anyhow::bail!(
+                    "invalid contributes.account_pages id '{}': must be lowercase ascii + digits + '_' + '-', length 1..=64",
+                    page.id
+                );
+            }
+            if !seen.insert(page.id.as_str()) {
+                anyhow::bail!(
+                    "contributes.account_pages id '{}' declared twice in this manifest",
+                    page.id
+                );
+            }
+            if page.title_key.is_empty() {
+                anyhow::bail!(
+                    "contributes.account_pages '{}': title_key must not be empty",
+                    page.id
+                );
+            }
+            if page.popup_id.is_empty() {
+                anyhow::bail!(
+                    "contributes.account_pages '{}': popup_id must not be empty",
+                    page.id
+                );
             }
         }
         Ok(())

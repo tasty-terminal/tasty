@@ -78,6 +78,22 @@ Codex의 설정 파일은 훅을 기록할 프로필을 정한다. **codex 명�
   - **신뢰 판정 상자 다섯 가지**(`PluginTrustKind`): 신뢰한 게시자(success, 그대로 추가) · 미인증 세 가지(모르는 키 · 공개 키 파일 없음 · 서명 없음) · 검증 실패. 미인증 상자는 같은 제목(`Unverified plugin`, 제목 색 `plugin-trust-title-fg`)과 공통 위험 문단(계정 권한으로 파일·네트워크·다른 프로그램에 접근하는 프로그램이다)에 원인 문장만 다르다. 글리프 색은 trusted를 포함해 `plugin_trust_glyph_*` 접근자이며, trusted 본문은 `plugin_trust_body_trusted_fg()`다. 두 trusted 전경은 `accent_success_ink()`를 읽고 채움·테두리는 기존 `accent_success()` tint를 유지한다. 키가 있는 판정(모르는 키·공개 키 파일 없음)에는 fingerprint 줄이 붙는다. 검증에 실패한 경우에는 상자에 실패 사유를 표시한다. Add 탭 판정은 설치·부팅과 같은 `trust_verdict::judge` 라 debug 에서도 서명 없는 폴더는 미인증이다.
   - **액션 바**: Cancel 은 취소할 것이 있을 때만 보인다. 경로 입력의 글자(공백 포함), 확인한 매니페스트, 매니페스트 읽기·검사 오류, 확인 필요 탭에서 시작한 재설치 가운데 하나라도 있으면 보이고, 막 열었거나 취소했거나 추가에 성공한 뒤에는 없다. Cancel 은 이 탭에 남아 그것들을 모두 비우고 키보드 포커스를 경로 입력으로 옮긴다(클릭·Enter·Space·Esc 모두 같다). 버튼이 없어도 바의 자리·높이·위 구분선은 그대로다. 매니페스트를 확인한 뒤에는 오른쪽에 Cancel과 `Add plugin`을 두고 왼쪽은 비운다. 미인증 세 가지는 버튼이 danger `Add anyway`(`InstallUnverified`)이고, 판정을 처음 보일 때 Cancel 이 포커스를 받아 Enter 는 취소다. Esc 도 취소다. 추가를 보낸 뒤 결과가 오기 전에는 두 버튼을 라벨과 폭 그대로 disabled로 두고 버튼 왼쪽에 Spinner 와 `Adding…`(caption `text-muted`)을 보이며 두 번째 요청을 보내지 않는다. 처리 중에는 취소할 것이 없어도(확인 필요 탭의 파일 승인 등) 비활성 Cancel과 진행 표시가 보인다. 실패하면 판정을 남기고 성공하면 입력 화면으로 돌아간다. 이미 설치했거나 검증에 실패했을 때는, 버튼을 disabled로 두고 왼쪽에 그 이유(caption)를 적는다. 이미 설치된 플러그인도 신뢰 상자는 판정대로 그린다.
 
+### 계정 창
+
+플러그인이 등록한 계정 관리 페이지를 한 창에 모은다. 플러그인 관리 창과는 별개의 모달 창이다. 도구 모음의 **계정**(`accounts`) 항목이나 명령 `open_accounts`(기본 단축키 없음, 명령 팔레트에서도 실행)로 연다. 이미 떠 있으면 그 창에 포커스를 주고, 다른 모달이 떠 있으면 열지 않는다.
+
+- 왼쪽 목록에는 활성 플러그인이 `[[contributes.account_pages]]`로 등록한 페이지가 번역한 제목 순서로 나온다. 플러그인이 꺼지면 그 페이지가 목록에서 바로 빠진다.
+- 처음에는 이번 실행에서 마지막으로 본 페이지를, 없으면 첫 페이지를 연다. 플러그인이 모두 꺼져 목록이 빈 채로 창을 닫아도 비기 전에 본 페이지를 기억한다. 이 기억은 저장하지 않는다.
+- 오른쪽에는 고른 페이지를 플러그인이 그린다. 페이지는 한 번에 하나만 열려 있고, 다른 페이지로 옮기거나 창을 닫으면 앞의 페이지를 닫는다.
+- 첫 화면이 오기 전에는 `Loading accounts`를 보인다. 플러그인이 멈췄거나 페이지를 열지 못하면 `Can't show this page`와 `Try again`을 보이고, 누를 때만 다시 연다. 프로세스가 죽은 플러그인은 호스트의 무응답 검사가 다시 띄운 뒤(1분 남짓)에야 `Try again`으로 열린다. 다시 띄우기에 실패하면 간격을 늘려 재시도하고 연속 실패 한도에서 자동으로 비활성화하며, 그때는 행이 목록에 남아도 플러그인을 다시 켜야 페이지가 열린다(간격과 한도는 아래 "CLI" 절).
+- 등록한 페이지가 없으면 `No accounts to manage`를 보인다.
+- Tab은 목록, 페이지, 머리의 닫기 버튼 순서로 옮기고 처음으로 돈다. Shift+Tab은 반대다. 페이지 안의 순서는 플러그인이 정하고, 마지막(Shift+Tab이면 첫) 컨트롤을 지나면 페이지를 나간다. 머리에 닫기 버튼이 없으면(OS 닫기 버튼을 쓰는 창) 목록과 페이지만 돈다. 이전 SDK로 빌드한 플러그인의 페이지에서는 Tab이 나가지 않으므로 마우스로 옮긴다.
+- 목록에서는 위·아래·Home·End가 옮기면서 고르고 끝에서 돌지 않는다.
+- 창은 Esc, 머리의 닫기 버튼, OS 닫기 버튼으로 닫는다.
+- 계정 정보의 저장과 로그인은 각 플러그인이 맡는다. 호스트는 계정을 저장하지 않는다.
+
+페이지 등록 방법은 [플러그인 제작 가이드](../../dev-guide/plugin-development.md#계정-페이지)에 있다.
+
 ### CLI (`tasty plugin …`)
 
 `list` / `show <id>` / `install <path>` / `remove <id>` / `enable <id>` / `disable <id>` / `upgrade-builtins` / `logs <id>` / `doctor <id>` 등. CLI install 은 설치한 뒤 비활성 표시가 없으면 바로 켜고 시작한다.
@@ -176,12 +192,17 @@ kind 대기 placeholder 로 두었다가 다시 켜면 채운다.
 - Given surface kind 를 등록한 plugin 이 켜져 있고 When 그 plugin 을 disable 하거나 remove 하면 Then 그 kind 로 새 surface 를 만드는 요청은 "제공 plugin 이 꺼졌거나 아직 다시 연결되지 않았다" 는 사유로 거절되고 `surface.kinds` 에서 빠지며, 이미 열린 그 kind 의 surface 는 그대로 남는다.
 - Given 위처럼 철회된 kind 가 있고 When 그 plugin 을 다시 enable 하면 Then 그 kind 로 다시 만들 수 있다.
 - 플러그인 설정은 설정 창 Plugins 탭에 나타난다 (이 창 아님).
+- Given 계정 페이지를 등록한 플러그인 둘, When 계정 창을 열고 다른 페이지를 고르면, Then 앞의 페이지가 닫히고 고른 페이지가 그려진다.
+- Given 계정 창에 떠 있는 페이지, When 그 플러그인을 disable 하면, Then 목록에서 그 페이지가 사라지고 창은 남는다.
+- Given 새 SDK로 빌드한 플러그인의 페이지, When 페이지의 마지막 컨트롤에서 Tab을 누르면, Then 포커스가 머리의 닫기 버튼으로 가고 한 번 더 누르면 목록으로 간다.
+- Given 도구만 선언한 플러그인, When 계정 창을 열면, Then 목록에 나오지 않는다.
 
 > GUI 는 스크린샷, 설치/관리 동작은 `tasty plugin` CLI 시나리오로 검증.
 
 ## 구현
 
 - 창: `src/view/plugins.rs` (`PluginsView`), `src/view/plugins/ui/list.rs`(Installed) / `add.rs`(Install).
+- 계정 창: `src/view/accounts.rs` (`AccountsView`), `src/view/accounts/ui.rs`(목록과 페이지 자리), `src/app/modal/accounts.rs`(페이지 인스턴스 열기·닫기), `src/plugin_bridge/popup_render/page.rs`(페이지 mesh 와 입력).
 - CLI: `crates/tasty-cli/src/commands/plugin_cmd.rs` (`PluginCommands`).
 
 ## 화면

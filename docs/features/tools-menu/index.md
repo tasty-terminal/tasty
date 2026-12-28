@@ -28,7 +28,7 @@
   - Open child graph → 명령 대상 surface 의 자식 그래프 popup
   - Open File → 네이티브 파일 피커
   - Screenshot queue → 연속 캡처 대기열 popup
-- **플러그인 기여 항목**: 활성 plugin 이 `[[contributes.tool]]` 로 선언한 항목. `MainViewState::tool_registry` 에 동기화된다.
+- **플러그인 기여 항목**: 활성 plugin 이 `[[contributes.tool]]` 로 선언한 항목. `MainViewState::tool_registry` 에 동기화된다. 계정 관리 화면은 도구 대신 [계정 창](../plugin-system/index.md#계정-창)의 페이지로 등록할 수 있다. 도구만 선언한 플러그인은 계정 창에 나오지 않는다.
 
 ### 레이아웃 / 크기
 

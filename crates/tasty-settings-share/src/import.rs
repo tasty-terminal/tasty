@@ -163,7 +163,7 @@ pub fn import(request: &ImportRequest<'_>) -> Result<ImportPlan, PlanError> {
         }
         check_plugin_rules(&section.section, request.plugins, request.policy)
             .map_err(ImportError::Unreadable)?;
-        draft.apply(section.section)?;
+        draft.apply(section.section, &section.defaulted)?;
         let stored = stored(&before.0, &before.1);
         let written = written(&stored, &draft.plan);
         let compared = Written {
@@ -258,7 +258,8 @@ impl Draft<'_> {
         self.plan.dropped.push(DroppedValue { path, cause });
     }
 
-    fn apply(&mut self, section: Section) -> Result<(), PlanError> {
+    /// `defaulted`는 문서에 없어 문서 읽기가 채운 자리다.
+    fn apply(&mut self, section: Section, defaulted: &[String]) -> Result<(), PlanError> {
         let settings = &mut self.plan.settings;
         match section {
             Section::Language(s) => small::apply_language(*s, settings),
@@ -287,7 +288,7 @@ impl Draft<'_> {
             Section::RemoteAttach(s) => small::apply_remote_attach(*s, settings),
             Section::Bars(s) => {
                 let mut dropped = Vec::new();
-                bars::apply(&s, &mut settings.bars, &mut dropped);
+                bars::apply(&s, &mut settings.bars, defaulted, &mut dropped);
                 for path in dropped {
                     self.drop_value(path, DropCause::NotPlaced);
                 }

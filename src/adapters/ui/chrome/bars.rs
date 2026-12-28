@@ -126,6 +126,7 @@ pub(crate) fn item_labels() -> tasty_sidebar::ItemLabels<'static> {
     tasty_sidebar::ItemLabels {
         tools: t("sidebar.tools_button"),
         plugins: t("button.plugins"),
+        accounts: t("accounts_window.title"),
         settings: t("button.settings"),
         collapse: t("sidebar.collapse_button"),
     }
@@ -362,6 +363,7 @@ fn draw_band(
                 ctx.request_repaint();
             }
             BarAction::Plugins => state.plugins_open = true,
+            BarAction::Accounts => state.accounts_open = true,
             BarAction::Settings => state.settings_open_requested = true,
             BarAction::Tools { widget, rect } => {
                 super::super::chrome::sidebar::tools::open_tools_menu(

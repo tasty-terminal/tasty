@@ -29,8 +29,8 @@ const UNKNOWN_ID: &str = "git-helper/git";
 /// 정본 `toolbar-unknown-item` 상단바 액자의 높이(primitive size-96).
 const UNKNOWN_FRAME_H: LogicalPx = LogicalPx(96.0);
 
-/// 정본 Stage의 상단바 폭 760.
-const STAGE_BAND_W: LogicalPx = LogicalPx(760.0);
+/// 정본 Stage의 상단바 폭 860.
+const STAGE_BAND_W: LogicalPx = LogicalPx(860.0);
 /// 정본 `DropFrame` 액자 480×400.
 const DROP_W: LogicalPx = LogicalPx(480.0);
 const DROP_H: LogicalPx = LogicalPx(400.0);
@@ -50,6 +50,7 @@ fn stage(ui: &mut egui::Ui, th: &Theme) {
     let items = [
         band::tools(),
         band::plugins(2),
+        band::accounts(),
         band::settings(),
         band::collapse(BaySide::Top),
     ];

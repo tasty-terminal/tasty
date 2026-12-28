@@ -221,7 +221,7 @@ fn a_halted_quit_request_is_not_lost_as_a_minimize() {
     assert_the_first_halted_request_quits("minimize");
 }
 
-/// 설정·Plugins·Preset 창도 고른 엔진의 이전 테마를 화면에 설치하지 않는다.
+/// 설정·Plugins·계정·Preset 창도 고른 엔진의 이전 테마를 화면에 설치하지 않는다.
 fn assert_opening_keeps_the_screen(open: fn(&mut App, &ActiveEventLoop)) {
     with_an_outdated_engine(|app, outdated, active| {
         app.view.focused_view_id = Some(outdated);
@@ -241,6 +241,17 @@ fn the_plugins_window_keeps_the_screen_when_the_focused_engine_is_outdated() {
         return;
     }
     assert_opening_keeps_the_screen(|app, active| app.open_plugins_modal(active));
+}
+
+#[test]
+fn the_accounts_window_keeps_the_screen_when_the_focused_engine_is_outdated() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "the_accounts_window_keeps_the_screen_when_the_focused_engine_is_outdated",
+    ) {
+        return;
+    }
+    assert_opening_keeps_the_screen(|app, active| app.open_accounts_modal(active));
 }
 
 #[test]

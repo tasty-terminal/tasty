@@ -7,6 +7,7 @@ use tasty_type_appearance::theme::Theme;
 const LABELS: ItemLabels<'static> = ItemLabels {
     tools: "Tools",
     plugins: "Plugins",
+    accounts: "Accounts",
     settings: "Settings",
     collapse: "Collapse",
 };

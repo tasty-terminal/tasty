@@ -84,6 +84,9 @@ pub(crate) fn mount_opened_popup(
     id: u64,
     target_id: Option<u32>,
 ) {
+    if mgr.is_account_page(id) {
+        return;
+    }
     let scope = mgr
         .popup_instance(id)
         .and_then(|inst| popup_scope(inst.contribute.scope, target_id));

@@ -19,9 +19,10 @@
 | **CLI 호출자(다른 프로그램의 대화) 알아보기** | [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md)(`caller_context`) · [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md)(`requires_caller_context`) (매니페스트만) | ★ |
 | **Tasty bash·zsh 셸에 넣는 셸 함수** | [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md)(`install`이 쓰는 `codex` 함수) | ★ |
 | **Tasty 자식에서 지울 상속 환경변수** | [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md#tasty-자식에서-지우는-세션-변수) · [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md#tasty-자식에서-지우는-세션-변수) (매니페스트만) | ★ |
+| **계정 페이지** (`contributes.account_pages`) | 이 레포 `crates/tasty-plugin-sdk/examples/account_page.rs` — [계정 페이지](#계정-페이지) | ★ |
 | **wasm 플러그인** (frozen POC) | `crates/tasty-plugin-sdk-wasm`(workspace-exclude harness) — [호스트 호출 계약](plugin-permissions.md) | ★★ |
 
-wasm 을 뺀 나머지는 공식 플러그인 저장소의 `crates/tasty-plugin-<name>/` 에 있다.
+wasm 과 계정 페이지를 뺀 나머지는 공식 플러그인 저장소의 `crates/tasty-plugin-<name>/` 에 있다.
 
 ## 설치 후 연동 옵션
 
@@ -230,6 +231,37 @@ Tasty가 주입하는 bash·zsh 프롬프트 함수는 OSC 133 D·A를 보낸 �
 
 - `[[contributes.tool]]` — [도구 메뉴](../features/tools-menu/index.md)에 항목. `action.kind`: `event`(Event Bus 발화) / `open_surface`(탭 추가) / `open_popup`(`popup_id = <plugin_id>/<id>`) / `open_window`(`window_id`, 플러그인이 선언한 창). `order_hint` 오름차순(빌트인 0..99).
 플러그인은 시작 시 `HostHandle::declare_popup`으로 팝업의 ID, 범위와 크기를 등록한다. 매니페스트 명령이나 도구 메뉴는 `action.kind = "open_popup"`과 `popup_id`로 창·surface 팝업을 연다. 플러그인이 직접 열 때는 `show_popup`에 대상을 전달한다. 콘텐츠는 `paint_popup`에서 그린다. [팝업 선언과 범위](../design/systems/popup.md)
+
+### 계정 페이지
+
+`[[contributes.account_pages]]`는 [계정 창](../features/plugin-system/index.md#계정-창)에 페이지를 등록한다. 호스트 API 1.2부터 읽으므로 `api_version = "1.2"`를 선언한다. 그보다 낮은 호스트는 이 플러그인을 거절한다.
+
+```toml
+api_version = "1.2"
+
+[[contributes.account_pages]]
+id = "main"                          # 플러그인 안에서 고유
+title_key = "accounts_one.page_title"  # 목록에 보일 제목의 번역 키
+popup_id = "accounts"                # 페이지를 그리는 팝업의 local id
+```
+
+- `title_key`는 호스트가 조회하므로 다른 플러그인과 겹치지 않게 [키 이름 규칙](i18n.md#키-이름과-겹칠-때)대로 짓는다.
+- 플러그인은 `on_start`에서 `popup_id`와 같은 id를 `HostHandle::declare_popup`으로 선언한다. 페이지를 고르면 `open_popup`, 그릴 때마다 `paint_popup`, 다른 페이지로 옮기거나 창을 닫으면 `on_popup_closed`가 온다. 그리는 방법은 팝업과 같다([egui-mesh 채널](egui-mesh-channel.md#계정-창의-페이지)).
+- 선언의 크기·배치·닫기 규칙은 쓰지 않는다. `paint_popup`이 받는 크기는 창의 페이지 영역이고 창 크기를 따라 바뀐다. 내용이 길면 플러그인이 스크롤한다.
+- Tab이 페이지의 마지막 정지점을 지나면 창의 닫기 버튼으로, Shift+Tab이 첫 정지점을 지나면 목록으로 나간다. `EguiMeshPopup`이 알리므로 코드는 필요 없다. 입력칸이 Tab을 스스로 쓰게 하면(egui `EventFilter::tab`) 그 칸에서는 나가지 않는다.
+- 페이지가 열려 있을 때 플러그인이 스스로 닫거나 프로세스가 끝나면 창은 멈춤 화면을 보인다. 사용자가 `Try again`을 누를 때만 다시 연다.
+- 같은 팝업이 메인 창에 떠 있으면 호스트가 그 팝업을 닫고 계정 창에 연다. 도구 메뉴의 `open_popup`과 같은 `popup_id`를 쓰지 않는다.
+
+예제 `crates/tasty-plugin-sdk/examples/account_page.rs`는 실행 파일 하나를 매니페스트 세 개로 설치한다. `account_page/one`과 `two`는 페이지를 하나씩 등록하고, `tool-only`는 도구만 선언해 계정 창에 나오지 않는다. 매니페스트 폴더에 실행 파일을 복사한 뒤 설치한다(Windows 는 `account_page.exe`).
+
+```bash
+cargo build -p tasty-plugin-sdk --example account_page --locked
+for name in one two tool-only; do
+  cp -r crates/tasty-plugin-sdk/examples/account_page/$name <staging>/$name
+  cp target/debug/examples/account_page <staging>/$name/
+  tasty plugin install <staging>/$name --allow-unverified
+done
+```
 
 ### CLI + IPC namespace
 
@@ -618,7 +650,7 @@ CLI도 설치 영어 → 선택 언어 → host 홈의 사용자 plugin 파일 �
 | `TASTY_PLUGIN_DATA_DIR` / `TASTY_PLUGIN_CONFIG_PATH` / `TASTY_PLUGIN_LOG_PATH` | 데이터·설정·로그 경로 |
 | `TASTY_HOST_IPC_PORT` | 호스트 listener 포트 |
 | `TASTY_PLUGIN_TOKEN` | 핸드셰이크 토큰(1 회용) |
-| `TASTY_HOST_API_VERSION` | 호스트의 플러그인 API 버전(현재 1.1) |
+| `TASTY_HOST_API_VERSION` | 호스트의 플러그인 API 버전(현재 1.2) |
 | `TASTY_PLUGIN_HANDLE_ENDPOINT` | handle 채널 엔드포인트(있을 때) |
 | `TASTY_LOCALE` | 활성 로케일(`general.language`) — host 본 바이너리가 부팅 시 자기 프로세스 env 에 set 하고(`src/boot/locale.rs`) spawn 시 그대로 propagate 한다(host-plugin 은 `tasty-i18n` 비의존). SDK `Translator` 가 소비. spawn 시점 고정 — 언어 변경은 재시작 후 반영([국제화 (i18n)](i18n.md)) |
 | `TASTY_LOCALE_FONT` | 언어팩이 제공하는 폰트 파일의 절대경로 — **언어팩 폰트가 resolve 됐을 때만** 주입(내장 폰트 · 미제공이면 미설정, 셸에서 상속된 값도 자식에서 제거). 출처와 고정 시점은 `TASTY_LOCALE` 과 같다 |

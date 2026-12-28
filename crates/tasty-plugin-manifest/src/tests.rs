@@ -2236,6 +2236,68 @@ fn settings_pages_parses_with_default_empty() {
     assert!(m.contributes.settings_pages.is_empty());
 }
 
+/// 계정 페이지 하나를 선언한 매니페스트. `pages`는 `[[contributes.account_pages]]` 표들이다.
+fn with_account_pages(pages: &str) -> anyhow::Result<Manifest> {
+    parse(&format!(
+        r#"
+        manifest_version = 1
+        id = "com.example.x"
+        name = "X"
+        version = "0.1"
+        api_version = "1.2"
+        [entry]
+        type = "process"
+        command = "x"
+        {pages}
+    "#
+    ))
+}
+
+fn account_page(id: &str, title_key: &str, popup_id: &str) -> String {
+    format!(
+        "[[contributes.account_pages]]\nid = \"{id}\"\ntitle_key = \"{title_key}\"\npopup_id = \"{popup_id}\"\n"
+    )
+}
+
+#[test]
+fn account_pages_keep_their_declared_order_and_default_to_none() {
+    let none = with_account_pages("").expect("no pages");
+    assert!(none.contributes.account_pages.is_empty());
+    let two = account_page("main", "accounts.page_title", "accounts")
+        + &account_page("team", "accounts.team", "team");
+    let pages = with_account_pages(&two).expect("two pages").contributes;
+    let read: Vec<(&str, &str, &str)> = pages
+        .account_pages
+        .iter()
+        .map(|p| (p.id.as_str(), p.title_key.as_str(), p.popup_id.as_str()))
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("main", "accounts.page_title", "accounts"),
+            ("team", "accounts.team", "team")
+        ]
+    );
+}
+
+#[test]
+fn account_pages_reject_a_bad_or_repeated_id_and_empty_fields() {
+    let twice = account_page("main", "a", "p") + &account_page("main", "b", "q");
+    for (pages, reason) in [
+        (twice, "declared twice"),
+        (account_page("Main", "a", "p"), "invalid"),
+        (account_page("", "a", "p"), "invalid"),
+        (account_page("main", "", "p"), "title_key"),
+        (account_page("main", "a", ""), "popup_id"),
+    ] {
+        let error = with_account_pages(&pages).expect_err(reason).to_string();
+        assert!(
+            error.contains("contributes.account_pages") && error.contains(reason),
+            "{error}"
+        );
+    }
+}
+
 #[test]
 fn settings_pages_with_font_override_parses() {
     let s = r#"
@@ -3190,11 +3252,11 @@ command = "viewer"
 "#
         )
     };
-    for api in ["1", "1.0", "1.1"] {
+    for api in ["1", "1.0", "1.1", "1.2"] {
         parse(&manifest(api)).unwrap_or_else(|error| panic!("{api}: {error}"));
     }
     for api in [
-        "1.2",
+        "1.3",
         "2",
         "0",
         "01",

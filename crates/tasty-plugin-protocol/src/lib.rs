@@ -33,7 +33,7 @@ pub use protocol::{
     BannerClosedParams, BannerDecl, BannerDeclareParams, BannerOpenParams, BannerOpenResult,
     BannerScopeKind, BannerSetContextParams, BannerShowParams, BannerSizeHint, BannerTarget,
     CommandInvokeParams, CopyTargetWire, EventDispatchParams, ExtensionHookInvokeParams,
-    ExtensionHookKind, ExtensionHookMode, ExtensionHookPhase, ExtensionHookResult,
+    ExtensionHookKind, ExtensionHookMode, ExtensionHookPhase, ExtensionHookResult, FocusExitWire,
     HandleChannelMessage, ImeCursorWire, ImeWire, IpcCallResult, METHOD_BANNER_DECLARE,
     ModifiersWire, PixelRect, PluginEvent, PluginRequest, PluginResponse, PointerButtonWire,
     PopupCloseReason, PopupClosedParams, PopupOpenParams, PopupOpenResult, PopupSetContextParams,

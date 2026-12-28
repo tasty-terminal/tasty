@@ -1,0 +1,5 @@
+[accounts_one]
+page_title = "Example mail"
+name_hint = "Account name"
+add = "Add"
+remove = "Remove"

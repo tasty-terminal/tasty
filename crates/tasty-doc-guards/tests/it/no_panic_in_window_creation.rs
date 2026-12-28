@@ -14,6 +14,7 @@ const SCANNED: &[&str] = &[
     "src/app/startup/window_lifecycle/pending.rs",
     "src/app/modal/settings.rs",
     "src/app/modal/plugins.rs",
+    "src/app/modal/accounts.rs",
     "src/app/modal/quit.rs",
 ];
 

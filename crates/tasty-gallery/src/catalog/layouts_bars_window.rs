@@ -34,8 +34,8 @@ const CORNERS_H: LogicalPx = LogicalPx(360.0);
 /// `bar-toggle-commands`의 View `bar-toggle-what-it-does`도 같은 520 × 320이다.
 pub(crate) const COLLAPSE_W: LogicalPx = LogicalPx(520.0);
 pub(crate) const COLLAPSE_H: LogicalPx = LogicalPx(320.0);
-/// 정본 `BandAtScale`의 바 폭 720.
-const BAND_W: LogicalPx = LogicalPx(720.0);
+/// 정본 `BandAtScale`의 바 폭 920.
+const BAND_W: LogicalPx = LogicalPx(920.0);
 
 /// 정본 `SCALES`의 sm·md·lg. 값은 설정의 UI 배율 키에서 읽는다.
 const SCALES: [&str; 3] = ["small", "medium", "large"];
@@ -233,10 +233,11 @@ macro_rules! scopes {
 }
 
 /// 정본 `BAR_WIDGETS.top`: 로고, 알림(수), 기본 도구 모음과 Collapse.
-fn top_items() -> [tasty_sidebar::ToolbarItemSpec<'static>; 4] {
+fn top_items() -> [tasty_sidebar::ToolbarItemSpec<'static>; 5] {
     [
         band::tools(),
         band::plugins(0),
+        band::accounts(),
         band::settings(),
         band::collapse(BaySide::Top),
     ]
@@ -688,7 +689,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     );
 }
 
-/// 정본 `BandAtScale`: UI 배율 하나에서 폭 720의 상단바나 하단바 하나.
+/// 정본 `BandAtScale`: UI 배율 하나에서 폭 920의 상단바나 하단바 하나.
 fn band_at_scale(
     ui: &mut egui::Ui,
     theme: &Theme,

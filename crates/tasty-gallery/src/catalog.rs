@@ -1618,6 +1618,13 @@ pub fn pages() -> Vec<Page> {
                     },
                 ),
                 single(
+                    "accounts-window",
+                    "Accounts window",
+                    "The list names the account pages plugins give; the plugin paints the page beside it",
+                    Some("760×520 독립 창 · 최소 641×360 · 헤더 48 + 목록 200 + 페이지"),
+                    components::popups::accounts_window::draw,
+                ),
+                single(
                     "drop-overlay",
                     "Drag & drop overlay",
                     "Drop to open — hover feedback on the terminal",

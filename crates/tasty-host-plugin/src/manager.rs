@@ -462,6 +462,10 @@ pub struct PluginManager {
     /// 열기 요청이 오류로 끝나 지운 popup 인스턴스와 그 옛 노드 키. 호스트가
     /// `take_failed_popup_opens`·`take_failed_popup_open_records` 로 꺼낸다.
     pub(super) failed_popup_opens: Vec<FailedPopupOpen>,
+    /// 계정 창이 그리는 페이지 인스턴스.
+    pub(super) account_page: Option<u64>,
+    /// 계정 페이지의 Tab 이 끝을 지났고 아직 창이 꺼내지 않았다.
+    pub(super) account_page_exit: Option<tasty_plugin_protocol::FocusExitWire>,
     /// popup 인스턴스의 노드 키와 앱 전역 선언 색인 `(plugin_id, popup_id)` → 인스턴스.
     pub(super) popup_keys: popup_keys::PopupKeys,
     /// plugin이 실행 중에 `popup.declare`로 등록한 팝업 선언. 키는 (plugin id, popup id).
@@ -587,6 +591,7 @@ mod popup_keys;
 pub use popup_keys::FailedPopupOpen;
 mod pump;
 mod queries;
+pub use queries::AccountPageEntry;
 mod reattach;
 mod respawn;
 pub use respawn::{FileSwap, TakenRetry};
@@ -629,6 +634,11 @@ mod tests_halted;
 #[cfg(test)]
 #[path = "manager/tests/tests_popup_decls.rs"]
 mod tests_popup_decls;
+
+// 계정 페이지 선언의 수집 검사.
+#[cfg(test)]
+#[path = "manager/tests/tests_account_pages.rs"]
+mod tests_account_pages;
 
 // popup 인스턴스 노드 키·선언 색인의 할당·조회·정리 검사.
 #[cfg(test)]

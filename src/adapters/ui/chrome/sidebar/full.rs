@@ -102,6 +102,7 @@ pub(crate) fn sidebar_root_id(side: BaySide) -> &'static str {
 pub struct FullSidebarResult {
     pub collapse_clicked: bool,
     pub plugins_clicked: bool,
+    pub accounts_clicked: bool,
     pub settings_clicked: bool,
     pub tools_rect: Option<(egui::Rect, usize)>,
 }
@@ -166,6 +167,7 @@ pub fn draw_full_sidebar(
     let tools_label = t("sidebar.tools_button");
     let collapse_label = t("sidebar.collapse_button").to_string();
     let plugins_label = t("button.plugins");
+    let accounts_label = t("accounts_window.title");
     let settings_label = t("button.settings");
     let new_workspace_label = t("button.new_workspace");
     let workspaces_heading = t("sidebar.workspaces_heading");
@@ -176,6 +178,7 @@ pub fn draw_full_sidebar(
     let mut result = FullSidebarResult {
         collapse_clicked: false,
         plugins_clicked: false,
+        accounts_clicked: false,
         settings_clicked: false,
         tools_rect: None,
     };
@@ -239,6 +242,7 @@ pub fn draw_full_sidebar(
             tools_label,
             collapse_label: &collapse_label,
             plugins_label,
+            accounts_label,
             settings_label,
             new_workspace_label,
             workspaces_heading,
@@ -291,6 +295,7 @@ pub fn draw_full_sidebar(
             SidebarFullAction::About => crate::adapters::ui::notices::info_modal::show_about(state),
             SidebarFullAction::Collapse => result.collapse_clicked = true,
             SidebarFullAction::Plugins => result.plugins_clicked = true,
+            SidebarFullAction::Accounts => result.accounts_clicked = true,
             SidebarFullAction::Settings => result.settings_clicked = true,
             SidebarFullAction::ToolsClicked(rect, widget) => {
                 result.tools_rect = Some((rect, widget));

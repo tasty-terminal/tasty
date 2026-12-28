@@ -644,7 +644,7 @@ fn the_view_reads_the_resolved_settings() {
             ("logo".to_string(), WidgetLength::Px(40)),
             ("workspaces".to_string(), WidgetLength::Fill),
             ("notifications".to_string(), WidgetLength::Px(60)),
-            ("toolbar:1".to_string(), WidgetLength::Px(92)),
+            ("toolbar:1".to_string(), WidgetLength::Px(120)),
         ]
     );
     assert!(!view.edges[2].on);

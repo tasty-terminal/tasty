@@ -100,8 +100,22 @@ body = "无法打开设置窗口。其他窗口继续运行。原因：{}"
 title = "无法打开插件"
 body = "无法打开插件窗口。其他窗口继续运行。原因：{}"
 
+[window_error.accounts]
+title = "无法打开账号"
+body = "无法打开账号窗口。其他窗口继续运行。原因：{}"
+
 [window_error.quit_confirm]
 skipped = "无法打开确认窗口，Tasty 将直接退出，不再询问。"
+
+[accounts_window]
+title = "账号"
+empty_title = "没有可管理的账号"
+empty_body = "管理账号的插件会显示在这里。"
+loading = "正在加载账号"
+stopped_title = "无法显示此页面"
+stopped_body = "插件 {} 已停止或未能打开其页面。"
+retry = "重试"
+close = "关闭"
 
 [plugins]
 attn_no_approval_label = "未批准"
@@ -694,6 +708,7 @@ open_port_scanner_label = "打开端口扫描器："
 open_remote_tool_label = "打开远程工具："
 open_preset_window_label = "打开预设窗口："
 open_tutorial_label = "打开教程："
+open_accounts_label = "打开账号窗口："
 open_file_picker_label = "打开文件选择器："
 fullscreen_stage_exit_label = "退出全屏舞台："
 fullscreen_stage_exit_desc = "仅在全屏舞台打开时生效。录制快捷键时，Escape 会清除绑定，因此无法在此绑定该键。重新应用预设可恢复默认值。"

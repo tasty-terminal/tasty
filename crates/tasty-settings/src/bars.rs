@@ -30,7 +30,7 @@ pub use widget::{
 pub const SIDEBAR_WIDTH_CHOICES: &[&str] = &["narrow", "medium", "wide"];
 
 /// 앱이 아는 도구 모음 항목 id(정본 `APP_ITEMS`). 이 밖의 id는 저장 목록에 그대로 남는다.
-pub const APP_TOOLBAR_ITEMS: &[&str] = &["tools", "plugins", "settings", "collapse"];
+pub const APP_TOOLBAR_ITEMS: &[&str] = &["tools", "plugins", "accounts", "settings", "collapse"];
 
 /// 사이드바(`[bars.left]`·`[bars.right]`) 하나.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -53,7 +53,7 @@ impl BarSettings {
                 BarWidgetSettings::new(WidgetKind::Logo, WidgetLength::Px(40)),
                 BarWidgetSettings::new(WidgetKind::Workspaces, WidgetLength::Fill),
                 BarWidgetSettings::new(WidgetKind::Notifications, WidgetLength::Px(60)),
-                BarWidgetSettings::toolbar(1, WidgetLength::Px(92)),
+                BarWidgetSettings::toolbar(1, WidgetLength::Px(120)),
             ],
         }
     }
@@ -133,7 +133,7 @@ impl Default for BarsSettings {
             corners: CornerSettings::default(),
             toolbars: BTreeMap::from([(
                 "1".to_string(),
-                ["tools", "plugins", "settings"]
+                ["tools", "plugins", "accounts", "settings"]
                     .map(str::to_string)
                     .to_vec(),
             )]),

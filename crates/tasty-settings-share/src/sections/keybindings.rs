@@ -19,6 +19,17 @@ const INHERITED_NAMES: [(&str, &str); 3] = [
     ("clipboard.cut", "cut"),
 ];
 
+/// 앱에는 있지만 문서의 동작 목록(`tasty_account_doc::actions`)에는 아직 없는 동작. 문서는 모르는 동작이 든 섹션을
+/// 거절하므로 내보내지 않고, 가져올 때는 이 기기의 키를 남긴다. 목록에 오르면 여기서 지운다.
+pub(crate) const NOT_IN_DOCUMENT: [&str; 1] = ["open_accounts"];
+
+/// 문서와 주고받는 동작.
+pub(crate) fn shared_actions() -> impl Iterator<Item = &'static str> {
+    KeybindingSettings::binding_fields()
+        .map(|(id, _)| *id)
+        .filter(|id| !NOT_IN_DOCUMENT.contains(id))
+}
+
 /// 문서에 쓸 수 없는 키 이름이 하나라도 있으면 섹션을 만들지 않고 그 자리를 알린다.
 pub(crate) fn to_doc(
     settings: &Settings,
@@ -78,13 +89,13 @@ fn tokens<'a>(
 fn actions_to_doc(
     keys: &KeybindingSettings,
 ) -> Result<BTreeMap<String, Vec<KeyToken>>, SectionError> {
-    KeybindingSettings::binding_fields()
-        .map(|(id, _)| {
+    shared_actions()
+        .map(|id| {
             // 빈 문자열은 앱이 바인딩으로 보지 않는다.
             let bindings = keys.get_bindings(id).unwrap_or_default();
             let used = bindings.iter().filter(|text| !text.is_empty());
             let path = format!("keybindings.actions.{id}");
-            Ok(((*id).to_owned(), tokens(used, &path)?))
+            Ok((id.to_owned(), tokens(used, &path)?))
         })
         .collect()
 }
@@ -196,11 +207,11 @@ pub(crate) fn apply(section: Keybindings, settings: &mut Settings) -> PluginShor
 }
 
 fn default_actions(defaults: &KeybindingSettings) -> BTreeMap<String, Vec<KeyToken>> {
-    KeybindingSettings::binding_fields()
-        .map(|(id, _)| {
+    shared_actions()
+        .map(|id| {
             let bindings = defaults.get_bindings(id).unwrap_or_default();
             let tokens = bindings.iter().filter_map(|text| text.parse().ok());
-            ((*id).to_owned(), tokens.collect())
+            (id.to_owned(), tokens.collect())
         })
         .collect()
 }

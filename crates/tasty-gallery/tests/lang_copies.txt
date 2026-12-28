@@ -211,7 +211,7 @@ src/catalog/components/popups/plugins_window/installed.rs	Surface kinds	plugins.
 src/catalog/components/popups/plugins_window/reserved.rs	{}	remote.size_sync.names
 src/catalog/components/popups/port_scanner.rs	Address	port_scanner.column_address
 src/catalog/components/popups/port_scanner.rs	Apply	explorer.props.perm.apply,gallery_plugin_setup.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
-src/catalog/components/popups/port_scanner.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
+src/catalog/components/popups/port_scanner.rs	Close	about.close,accounts_window.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
 src/catalog/components/popups/port_scanner.rs	Copy address	port_scanner.copy_address,settings.hub.copy_address
 src/catalog/components/popups/port_scanner.rs	Deselect all	port_scanner.state_filter_deselect_all,remote_tool.filter_deselect_all
 src/catalog/components/popups/port_scanner.rs	Favorites	explorer.sidebar.favorites,port_scanner.favorites_heading
@@ -437,7 +437,7 @@ src/catalog/components/remote_views/remote_attach.rs	Stop	explorer.find.stop,htm
 src/catalog/components/remote_views/remote_attach.rs	connecting	remote.row.state.connecting
 src/catalog/components/remote_views/remote_attach/new_row.rs	Creating workspace…	remote_attach.creating_workspace
 src/catalog/components/remote_views/remote_attach/new_row.rs	New workspace	remote_attach.new_workspace,settings.file_handler.handlers.placement_workspace
-src/catalog/components/remote_views/remote_attach/new_row.rs	Try again	hub.themes.try_again,remote_attach.try_again,settings.share.try_again,setup.try_again
+src/catalog/components/remote_views/remote_attach/new_row.rs	Try again	accounts_window.retry,hub.themes.try_again,remote_attach.try_again,settings.share.try_again,setup.try_again
 src/catalog/components/remote_views/remote_attach/new_row.rs	on remote	remote_attach.new_workspace_on_remote
 src/catalog/components/remote_views/remote_attach/panes.rs	Can't connect	remote_attach.cant_connect
 src/catalog/components/remote_views/remote_attach/panes.rs	Connecting…	remote.row.popup.connecting,remote_attach.connecting
@@ -582,7 +582,7 @@ src/catalog/components/settings_pages/settings_share.rs	disabled	settings.file_h
 src/catalog/components/settings_pages/settings_task_pipeline.rs	{}	remote.size_sync.names
 src/catalog/components/settings_pages/tests/settings_toolbars_tests.rs	{} · {}	workflow_list.row_meta
 src/catalog/components/viewers/clipboard_viewer.rs	Clipboard	settings.keybindings.subtab.clipboard
-src/catalog/components/viewers/clipboard_viewer.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
+src/catalog/components/viewers/clipboard_viewer.rs	Close	about.close,accounts_window.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
 src/catalog/components/viewers/clipboard_viewer.rs	Files	explorer.sidebar.tree
 src/catalog/components/viewers/clipboard_viewer.rs	Image	convert_popup.image
 src/catalog/components/viewers/clipboard_viewer.rs	Text	explorer.kind.text,settings.appearance.colors.group.text
@@ -704,12 +704,12 @@ src/catalog/components/viewers/workflow/run.rs	open	workflow.run_state.open
 src/catalog/components/viewers/workflow/surface.rs	{} / {}	explorer.op.bytes
 src/catalog/components/viewers/workflow/window.rs	All statuses	workflow_list.status_all
 src/catalog/components/viewers/workflow/window.rs	Any status	workflow_list.status_any
-src/catalog/components/viewers/workflow/window.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
+src/catalog/components/viewers/workflow/window.rs	Close	about.close,accounts_window.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
 src/catalog/components/viewers/workflow/window.rs	Filter workflows…	workflow_list.search_placeholder
 src/catalog/components/viewers/workflow/window.rs	Workflows	workflow_list.title,workflow_list.tools_menu_item
 src/catalog/components/viewers/workflow/window.rs	{} of {} workflows	workflow_list.count
 src/catalog/components_settled.rs	Split pane right	settings.file_handler.handlers.placement_pane_right
-src/catalog/foundations_disabled_ink.rs	Close	about.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
+src/catalog/foundations_disabled_ink.rs	Close	about.close,accounts_window.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
 src/catalog/foundations_disabled_ink.rs	Copy address	port_scanner.copy_address,settings.hub.copy_address
 src/catalog/foundations_disabled_ink.rs	disabled	settings.file_handler.common.disabled
 src/catalog/foundations_rolegaps.rs	Favorites	explorer.sidebar.favorites,port_scanner.favorites_heading
@@ -720,6 +720,7 @@ src/catalog/foundations_settled.rs	New tab	attach.pending.new_tab,explorer.tab.n
 src/catalog/foundations_settled.rs	Split pane	attach.pending.split_pane
 src/catalog/foundations_settled.rs	transition	workflow.rel.transition
 src/catalog/foundations_shape.rs	99+	badge.overflow
+src/catalog/icons.rs	Accounts	accounts_window.title
 src/catalog/icons.rs	Filter…	port_scanner.search_placeholder
 src/catalog/icons.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.share.group_plugins,settings.tab.plugin,setup.step_plugins,tutorial.step_sidebar_plugins_title
 src/catalog/icons.rs	close	command_palette.hint_close

@@ -115,20 +115,20 @@ fn the_head_collapse_button_gives_way_to_a_collapse_item() {
         .get_mut("1")
         .expect("toolbar 1")
         .push("collapse".to_string());
-    // 네 항목이 다 보이게 도구 모음을 늘린다(기본 92는 세 항목 길이다).
+    // 다섯 항목이 다 보이게 도구 모음을 늘린다(기본 120은 네 항목 길이다).
     engine.runtime.settings.bars.left.widgets[3].length =
-        Some(crate::settings::LengthSetting::Px(124));
+        Some(crate::settings::LengthSetting::Px(152));
     let item = collapse(&mut state, &engine.read()).expect("collapse item");
     assert!(item.top() > head.bottom() + 100.0, "{item:?}");
     assert_eq!(
         state.sidebar_collapse_source[0],
-        Some(CollapseSource::Item { n: 1, index: 3 })
+        Some(CollapseSource::Item { n: 1, index: 4 })
     );
     let with_item = SidebarWidgets::of(engine.read().settings, BaySide::Left, 0);
     let items = with_item.items();
     assert_eq!(
         with_item.specs(&items, 1.0, None)[3].items.map(<[_]>::len),
-        Some(4)
+        Some(5)
     );
 
     engine

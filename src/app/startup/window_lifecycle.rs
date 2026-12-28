@@ -257,6 +257,7 @@ pub(crate) enum WindowCreationTarget {
     NewWindow,
     Settings,
     Plugins,
+    Accounts,
 }
 
 impl WindowCreationTarget {
@@ -265,6 +266,7 @@ impl WindowCreationTarget {
             Self::NewWindow => "window_error.new_window.title",
             Self::Settings => "window_error.settings.title",
             Self::Plugins => "window_error.plugins.title",
+            Self::Accounts => "window_error.accounts.title",
         }
     }
 
@@ -273,6 +275,7 @@ impl WindowCreationTarget {
             Self::NewWindow => "window_error.new_window.body",
             Self::Settings => "window_error.settings.body",
             Self::Plugins => "window_error.plugins.body",
+            Self::Accounts => "window_error.accounts.body",
         }
     }
 }
@@ -452,6 +455,13 @@ impl App {
         // 플러그인 창은 복원하지 않으므로 park하지 않는다. 먼저 닫아야 등록·주인 관계가 남지 않고, 새 창이
         // 이어받을 parked engine에 플러그인 engine이 섞이지 않는다.
         self.close_plugin_windows_before_parking();
+        // 버리는 계정 창의 페이지도 플러그인에 닫힘을 알린다.
+        if let Some(pages) = self
+            .accounts_view_mut()
+            .map(|accounts| accounts.take_pages())
+        {
+            self.close_account_pages(pages);
+        }
         let drained: Vec<_> = self.view.views.drain().collect();
         for (wid, w) in drained {
             self.view.forget_closed_window(wid);

@@ -32,6 +32,7 @@ pub enum SidebarAnchor {
     Workspaces,
     Tools,
     Plugins,
+    Accounts,
     Settings,
     /// 머리의 접기 버튼. 숨긴 사이드바를 다시 여는 탭이 이 높이에 선다.
     Collapse,

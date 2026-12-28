@@ -27,6 +27,25 @@ pub mod account {
     pub const ROW_PAD_Y: LogicalPx = crate::generated::semantic::SPACE_SM;
 }
 
+pub mod accounts {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.accounts-header-height` → `{component.plugins-header-height}` = 48px
+    pub const HEADER_HEIGHT: LogicalPx = super::plugins::HEADER_HEIGHT;
+
+    /// `component.accounts-list-width` → `{primitive.size-200}` = 200px
+    pub const LIST_WIDTH: LogicalPx = crate::generated::primitive::SIZE_200;
+
+    /// `component.accounts-window-height` → `{primitive.size-520}` = 520px
+    pub const WINDOW_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_520;
+
+    /// `component.accounts-window-min-height` → `{primitive.size-360}` = 360px
+    pub const WINDOW_MIN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_360;
+
+    /// `component.accounts-window-width` → `{primitive.size-760}` = 760px
+    pub const WINDOW_WIDTH: LogicalPx = crate::generated::primitive::SIZE_760;
+}
+
 pub mod android {
     use tasty_type_geometry::length::LogicalPx;
 

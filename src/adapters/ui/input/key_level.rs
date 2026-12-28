@@ -112,6 +112,7 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("open_remote_tool", L(Window)),
     ("open_preset_window", L(Engine)),
     ("open_tutorial", L(Window)),
+    ("open_accounts", L(Engine)),
     ("open_file_picker", L(Workspace)),
     ("close_pane", L(Pane)),
     ("close_surface", L(Surface)),

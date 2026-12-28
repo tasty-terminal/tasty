@@ -225,7 +225,7 @@ ports-and-adapters 배치:
 | `remote/` | engine별 attach 구독·표시·전송 adapter. socket/SSH owner는 tasty-remote |
 | `hub.rs` | **외부 통신**(`Hub`) — IPC 서버, 포트 파일, 부팅 초기에 선점한 웹훅 소켓 |
 | `webhook/` | 외부 HTTP 요청을 등록된 IPC 시퀀스로 전달하는 웹훅 리스너·등록 목록 |
-| `view/` | **GUI**(gui-gated) — `View` sealed trait 계층 + MainView/SettingsView/QuitView/PluginsView/PresetView. — [multi-window](multi-window.md) |
+| `view/` | **GUI**(gui-gated) — `View` sealed trait 계층 + MainView/SettingsView/QuitView/PluginsView/AccountsView/PresetView. — [multi-window](multi-window.md) |
 | `state/` | View별 navigation·viewport·편집·표시 상태. Headless는 별도 CommandContext를 사용하고 요청 presentation은 RequestScope가 빌린다 |
 | `gfx/` | GPU — `GpuState`, 렌더 입력 조립, screenshot, perf. — [gpu-rendering](../dev-guide/gpu-rendering.md) |
 | `adapters/` | 외부 경계 구현 — `ui`(egui 컴포넌트·popup), `ipc`(handler), `production`/`test`(port 구현체), `cli`, `plugin` |

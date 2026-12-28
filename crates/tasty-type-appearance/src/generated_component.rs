@@ -46,6 +46,76 @@ impl crate::theme::Theme {
         self.spacing_sm
     }
 
+    /// `component.accounts-header-glyph` → `{component.plugins-header-glyph}`
+    #[inline]
+    pub fn accounts_header_glyph(&self) -> HexColor {
+        self.plugins_header_glyph()
+    }
+
+    /// `component.accounts-header-height` → `{component.plugins-header-height}` = 48px
+    #[inline]
+    pub fn accounts_header_height(&self) -> LogicalPx {
+        self.plugins_header_height()
+    }
+
+    /// `component.accounts-header-pad-left` → `{component.plugins-header-pad-left}` = calc(var(--tasty-size-20) + -1 * var(--tasty-border-width))
+    #[inline]
+    pub fn accounts_header_pad_left(&self) -> LogicalPx {
+        self.plugins_header_pad_left()
+    }
+
+    /// `component.accounts-header-pad-right` → `{component.plugins-header-pad-right}` = calc(var(--tasty-space-lg) + -1 * var(--tasty-border-width))
+    #[inline]
+    pub fn accounts_header_pad_right(&self) -> LogicalPx {
+        self.plugins_header_pad_right()
+    }
+
+    /// `component.accounts-list-focus-ring` → `{semantic.accent-primary-raised}`
+    #[inline]
+    pub fn accounts_list_focus_ring(&self) -> HexColor {
+        self.accent_primary_raised()
+    }
+
+    /// `component.accounts-list-focus-ring-hover` → `{semantic.accent-primary-on-active}`
+    #[inline]
+    pub fn accounts_list_focus_ring_hover(&self) -> HexColor {
+        self.accent_primary_on_active()
+    }
+
+    /// `component.accounts-list-width` → `{primitive.size-200}` = 200px
+    #[inline]
+    pub fn accounts_list_width(&self) -> LogicalPx {
+        LogicalPx((200.0 * self.ui_zoom).round())
+    }
+
+    /// `component.accounts-window-height` → `{primitive.size-520}` = 520px
+    #[inline]
+    pub fn accounts_window_height(&self) -> LogicalPx {
+        LogicalPx((520.0 * self.ui_zoom).round())
+    }
+
+    /// `component.accounts-window-min-height` → `{primitive.size-360}` = 360px
+    #[inline]
+    pub fn accounts_window_min_height(&self) -> LogicalPx {
+        LogicalPx((360.0 * self.ui_zoom).round())
+    }
+
+    /// `component.accounts-window-min-width` → `calc(1 * var(--tasty-accounts-list-width) + 1 * var(--tasty-border-width) + 1 * var(--tasty-account-popup-width))` = 641px
+    #[inline]
+    pub fn accounts_window_min_width(&self) -> LogicalPx {
+        LogicalPx(
+            self.accounts_list_width().value() * 1.0
+                + self.border_width.value() * 1.0
+                + self.account_popup_width().value() * 1.0,
+        )
+    }
+
+    /// `component.accounts-window-width` → `{primitive.size-760}` = 760px
+    #[inline]
+    pub fn accounts_window_width(&self) -> LogicalPx {
+        LogicalPx((760.0 * self.ui_zoom).round())
+    }
+
     /// `component.android-popup-font-size` → `{semantic.font-size-max}` = 14px
     #[inline]
     pub fn android_popup_font_size(&self) -> LogicalPx {

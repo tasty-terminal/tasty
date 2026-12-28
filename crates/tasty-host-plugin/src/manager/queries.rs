@@ -13,6 +13,17 @@ const NAMESPACES_WHAT: &str = "the plugin IPC namespace table";
 static NAMESPACES_POISON_REPORTED: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// 켜진 플러그인이 선언한 계정 페이지 하나([`PluginManager::plugin_account_pages`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountPageEntry {
+    pub plugin_id: String,
+    pub plugin_name: String,
+    pub page_id: String,
+    /// 제목의 번역 키. 카탈로그에 없으면 원문이 제목이다.
+    pub title_key: String,
+    pub popup_id: String,
+}
+
 impl PluginManager {
     /// Repeated rescans must leave an unchanged live process alone.
     pub fn running_installation_changed(&self, home: &std::path::Path, id: &str) -> bool {
@@ -315,6 +326,29 @@ impl PluginManager {
             }
         }
         out
+    }
+
+    /// 계정 창에 보일 페이지 선언. 비활성 플러그인은 빼고, 멈춘 플러그인은 남긴다. 표시 순서는 번역한 제목으로
+    /// 정하므로 호출부가 정렬한다.
+    pub fn plugin_account_pages(&self) -> Vec<AccountPageEntry> {
+        self.packages
+            .iter()
+            .filter(|pkg| !self.config.is_disabled(&pkg.manifest.id))
+            .flat_map(|pkg| {
+                let manifest = &pkg.manifest;
+                manifest
+                    .contributes
+                    .account_pages
+                    .iter()
+                    .map(|page| AccountPageEntry {
+                        plugin_id: manifest.id.clone(),
+                        plugin_name: manifest.name.clone(),
+                        page_id: page.id.clone(),
+                        title_key: page.title_key.clone(),
+                        popup_id: page.popup_id.clone(),
+                    })
+            })
+            .collect()
     }
 
     /// surface 범위로 선언한 팝업의 `<plugin_id>/<popup_id>`. 도구·명령이 대상 없이 열지 않도록 쓴다.

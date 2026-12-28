@@ -101,6 +101,16 @@ pub(crate) fn plugins(count: usize) -> ToolbarItemSpec<'static> {
     }
 }
 
+/// 정본 `DEFAULT_TOOLBAR`의 Accounts.
+pub(crate) fn accounts() -> ToolbarItemSpec<'static> {
+    item(
+        ItemAction::Accounts,
+        tasty_icons::USER,
+        t("accounts_window.title"),
+        false,
+    )
+}
+
 /// 정본 `DEFAULT_TOOLBAR`의 Settings.
 pub(crate) fn settings() -> ToolbarItemSpec<'static> {
     item(
@@ -134,9 +144,9 @@ pub(crate) fn palette() -> ToolbarItemSpec<'static> {
     item(ItemAction::None, tasty_icons::SEARCH, "Palette", false)
 }
 
-/// 정본 `DEFAULT_TOOLBAR`(Tools·Plugins·Settings).
-pub(crate) fn default_toolbar(plugins_count: usize) -> [ToolbarItemSpec<'static>; 3] {
-    [tools(), plugins(plugins_count), settings()]
+/// 정본 `DEFAULT_TOOLBAR`(Tools·Plugins·Accounts·Settings).
+pub(crate) fn default_toolbar(plugins_count: usize) -> [ToolbarItemSpec<'static>; 4] {
+    [tools(), plugins(plugins_count), accounts(), settings()]
 }
 
 /// 가로 바에 놓을 위젯 하나. `length`가 `None`이면 정본 `Widget`처럼 내용 길이다. 길이는 UI 배율 안쪽 값이다.

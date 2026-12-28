@@ -22,14 +22,17 @@ pub(crate) enum ToolbarItem {
     ToolsMenu,
     /// 플러그인 창을 여는 동작 버튼. 확인이 필요한 플러그인 수를 배지로 보인다.
     Plugins,
+    /// 계정 창을 여는 동작 버튼.
+    Accounts,
     /// 설정 창을 여는 동작 버튼.
     Settings,
 }
 
 /// 메인 창 도구 모음의 항목. 위에서 아래 순서다.
-pub(crate) const DEFAULT_ITEMS: [ToolbarItem; 3] = [
+pub(crate) const DEFAULT_ITEMS: [ToolbarItem; 4] = [
     ToolbarItem::ToolsMenu,
     ToolbarItem::Plugins,
+    ToolbarItem::Accounts,
     ToolbarItem::Settings,
 ];
 
@@ -66,6 +69,11 @@ pub(crate) fn draw(
                 props.plugins_label,
                 crate::SidebarAnchor::Plugins,
             ),
+            ToolbarItem::Accounts => (
+                icons::USER,
+                props.accounts_label,
+                crate::SidebarAnchor::Accounts,
+            ),
             ToolbarItem::Settings => (
                 icons::SETTINGS,
                 props.settings_label,
@@ -85,6 +93,7 @@ pub(crate) fn draw(
                     SidebarFullAction::ToolsClicked(response.rect, place.index)
                 }
                 ToolbarItem::Plugins => SidebarFullAction::Plugins,
+                ToolbarItem::Accounts => SidebarFullAction::Accounts,
                 ToolbarItem::Settings => SidebarFullAction::Settings,
             });
         }
@@ -205,6 +214,7 @@ fn draw_items(
                     .actions
                     .push(SidebarFullAction::ToolsClicked(response.rect, place.index)),
                 ItemAction::Plugins => sink.actions.push(SidebarFullAction::Plugins),
+                ItemAction::Accounts => sink.actions.push(SidebarFullAction::Accounts),
                 ItemAction::Settings => sink.actions.push(SidebarFullAction::Settings),
                 ItemAction::Collapse => sink.actions.push(SidebarFullAction::Collapse),
                 ItemAction::None => {}
@@ -230,6 +240,7 @@ fn anchor_of(action: ItemAction) -> Option<crate::SidebarAnchor> {
     match action {
         ItemAction::Tools => Some(crate::SidebarAnchor::Tools),
         ItemAction::Plugins => Some(crate::SidebarAnchor::Plugins),
+        ItemAction::Accounts => Some(crate::SidebarAnchor::Accounts),
         ItemAction::Settings => Some(crate::SidebarAnchor::Settings),
         ItemAction::Collapse => Some(crate::SidebarAnchor::Collapse),
         ItemAction::None => None,

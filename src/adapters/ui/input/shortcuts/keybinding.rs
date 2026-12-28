@@ -233,6 +233,10 @@ impl MainView {
             send_app_event(proxy, crate::AppEvent::OpenSettings);
             return true;
         }
+        if commands.has("open_accounts") {
+            send_app_event(proxy, crate::AppEvent::OpenAccounts);
+            return true;
+        }
         if commands.has("toggle_notifications") {
             crate::adapters::ui::notices::notification::toggle_from_shortcut(
                 state,

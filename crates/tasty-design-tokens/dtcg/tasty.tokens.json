@@ -5339,6 +5339,50 @@
       "$type": "dimension",
       "$value": "{semantic.space-md}"
     },
+    "accounts-window-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-760}"
+    },
+    "accounts-window-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-520}"
+    },
+    "accounts-window-min-width": {
+      "$type": "dimension",
+      "$value": "calc(1 * var(--tasty-accounts-list-width) + 1 * var(--tasty-border-width) + 1 * var(--tasty-account-popup-width))"
+    },
+    "accounts-window-min-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-360}"
+    },
+    "accounts-list-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-200}"
+    },
+    "accounts-list-focus-ring": {
+      "$type": "color",
+      "$value": "{semantic.accent-primary-raised}"
+    },
+    "accounts-list-focus-ring-hover": {
+      "$type": "color",
+      "$value": "{semantic.accent-primary-on-active}"
+    },
+    "accounts-header-height": {
+      "$type": "dimension",
+      "$value": "{component.plugins-header-height}"
+    },
+    "accounts-header-pad-left": {
+      "$type": "dimension",
+      "$value": "{component.plugins-header-pad-left}"
+    },
+    "accounts-header-pad-right": {
+      "$type": "dimension",
+      "$value": "{component.plugins-header-pad-right}"
+    },
+    "accounts-header-glyph": {
+      "$type": "color",
+      "$value": "{component.plugins-header-glyph}"
+    },
     "account-popup-width": {
       "$type": "dimension",
       "$value": "{primitive.size-440}"

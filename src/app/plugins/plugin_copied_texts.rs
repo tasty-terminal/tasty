@@ -174,6 +174,13 @@ impl App {
         owners: &HashMap<u64, String>,
     ) {
         let sent = self.view.views.iter().filter_map(|(id, view)| {
+            if let Some(accounts) = view
+                .as_any()
+                .downcast_ref::<crate::view::accounts::AccountsView>()
+            {
+                let page = accounts.state().page()?;
+                return (page.instance() == instance).then(|| (*id, page.edit_sent()));
+            }
             let main = view.main_in(crate::view::main::role::RoleScope::Workspace)?;
             Some((
                 *id,
@@ -183,7 +190,15 @@ impl App {
         let window = popup_copy_window(plugin_id, owners.get(&instance).map(String::as_str), sent);
         match window {
             Ok(id) => {
-                if let Some(main) = self.view.views.get_mut(&id).and_then(|v| v.as_main_mut()) {
+                let Some(view) = self.view.views.get_mut(&id) else {
+                    return;
+                };
+                if let Some(accounts) = view
+                    .as_any_mut()
+                    .downcast_mut::<crate::view::accounts::AccountsView>()
+                {
+                    accounts.copy_page_text(text);
+                } else if let Some(main) = view.as_main_mut() {
                     main.copy_plugin_popup_text(text);
                 }
             }

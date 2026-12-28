@@ -110,6 +110,9 @@ pub(crate) struct App {
     pub(crate) remote_io: remote::remote_tool_files::Pending,
     #[cfg(feature = "gui")]
     pub(crate) settings_edit_owner: Option<settings::settings_edit::SettingsEditOwner>,
+    /// 계정 창에서 마지막으로 보던 페이지. 다시 열 때 고른다. 파일에 남기지 않는다.
+    #[cfg(feature = "gui")]
+    pub(crate) last_account_page: Option<crate::view::accounts::ui::AccountPageKey>,
     #[cfg(feature = "gui")]
     pub(crate) port_scans: remote::port_scans::PortScans,
     /// 플러그인 입력칸에 보낸 편집 키의 창별 보류.
@@ -378,6 +381,7 @@ impl App {
             #[cfg(feature = "gui")]
             next_restore_notice_id: 0,
             settings_edit_owner: None,
+            last_account_page: None,
             port_scans: Default::default(),
             plugin_edit_holds: Default::default(),
             #[cfg(feature = "gui")]

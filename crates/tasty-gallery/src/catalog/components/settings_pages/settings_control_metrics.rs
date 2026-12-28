@@ -202,8 +202,8 @@ pub(crate) fn general_row_data(fields: &[&'static str]) -> Vec<(String, Vec<Stri
         .collect()
 }
 
-/// 정본 `KeybindingsCrop`의 높이(primitive `size-320`).
-const CROP_H: LogicalPx = LogicalPx(320.0);
+/// 정본 `KeybindingsCrop`의 높이(primitive `size-360`).
+const CROP_H: LogicalPx = LogicalPx(360.0);
 
 /// 정본 `KeybindingsCrop`의 General 행: 정본 키트가 Keybindings › General에 둔 세 행과 바·사이드바 명령 넷.
 pub(crate) const CROP_FIELDS: [&str; 7] = [
@@ -249,7 +249,7 @@ pub(crate) struct GeneralCrop {
     pub(crate) col: LogicalPx,
 }
 
-/// 정본 `KeybindingsCrop`: 설정 창(Windows 틀, 그림자 없음)을 Keybindings › General로 열어 위에서 `size-320` 높이로
+/// 정본 `KeybindingsCrop`: 설정 창(Windows 틀, 그림자 없음)을 Keybindings › General로 열어 위에서 `size-360` 높이로
 /// 자른 칸. 칸 폭(`crop_w`)이 창 폭보다 좁으면 오른쪽이 잘린다. L1 띠·L2 목록·콘텐츠는 제품 창의 토큰
 /// (`settings-l1-height`, `settings-sidebar-width`, 콘텐츠 여백 `space-lg`, 최대 폭 `settings-content-max-width`)이고
 /// 행 라벨 열은 이 화면의 모든 행으로 잰다.
