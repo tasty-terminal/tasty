@@ -554,7 +554,6 @@ mod lost_ends {
             .unwrap();
         rx.recv_timeout(WAIT).unwrap();
 
-        reports.entrust("k");
         let definition = json!({"contract_version": 2, "jobs": [
             {"id": "main", "graph": {"tasks": slots}}]});
         let submission = Submission {
@@ -581,6 +580,9 @@ mod lost_ends {
         let cancelled = wait(|done| {
             service.cancel_slot("w-lost".into(), "a".into(), CancelCause::Requested, done)
         });
+        // 뒤의 확인은 맡은 키만 읽는다. 엔진이 적고 되읽는 동안 확인이 끼어들면 도중의 상태를 먼저 올리거나 심어 둔
+        // 읽기 실패를 대신 받는다. 제품도 제출을 처리하는 동안에는 그 키를 맡은 것으로 내지 않는다.
+        reports.entrust("k");
         reports.until(&after);
         // 올라간 것은 엔진의 알림이 아니라 뒤의 확인이 읽은 것이다.
         let told = told.0.lock().unwrap().len();
