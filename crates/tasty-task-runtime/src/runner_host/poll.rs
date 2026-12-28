@@ -5,11 +5,8 @@ use tasty_agent::runner::{DispatchHandle, PollOutcome};
 use tasty_agent::{BarrierState, BarrierStore, TaskId, TaskResult};
 use tasty_memory::HOST_OWNER;
 
-use super::run_group::Liveness;
-use super::{
-    HostExecutor, INJECTOR_GRACE_MS, PluginCallError, RUN_RESULT_POISON_REPORTED, now_ms,
-    summarize_poll_response,
-};
+use super::supervised::Watched;
+use super::{HostExecutor, INJECTOR_GRACE_MS, PluginCallError, now_ms, summarize_poll_response};
 
 impl HostExecutor {
     /// 최초·복원 조회는 즉시 한다. 이후 간격은 요청 완료부터 재므로 느린 조회 뒤에
@@ -19,12 +16,8 @@ impl HostExecutor {
         task_id: &TaskId,
         handle: &DispatchHandle,
     ) -> PollOutcome {
-        // 러너만 다시 시작한 경우에는 이전 watcher가 출력 회수 뒤 저장한 결과를 쓴다.
-        if let DispatchHandle::ShellProcess { pid } = handle
-            && !self.shell_children.contains_key(pid)
-            && let Some(&ws) = self.held_handles.get(task_id)
-        {
-            return self.poll_restored_run(ws, task_id, *pid);
+        if matches!(handle, DispatchHandle::ShellProcess { .. }) {
+            return self.poll_run(task_id);
         }
         let DispatchHandle::PolledDispatch {
             interval_ms,
@@ -135,26 +128,12 @@ impl HostExecutor {
                 PollOutcome::Done(r.clone())
             }
             DispatchHandle::ShellProcess { pid } => {
-                if let Some(entry) = self.shell_children.get(pid) {
-                    let taken = tasty_utils::poison::recover_mutex(
-                        entry.result.lock(),
-                        "agent run result cell",
-                        &RUN_RESULT_POISON_REPORTED,
-                    )
-                    .take();
-                    if let Some(outcome) = taken {
-                        self.shell_children.remove(pid);
-                        return outcome;
-                    }
-                    return PollOutcome::Active;
-                }
-                // 이 executor의 watcher가 없으면(재시작 뒤 복원한 handle) 저장한 PID·시작 시각으로
-                // 같은 프로세스가 살아 있는지 본다. 살아 있는 동안은 permit 을 쥐고 기다린다.
-                // 끝난 뒤에는 그 종료 코드를 받을 수 없으므로(부모가 아니다) 결과 불명으로 둔다.
-                // 읽지 못했으면 다음 조회에 다시 판정한다.
-                match self.restored_run_liveness(*pid) {
-                    Liveness::Running | Liveness::Unknown => PollOutcome::Active,
-                    Liveness::Ended => super::run_stop::run_result_lost(*pid),
+                let of = |(id, watched): (&TaskId, &Watched)| {
+                    (watched.run.proc.pid == *pid).then(|| id.clone())
+                };
+                match self.supervised.iter().find_map(of) {
+                    Some(task_id) => self.poll_run(&task_id),
+                    None => PollOutcome::Active,
                 }
             }
             DispatchHandle::ImmediateFail(err) => PollOutcome::Failed(err.clone()),

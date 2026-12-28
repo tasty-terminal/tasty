@@ -209,7 +209,7 @@ regular(`put/get/delete/list/exists/count/scopes/stats/query/export/import`) · 
 
 `run_id`(task 실행 id)·`task_id`·`task_version`·`workspace_id`·`name`·`state`·`command_kind`·`command_text`·`created_at`·`started_at`·`finished_at`·`attempt`·`attempt_id`·`activity`([단계와 시간](../dev-guide/agent-runner.md#대기와-실행-시간)) 와, 있을 때만 `exit_code`·`error_tail`·`output_tail`·`output_dropped`(잘려서 `output_tail` 에 없는 바이트 수. stdout·stderr 의 합)·`output`(출력 값의 글. 종료 코드가 곧 출력이면 싣지 않는다)·`provider`·`surface_id`·`awaiting_input_since`·`postprocess`·`input_wait`·`answer_command`·`wait_closed`·`budget_wait`·`placed_on`(실행을 맡긴 머신 `{machine, device_id?}`)·`together`(한 머신에 [함께 맡긴](../design/systems/workflow.md#같은-머신-연결) task. 자리 id 마다 `{command_kind, command_text, exit_code?, error_tail?, output_tail?, output_dropped?}`) 를 싣는다. 회차 토큰과 입력 값은 싣지 않는다.
 
-`state.kind` 는 `ready`·`running`·`unknown`·`succeeded`·`failed`·`cancelled` 다. `unknown` 인 실행은 결과를 알 수 없게 된 이유를 `state.reason` 에 싣는다(예: 호스트 재시작 사이 run 의 종료 코드를 받지 못함). unknown 은 종결이 아니며 `task_retry`·`task_cancel` 로 정한다.
+`state.kind` 는 `ready`·`running`·`unknown`·`succeeded`·`failed`·`cancelled` 다. `unknown` 인 실행은 결과를 알 수 없게 된 이유를 `state.reason` 에 싣는다(예: run 명령을 지켜보던 감독 프로세스가 결과를 남기지 못하고 끝남). Tasty 가 꺼졌다 켜진 것만으로는 run 의 결과를 잃지 않는다. run 의 결과에 있는 `output.pid` 는 명령의 PID 다. unknown 은 종결이 아니며 `task_retry`·`task_cancel` 로 정한다.
 
 `task_command.kind = "run"`은 surface 없이 자식 프로세스를 실행한다. stdout/stderr 는 각각 마지막 64KiB 를 기록에 남기고 `workflow_report` 의 `include_raw` 로 읽는다. 보기의 `error_tail`·`output_tail` 은 그 끝부분이다. 실행이 끝나는 때는 명령이 끝나고 stdout·stderr 가 모두 닫힌 때다. 실행 중에 `task_cancel` 하면 명령이 이미 끝났어도 그 명령이 띄운 프로세스(Unix 프로세스 그룹 전체, Windows job)를 끝내고, 모두 끝난 것을 확인한 뒤 그 task 의 풀 요소와 예산 예약을 반환한다. 러너가 꺼져 있으면 `task_cancel` 은 종료를 기다리지 않고 응답하며, 종료 확인과 반환은 백그라운드에서 한다. 반환 전까지 점유는 그대로다. 그 사이 `task_retry` 한 task 는 이전 회차의 프로세스가 모두 끝난 것을 확인할 때까지 `ready` 로 남고 시작하지 않는다.
 
@@ -219,7 +219,7 @@ regular(`put/get/delete/list/exists/count/scopes/stats/query/export/import`) · 
 
 작업은 풀 요소를 `pool_element` 타입 입력 필드로 받고([자원 풀](../features/agent-collaboration/index.md#자원-풀)), metadata 의 `resources.limits`(`{"<이름>": <양>}`)에 쓰는 이름 붙인 한도를, `on_unavailable`(`"wait"`·`"fail"`·`{"wait_ms": N}`)에 바로 받지 못할 때의 동작을 적는다. metadata 에 없어진 표기 `lease`·`semaphore`·`holder` 를 쓰거나 `on_unavailable` 을 잘못 적으면 `task_create`·`workflow_submit` 이 `-32602` 로 거절한다.
 
-네트워크의 머신에 맡긴 실행을 확인하지 못했거나 그 머신이 멈춰 새 회차를 열었으면, 앞 회차를 `task_get` 의 `task.unconfirmed[]` 에 `{attempt_id, number, started_at, finished_at, reason, cause, device_id, machine}` 으로 남긴다. `reason` 이 `run_stopped` 면 맡은 머신이 실행을 멈추고 정리까지 확인한 것이고 `cause` 는 `stopped` 다. `run_unconfirmed` 면 앞 실행이 끝났는지 모르는 것이고 `cause` 는 `no_record`(기록이 없다)·`start_unknown`(시작했는지 모른다)·`result_lost`(끝났지만 결과를 모른다)·`stop_unconfirmed`(멈추라고 했지만 멈춘 것을 확인하지 못했다)다.
+네트워크의 머신에 맡긴 실행을 확인하지 못했거나 그 머신이 멈춰 새 회차를 열었으면, 앞 회차를 `task_get` 의 `task.unconfirmed[]` 에 `{attempt_id, number, started_at, finished_at, reason, cause, device_id, machine}` 으로 남긴다. `reason` 이 `run_stopped` 면 맡은 머신이 실행을 멈추고 정리까지 확인한 것이고 `cause` 는 `stopped` 다. `run_unconfirmed` 면 앞 실행이 끝났는지 모르는 것이고 `cause` 는 `no_record`(기록이 없다)·`start_unknown`(시작했는지 모른다)·`result_lost`(끝났지만 결과를 모른다. run 의 감독 프로세스가 결과를 남기지 못하고 끝난 경우다)·`stop_unconfirmed`(멈추라고 했지만 멈춘 것을 확인하지 못했다)다.
 
 `task_get` 의 `revision` 은 기록을 쓸 때마다 커지는 값이다. `task_await` 의 종결 응답은 `state`·`result` 와 함께 `attempt_id`·`revision` 을 싣는다. 이 둘은 종결 사건 `agent.task_finished` 의 같은 이름 필드와 같은 값이다([사건 목록](event-catalog.md#agent-scopesystem-experimental)).
 

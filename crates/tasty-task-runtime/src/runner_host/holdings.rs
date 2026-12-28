@@ -240,8 +240,12 @@ impl HostExecutor {
     pub(crate) fn adopt_run(&mut self, workspace_id: u32, task: &Task, handle: &Value) {
         self.held_handles.insert(task.id.clone(), workspace_id);
         self.adopt_placement(task);
-        if let Some(proc) = super::process_of_record(handle) {
-            self.adopt_process(&task.id, proc);
+        if let Some(recorded) = super::Recorded::of(handle) {
+            self.adopt_process(&task.id, recorded.proc());
+            if let super::Recorded::Run(run) = recorded {
+                let watched = super::supervised::Watched::restored(task, run);
+                self.supervised.insert(task.id.clone(), watched);
+            }
         }
     }
 

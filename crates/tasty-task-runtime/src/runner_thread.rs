@@ -10,6 +10,7 @@ mod host;
 mod lifetime;
 mod reload_report;
 mod restart_holders;
+pub(crate) mod run_dirs;
 pub(crate) mod settle;
 mod task_gc;
 mod unread;
@@ -34,12 +35,14 @@ use std::time::Duration;
 use tasty_agent::runner::DispatchHandle;
 use tasty_agent::task::Completion;
 use tasty_agent::{TaskId, TaskState, TaskStore};
-use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
+use tasty_memory::{HOST_OWNER, MemoryValue};
 
+use super::runner_host::supervised::recover::Judged;
+use super::runner_host::supervised::{SupervisedRun, Watched};
 use super::runner_host::{
-    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, Liveness, RUN_RESULT_LOST, RunnerContext, handle_key,
-    handle_resumes, is_start_mark, load_run_result, lost_by_restart, proc_of, process_of_record,
-    restored_postprocess_handle, start_unknown, unknown_handle,
+    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RUN_RESULT_LOST, RunnerContext, handle_resumes,
+    is_start_mark, lost_by_restart, process_of_record, restored_postprocess_handle, start_unknown,
+    unknown_handle,
 };
 use tasty_agent::runner::PollOutcome;
 use tasty_agent::task::postprocess::PostprocessCause;
@@ -543,8 +546,8 @@ fn now_ms() -> u64 {
 }
 
 /// 저장된 handle을 분류해 복원하거나 정리한다.
-/// ShellProcess는 저장한 PID·시작 시각의 프로세스가 끝났을 때만 저장된 종료 결과를 확인한다. 시작 시각을 읽지
-/// 못하면 끝난 것으로 보지 않고 복원한다. 시작 시각이 없는 기록은 PID 생존만 보며 같은 자식임을 보장하지 않는다.
+/// ShellProcess는 감독이 살아 있으면 복원하고, 끝났으면 감독이 남긴 결과를 저장해 쓴다. 판정에 필요한 것을 읽지
+/// 못하면 끝난 것으로 보지 않고 복원한다. 감독의 기록이 없는 handle 은 결과 불명이다.
 /// PolledDispatch·BarrierPoll은 복원하며 즉시 완료 handle은 삭제 대상으로 본다.
 /// AwaitExternal은 reload 당시 만료됐으면 실패 처리하고, 미만료면 복원하면서 기한을 공유 대기에 다시 건다.
 /// 읽지 못한 회차는 handle 과 점유를 남기고 `unread` 에 적는다.
@@ -555,7 +558,6 @@ fn reload_handles(
     watched: &dyn Fn(&TaskId) -> bool,
 ) -> Vec<(TaskId, DispatchHandle)> {
     let now = now_ms();
-    let scope = Scope::Global;
     let entries = ctx.with_memory(move |mem| crate::runner_host::list_handles(mem, workspace_id));
     let entries = entries.unwrap_or_else(|error| {
         unread.list(workspace_id, "handles", &error);
@@ -591,7 +593,7 @@ fn reload_handles(
         }
     }
 
-    evict_stale_handles(ctx, &scope, &stale);
+    evict_stale_handles(ctx, workspace_id, &stale);
     for task in &settled {
         settle_ended_task(ctx, workspace_id, task);
     }
@@ -641,7 +643,8 @@ enum HandleClassification {
     Left,
 }
 
-/// handle별 정리 계획을 만든다. 저장소 변경은 분류를 모은 뒤 별도 함수에서 수행한다.
+/// handle별 정리 계획을 만든다. task 와 handle 의 변경은 분류를 모은 뒤 별도 함수에서 수행한다. 끝난 Run 이면
+/// 감독이 남긴 결과와 표지 줄을 여기서 저장소로 옮긴다.
 fn classify_persisted_handle(
     ctx: &RunnerContext,
     workspace_id: u32,
@@ -718,31 +721,23 @@ fn classify_persisted_handle(
 
     match &handle {
         DispatchHandle::ShellProcess { pid } => {
-            // 저장한 시작 시각과 같아야 같은 프로세스다(PID 는 다시 쓰일 수 있다).
-            // 읽지 못했으면 끝난 것으로 보지 않고 이어받아, 러너의 조회가 다시 판정하게 한다.
-            let seen = proc.map_or(Liveness::Ended, |p| p.liveness());
-            if seen == Liveness::Unknown {
-                tracing::warn!(
-                    "reload handle {task_id}: the start time of pid {pid} could not be read; it is judged again on a later poll"
+            let Some(run) = SupervisedRun::of_record(&record) else {
+                let lost = format!(
+                    "{RUN_RESULT_LOST}: pid {pid} was started without a supervisor that keeps its result"
                 );
-            }
-            if seen != Liveness::Ended
-                || ctx
-                    .task_waker_hub
-                    .is_collecting(workspace_id, &task_id, *pid)
-            {
-                return HandleClassification::Alive(task_id, handle);
-            }
-            let outcome = match load_run_result(ctx, workspace_id, &task_id, proc_of(*pid, proc)) {
-                Ok(Some(outcome)) => outcome,
-                // 저장된 종료 결과가 없으면 그 종료 코드를 받을 방법이 없다(부모가 아니다). 실패로
-                // 꾸미지 않고 결과 불명으로 둔다.
-                Ok(None) => PollOutcome::Lost(format!(
-                    "{RUN_RESULT_LOST}: pid {pid} ended before the runner resumed watching it and no exit status was saved"
-                )),
-                Err(error) => return HandleClassification::Unread(task_id, error),
+                return HandleClassification::Precise(task_id, attempt, PollOutcome::Lost(lost));
             };
-            HandleClassification::Precise(task_id, attempt, outcome)
+            match Watched::restored(&task, run).judge(ctx, &task_id) {
+                Judged::Running => HandleClassification::Alive(task_id, handle),
+                // 끝난 것으로 보지 않고 이어받아, 러너의 조회가 다시 판정하게 한다.
+                Judged::Unread(error) => {
+                    tracing::warn!(
+                        "reload handle {task_id}: {error}; it is judged again on a later poll"
+                    );
+                    HandleClassification::Alive(task_id, handle)
+                }
+                Judged::Ended(outcome) => HandleClassification::Precise(task_id, attempt, outcome),
+            }
         }
         // 비영속 hook 매핑은 사라졌으므로 저장된 기한으로 만료를 판단한다. 옛 누락 필드는 0이다.
         DispatchHandle::AwaitExternal { deadline_ms, .. } if *deadline_ms <= now => {
@@ -771,7 +766,7 @@ fn classify_persisted_handle(
         | DispatchHandle::PostprocessResolved(_) => HandleClassification::Alive(task_id, handle),
         // 앞 호스트의 전처리가 남았으면 끝낸다. 끝난 것을 확인하기 전에는 점유를 놓지 않는다.
         DispatchHandle::AwaitDispatchAnswer { .. }
-            if proc.is_some_and(|proc| !settle::end_process(proc)) =>
+            if proc.is_some_and(|proc| !settle::end_process(ctx, proc)) =>
         {
             if attempt.as_ref() != task.attempt.as_ref().map(|a| &a.id) {
                 return HandleClassification::Left;
@@ -819,18 +814,10 @@ fn classify_persisted_handle(
 }
 
 /// stale handle만 삭제하고 task 상태는 바꾸지 않는다.
-fn evict_stale_handles(ctx: &RunnerContext, scope: &Scope, stale: &[TaskId]) {
-    if stale.is_empty() {
-        return;
+fn evict_stale_handles(ctx: &RunnerContext, workspace_id: u32, stale: &[TaskId]) {
+    for task_id in stale {
+        reload_report::evict_handle(ctx, workspace_id, task_id);
     }
-    let (scope, stale) = (scope.clone(), stale.to_vec());
-    ctx.with_memory(move |mem| {
-        for tid in &stale {
-            mem.delete(HOST_OWNER, &scope, &handle_key(tid), None).unwrap_or_else(|error| {
-                tracing::warn!(%error, "failed to evict a stale task handle; reload will retry");
-            });
-        }
-    });
 }
 
 /// 저장된 task. 없으면 `None` 이고 읽지 못하면 오류다.
@@ -952,7 +939,7 @@ fn judge_at_start(
 
 /// 시험 전용. 읽지 못한 회차는 버리고 이어 갈 handle 만 돌려준다.
 #[cfg(test)]
-fn purge_and_reload_on_restart(
+pub(crate) fn purge_and_reload_on_restart(
     ctx: &RunnerContext,
     workspace_id: u32,
 ) -> Vec<(TaskId, DispatchHandle)> {
@@ -1136,12 +1123,14 @@ mod terminal_execution_tests;
 
 #[cfg(test)]
 mod tests {
-    use super::super::runner_host::{DISPATCH_OUTCOME_UNKNOWN, run_result_key};
+    use super::super::runner_host::{DISPATCH_OUTCOME_UNKNOWN, handle_key, run_result_key};
     use super::*;
-    use crate::test_runs::{custom, read_in, run_in, run_of, sh, started_in, stored_in};
+    use crate::test_runs::{
+        RUN_NONCE, custom, read_in, run_in, run_of, sh, started_in, stored_in, supervised_handle,
+    };
     use std::sync::OnceLock;
     use tasty_memory::ListOpts;
-    use tasty_memory::{MemoryStore, PutOpts};
+    use tasty_memory::{MemoryStore, PutOpts, Scope};
     use tasty_utils::local_path::LocalPathExt as _;
 
     #[test]
@@ -1175,7 +1164,7 @@ mod tests {
         );
     }
 
-    fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
+    pub(super) fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
         let td = tempfile::tempdir().unwrap();
         let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
         let ctx = RunnerContext {
@@ -1192,13 +1181,18 @@ mod tests {
             pools: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
             workflow_workspace: Default::default(),
+            run_root: crate::test_runs::run_root(),
         };
         (td, ctx)
     }
 
     fn put_handle(ctx: &RunnerContext, ws: u32, task_id: &str, handle: &DispatchHandle) {
+        put_record(ctx, ws, task_id, serde_json::to_value(handle).unwrap());
+    }
+
+    fn put_record(ctx: &RunnerContext, ws: u32, task_id: &str, record: serde_json::Value) {
         ctx.with_store(|mem| {
-            let value = MemoryValue::Json(serde_json::to_value(handle).unwrap());
+            let value = MemoryValue::Json(record);
             let value = crate::runner_host::store_keys::with_workspace(&value, ws);
             mem.put(
                 HOST_OWNER,
@@ -1361,9 +1355,7 @@ mod tests {
     fn reload_persistent_handles_restores_alive_shell_process() {
         let (_td, ctx) = fresh_ctx();
         let task_id = started_in(&ctx, run_of("tr-t", sh("true"))).id;
-        let my_pid = std::process::id();
-        let handle = DispatchHandle::ShellProcess { pid: my_pid };
-        put_handle(&ctx, 1, &task_id, &handle);
+        put_record(&ctx, 1, &task_id, supervised_handle(std::process::id()));
 
         let alive = reload_persistent_handles(&ctx, 1);
         assert_eq!(alive.len(), 1, "live pid should restore");
@@ -1376,12 +1368,7 @@ mod tests {
         let task_id = started_in(&ctx, run_of("tr-t", sh("true"))).id;
         // 보통 존재하지 않는 큰 PID를 쓴다. 환경에 따라 사용 중일 가능성은 있다.
         let dead_pid: u32 = 0xFFFF_FFFE;
-        put_handle(
-            &ctx,
-            1,
-            &task_id,
-            &DispatchHandle::ShellProcess { pid: dead_pid },
-        );
+        put_record(&ctx, 1, &task_id, supervised_handle(dead_pid));
 
         let alive = reload_persistent_handles(&ctx, 1);
         assert!(alive.is_empty(), "dead pid should not restore");
@@ -1392,7 +1379,7 @@ mod tests {
                 reason: Some(reason),
             } => assert!(
                 reason.starts_with(RUN_RESULT_LOST)
-                    && reason.contains("before the runner resumed watching it"),
+                    && reason.contains("ended without leaving its result"),
                 "unexpected reason: {reason}"
             ),
             other => panic!("expected Unknown, got {other:?}"),
@@ -1428,12 +1415,7 @@ mod tests {
         let (_td, ctx) = fresh_ctx();
         let task_id = make_running_run_task(&ctx, 1);
         let dead_pid: u32 = 0xFFFF_FFFE;
-        put_handle(
-            &ctx,
-            1,
-            &task_id,
-            &DispatchHandle::ShellProcess { pid: dead_pid },
-        );
+        put_record(&ctx, 1, &task_id, supervised_handle(dead_pid));
         put_run_result(
             &ctx,
             1,
@@ -1441,7 +1423,7 @@ mod tests {
             serde_json::json!({
                 "kind": "done",
                 "exit_code": 0,
-                "pid": dead_pid,
+                "nonce": RUN_NONCE,
                 "output": { "pid": dead_pid },
                 "error": null,
             }),
@@ -1478,19 +1460,14 @@ mod tests {
         let (_td, ctx) = fresh_ctx();
         let task_id = make_running_run_task(&ctx, 1);
         let dead_pid: u32 = 0xFFFF_FFFE;
-        put_handle(
-            &ctx,
-            1,
-            &task_id,
-            &DispatchHandle::ShellProcess { pid: dead_pid },
-        );
+        put_record(&ctx, 1, &task_id, supervised_handle(dead_pid));
         put_run_result(
             &ctx,
             1,
             &task_id,
             serde_json::json!({
                 "kind": "failed",
-                "pid": dead_pid,
+                "nonce": RUN_NONCE,
                 "error": "Run exited with code 2",
             }),
         );
@@ -1517,19 +1494,14 @@ mod tests {
         let (_td, ctx) = fresh_ctx();
         let task_id = make_running_run_task(&ctx, 1);
         let dead_pid: u32 = 0xFFFF_FFFE;
-        put_handle(
-            &ctx,
-            1,
-            &task_id,
-            &DispatchHandle::ShellProcess { pid: dead_pid },
-        );
+        put_record(&ctx, 1, &task_id, supervised_handle(dead_pid));
         put_run_result(
             &ctx,
             1,
             &task_id,
             serde_json::json!({
                 "kind": "failed",
-                "pid": dead_pid,
+                "nonce": RUN_NONCE,
                 "error": "Run exited with code 5",
                 "exit_code": 5,
                 "output": {"pid": dead_pid, "stdout": {"text": "tail"}},
@@ -1555,12 +1527,7 @@ mod tests {
         let (_td, ctx) = fresh_ctx();
         let task_id = make_running_run_task(&ctx, 1);
         let dead_pid: u32 = 0xFFFF_FFFE;
-        put_handle(
-            &ctx,
-            1,
-            &task_id,
-            &DispatchHandle::ShellProcess { pid: dead_pid },
-        );
+        put_record(&ctx, 1, &task_id, supervised_handle(dead_pid));
 
         let alive = reload_persistent_handles(&ctx, 1);
         assert!(alive.is_empty());

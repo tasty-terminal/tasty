@@ -25,17 +25,16 @@ mod run_result;
 mod run_stop;
 mod starting;
 pub(crate) mod store_keys;
+pub(crate) mod supervised;
 mod typed_inputs;
 mod unsaved_handles;
+use run_result::summarize_poll_response;
 #[cfg(test)]
-use run_result::{
-    CAPTURE_TAIL_CAP, POLL_FAILURE_SUMMARY_CAP, run_outcome_from_value, run_outcome_to_value,
-};
+use run_result::{POLL_FAILURE_SUMMARY_CAP, run_outcome_from_value, run_outcome_to_value};
 pub(crate) use run_result::{
     RUN_RESULT_LOST, evict_run_result, evict_task_side_keys, evict_task_side_keys_in,
     load_run_result, persist_run_result, shell_outcome_from_status,
 };
-use run_result::{drain_capped, drain_capped_observed, summarize_poll_response};
 
 pub(crate) use attempt_record::{HANDLE_ATTEMPT_FIELD, dispatch_attempt, handle_value};
 pub(crate) use clock::HoldingClock;
@@ -60,13 +59,12 @@ pub(crate) use run_group::lookup_faults;
 pub(crate) use run_group::{Liveness, Termination};
 #[cfg(all(test, unix))]
 pub(crate) use run_stop::stored_process;
-pub(crate) use run_stop::{RunProc, is_preparing, proc_of, process_of_record};
+pub(crate) use run_stop::{Recorded, RunProc, is_preparing, process_of_record};
 pub(crate) use starting::{
     end_as_unknown, is_start_mark, may_have_started, start_unknown, unknown_handle,
 };
 use std::collections::{HashMap, HashSet};
-use std::sync::{Arc, Mutex, OnceLock};
-use std::thread;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use serde_json::json;
@@ -124,10 +122,9 @@ pub(crate) struct RunnerContext {
     pub(crate) host_dispatch_timeout: Duration,
     /// 이 호스트의 workflow workspace id. 아직 없으면 0 이다. 쓰는 자리가 그때마다 읽는다.
     pub(crate) workflow_workspace: Arc<std::sync::atomic::AtomicU32>,
+    /// 감독이 도는 `run` 의 실행 폴더를 두는 곳.
+    pub(crate) run_root: Arc<std::path::PathBuf>,
 }
-
-static RUN_RESULT_POISON_REPORTED: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
 
 impl RunnerContext {
     /// Notify after releasing the memory lock, through this engine's hub only.
@@ -273,17 +270,10 @@ pub(crate) enum LateCall {
     Pending(LateAnswer),
 }
 
-/// watcher가 자식 종료와 두 출력 파이프의 EOF를 기다린 뒤 결과를 채운다.
-/// executor가 사라져도(러너 정지) watcher는 분리되어 계속 기다린다. 취소는 [`run_group`] 으로 끝낸다.
-struct ShellChildEntry {
-    result: Arc<Mutex<Option<PollOutcome>>>,
-    _watcher: thread::JoinHandle<()>,
-}
-
 pub(crate) struct HostExecutor {
     ctx: RunnerContext,
-    /// Child는 watcher가 소유하고 Clone 가능한 DispatchHandle에는 PID만 남긴다.
-    shell_children: HashMap<u32, ShellChildEntry>,
+    /// 지켜보는 `run` 의 감독. handle 을 지울 때까지 둔다. DispatchHandle 에는 감독의 PID 만 있다.
+    supervised: HashMap<TaskId, supervised::Watched>,
     /// 머신 네트워크에 배치를 맡긴 task 의 진행.
     placements: HashMap<TaskId, network::Placement>,
     /// 끝난 배치 task 가운데 맡은 머신의 실행이 끝나기를 기다리는 것.
@@ -322,8 +312,6 @@ pub(crate) struct HostExecutor {
     postprocess: postprocess::PostprocessRuns,
     /// task 별로 마지막에 시작한(또는 재시작 뒤 넘겨받은) 프로세스. 끝낼 대상을 PID·시작 시각으로 확인한다.
     run_procs: HashMap<TaskId, RunProc>,
-    /// 이 executor 가 시작한 Run 과, watcher 가 그 끝(리더 회수와 두 출력의 EOF)을 확인했는지.
-    confirmed_ends: HashMap<TaskId, (RunProc, Arc<std::sync::atomic::AtomicBool>)>,
     /// 종결돼 프로세스 묶음의 종료를 기다리는 task 와, 묶음에 신호를 보냈는지. 끝난 것을 확인한 뒤에야 점유를
     /// 놓는다.
     stopping_runs: HashMap<TaskId, bool>,
@@ -345,7 +333,7 @@ impl HostExecutor {
     pub(crate) fn new(ctx: RunnerContext) -> Self {
         Self {
             ctx,
-            shell_children: HashMap::new(),
+            supervised: HashMap::new(),
             placements: HashMap::new(),
             withdrawals: HashMap::new(),
             results_due: HashSet::new(),
@@ -365,7 +353,6 @@ impl HostExecutor {
             injector_grace_deadline_ms: None,
             postprocess: Default::default(),
             run_procs: HashMap::new(),
-            confirmed_ends: HashMap::new(),
             stopping_runs: HashMap::new(),
             holding_clock: HoldingClock::system(),
             late: Default::default(),
@@ -423,6 +410,14 @@ impl HostExecutor {
             }
         };
         let value = run_stop::with_preprocess(value, self.preprocesses.process(task_id));
+        let value = match (handle, self.supervised.get(task_id)) {
+            (DispatchHandle::ShellProcess { pid }, Some(watched))
+                if watched.run.proc.pid == *pid =>
+            {
+                watched.run.recorded_in(value)
+            }
+            _ => value,
+        };
         self.save_handle(ws, task_id, value);
         self.held_handles.insert(task_id.clone(), ws);
     }
@@ -432,10 +427,11 @@ impl HostExecutor {
         self.held_handles.contains_key(task_id)
     }
 
-    /// handle 을 지운다. 지우지 못하면 다음 tick 에 다시 지운다.
+    /// handle 을 지우고, 지운 뒤에 실행 폴더를 지운다. handle 을 지우지 못하면 다음 tick 에 다시 지운다.
     fn evict_handle(&mut self, task_id: &TaskId, late: bool) {
         self.unsaved_handles.remove(task_id);
         let Some(ws) = self.held_handles.remove(task_id) else {
+            self.forget_supervised(task_id);
             return;
         };
         let key = handle_key(task_id);
@@ -450,6 +446,8 @@ impl HostExecutor {
         {
             self.held_handles.insert(task_id.clone(), ws);
             self.owe(task_id, late, "the handle", &e);
+        } else {
+            self.forget_supervised(task_id);
         }
     }
 }
@@ -461,10 +459,17 @@ impl HostExecutor {
         task: &Task,
         dispatch_result: Result<DispatchHandle, DispatchFailure>,
     ) -> DispatchOutcome {
-        let result = match dispatch_result {
+        let saved = dispatch_result.and_then(|h| {
+            let attempt = dispatch_attempt(task);
+            self.persist_handle(task.workspace_id, &task.id, &h, Some(&attempt));
+            // 저장할 때 task 가 이미 끝나 있어 명령을 시작하지 않았다.
+            if self.is_withheld(&task.id) {
+                return Err(DispatchFailure::Ended);
+            }
+            Ok(h)
+        });
+        let result = match saved {
             Ok(h) => {
-                let attempt = dispatch_attempt(task);
-                self.persist_handle(task.workspace_id, &task.id, &h, Some(&attempt));
                 self.fresh_takes.remove(&task.id);
                 DispatchOutcome::Started(h)
             }
@@ -650,6 +655,7 @@ impl TaskExecutor for HostExecutor {
             self.release_resources(&task_id);
         }
         self.save_unsaved_handles();
+        self.retry_approvals();
     }
 
     fn stop_requested(&self) -> bool {
@@ -731,7 +737,9 @@ mod tests {
         let mem = MemoryStore::open(&td.path().join_local("mem.db")).unwrap();
         let ctx = RunnerContext {
             scope_stopping: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(Mutex::new(mem))),
+            memory: tasty_memory::writer::MemoryAccess::inline(Arc::new(std::sync::Mutex::new(
+                mem,
+            ))),
             host_ipc: Arc::new(OnceLock::new()),
             network: Arc::default(),
             task_waker_hub: Arc::new(crate::task_waker::TaskWakerHub::new()),
@@ -743,6 +751,7 @@ mod tests {
             pools: Default::default(),
             host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
             workflow_workspace: Default::default(),
+            run_root: crate::test_runs::run_root(),
         };
         (td, ctx)
     }
@@ -907,10 +916,10 @@ mod tests {
             DispatchOutcome::Started(h) => h,
             other => panic!("expected Started, got {other:?}"),
         };
-        let pid = match handle {
-            DispatchHandle::ShellProcess { pid } => pid,
-            other => panic!("expected ShellProcess, got {other:?}"),
-        };
+        assert!(
+            matches!(handle, DispatchHandle::ShellProcess { .. }),
+            "{handle:?}"
+        );
         let mut final_outcome: Option<PollOutcome> = None;
         for _ in 0..40 {
             match exec.poll(&handle) {
@@ -930,62 +939,33 @@ mod tests {
             PollOutcome::Done(r) => assert_eq!(r.exit_code, Some(0)),
             other => panic!("expected Done, got {other:?}"),
         }
-        let loaded = load_run_result(&ctx, 1, &task.id, exec.run_procs[&task.id]);
+        let loaded = load_run_result(&ctx, &task.id, &exec.supervised[&task.id].run.nonce);
         let loaded = loaded.expect("read").expect("persisted");
         match loaded {
             PollOutcome::Done(r) => assert_eq!(r.exit_code, Some(0)),
             other => panic!("expected persisted Done, got {other:?}"),
         }
-        assert!(!exec.shell_children.contains_key(&pid));
     }
 
-    /// poison 뒤 결과 조회를 검사한다. watcher 쓰기의 실행 타이밍을 재현하는 시험은 아니다.
+    /// 넘겨받은 감독이 결과를 남기지 않고 사라지면 실패가 아니라 결과 불명이다. 넘겨받지 않은 PID 는 기다린다.
+    #[cfg(unix)]
     #[test]
-    fn a_poisoned_run_result_cell_still_delivers_the_outcome() {
+    fn a_restored_run_whose_supervisor_is_gone_reports_a_lost_result() {
         let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
-
-        let cell = Arc::new(Mutex::new(Some(PollOutcome::Done(TaskResult {
-            exit_code: Some(0),
-            output: None,
-            error: None,
-        }))));
-        let poisoner = cell.clone();
-        let _ = thread::spawn(move || {
-            let _guard = poisoner.lock().expect("fresh lock");
-            panic!("poison the run result cell on purpose");
-        })
-        .join();
-        assert!(
-            cell.is_poisoned(),
-            "락이 실제로 poison 됐어야 전제가 성립한다"
-        );
-
-        let pid = 424242;
-        exec.shell_children.insert(
-            pid,
-            ShellChildEntry {
-                result: cell,
-                _watcher: thread::spawn(|| {}),
-            },
-        );
-
-        let handle = DispatchHandle::ShellProcess { pid };
-        match exec.poll(&handle) {
-            PollOutcome::Done(r) => assert_eq!(r.exit_code, Some(0)),
-            other => panic!("poison 된 cell 에서도 결과를 꺼내야 한다, got {other:?}"),
-        }
-        assert!(!exec.shell_children.contains_key(&pid));
-    }
-
-    /// 재시작 뒤 복원한 Run handle(이 executor 의 watcher 가 없음)의 프로세스가 사라지면 종료
-    /// 결과를 받을 수 없어 실패가 아니라 결과 불명이다.
-    #[test]
-    fn a_restored_run_whose_process_is_gone_reports_a_lost_result() {
-        let (_td, ctx) = fresh_ctx();
-        let mut exec = HostExecutor::new(ctx);
+        let mut exec = HostExecutor::new(ctx.clone());
         let pid = 0xFFFF_FFFE;
-        match exec.poll(&DispatchHandle::ShellProcess { pid }) {
+        let handle = DispatchHandle::ShellProcess { pid };
+        assert!(matches!(exec.poll(&handle), PollOutcome::Active));
+        let task = started_in(&ctx, mk_run_task("t-gone", vec!["true"]));
+        ctx.with_store(|mem| {
+            let record = MemoryValue::Json(crate::test_runs::supervised_handle(pid));
+            let record = store_keys::with_workspace(&record, 1);
+            let (scope, key) = (Scope::Global, handle_key(&task.id));
+            mem.put(HOST_OWNER, &scope, &key, &record, &PutOpts::default())
+                .unwrap();
+        });
+        exec.adopt_restored_run(1, &task);
+        match exec.poll(&handle) {
             PollOutcome::Lost(reason) => {
                 assert!(reason.starts_with(RUN_RESULT_LOST), "{reason}");
                 assert!(reason.contains(&pid.to_string()), "{reason}");
@@ -1148,35 +1128,6 @@ mod tests {
             }
             other => panic!("expected Done, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn drain_capped_does_not_keep_a_part_of_a_character() {
-        let whole = "가".repeat(CAPTURE_TAIL_CAP / 3 + 10);
-        let kept = drain_capped(whole.as_bytes());
-        assert!(kept.truncated);
-        assert!(kept.data.len() <= CAPTURE_TAIL_CAP);
-        assert_eq!(
-            kept.data.len() as u64 + kept.dropped_bytes,
-            whole.len() as u64
-        );
-        assert!(kept.text().chars().all(|c| c == '가'));
-    }
-
-    #[test]
-    fn drain_capped_truncates_to_tail_and_tracks_dropped_bytes() {
-        let total = CAPTURE_TAIL_CAP + 100;
-        let mut input = vec![b'a'; total];
-        // 끝부분에 다른 바이트를 넣어 앞부분이 아닌 tail이 남았는지 확인한다.
-        for b in input.iter_mut().rev().take(100) {
-            *b = b'b';
-        }
-        let result = drain_capped(std::io::Cursor::new(input));
-        assert_eq!(result.data.len(), CAPTURE_TAIL_CAP);
-        assert!(result.truncated);
-        assert_eq!(result.dropped_bytes, 100);
-        assert!(result.data.iter().all(|&b| b == b'b' || b == b'a'));
-        assert!(result.data.ends_with(&[b'b'; 100]));
     }
 
     fn mk_polled(method: &str) -> DispatchHandle {

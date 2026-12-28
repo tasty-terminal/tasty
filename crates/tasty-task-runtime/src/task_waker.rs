@@ -58,8 +58,6 @@ type DeliveryRegistry = HashMap<String, (u32, Arc<Mutex<bool>>)>;
 #[derive(Default)]
 pub struct TaskWakerHub {
     runners: Mutex<HashMap<u32, std::sync::Weak<std::sync::mpsc::SyncSender<()>>>>,
-    // 러너가 멈춰도 같은 호스트의 프로세스 감시자는 종료 결과를 기록한다.
-    collecting: Mutex<HashSet<(u32, TaskId, u32)>>,
     /// 머신 네트워크에 맡긴 task 를 지금 다루는 스레드. 러너가 멈춰도 그 스레드는 잠시 남는다.
     placements: Mutex<HashSet<PlacementKey>>,
     /// 러너가 지금 회차를 시작하고 있는 task.
@@ -77,14 +75,6 @@ pub struct TaskWakerHub {
     next_waiter: std::sync::atomic::AtomicU64,
     /// engine과 같은 큐를 공유해야 메인 루프가 이 이벤트를 방송할 수 있다.
     feed: std::sync::Arc<crate::event_feed::AgentEventQueue>,
-}
-
-/// [`TaskWakerHub::collect_run`] 의 표시. 버리면 지운다.
-pub(crate) struct CollectingRun(std::sync::Arc<TaskWakerHub>, (u32, TaskId, u32));
-impl Drop for CollectingRun {
-    fn drop(&mut self) {
-        self.0.collecting().remove(&self.1);
-    }
 }
 
 /// [`TaskWakerHub::begin_start`] 의 표시. 버리면 지운다. 같은 task 의 표시가 겹치면 모두 버려야 지워진다.
@@ -192,29 +182,6 @@ impl TaskWakerHub {
         self.unrecorded().retain(|(of, _)| *of != ws);
     }
 
-    fn collecting(&self) -> std::sync::MutexGuard<'_, HashSet<(u32, TaskId, u32)>> {
-        tasty_utils::poison::recover_mutex(
-            self.collecting.lock(),
-            "run result collectors",
-            &TASK_WAKER_POISONED,
-        )
-    }
-    /// 이 Run 의 결과를 모으고 있다고 적는다. 실행을 시작한 쪽이 handle 을 돌려주기 전에 부르고, 결과를 저장한
-    /// 뒤에 버린다. 그래야 표시가 없는 Run 은 결과가 이미 저장됐거나 이 호스트가 모으지 않는 것이다.
-    pub(crate) fn collect_run(
-        self: &std::sync::Arc<Self>,
-        ws: u32,
-        id: &TaskId,
-        pid: u32,
-    ) -> CollectingRun {
-        let key = (ws, id.clone(), pid);
-        self.collecting().insert(key.clone());
-        CollectingRun(self.clone(), key)
-    }
-    pub(crate) fn is_collecting(&self, ws: u32, id: &TaskId, pid: u32) -> bool {
-        self.collecting().contains(&(ws, id.clone(), pid))
-    }
-
     pub(crate) fn register_runner(&self, ws: u32, tx: &Arc<std::sync::mpsc::SyncSender<()>>) {
         let mut runners = tasty_utils::poison::recover_mutex(
             self.runners.lock(),
@@ -256,7 +223,6 @@ impl TaskWakerHub {
     pub fn with_feed(feed: std::sync::Arc<crate::event_feed::AgentEventQueue>) -> Self {
         Self {
             runners: Mutex::default(),
-            collecting: Mutex::default(),
             placements: Mutex::new(HashSet::new()),
             starting: Mutex::default(),
             unrecorded: Mutex::default(),

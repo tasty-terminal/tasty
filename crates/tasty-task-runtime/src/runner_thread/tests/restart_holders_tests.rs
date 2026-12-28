@@ -15,8 +15,9 @@ use tasty_memory::{HOST_OWNER, MemoryStore, MemoryValue, PutOpts, Scope};
 use super::super::purge_and_reload_on_restart;
 use crate::pool::Owner;
 use crate::pool::fixture::{define_slots, holders, outsider_takes, task_takes, wants};
+use crate::process_gone_tests_support::{Leftovers, live_leader};
 use crate::runner_host::{HostExecutor, RunnerContext, handle_key, run_result_key};
-use crate::test_runs::{custom, read_in, run_of, sh, started_in};
+use crate::test_runs::{RUN_NONCE, custom, read_in, run_of, sh, started_in, supervised_handle};
 
 const DEAD_PID: u32 = 0xFFFF_FFFE;
 
@@ -37,6 +38,7 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     };
     // 요소 하나짜리 풀 둘.
     define_slots(&ctx.pools, td.path(), "gpu", 1);
@@ -108,11 +110,7 @@ fn put_handle(ctx: &RunnerContext, task_id: &str, handle: Value) {
 }
 
 fn put_run_handle(ctx: &RunnerContext, task_id: &str, pid: u32) {
-    put_handle(
-        ctx,
-        task_id,
-        json!({"kind": "shell_process", "data": {"pid": pid}}),
-    );
+    put_handle(ctx, task_id, supervised_handle(pid));
 }
 
 fn state_of(ctx: &RunnerContext, id: &str) -> TaskState {
@@ -144,7 +142,8 @@ fn a_live_run_keeps_its_pool_member_until_it_ends_after_a_restart() {
     let (_td, ctx) = ctx();
     let id = running_holder(&ctx, GPU);
     holds_gpu(&ctx, &id);
-    put_run_handle(&ctx, &id, std::process::id());
+    let (pid, _left) = live_leader();
+    put_run_handle(&ctx, &id, pid);
 
     // 부팅 정리와 러너 시작 정리 둘 다 같은 판정을 한다.
     for _ in 0..2 {
@@ -175,7 +174,7 @@ fn an_ended_run_with_a_saved_result_finishes_and_returns_its_pool_member() {
     put(
         &ctx,
         &run_result_key(&id),
-        json!({"kind": "done", "exit_code": 0, "pid": DEAD_PID}),
+        json!({"kind": "done", "exit_code": 0, "nonce": RUN_NONCE}),
     );
 
     purge_and_reload_on_restart(&ctx, 1);
@@ -202,7 +201,8 @@ fn a_restored_run_returns_only_a_member_it_still_holds() {
     let (_td, ctx) = ctx();
     let id = running_holder(&ctx, GPU);
     let member = task_takes(&ctx.pools, "gpu", 1, &id);
-    put_run_handle(&ctx, &id, std::process::id());
+    let (pid, _left) = live_leader();
+    put_run_handle(&ctx, &id, pid);
     purge_and_reload_on_restart(&ctx, 1);
     assert_eq!(state_of(&ctx, &id), TaskState::Running);
     assert_eq!(gpu_holders(&ctx), vec![id.clone()]);
@@ -325,12 +325,13 @@ fn cancel(ctx: &RunnerContext, id: &str) {
 }
 
 /// 두 풀(`gpu`·`db`)의 요소를 쥔 Running run 하나. 프로세스는 살아 있다.
-fn running_run_with_holdings(ctx: &RunnerContext) -> String {
+fn running_run_with_holdings(ctx: &RunnerContext) -> (String, Leftovers) {
     let id = running_holder(ctx, GPU_AND_DB);
     holds_gpu(ctx, &id);
     task_takes(&ctx.pools, "db", 1, &id);
-    put_run_handle(ctx, &id, std::process::id());
-    id
+    let (pid, left) = live_leader();
+    put_run_handle(ctx, &id, pid);
+    (id, left)
 }
 
 fn handle_left(ctx: &RunnerContext, id: &str) -> bool {
@@ -341,7 +342,7 @@ fn handle_left(ctx: &RunnerContext, id: &str) -> bool {
 #[test]
 fn a_run_cancelled_while_no_runner_watched_it_returns_its_holdings_on_restart() {
     let (_td, ctx) = ctx();
-    let id = running_run_with_holdings(&ctx);
+    let (id, _left) = running_run_with_holdings(&ctx);
     // 살아 있는 Run 이라 정리가 요소를 그대로 둔다.
     super::super::purge_stale_agent_state_on_boot(&ctx, &[1]);
     assert_eq!(gpu_holders(&ctx), vec![id.clone()]);
@@ -365,7 +366,7 @@ fn a_run_cancelled_while_no_runner_watched_it_returns_its_holdings_on_restart() 
 #[test]
 fn a_run_cancelled_while_the_runner_was_stopped_returns_its_holdings_on_start() {
     let (_td, ctx) = ctx();
-    let id = running_run_with_holdings(&ctx);
+    let (id, _left) = running_run_with_holdings(&ctx);
     cancel(&ctx, &id);
 
     let registry = crate::runner_thread::RunnerRegistry::new();
@@ -386,48 +387,25 @@ fn a_run_cancelled_while_the_runner_was_stopped_returns_its_holdings_on_start() 
     assert!(!handle_left(&ctx, &id));
 }
 
-/// 저장된 실행 결과가 다른 프로세스의 것이면 이 회차의 결과로 쓰지 않는다. 러너가 꺼진 동안 취소된 앞 회차의
-/// 결과는 handle 을 정리한 뒤에도 남을 수 있다.
+/// 저장된 결과가 다른 실행의 것이면 이 회차의 결과로 쓰지 않는다. 러너가 꺼진 동안 취소된 앞 회차의 결과는
+/// handle 을 정리한 뒤에도 남을 수 있다. PID 와 시작 시각이 같아도 nonce 로 가린다.
 #[test]
-fn a_saved_result_of_another_process_does_not_finish_the_run() {
-    let (_td, ctx) = ctx();
-    let id = running_holder(&ctx, &[]);
-    put_run_handle(&ctx, &id, DEAD_PID);
-    put(
-        &ctx,
-        &run_result_key(&id),
-        json!({"kind": "done", "exit_code": 0, "pid": 7, "output": {"pid": 7}}),
-    );
-    purge_and_reload_on_restart(&ctx, 1);
-    let state = state_of(&ctx, &id);
-    assert!(
-        matches!(state, TaskState::Unknown { .. }),
-        "다른 프로세스의 결과로 끝났다: {state:?}"
-    );
-}
-
-/// PID 가 같아도 시작 시각이 다르면 다른 프로세스의 결과다(PID 는 다시 쓰인다).
-#[test]
-fn a_saved_result_of_an_earlier_process_with_the_same_pid_does_not_finish_the_run() {
-    for (saved, finishes) in [(1, false), (2, true)] {
+fn a_saved_result_of_another_run_does_not_finish_this_one() {
+    for (nonce, finishes) in [("f".repeat(32), false), (RUN_NONCE.into(), true)] {
         let (_td, ctx) = ctx();
         let id = running_holder(&ctx, &[]);
-        put_handle(
-            &ctx,
-            &id,
-            json!({"kind": "shell_process", "data": {"pid": DEAD_PID}, "started_at": 2}),
-        );
+        put_run_handle(&ctx, &id, DEAD_PID);
         put(
             &ctx,
             &run_result_key(&id),
-            json!({"kind": "done", "exit_code": 0, "pid": DEAD_PID, "started_at": saved}),
+            json!({"kind": "done", "exit_code": 0, "nonce": nonce}),
         );
         purge_and_reload_on_restart(&ctx, 1);
         let state = state_of(&ctx, &id);
         assert_eq!(
             state == TaskState::Succeeded,
             finishes,
-            "started_at={saved}: {state:?}"
+            "{nonce}: {state:?}"
         );
     }
 }

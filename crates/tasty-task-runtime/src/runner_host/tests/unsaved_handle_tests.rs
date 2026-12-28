@@ -33,6 +33,7 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     };
     let dir = tempfile::tempdir().unwrap();
     define_slots(&ctx.pools, dir.path(), "gpu", 1);

@@ -350,16 +350,47 @@ pub fn network_file(host: &Restartable, name: &str) -> std::path::PathBuf {
     host.data_home().join_local("network").join_local(name)
 }
 
-/// 네트워크로 가지 않고 그 호스트에서만 도는 workflow를 넣고, 돌기 시작할 때까지 기다린다.
-pub fn submit_local(host: &Restartable, work: &Work) {
+/// `go`가 생기면 두 출력과 표지 줄을 하나씩 남기고 7로 끝난다. 나머지는 [`Work::definition`]의 것과 같다.
+const REPORTING: &str = "echo run >> \"$0/runs\"; for i in $(seq 1 2400); do \
+    [ -e \"$0/go\" ] && { echo to-stdout; echo to-stderr >&2; echo '::tasty-report::noted' >&2; exit 7; }; \
+    echo beat >> \"$0/beat\"; sleep 0.1; done; exit 1";
+
+/// 네트워크로 가지 않고 그 호스트에서만 도는 [`REPORTING`] workflow를 넣고, 돌기 시작할 때까지 기다린다. 두 id는 그
+/// 호스트의 것이다.
+pub fn submit_local(host: &Restartable, work: &Work) -> Placed {
     let mut definition = work.definition(&[]);
     let task = definition["jobs"][0]["graph"]["tasks"][0]["task"]
         .as_object_mut()
         .expect("task");
     task.remove("labels");
+    task["command"]["command"][2] = json!(REPORTING);
     definition["local"] = json!(true);
-    host.call("agent.workflow_submit", json!({"workflow": definition}));
+    let submitted = host.call("agent.workflow_submit", json!({"workflow": definition}));
+    let run = submitted["run_id"].as_str().expect("run id").to_string();
+    let task = common::task_run_of(|m, p| host.call(m, p), &run, "build");
     eventually("the workflow of this host runs", || work.beat() > 0);
+    Placed { run, task }
+}
+
+/// 그 호스트가 [`REPORTING`]의 결과를 처음 회차의 것으로 받았다. 종료 코드, 두 출력, 하나뿐인 표지 줄이다.
+pub fn reported(host: &Restartable, own: &Placed) {
+    let task = || common::stored_task_run(|m, p| host.call(m, p), &own.task);
+    eventually("the result arrives", || task()["state"]["kind"] == "failed");
+    let task = task();
+    let raw = &task["typed_result"]["raw"];
+    assert_eq!(raw["exit_code"], 7, "{task}");
+    let text = |stream: &str| raw["execution"][stream]["text"].clone();
+    assert_eq!(text("stdout"), "to-stdout\n", "{task}");
+    assert_eq!(
+        text("stderr"),
+        "to-stderr\n::tasty-report::noted\n",
+        "{task}"
+    );
+    let report = host.call("agent.workflow_report", json!({"run_id": own.run}));
+    let entries = &report["tasks"][0]["attempts"][0]["custom"]["entries"];
+    let entries = entries.as_array().expect("entries").iter();
+    let notes: Vec<&Value> = entries.map(|entry| &entry["text"]).collect();
+    assert_eq!(notes, ["noted"], "{report}");
 }
 
 /// 앞서 시작한 것이 살아 있는 동안 또 시작한 적이 없다.

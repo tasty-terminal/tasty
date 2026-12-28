@@ -36,6 +36,9 @@ mod terminal_recovery_tests;
 pub(crate) mod test_runs;
 pub mod workflow_workspace;
 pub use run_watch::RunWatcher;
+/// 다른 크레이트의 시험 바이너리가 자기를 `run` 의 감독으로 다시 띄울 때 쓴다.
+#[cfg(any(test, feature = "test-support"))]
+pub use runner_host::supervised::test_child;
 pub use runner_thread::{RunnerRegistry, RunnerStatus, RunnerStopObservation, RunnerStopReceipt};
 pub use service::{TaskAwaiter, TaskScope, TaskService};
 pub use store_call::FromBlocked;

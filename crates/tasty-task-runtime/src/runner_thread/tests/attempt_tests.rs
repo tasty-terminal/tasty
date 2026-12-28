@@ -30,6 +30,7 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     };
     (td, ctx)
 }
@@ -87,7 +88,7 @@ fn retried_to_second_attempt(ctx: &RunnerContext) {
 
 /// 죽은 pid 의 shell handle 을 `attempt` 회차로 저장한다. 보통 존재하지 않는 큰 PID 를 쓴다.
 fn put_dead_handle(ctx: &RunnerContext, attempt: &str) {
-    let mut v = serde_json::json!({"kind": "shell_process", "data": {"pid": 0xFFFF_FFFEu32}});
+    let mut v = crate::test_runs::supervised_handle(0xFFFF_FFFE);
     v[HANDLE_ATTEMPT_FIELD] = attempt.into();
     put(ctx, &handle_key("tr-p"), v);
 }
@@ -136,7 +137,7 @@ fn a_late_restart_report_from_an_earlier_attempt_leaves_the_retried_run_alone() 
     put(
         &ctx,
         &run_result_key("tr-p"),
-        serde_json::json!({"kind": "failed", "pid": 0xFFFF_FFFEu32, "error": "old run"}),
+        serde_json::json!({"kind": "failed", "nonce": crate::test_runs::RUN_NONCE, "error": "old run"}),
     );
     purge_and_reload_on_restart(&ctx, 1);
     assert_eq!(

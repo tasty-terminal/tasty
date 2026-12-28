@@ -55,6 +55,8 @@
 | `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/acquire.rs` | 종결 뒤 풀 요소·예산 예약·handle 반환 |
 | `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/dispatch.rs` | 실행 인자 준비와 command 종류별 dispatch |
 | `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/poll.rs` | dispatch 한 handle 의 완료 확인 |
+| `crates/tasty-task-runtime/src/runner_host.rs` | `runner_host/supervised.rs` | `run` 감독의 시작·승인. 결과 회수는 `supervised/recover.rs`, 표지 줄은 `supervised/markers.rs` |
+| `crates/tasty-task-runtime/src/runner_thread.rs` | `runner_thread/run_dirs.rs` | 쓰지 않는 실행 폴더 정리 |
 | `crates/tasty-remote/src/ssh/mod.rs` | `tunnel.rs` | `tasty-net-ssh` 터널에 tasty spawn 훅을 넣는 자리 |
 | `crates/tasty-plugin-sdk/src/egui_surface.rs` | `egui_surface/input.rs` | wire 입력을 egui 이벤트로 변환 |
 | `crates/tasty-cli/src/local/attach.rs` | `attach/stdin.rs` | 표준 입력 라우팅과 EOF 전달 |

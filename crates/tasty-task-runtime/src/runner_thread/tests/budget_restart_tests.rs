@@ -19,7 +19,7 @@ use crate::runner_host::{
     BudgetResume, HANDLE_KEY_PREFIX, HostExecutor, RunnerContext, budget_gate,
     budget_resumes_after_restart, handle_key, handle_value,
 };
-use crate::test_runs::{read_in, run_of, sh, started_in, stored_in};
+use crate::test_runs::{read_in, run_of, sh, started_in, stored_in, supervised_handle};
 
 const GI: u32 = 1024;
 
@@ -40,6 +40,7 @@ fn ctx() -> (tempfile::TempDir, RunnerContext) {
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     };
     define_slots(&ctx.pools, td.path(), "gpu", 1);
     ctx.budget.set_budget(mem_budget(8));
@@ -108,8 +109,12 @@ fn state_of(ctx: &RunnerContext, id: &str) -> TaskState {
 
 /// 그 task 의 지금 회차의 handle 을 저장한다.
 fn put_handle(ctx: &RunnerContext, task: &Task, handle: &DispatchHandle) {
+    put_record(ctx, task, serde_json::to_value(handle).unwrap());
+}
+
+fn put_record(ctx: &RunnerContext, task: &Task, record: serde_json::Value) {
     let attempt = task.attempt.as_ref().map(|a| a.id.as_str());
-    let value = handle_value(serde_json::to_value(handle).unwrap(), attempt);
+    let value = handle_value(record, attempt);
     ctx.with_store(|mem| {
         mem.put(
             HOST_OWNER,
@@ -161,13 +166,7 @@ fn awaiting(ctx: &RunnerContext, deadline_ms: u64) -> Task {
 fn running_shell(ctx: &RunnerContext) -> Task {
     let task = create_gpu_holder(ctx);
     hold_gpu(ctx, &task);
-    put_handle(
-        ctx,
-        &task,
-        &DispatchHandle::ShellProcess {
-            pid: std::process::id(),
-        },
-    );
+    put_record(ctx, &task, supervised_handle(std::process::id()));
     ledger(ctx, |l| {
         budget::runner_request(l, 1, &task.id, gib(1), &at(0));
     });

@@ -2,11 +2,10 @@
 //!
 //! 취소 등으로 task 가 종결돼도 Run·후처리 프로세스는 스스로 끝나지 않는다. 그 프로세스가 아직
 //! 자원을 쓰고 있을 수 있어, 생사를 모르는 동안 같은 semaphore·lease 를 다른 task 에 넘기지
-//! 않는다. 프로세스 묶음을 끝내고([`super::run_group`]) 종료를 확인한 다음 tick 에서 반환한다.
+//! 않는다. 프로세스 묶음을 끝내고 종료를 확인한 다음 tick 에서 반환한다. Run 은 감독의 기록으로
+//! ([`super::supervised`]), 후처리는 PID 와 시작 시각으로([`super::run_group`]) 판정한다.
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::Path;
 
 use serde_json::Value;
 use tasty_agent::TaskId;
@@ -16,15 +15,17 @@ use tasty_memory::MemoryStorage;
 use tasty_memory::MemoryValue;
 
 use super::run_group::{self, Liveness, Termination};
+use super::supervised::SupervisedRun;
+use super::supervised::recover::Judged;
 use super::{HostExecutor, RUN_RESULT_LOST};
 
 /// 저장한 handle 레코드에서 프로세스 시작 시각을 담는 키. handle 의 `kind`·`data` 옆에 둔다.
-pub(crate) const HANDLE_STARTED_AT_FIELD: &str = "started_at";
+const HANDLE_STARTED_AT_FIELD: &str = "started_at";
 
 /// 저장한 handle 레코드에서 실행 중인 전처리의 PID 와 시작 시각을 담는 키. handle 의 `kind`·`data` 옆에 둔다.
 const HANDLE_PREPROCESS_FIELD: &str = "preprocess";
 
-/// task 의 프로세스. 시작 시각이 없으면(옛 레코드·읽기 실패) PID 생존만으로 판단한다.
+/// task 의 프로세스. 시작 시각이 없으면(읽기 실패) PID 생존만으로 판단한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RunProc {
     pub(crate) pid: u32,
@@ -36,7 +37,7 @@ impl RunProc {
         run_group::liveness(self.pid, self.started_at)
     }
 
-    /// 같은 프로세스가 살아 있거나 이 호스트의 Run 이 아직 끝나지 않았으면 묶음을 끝낸다.
+    /// 같은 프로세스가 살아 있거나 이 호스트가 아직 지켜보는 묶음이 남았으면 묶음을 끝낸다.
     pub(crate) fn terminate(&self) -> Termination {
         run_group::terminate(self.pid, self.started_at)
     }
@@ -47,12 +48,53 @@ impl RunProc {
     }
 }
 
-/// handle 의 PID 로 본 프로세스. 시작 시각은 같은 PID 의 기록(`known`)에서 얻는다.
-pub(crate) fn proc_of(pid: u32, known: Option<RunProc>) -> RunProc {
-    known.filter(|proc| proc.pid == pid).unwrap_or(RunProc {
-        pid,
-        started_at: None,
-    })
+/// 저장된 handle 이 가리키는 실행.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Recorded {
+    /// 본 작업. 감독이 돌린다.
+    Run(SupervisedRun),
+    /// 전처리·후처리.
+    Process(RunProc),
+}
+
+impl Recorded {
+    /// 레코드 JSON 에서 실행을 읽는다. 전처리가 도는 동안 저장한 레코드면 전처리의 것이다.
+    pub(crate) fn of(value: &Value) -> Option<Self> {
+        let run = (!is_preparing(value)).then(|| SupervisedRun::of_record(value));
+        match run.flatten() {
+            Some(run) => Some(Self::Run(run)),
+            None => process_of_record(value).map(Self::Process),
+        }
+    }
+
+    pub(crate) fn proc(&self) -> RunProc {
+        match self {
+            Self::Run(run) => run.proc,
+            Self::Process(proc) => *proc,
+        }
+    }
+
+    /// 남은 것을 끝낸다. `root` 는 실행 폴더를 두는 곳이다.
+    pub(crate) fn terminate(&self, root: &Path) -> Termination {
+        match self {
+            Self::Run(run) => run.terminate(root),
+            Self::Process(proc) => proc.terminate(),
+        }
+    }
+
+    pub(crate) fn has_ended(&self, root: &Path) -> bool {
+        match self {
+            Self::Run(run) => run.has_ended(root),
+            Self::Process(proc) => proc.has_ended(),
+        }
+    }
+
+    /// 실행이 남긴 폴더를 지운다. 전처리·후처리에는 없다.
+    pub(crate) fn remove_dir(&self, root: &Path) {
+        if let Self::Run(run) = self {
+            run.remove_dir(root);
+        }
+    }
 }
 
 /// 프로세스 handle 이면 PID.
@@ -123,34 +165,21 @@ pub(crate) fn stored_process(
     process_of_record(&super::read_handle(mem, workspace_id, task_id).ok()??)
 }
 
-/// 넘겨받은 Run 이 끝났고 저장된 결과가 없다.
+/// 감독이 결과를 남기지 않고 끝났고 명령도 남아 있지 않다.
 pub(super) fn run_result_lost(pid: u32) -> PollOutcome {
     PollOutcome::Lost(format!(
-        "{RUN_RESULT_LOST}: pid {pid} ended after a host restart and its exit status could not be collected"
+        "{RUN_RESULT_LOST}: the supervisor of the run (pid {pid}) ended without leaving its result"
     ))
-}
-
-/// 이 호스트의 watcher 가 `proc` 의 끝을 확인했는가. 그 뒤에 넘겨받은 다른 프로세스에는 적용하지 않는다.
-fn end_is_confirmed(
-    ends: &HashMap<TaskId, (RunProc, Arc<AtomicBool>)>,
-    task_id: &TaskId,
-    proc: &RunProc,
-) -> bool {
-    ends.get(task_id)
-        .is_some_and(|(of, ended)| of == proc && ended.load(Ordering::Acquire))
 }
 
 impl HostExecutor {
     /// task 의 프로세스가 아직 살아 있으면 묶음을 끝내고 종료 대기에 넣는다(`true`). 살아 있는지 읽지
-    /// 못했어도 종료 대기에 넣고 다음 tick 에 다시 판정한다. watcher 가 끝을 확인한 Run 은 끝낼 것이 없다.
+    /// 못했어도 종료 대기에 넣고 다음 tick 에 다시 판정한다. 결과를 얻은 Run 은 끝낼 것이 없다.
     pub(super) fn stop_run(&mut self, task_id: &TaskId) -> bool {
-        let Some(proc) = self.run_procs.get(task_id) else {
+        let Some(proc) = self.run_procs.get(task_id).copied() else {
             return false;
         };
-        if end_is_confirmed(&self.confirmed_ends, task_id, proc) {
-            return false;
-        }
-        let signalled = match proc.terminate() {
+        let signalled = match self.end_task_process(task_id, proc) {
             Termination::NothingToEnd => return false,
             Termination::Signalled => {
                 tracing::info!(
@@ -161,7 +190,7 @@ impl HostExecutor {
             }
             Termination::Undecided => {
                 tracing::warn!(
-                    "agent task {task_id}: ended, but the start time of pid {} could not be read; its holdings stay until it can be",
+                    "agent task {task_id}: ended, but whether pid {} still runs could not be decided; its holdings stay until it can be",
                     proc.pid
                 );
                 false
@@ -171,61 +200,51 @@ impl HostExecutor {
         true
     }
 
+    /// 본 작업이면 감독의 기록으로, 아니면 PID 와 시작 시각으로 끝낸다.
+    fn end_task_process(&mut self, task_id: &TaskId, proc: RunProc) -> Termination {
+        self.stop_supervised(task_id)
+            .unwrap_or_else(|| proc.terminate())
+    }
+
     /// 종료 대기 중 점유를 놓아도 되는 task. 신호를 보낸 것은 종료를 확인했을 때, 판정하지 못했던 것은
     /// 끝낼 것이 없다고 판정했을 때다. 남은 것은 다음 tick 에 다시 본다.
     pub(super) fn stopped_runs(&mut self) -> Vec<TaskId> {
-        let (procs, ends) = (&self.run_procs, &self.confirmed_ends);
-        self.stopping_runs
-            .extract_if(|task_id, signalled| {
-                let Some(proc) = procs.get(task_id) else {
-                    return true;
-                };
-                if !*signalled {
-                    if end_is_confirmed(ends, task_id, proc) {
-                        return true;
-                    }
-                    match proc.terminate() {
-                        Termination::NothingToEnd => return true,
-                        Termination::Undecided => return false,
-                        Termination::Signalled => *signalled = true,
-                    }
-                }
-                proc.has_ended()
-            })
+        let mut stopping = std::mem::take(&mut self.stopping_runs);
+        let stopped = stopping
+            .extract_if(|task_id, signalled| self.is_stopped(task_id, signalled))
             .map(|(task_id, _)| task_id)
-            .collect()
+            .collect();
+        self.stopping_runs = stopping;
+        stopped
     }
 
-    /// 재시작 뒤 넘겨받은 Run 의 프로세스가 살아 있는가. 넘겨받은 기록이 없으면 PID 만 본다.
-    pub(super) fn restored_run_liveness(&self, pid: u32) -> Liveness {
-        let started_at = self
-            .run_procs
-            .values()
-            .find(|p| p.pid == pid)
-            .and_then(|p| p.started_at);
-        run_group::liveness(pid, started_at)
-    }
-
-    /// 이 executor 가 띄우지 않은 Run(재시작 뒤 넘겨받은 것)의 진행. 같은 프로세스가 살아 있거나 앞 watcher 가
-    /// 출력을 모으는 동안 기다리고, 끝났으면 그 watcher 가 저장한 결과를 쓴다. 저장된 결과가 없으면 종료 코드를
-    /// 받을 수 없으므로(부모가 아니다) 결과 불명이다. 시작 시각이나 결과를 읽지 못했으면 다음 조회에 다시 읽는다.
-    pub(super) fn poll_restored_run(&mut self, ws: u32, task_id: &TaskId, pid: u32) -> PollOutcome {
-        match self.restored_run_liveness(pid) {
-            Liveness::Running => return PollOutcome::Active,
-            Liveness::Unknown => {
-                let error = format!("the start time of pid {pid} could not be read");
-                return self.wait_unread(task_id, "process start time", &error);
+    fn is_stopped(&mut self, task_id: &TaskId, signalled: &mut bool) -> bool {
+        let Some(proc) = self.run_procs.get(task_id).copied() else {
+            return true;
+        };
+        if !*signalled {
+            match self.end_task_process(task_id, proc) {
+                Termination::NothingToEnd => return true,
+                Termination::Undecided => return false,
+                Termination::Signalled => *signalled = true,
             }
-            Liveness::Ended => {}
         }
-        if self.ctx.task_waker_hub.is_collecting(ws, task_id, pid) {
+        match self.supervised.get(task_id) {
+            Some(watched) => watched.run.has_ended(&self.ctx.run_root),
+            None => proc.has_ended(),
+        }
+    }
+
+    /// 본 작업의 진행. 끝났으면 감독이 남긴 결과다. 지켜보는 감독이 없으면 기다린다. PID 만으로는 결과 불명으로
+    /// 끝내지 않는다.
+    pub(super) fn poll_run(&mut self, task_id: &TaskId) -> PollOutcome {
+        let Some(watched) = self.supervised.get_mut(task_id) else {
             return PollOutcome::Active;
-        }
-        let proc = proc_of(pid, self.run_procs.get(task_id).copied());
-        match super::load_run_result(&self.ctx, ws, task_id, proc) {
-            Ok(Some(outcome)) => outcome,
-            Ok(None) => run_result_lost(pid),
-            Err(error) => self.wait_unread(task_id, "run result", &error),
+        };
+        match watched.judge(&self.ctx, task_id) {
+            Judged::Running => PollOutcome::Active,
+            Judged::Ended(outcome) => outcome,
+            Judged::Unread(error) => self.wait_unread(task_id, "its run", &error),
         }
     }
 

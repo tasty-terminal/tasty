@@ -152,6 +152,61 @@ fn texts(b: &ReportBlock) -> Vec<&str> {
     b.entries.iter().map(|e| e.text.as_str()).collect()
 }
 
+fn marker_line(seq: u64, text: &str) -> StderrLine {
+    StderrLine {
+        seq,
+        at_ms: 100 + seq,
+        text: text.into(),
+        cut_before: 0,
+    }
+}
+
+/// 같은 표지 줄을 다시 읽어도 한 번만 들어가고, 잃은 줄도 한 번만 센다. 공개 순번은 다른 출처와 이어진다.
+#[test]
+fn stderr_marker_lines_read_again_are_stored_and_counted_once() {
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    let id = typed_run(&mut store, "a");
+    let addr = open_attempt(&mut store, &id, 1, "tok");
+    let markers = ReportAddress {
+        source: ReportSource::StderrMarker,
+        ..addr.clone()
+    };
+    let l = ReportLimits::default();
+    let first = [marker_line(1, "one"), marker_line(2, "two")];
+    let last = store.append_stderr_markers(&markers, &first, None, l);
+    assert_eq!(last.unwrap(), 2);
+    store.append_report(&addr, "ipc", l, 11).unwrap();
+    // 4번 줄은 본문을 잃었고, 6번과 7번은 상한을 넘어 파일에 없다.
+    let all = [
+        marker_line(1, "one"),
+        marker_line(2, "two"),
+        marker_line(3, "three"),
+        marker_line(5, "five"),
+    ];
+    for _ in 0..2 {
+        let last = store.append_stderr_markers(&markers, &all, Some(7), l);
+        assert_eq!(last.unwrap(), 7);
+        let block = store.report_block(&id, 1).unwrap().unwrap();
+        assert_eq!(texts(&block), ["one", "two", "ipc", "three", "five"]);
+        let seqs: Vec<u64> = block.entries.iter().map(|e| e.seq).collect();
+        assert_eq!(seqs, [1, 2, 3, 4, 6]);
+        assert_eq!(block.entries[0].at, 101);
+        assert_eq!(block.omitted_appends, 3);
+    }
+}
+
+#[test]
+fn stderr_marker_lines_past_a_full_block_are_counted() {
+    let mut block = ReportBlock::new(1);
+    let lines: Vec<_> = (1..=4).map(|n| marker_line(n, &"x".repeat(64))).collect();
+    let source = ReportSource::StderrMarker;
+    assert!(block.append_stderr(source, &lines, None, limits(64, 128)));
+    assert_eq!((block.entries.len(), block.omitted_appends), (2, 2));
+    assert!(!block.append_stderr(source, &lines, Some(4), limits(64, 128)));
+    assert_eq!((block.omitted_appends, block.stderr_seq), (2, 4));
+}
+
 #[test]
 fn appends_are_refused_once_the_attempt_settles_and_for_another_tasks_token() {
     let (_td, mut mem) = fresh_store();

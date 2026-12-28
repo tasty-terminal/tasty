@@ -254,7 +254,7 @@ fn a_restart_completion_commit_can_lose_its_response_without_losing_notification
     let ctx = f.service.runner_context(&f.scope);
     ctx.with_store(|mem| {
         let scope = tasty_memory::Scope::Global;
-        let handle = serde_json::json!({"kind":"shell_process", "data":{"pid":0xFFFF_FFFEu32}});
+        let handle = crate::test_runs::supervised_handle(0xFFFF_FFFE);
         mem.put(
             HOST_OWNER,
             &scope,
@@ -263,7 +263,7 @@ fn a_restart_completion_commit_can_lose_its_response_without_losing_notification
             &Default::default(),
         )
         .unwrap();
-        let result = serde_json::json!({"kind":"failed", "pid":0xFFFF_FFFEu32, "error":"stored before restart"});
+        let result = serde_json::json!({"kind":"failed", "nonce": crate::test_runs::RUN_NONCE, "error":"stored before restart"});
         mem.put(
             HOST_OWNER,
             &scope,

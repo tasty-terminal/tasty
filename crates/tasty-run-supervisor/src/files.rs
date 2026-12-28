@@ -12,7 +12,8 @@
 //! | `status.json` | 감독 | [`Status`] |
 //!
 //! `owner.lock` 과 `markers.jsonl` 밖의 파일은 임시 파일에 다 쓴 뒤 이름을 바꿔 게시한다. 그래서 읽는
-//! 쪽은 파일이 없거나 온전한 것만 본다.
+//! 쪽은 파일이 없거나 온전한 것만 본다. 디스크에 내리는 것은 결과뿐이다. 다른 파일은 전원이 꺼지면 함께 끝나는
+//! 프로세스 사이의 전달에만 쓰고, 디스크가 바쁜 머신에서는 내리는 데 초 단위가 걸려 시작이 늦어진다.
 
 use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io::{self, Read as _};
@@ -21,7 +22,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use tasty_utils::file_replace::replace_private;
+use tasty_utils::file_replace::{Options, replace_private, replace_with};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::protocol::{Member, Ready, Request, RunId, Status, check_nonce, invalid};
@@ -58,7 +59,6 @@ impl RunDir {
         private_dir().recursive(true).create(root)?;
         let path = root.join_local(id.as_str());
         private_dir().create(&path)?;
-        sync_dir(root)?;
         Ok(Self {
             path,
             id: id.clone(),
@@ -123,7 +123,11 @@ impl RunDir {
     pub fn publish_status(&self, status: &Status) -> io::Result<()> {
         status.validate(&self.id)?;
         let bytes = serde_json::to_vec(status)?;
-        publish_with(&bytes, |bytes| self.publish(STATUS, bytes))
+        publish_with(&bytes, |bytes| {
+            replace_private(&self.path.join_local(STATUS), bytes)?;
+            sync_dir(&self.path)?;
+            self.path.parent().map_or(Ok(()), sync_dir)
+        })
     }
 
     pub fn read_request(&self) -> io::Result<Option<Request>> {
@@ -173,6 +177,14 @@ impl RunDir {
         Ok(file)
     }
 
+    /// 폴더를 안의 파일과 함께 지운다. 이미 없으면 지운 것으로 본다.
+    pub fn remove(self) -> io::Result<()> {
+        match fs::remove_dir_all(&self.path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
     pub(crate) fn open_input(&self) -> io::Result<File> {
         File::open(self.path.join_local(INPUT))
     }
@@ -193,8 +205,11 @@ impl RunDir {
     }
 
     fn publish(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
-        replace_private(&self.path.join_local(name), bytes)?;
-        sync_dir(&self.path)
+        let options = Options {
+            new_mode: Some(0o600),
+            sync: false,
+        };
+        replace_with(&self.path.join_local(name), bytes, options)
     }
 
     fn read_json<T: DeserializeOwned>(&self, name: &str, cap: u64) -> io::Result<Option<T>> {
@@ -221,6 +236,26 @@ impl RunDir {
         }
         Ok(Some(bytes))
     }
+}
+
+/// `root` 에 있는 실행 폴더의 nonce. 이름이 nonce 가 아니거나 링크인 것은 빠진다. `root` 가 없으면 비어 있다.
+pub fn run_ids(root: &Path) -> io::Result<Vec<RunId>> {
+    let entries = match fs::read_dir(root) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let id = entry.file_name().to_str().map(RunId::parse);
+        if let Some(Ok(id)) = id
+            && RunDir::open(&entry.path(), &id).is_ok()
+        {
+            ids.push(id);
+        }
+    }
+    Ok(ids)
 }
 
 fn publish_with(bytes: &[u8], mut write: impl FnMut(&[u8]) -> io::Result<()>) -> io::Result<()> {

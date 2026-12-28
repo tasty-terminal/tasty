@@ -8,7 +8,7 @@ use crate::{common, network_nodes_common};
 use std::time::{Duration, Instant};
 
 use network_nodes_common::placed::*;
-use network_nodes_common::{Node, device_id, register};
+use network_nodes_common::{Node, register};
 use serde_json::{Value, json};
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -84,11 +84,7 @@ fn a_machine_that_went_off_is_shown_unreachable_and_told_once_until_it_returns()
     assert_eq!(work.runs(), 1);
     assert_eq!(unconfirmed(&net.master, &placed), Vec::<Value>::new());
     work.release();
-    succeeded(&net.master, &placed);
-    let ended = unconfirmed(&net.master, &placed);
-    assert_eq!(ended.len(), 1, "{ended:?}");
-    assert_eq!(ended[0]["cause"], "result_lost");
-    assert_eq!(work.runs(), 2);
+    net.ran_once(&placed, &work);
     assert_eq!(notices_about_the_leaf(&net), ["warning", "info"]);
 }
 
@@ -503,11 +499,10 @@ fn a_run_that_may_have_started_is_not_run_again_by_the_machine_itself() {
 }
 
 /// 마스터가 자기 자신에게 맡긴 실행은 마스터와 함께 꺼진 노드의 실행이기도 하다. 살아남은 스크립트를 이어서
-/// 지켜보고 그동안 또 돌리지 않는다. 끝난 뒤에는 종료 코드를 알 수 없어 새 회차를 연다.
+/// 지켜보고, 끝나면 그 결과를 받는다. 또 돌리지 않는다.
 #[test]
 fn a_restarted_master_takes_over_what_it_placed_on_itself() {
     let mut master = started_master();
-    let me = device_id(&master);
     let work = Work::new();
     let placed = place(&master, &work, &[]);
     restart_master(&mut master);
@@ -518,11 +513,8 @@ fn a_restarted_master_takes_over_what_it_placed_on_itself() {
 
     work.release();
     succeeded(&master, &placed);
-    let failed = unconfirmed(&master, &placed);
-    assert_eq!(failed.len(), 1, "{failed:?}");
-    assert_eq!(failed[0]["cause"], "result_lost");
-    assert_eq!(failed[0]["device_id"], me.as_str());
-    assert_eq!(work.runs(), 2);
+    assert_eq!(unconfirmed(&master, &placed), Vec::<Value>::new());
+    assert_eq!(work.runs(), 1);
 }
 
 #[test]

@@ -19,34 +19,32 @@ const WAYS_OFF: [(&str, Off); 3] = [
     ("kill", Restartable::crash),
 ];
 
-/// 돌던 명령은 꺼진 동안에도 돌고, 다시 켜진 노드는 또 돌리지 않고 지켜본다. 종료 코드는 알 수 없으므로 명령이 끝난
-/// 뒤에 새 회차로 한 번 더 돈다. 그 머신에만 있는 실행도 이어진다.
+/// 돌던 명령은 꺼진 동안에도 돌고, 다시 켜진 노드는 또 돌리지 않고 그 결과를 받는다. 꺼진 동안 끝난 것도 켜진 뒤에
+/// 끝난 것도 같다. 그 머신에만 있는 실행은 종료 코드와 출력까지 본다.
 #[test]
 fn a_leaf_goes_on_with_the_run_however_it_went_off() {
     for (way, off) in WAYS_OFF {
         let mut net = Net::new();
         let (work, own) = (Work::new(), Work::new());
         let placed = place_watched(&net, &work);
-        submit_local(&net.leaf, &own);
+        let local = submit_local(&net.leaf, &own);
         off(&mut net.leaf);
         work.stays_running();
         own.stays_running();
+        own.release();
+        own.stopped();
         net.boot_leaf();
+        reported(&net.leaf, &local);
         // 마스터가 상태를 묻는 간격(3초)을 몇 번 지난다.
         tasty_utils::time::sleep(Duration::from_secs(8));
         work.stays_running();
-        own.stays_running();
         assert_eq!((work.runs(), own.runs()), (1, 1), "{way}");
         assert_eq!(unconfirmed(&net.master, &placed), Vec::<Value>::new());
         assert_eq!(placed_state(&net.master, &placed.task), "running", "{way}");
 
         work.release();
-        succeeded(&net.master, &placed);
+        net.ran_once(&placed, &work);
         never_overlapped(&work);
-        assert_eq!(work.runs(), 2, "{way}");
-        let ended = unconfirmed(&net.master, &placed);
-        assert_eq!(ended.len(), 1, "{way}: {ended:?}");
-        assert_eq!(ended[0]["cause"], "result_lost", "{way}: {ended:?}");
     }
 }
 

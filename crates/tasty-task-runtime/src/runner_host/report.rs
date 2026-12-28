@@ -1,19 +1,14 @@
-//! 실행 중인 자식이 자기 report 블록에 쓰는 통로: 회차 토큰 발급, 자식 환경 변수, run stderr 의
-//! 표지 줄. 규칙은 [`tasty_agent::task::report`] 에 있다.
+//! 실행 중인 자식이 자기 report 블록에 쓰는 통로: 회차 토큰 발급, 자식 환경 변수. run stderr 의 표지 줄은
+//! [`super::supervised::markers`] 가 옮긴다. 규칙은 [`tasty_agent::task::report`] 에 있다.
 
 use std::ffi::OsString;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use tasty_agent::task::report::{
     AppendOutcome, REPORT_ENV, ReportAddress, ReportLimits, ReportSource, ReportToken,
-    STDERR_MARKER,
 };
 use tasty_agent::{AgentError, Task, TaskStore};
-use tasty_memory::writer::MemoryAccess;
 use tasty_memory::{HOST_OWNER, MemoryStorage};
-#[cfg(test)]
-use tasty_run_supervisor::markers::MARKER_LINE_CAP;
-use tasty_run_supervisor::markers::MarkerScanner;
 
 use super::{HostExecutor, now_ms};
 
@@ -37,8 +32,8 @@ impl SharedReportLimits {
     }
 }
 
-/// 회차 토큰. 회차 번호와 달리 예측할 수 없다.
-fn new_report_token() -> String {
+/// 예측할 수 없는 32자리 소문자 hex. 회차 토큰과 감독의 nonce 에 쓴다.
+pub(super) fn random_hex() -> String {
     use rand::RngCore;
     let mut bytes = [0u8; 16];
     rand::rng().fill_bytes(&mut bytes);
@@ -52,7 +47,7 @@ impl HostExecutor {
         let next = tasty_agent::task::attempt::next_attempt(task, 0);
         let token = ReportToken {
             attempt: next.number,
-            token: new_report_token(),
+            token: random_hex(),
         };
         let (ws, id, issued) = (task.workspace_id, task.id.clone(), token.clone());
         let res = self.ctx.with_memory(move |mem| {
@@ -102,7 +97,7 @@ pub(crate) fn input_env(task: &Task) -> Vec<(OsString, OsString)> {
         .unwrap_or_default()
 }
 
-/// custom 기록 한 줄을 저장한다. 러너의 stderr 표지 줄과 IPC 가 같이 쓴다. `writer_may` 는
+/// IPC 로 온 custom 기록 한 줄을 저장한다. `writer_may` 는
 /// 같은 writer 요청 안에서 토큰·닫힘 검사 뒤에 부른다.
 pub(crate) fn append(
     mem: &mut dyn MemoryStorage,
@@ -120,104 +115,6 @@ pub(crate) fn append(
         now_ms(),
         writer_may,
     )
-}
-
-/// run stderr 에서 [`STDERR_MARKER`] 로 시작하는 줄을 찾는 scanner.
-fn stderr_scanner() -> MarkerScanner {
-    MarkerScanner::new(STDERR_MARKER.as_bytes())
-}
-
-/// 저장소를 거치지 않고 건너뛴 append 수를 블록에 한 번에 더한다.
-pub(crate) fn count_omitted(
-    memory: &MemoryAccess,
-    addr: &ReportAddress,
-    count: u64,
-) -> Result<(), AgentError> {
-    let addr = addr.clone();
-    crate::store_call::blocking(memory, move |mem| {
-        TaskStore::new(mem, HOST_OWNER).count_report_omissions(&addr, count)
-    })
-}
-
-/// run stderr 를 읽는 스레드가 표지 줄을 이 회차 블록에 append 한다. 실패해도 실행은 그대로다.
-/// 블록에 남은 자리가 0 이 되면 그 뒤 줄은 잠금과 저장 없이 세기만 하고, stderr 를 다 읽은 뒤
-/// (회차가 닫히기 전) 그 수를 `omitted_appends` 에 한 번에 더한다. 그 사이 설정에서 블록 상한을
-/// 올려도 이 회차의 나머지 줄은 세기만 한다.
-pub(crate) struct MarkerSink {
-    scanner: MarkerScanner,
-    store: MarkerStore,
-}
-
-/// 찾은 표지 줄의 저장 상태. scanner 가 줄을 넘기는 동안 바뀌므로 따로 빌린다.
-struct MarkerStore {
-    memory: MemoryAccess,
-    limits: Arc<SharedReportLimits>,
-    addr: ReportAddress,
-    full: bool,
-    skipped: u64,
-}
-
-impl MarkerSink {
-    pub(crate) fn new(
-        memory: MemoryAccess,
-        limits: Arc<SharedReportLimits>,
-        addr: ReportAddress,
-    ) -> Self {
-        Self {
-            scanner: stderr_scanner(),
-            store: MarkerStore {
-                memory,
-                limits,
-                addr,
-                full: false,
-                skipped: 0,
-            },
-        }
-    }
-
-    pub(crate) fn observe(&mut self, chunk: &[u8]) {
-        self.scanner
-            .feed(chunk, |text, cut| self.store.append(text, cut));
-    }
-
-    pub(crate) fn finish(&mut self) {
-        self.scanner
-            .finish(|text, cut| self.store.append(text, cut));
-        self.store.count_skipped();
-    }
-}
-
-impl MarkerStore {
-    fn count_skipped(&self) {
-        if self.skipped > 0
-            && let Err(e) = count_omitted(&self.memory, &self.addr, self.skipped)
-        {
-            tracing::warn!(
-                "agent task {}: {} skipped stderr report lines not counted: {e}",
-                self.addr.task_id,
-                self.skipped
-            );
-        }
-    }
-
-    fn append(&mut self, text: &str, cut_before: u64) {
-        if self.full {
-            self.skipped += 1;
-            return;
-        }
-        let limits = self.limits.get();
-        let (addr, text) = (self.addr.clone(), text.to_string());
-        let stored = crate::store_call::blocking(&self.memory, move |mem| {
-            append(mem, limits, &addr, &text, cut_before, || true)
-        });
-        match stored {
-            Ok((_, room)) => self.full = room == 0,
-            Err(e) => tracing::warn!(
-                "agent task {}: stderr report line not stored: {e}",
-                self.addr.task_id
-            ),
-        }
-    }
 }
 
 #[cfg(test)]

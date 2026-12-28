@@ -8,7 +8,9 @@ mod host_watch;
 pub(crate) mod process;
 
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::thread;
 use std::time::Duration;
 
 use tasty_agent::task::postprocess::{
@@ -371,6 +373,8 @@ impl HostExecutor {
         );
         let handle = DispatchHandle::PostprocessProcess { pid, run };
         self.persist_handle(ws, &task.id, &handle, Some(attempt_id));
+        // 본 작업의 결과는 이미 기록했고 handle 도 후처리의 것으로 바뀌었다.
+        self.forget_supervised(&task.id);
         handle
     }
 

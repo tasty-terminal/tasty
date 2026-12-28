@@ -20,6 +20,7 @@ runner의 성공 판정과 부모 대기열 수락은 서로 다른 증거다.
 | `crates/tasty-agent/src/runner.rs` | `TaskExecutor` trait + `RunnerLoop::tick`(순수 로직) |
 | `crates/tasty-agent/src/platform/` | cross-platform pid liveness probe(`process_alive`) |
 | `crates/tasty-task-runtime/src/runner_host.rs` | `HostExecutor` — `TaskExecutor` host 구현 + `RunnerContext`(memory + host_ipc injector). 풀 요소 배정은 `runner_host/elements.rs`, 종결 뒤 반환은 `runner_host/acquire.rs`, command 종류별 dispatch 는 `runner_host/dispatch.rs`, handle 완료 확인은 `runner_host/poll.rs` |
+| `crates/tasty-task-runtime/src/runner_host/supervised.rs` | `Run` 을 감독 프로세스로 시작하고(`supervised.rs`), 감독이 남긴 결과와 표지 줄을 받는다(`supervised/recover.rs`·`supervised/markers.rs`). 감독 자체는 `crates/tasty-run-supervisor`(아래 [`Run` 의 감독 프로세스](#run-의-감독-프로세스)) |
 | `crates/tasty-task-runtime/src/runner_thread.rs` | `RunnerRegistry` — 호스트 러너의 켜기·끄기·상태, task 를 지정받은 workspace 마다 두는 러너 스레드, 재시작 후 정리 |
 | `crates/tasty-task-runtime/src/service.rs` | `TaskService` — `AppServices.tasks` 로 조립되는 작업 실행 서비스. `RunnerRegistry`·`HookTaskWaits` 를 소유하고 `RunnerContext` 를 만든다. engine별 자원(완료 대기 허브·사건 큐)은 `EngineSession.task_scope` 의 `TaskScope` 로 받는다. `TaskAwaiter` 는 대기자 등록 → 저장소 조회 → 대기 순서의 완료 대기 계약이다 |
 | `crates/tasty-task-runtime/src/task.rs` | `TaskService` 의 실행 조작 API(조회·취소·재시도·상태 기록·완료 기록·reducer 입력 수집, 훅 완료 반영 `resolve_hook_task_wait`). 연산 본문은 `task_tx.rs` 의 `TaskTx` 가 writer 복합 연산 하나 안에서 실행하고, 대기자 깨우기·정리 시작 같은 효과는 `TaskEffects` 로 모으며, `terminal_recovery.rs` 가 commit 후 또는 결과 불명 뒤의 확인 읽기로 종결 의무를 전달한다 |
@@ -66,7 +67,7 @@ handle 을 저장하지 못했으면 값을 executor 에 남겨 그 task 를 놓
 
 ### DispatchHandle
 
-`PolledDispatch { workspace_id, poll_method, poll_params, state_field, terminal_states, failure_states, interval_ms, deadline_ms }`(범용 폴링 — dispatch 시점에 완성된 `poll_params` 로 terminal 상태 도달까지 `poll_method` 반복 호출; `failure_states` 적중은 성공이 아니라 실패로 종결) · `ShellProcess { pid }`(`Run` task 자식; `Child` 객체는 Clone 불가라 executor 의 `shell_children` map 에 별도 보관) · `BarrierPoll { name }` · `ReduceImmediate`/`CustomImmediate`/`ImmediateFail`(dispatch 시점 즉시 결정) · `AwaitDispatchAnswer { workspace_id, task_id, ipc_method }`(응답을 기다리는 실행 요청 — 시작한 Custom 요청이 응답 대기 상한을 넘겨 늦은 응답을 기다리는 중, agent task 새 세션의 `<provider>.spawn` 응답을 기다리는 동안 러너가 드는 handle, agent task 의 `<provider>.tell` 이 늦은 응답을 기다리는 동안의 저장 handle(러너는 `AgentTurn` 을 든다), reduce 의 custom 셸이 끝나기를 기다리는 동안 드는 handle(`ipc_method` = `reduce`). 아래 "호스트 응답 지연") · `AwaitExternal { wait_key, deadline_ms }`(push-kind 완료 전략, 아래 참조 — `poll` 은 계약대로 **항상 Active**, 종결은 외부에서 store 를 직접 전이시킨다). `deadline_ms` 는 dispatch 시점 `now + timeout_ms` — handle 자체에 실려 영속되므로, 이 handle 을 만든 `hook_task_waits` 매핑(비영속)이 재시작으로 사라져도 재시작 후 reload 가 독자적으로 만료 판정을 할 수 있다(아래 "호스트 재시작 후 정리 + 핸들 영속" 참조). 이 필드 도입 이전에 영속된 구 포맷은 `#[serde(default)]` 로 `0`(=즉시 만료)이 된다.
+`PolledDispatch { workspace_id, poll_method, poll_params, state_field, terminal_states, failure_states, interval_ms, deadline_ms }`(범용 폴링 — dispatch 시점에 완성된 `poll_params` 로 terminal 상태 도달까지 `poll_method` 반복 호출; `failure_states` 적중은 성공이 아니라 실패로 종결) · `ShellProcess { pid }`(`Run` 의 감독 프로세스. 저장한 레코드의 `supervised` 키에 nonce 와 부팅 식별자가 함께 있고, executor 는 지켜보는 감독을 `supervised` map 에 둔다) · `BarrierPoll { name }` · `ReduceImmediate`/`CustomImmediate`/`ImmediateFail`(dispatch 시점 즉시 결정) · `AwaitDispatchAnswer { workspace_id, task_id, ipc_method }`(응답을 기다리는 실행 요청 — 시작한 Custom 요청이 응답 대기 상한을 넘겨 늦은 응답을 기다리는 중, agent task 새 세션의 `<provider>.spawn` 응답을 기다리는 동안 러너가 드는 handle, agent task 의 `<provider>.tell` 이 늦은 응답을 기다리는 동안의 저장 handle(러너는 `AgentTurn` 을 든다), reduce 의 custom 셸이 끝나기를 기다리는 동안 드는 handle(`ipc_method` = `reduce`). 아래 "호스트 응답 지연") · `AwaitExternal { wait_key, deadline_ms }`(push-kind 완료 전략, 아래 참조 — `poll` 은 계약대로 **항상 Active**, 종결은 외부에서 store 를 직접 전이시킨다). `deadline_ms` 는 dispatch 시점 `now + timeout_ms` — handle 자체에 실려 영속되므로, 이 handle 을 만든 `hook_task_waits` 매핑(비영속)이 재시작으로 사라져도 재시작 후 reload 가 독자적으로 만료 판정을 할 수 있다(아래 "호스트 재시작 후 정리 + 핸들 영속" 참조). 이 필드 도입 이전에 영속된 구 포맷은 `#[serde(default)]` 로 `0`(=즉시 만료)이 된다.
 
 `AwaitAnswer { wait_id, deadline_ms? }` 는 `human_input` task 의 답 대기다. 프로세스가 없고 executor 의 poll 을 부르지 않는다. 러너 루프가 task 레코드의 대기 필드로 기한을 판정한다(§입력 대기).
 
@@ -97,7 +98,7 @@ handle 을 저장하지 못했으면 값을 executor 에 남겨 그 task 를 놓
 
 | TaskCommand | dispatch | poll |
 |-------------|----------|------|
-| `Run { command, cwd }` | `Command::spawn`(stdout/stderr `Stdio::piped()`) → pid → `ShellProcess`. 빈 command Err. stdout/stderr 를 각각 별도 드레인 스레드로 즉시 읽기 시작(파이프 교착 방지 — 아래 "출력 캡처" 참조) | watcher thread 의 `child.wait()` 결과 cell 조회 → exit 0 이면 두 드레인 스레드를 join 해 캡처 결과를 실은 Done / 아니면 Failed(캡처 결과를 에러 메시지에 포함) |
+| `Run { command, cwd }` | 감독 프로세스를 띄우고 신원을 받아 → 감독 pid → `ShellProcess`. handle 을 저장한 뒤에 명령을 승인한다. 빈 command Err (아래 [`Run` 의 감독 프로세스](#run-의-감독-프로세스)) | 감독이 살아 있으면 Active. 끝났으면 남긴 결과를 저장한 뒤 돌려준다. 허용한 종료 코드면 Done, 아니면 종료 코드와 출력을 실은 실패 |
 | `Custom { ipc_method, params, poll: None }` | host IPC dispatch(timeout 5s) → 등록된 완료 판정 전략 중 `ipc_method` 를 `default_for_methods` 로 지목한 전략이 있으면 그 kind 를 채택(아래 "완료 판정 전략 레지스트리" 기본 전략 선택 — poll 이면 `PolledDispatch`, push 면 아래 push 행과 동일), 없으면 `CustomImmediate` | 매칭된 kind 에 따라 poll/push 행과 동일 / 아니면 즉시 Done |
 | `Custom { ipc_method, params, poll: Some(PollSpecRef::Inline(spec)) }` | host IPC dispatch → `map_from_request`/`map_from_response` 로 `poll_params` 완성 → `PolledDispatch` | `poll_method` 호출 → `state_field` 가 `failure_states` 중 하나면 **Failed**(상태값 + 응답 요약을 에러 메시지에) / `terminal_states` 중 하나면 Done(응답 전체가 산출물) / 아니면 Active(`deadline_ms` 초과 시 Failed) |
 | `Custom { ipc_method, params, poll: Some(PollSpecRef::Named{strategy}) }`, poll-kind | 완료 판정 전략 레지스트리에서 `strategy` 를 이름 해석(`resolve_strategy`) → 얻은 `PollSpec` 으로 위 Inline 행과 동일 처리. 미등록/비활성이면 해석 실패 → dispatch 자체가 `PermanentFail`(Running 진입 전에 드러남) | 위와 동일 |
@@ -150,12 +151,38 @@ handle 을 저장하지 못했으면 값을 executor 에 남겨 그 task 를 놓
 
 ### `Run` 출력 캡처
 
-`Run` 은 Surface(Tab)를 만들지 않는 bare subprocess다 — argv 를 그대로 `Command::spawn` 에 넘기고(셸 word-splitting 없음), exit code 도 명령 자신의 것이다. tty 가 필요한 명령은 지원 대상이 아니다(그건 `pty.*` primitive 의 몫). 환경은 아래 "runner 자식의 환경" 규칙을 따른다.
+`Run` 은 Surface(Tab)를 만들지 않는 bare subprocess다 — argv 를 그대로 `Command::spawn` 에 넘기고(셸 word-splitting 없음), exit code 도 명령 자신의 것이다. tty 가 필요한 명령은 지원 대상이 아니다(그건 `pty.*` primitive 의 몫). 환경은 아래 "runner 자식의 환경" 규칙을 따른다. 명령을 띄우고 출력을 읽는 것은 Tasty 가 아니라 감독이다.
 
-- **드레인 스레드 필수**: `Stdio::piped()` 만 붙이고 파이프를 읽지 않은 채 `child.wait()` 하면 자식이 OS 파이프 버퍼(플랫폼별 16~64KB)를 채우고 block, 부모는 그 자식의 종료를 기다리므로 교착한다. dispatch 가 stdout/stderr 를 각각 별도 스레드(`agent-shell-{stdout,stderr}-pid<N>`)로 즉시 드레인 시작하고, watcher(`agent-shell-watcher-pid<N>`)는 `child.wait()` 후 두 드레인 스레드를 join 한다 — task 당 스레드 3개(watcher + drain 2개).
-- **스트림당 64KiB tail**: 각 드레인 스레드는 EOF 까지 계속 읽되 마지막 64KiB 만 보관한다(head 는 버림). 상한을 넘기면 `truncated: true` + `dropped_bytes` 를 함께 기록. 64KiB × 2스트림인 이유는 캡처 결과가 `run_result` 로 memory store 값 하나(1MiB 상한)에 JSON 직렬화되기 때문 — ANSI escape 팽창까지 고려한 최악의 경우도 1MiB 아래.
-- **성공/실패 모두에 담김**: 성공(exit 0)은 `TaskResult.output = {"pid", "stdout": {"text","truncated","dropped_bytes"}, "stderr": {...}}`. 실패(비0 exit)는 `PollOutcome::Failed` 가 문자열 하나만 나르는 계약이라, 캡처한 stdout/stderr tail 을 에러 메시지 본문에 그대로 이어붙인다 — `cargo build` 같은 명령의 컴파일 에러 본문도 이 경로로 드러난다.
+- **두 출력을 따로 읽는다**: 감독은 stdout 과 stderr 를 각각의 스레드로 끝까지 읽는다. 읽지 않고 종료만 기다리면 파이프 버퍼를 채운 명령과 서로 기다린다.
+- **스트림당 64KiB tail**: EOF 까지 계속 읽되 마지막 64KiB 만 보관한다(head 는 버림). 상한을 넘기면 `truncated: true` + `dropped_bytes` 를 함께 기록. 64KiB × 2스트림인 이유는 캡처 결과가 `run_result` 로 memory store 값 하나(1MiB 상한)에 JSON 직렬화되기 때문 — ANSI escape 팽창까지 고려한 최악의 경우도 1MiB 아래. 전체 로그 파일은 남기지 않는다.
+- **성공/실패 모두에 담김**: 성공(exit 0)은 `TaskResult.output = {"pid"(명령의 PID), "stdout": {"text","truncated","dropped_bytes"}, "stderr": {...}}`. 실패(비0 exit)는 `PollOutcome::Failed` 가 문자열 하나만 나르는 계약이라, 캡처한 stdout/stderr tail 을 에러 메시지 본문에 그대로 이어붙인다 — `cargo build` 같은 명령의 컴파일 에러 본문도 이 경로로 드러난다.
 - **알려진 한계**: tail 전용이라 긴 빌드의 *첫* 에러는 놓칠 수 있다(요약/실패 지점은 보통 출력 뒤쪽). ANSI 는 벗기지 않고 보존한다.
+
+### `Run` 의 감독 프로세스
+
+`Run` 은 Tasty 의 자식이 아니라 감독 프로세스의 자식으로 돈다. 그래서 Tasty 가 꺼졌다 켜져도 같은 회차가 종료 코드, 출력의 끝부분, 표지 줄을 받는다. 감독은 Tasty 실행 파일을 숨은 인자 `__run-supervise` 로 다시 띄운 것이고 도움말에는 없다. 로그·설정·GUI 를 시작하지 않는다.
+
+실행마다 예측할 수 없는 nonce 하나를 정하고 데이터 홈의 `task-runs/<nonce>/` 를 만든다. 이 사용자만 읽을 수 있는 폴더다.
+
+| 파일 | 쓰는 쪽 | 내용 |
+|---|---|---|
+| `request.json` | Tasty | 회차 id, 시작 시각, 표지 줄 prefix, 띄운 Tasty 의 PID 와 시작 시각. 환경과 report 토큰은 적지 않는다 |
+| `input` | Tasty | 명령의 stdin 으로 보낼 입력. 다 쓰면 감독이 지운다 |
+| `ready.json` | 감독 | 감독의 PID·시작 시각·부팅 식별자 |
+| `go` | Tasty | 명령을 시작해도 된다는 승인 |
+| `member.json` | 감독 | 명령의 PID 와 시작 시각 |
+| `markers.jsonl` | 감독 | stderr 표지 줄. 줄마다 순번이 있다 |
+| `status.json` | 감독 | 끝난 방식, 종료 코드, 두 출력의 끝부분, 마지막 표지 줄 순번 |
+
+**시작.** 감독을 띄우고 `ready.json` 을 5초까지 기다린다. 그 신원을 handle 로 저장하고, 저장하는 단위에서 task 가 아직 이 회차를 시작하는 중인지 다시 본다. 맞으면 `go` 를 쓰고 감독이 명령을 시작한다. 그 사이 취소됐거나 다른 회차가 됐으면 승인하지 않고 감독을 끝낸다. 그래서 기록에 없는 명령은 돌지 않는다. handle 을 저장하지 못한 동안에는 명령이 시작하지 않고, tick 마다 다시 저장해 성공하면 시작한다. 러너가 끝날 때까지 저장하지 못하면 감독을 끝낸다. 승인하기 전에 Tasty 가 꺼지면 감독은 명령을 띄우지 않고 스스로 끝난다.
+
+**끝.** 명령이 끝나고 두 출력이 모두 EOF 일 때 감독이 `status.json` 을 쓰고 끝난다. 러너는 감독이 끝난 것을 확인한 뒤에만 그 파일을 읽는다. 남은 표지 줄을 옮기고 결과를 `run_result` 에 nonce 와 함께 저장한 다음 회차를 끝낸다. 저장하지 못하면 파일을 두고 다음 tick 에 다시 한다. 같은 실행인지는 nonce 로만 가리므로 앞 회차의 결과를 쓰지 않는다.
+
+**결과를 잃는 경우.** 감독만 사라졌거나(강제 종료, 전원 차단) 결과 파일을 세 번 써도 쓰지 못했거나 그 파일을 쓸 수 없으면 결과가 없다. 명령이 아직 돌고 있을 수 있으므로 감독이 이끌던 프로세스 묶음이 빈 것을 확인할 때까지 회차는 Running 이고 점유를 쥔다. 빈 뒤에 `unknown`(`run result lost: …`)으로 끝난다. `go` 가 없으면 명령을 시작한 적이 없으므로 `run_start_unknown:` 으로 끝난다. 감독의 생사나 파일을 읽지 못한 것은 끝난 것으로 보지 않고 다음 조회에 다시 본다.
+
+**표지 줄.** 러너는 감독이 도는 동안 poll 마다 `markers.jsonl` 의 길이를 보고, 늘었으면 아직 반영하지 않은 순번의 줄을 report 블록에 넣는다. 반영한 순번을 블록과 같은 쓰기로 저장하므로 다시 읽어도 겹치지 않는다. 파일은 1 MiB 까지만 쌓인다. Tasty 가 꺼진 동안 그보다 많이 나온 줄과 읽을 수 없는 줄은 받지 못한 수로만 남는다(`omitted_appends`).
+
+**폴더 정리.** 실행 폴더는 handle 을 지운 뒤에 지운다. 후처리가 있으면 후처리의 handle 을 저장한 뒤다. 지우지 못해도 결과는 그대로다. 부팅할 때 오래된 실행 기록을 지운 뒤 남은 폴더를 한 번 훑어(`runner_thread/run_dirs.rs`), 7일이 지났고 어느 workspace 의 handle 도 가리키지 않고 감독과 그 묶음이 남지 않은 것을 지운다. handle 을 읽지 못하면 아무것도 지우지 않는다.
 
 ### runner 자식의 환경
 
@@ -392,38 +419,30 @@ task 가 기다리는 동안에도 그 task 의 것이다. task 가 끝나면 �
 
 실행 중인 Run·전처리·후처리가 밖에서 종결되면(취소 등) 그 프로세스 묶음을 끝내고, 끝난 것을 확인한 다음
 tick 에 자원을 반납한다(`release_permit` → `stop_run`, `maintain`). 생사를 모르는 프로세스가 쥔 자원을
-다른 task 에 넘기지 않기 위해서다. Run 묶음은 후처리와 같은 규칙이다. Unix 는 자식을 새 프로세스
-그룹의 리더로 띄워 그룹 전체에 SIGKILL 을 보내고, Windows 는 자식을 job 에 넣어 job 을 끝낸다
-(`runner_host/run_group.rs`). 후처리와 달리 Run 은 호스트가 다시 시작해도 계속 실행되므로 호스트
-수명에 묶지 않고, Windows job 도 닫혀도 프로세스를 끝내지 않는다.
+다른 task 에 넘기지 않기 위해서다. Unix 는 자식을 새 프로세스 그룹의 리더로 띄워 그룹 전체에 SIGKILL 을
+보내고(`runner_host/run_group.rs`), Windows 는 job 을 끝낸다. Run 의 묶음은 감독이 이끈다. Unix 는 감독이 그룹의
+리더이고, Windows 는 감독이 nonce 로 이름을 정한 job 에 스스로 들어간다. 후처리와 달리 Run 은 호스트가 다시
+시작해도 계속 실행되므로 호스트 수명에 묶지 않는다.
 
 Run 의 끝과 취소 때 끝내는 범위는 다르다.
 
-- **Run 의 끝**: 같은 호스트에서 시작한 Run 은 리더가 끝나고 stdout·stderr 가 모두 EOF 일 때 끝난다
-  (watcher). 리더가 끝나도 그룹 구성원이 출력을 쥐고 있으면 Run 은 Running 이고 점유도 유지한다.
-  출력을 닫고 남은 구성원(`cmd >/dev/null 2>&1 &` 같은 데몬)은 Run 이 아니어서, Run 이 끝나면
-  남아 있어도 점유를 반환한다. 데몬을 띄우는 명령이 점유를 끝없이 쥐지 않게 하는 계약이다.
-- **취소 때 끝내는 범위**: Run 이 끝나기 전에 취소하면 리더가 이미 끝났어도 그룹 전체에 SIGKILL 을
-  보내고, 리더가 끝나고 그룹이 빈 것(`kill(-pgid, 0)` 이 ESRCH)을 확인한 뒤에 반환한다. 리더가 끝난
-  뒤의 그룹 신호는 이 호스트의 watcher 가 아직 출력을 기다리는 Run(`run_group::adopt` 부터 `forget`
-  까지, 러너가 멈춰도 유지)과 끝난 것을 확인하지 못한 전처리·후처리에만, 리더의 PID 가 비어 있는 것을
-  확인하고 보낸다. 그룹에 구성원이 남아 있는 동안 그 id 는 새 프로세스에
-  쓰이지 않는다. 그래서 그 PID 에 시작 시각이 다른 프로세스가 있으면 그룹은 이미 빈 것으로 보고, 지금의 그룹에는
-  신호를 보내지 않는다. 시작 시각을 조회할 권한이 없다는 답(Linux 의 EACCES·EPERM, Windows 의
-  ERROR_ACCESS_DENIED)도 다른 프로세스가 그 PID 를 쓰는 것으로 본다. Windows 는 이 호스트가 시작했고 시작 시각을
-  아는 Run 의 job 을 아직 쥐고 있으면, 리더가 끝났거나 그 PID 를 다른 프로세스가 쓰거나 리더를 읽지 못해도(권한
-  거절 포함) job 종료를 요청한다. 쥐고 있는 job 핸들을 쓰므로 지금 그 PID 를 쓰는 프로세스에는 닿지 않는다.
-- **리더를 읽지 못했을 때**: 권한 거절이 아닌 실패로 시작 시각을 읽지 못하면 Unix 에서는 신호를 보내지 않는다.
-  Windows 는 위의 job 을 쥐고 있으면 바로 종료를 요청하고, 없으면 신호를 보내지 않는다. 종료 대기 중에는 점유와
-  handle 을 유지한다. 끝낼 대상을 판정하지 못했으면 다음 확인(러너의 다음 tick, 기다리고 있는 정리의 다음 확인,
-  다음 러너 시작)에서 다시 판정해, 종료 대상이 확인된 경우에만 신호를 보낸다. 이미 종료를 요청한 경우에는 러너의
-  종료 대기와 저장된 handle 의 대기 루프에서 종료 여부를 확인한다. 러너가 지켜보던 Run 은 종료를 요청하기 전에
-  watcher 가 이미 끝을 확인했으면 리더를 읽지 못해도 바로 반환한다.
-- **끝낼 것이 없을 때**: 러너가 지켜보던 Run 은 바로 반환한다. 저장된 handle 로 하는 정리는 리더가 끝났어도
-  Unix 는 그룹에 구성원이, Windows 는 재시작 뒤 다시 열어 끝낸 job 에 프로세스가 남아 있으면 점유를 남긴다.
-  Windows 에서 이 호스트가 만든 job 은 남은 구성원을 확인하지 않는다.
-- **재시작 뒤 넘겨받은 Run**: 출력을 볼 수 없어 리더의 끝을 Run 의 끝으로 본다. 리더가 살아 있을 때
-  취소하면 같은 규칙으로 그룹 전체를 끝내고 그룹이 빈 뒤에 반환한다.
+- **Run 의 끝**: 명령이 끝나고 stdout·stderr 가 모두 EOF 일 때 끝난다. 명령이 끝나도 그 자식이 출력을 쥐고
+  있으면 Run 은 Running 이고 점유도 유지한다. 출력을 닫고 남은 프로세스(`cmd >/dev/null 2>&1 &` 같은 데몬)는
+  Run 이 아니어서, Run 이 끝나면 남아 있어도 점유를 반환한다. 데몬을 띄우는 명령이 점유를 끝없이 쥐지 않게 하는
+  계약이다. Tasty 를 다시 시작한 뒤에도 같다.
+- **취소 때 끝내는 범위**: Run 이 끝나기 전에 취소하면 명령이 이미 끝났어도 감독과 묶음 전체를 끝내고, 감독이
+  끝나고 묶음이 빈 것을 확인한 뒤에 반환한다. Unix 는 `kill(-pgid, 0)` 이 ESRCH 일 때, Windows 는 job 의 프로세스
+  수가 0 일 때 빈 것이다. 감독이 결과를 남기고 끝났으면 끝낼 것이 없다.
+- **감독만 사라진 Run 의 취소**: Unix 는 `member.json` 의 명령이 같은 시작 시각으로 살아 있고 감독이 이끌던 그룹에
+  있을 때만 그 그룹에 신호를 보낸다. 확인할 수 없으면 신호를 보내지 않고 묶음이 스스로 빌 때까지 점유를 남긴다.
+  Windows 의 job 은 이름이 이 실행의 것이라 그대로 끝낸다.
+- **감독을 읽지 못했을 때**: 감독의 시작 시각을 읽지 못했거나 조회할 권한이 없다는 답(Linux 의 EACCES·EPERM,
+  Windows 의 ERROR_ACCESS_DENIED)을 받으면 신호를 보내지 않고 점유와 handle 을 남긴다. 다음 확인(러너의 다음
+  tick, 기다리고 있는 정리의 다음 확인, 다음 러너 시작)에서 다시 판정한다. 감독의 PID 를 시작 시각이 다른
+  프로세스가 쓰거나 부팅 식별자가 다르면 감독과 묶음은 끝난 것이고, 그 PID 의 프로세스에는 신호를 보내지 않는다.
+- **전처리·후처리의 리더가 끝난 뒤**: 이 호스트가 끝난 것을 확인하지 못한 묶음(`run_group::watch` 부터 `unwatch`
+  까지)에만, 리더의 PID 가 비어 있는 것을 확인하고 신호를 보낸다. 전처리·후처리에서는 조회 권한이 없다는 답을 다른
+  프로세스가 그 PID 를 쓰는 것으로 본다. 다른 실패로 읽지 못했으면 위와 같이 다시 판정한다.
 - **취소 직후의 재시도**: 러너가 취소를 보기 전에 재시도가 저장되면 task 는 이미 새 회차를 기다린다. 러너는
   기다리는 task 에 앞 회차의 handle 이 남아 있으면 앞 회차를 평소 취소처럼 놓는다. Run·전처리·후처리와 다른
   머신에 맡긴 실행은 끝난 것을 확인한 뒤에 새 회차를 시작한다. 응답을 기다리는 custom 요청과 agent 세션은
@@ -474,28 +493,18 @@ Run 의 끝과 취소 때 끝내는 범위는 다르다.
 - 예산 예약의 반환을 저장하지 못한 채 러너가 끝나거나 호스트가 꺼지면, 다음 러너 시작은 저장된 handle 과
   Running task 로만 남은 예약을 찾는다. handle 을 저장하기 전에 반환이 실패했고 task 가 Running 이 아니면
   그 예약은 `budget-release` 로 풀 때까지 남는다.
-- 프로세스를 띄우고 그 handle 을 저장하기 전에 호스트가 꺼진 회차는 시작 표시만 남는다. 재시작 정리는 그 회차를
-  `unknown` 으로 끝내고 요소를 풀로 돌려준다. 그 회차의 프로세스가 살아 있어도 요소는 다른 요청에 배정될 수 있다.
-- 전처리 뒤의 본 작업을 띄우고 그 handle 을 저장하기 전에 호스트가 꺼지면, 저장된 것은 끝난 전처리의 handle 뿐이다.
-  다음 정리는 남은 본 작업을 알지 못한 채 task 를 `unknown` 으로 끝내고 점유를 반환한다. 러너가 끝날 때까지
-  그 handle 을 저장하지 못한 경우도 다음 러너 시작은 남은 본 작업을 알지 못한다. 다만 `unknown` 으로 끝내는 것은
-  task 가 Running 일 때다. 이미 취소된 task 는 상태를 그대로 두고 handle 과 점유만 정리하며, 취소 뒤 재시도까지
-  저장된 task 는 앞 handle 을 정리한 뒤 새 회차를 시작한다.
+- Run 의 감독을 띄우고 그 handle 을 저장하기 전에 호스트가 꺼진 회차는 시작 표시만 남는다. 재시작 정리는 그 회차를
+  `unknown` 으로 끝내고 요소를 풀로 돌려준다. 감독은 승인을 받지 못해 명령을 띄우지 않고 끝난다. 전처리·custom
+  셸처럼 감독이 없는 것은 프로세스가 살아 있어도 요소가 다른 요청에 배정될 수 있다.
 - 스스로 새 세션·그룹으로 옮긴 프로세스는 끝내는 대상에 들지 않는다. 그런 프로세스가 출력을 쥐고
   그룹이 비면 그룹 id 가 다시 쓰일 수 있는데(PID 가 한 바퀴 돈 뒤), 그 경우는 막지 않는다.
-- Windows 는 시작 시각을 아는 Run 의 job 에 PID·시작 시각에서 정한 이름을 붙이고 job 핸들을 리더
-  프로세스에도 넣어 둔다. 그래서 리더가 살아 있으면 Tasty 가 다시 시작한 뒤에도 그 job 을 열어
-  끝내고, job 이 빈 것을 확인한 뒤에 반환한다. 끝내려고 연 프로세스의 시작 시각이 저장값과 다르면
-  (리더가 끝나고 PID 가 다시 쓰였다) 아무것도 끝내지 않는다. job 을 열지 못하거나(이름을 붙이지 못한
-  job) 그 이름의 job 에 저장한 프로세스가 없으면 그 job 은 건드리지 않고 직접 자식만 끝내며 리더의
-  종료만 확인한다. 그때 손자 프로세스는 남을 수 있다. 시작 시각이 없는 레코드는 아래처럼 신호를
-  보내지 않는다. job 에 넣기 전에 자식이 만든 프로세스는 어느 경우에도 대상에 들지 않는다.
+- Windows 에서 저장된 handle 로 전처리·후처리를 끝낼 때는 직접 자식만 끝내고 그 종료만 확인한다. 손자 프로세스는
+  남을 수 있다. 끝내려고 연 프로세스의 시작 시각이 저장값과 다르면 아무것도 끝내지 않는다.
 
 끝낼 프로세스는 저장한 PID 와 프로세스 시작 시각으로 같은 프로세스임을 확인한 뒤에만 정한다
 (`tasty_agent::platform::process_start`). Run·후처리 handle 레코드는 시작 시각을 `started_at` 키에
-함께 저장한다. 시작 시각이 없는 레코드(이 키를 남기기 전에 만든 handle)는 같은 프로세스인지 알 수
-없어 신호를 보내지 않고 이전처럼 점유만 반환한다. 이 키가 생기기 전 버전에서 시작해 업그레이드 뒤에도
-살아 있는 Run 에만 생기는 한계다. 확인과 신호 사이에 리더가 끝나고 PID 가 다시
+함께 저장한다. 시작 시각이 없는 레코드는 같은 프로세스인지 알 수 없어 신호를 보내지 않고 점유만
+반환한다. 확인과 신호 사이에 리더가 끝나고 PID 가 다시
 쓰이는 짧은 틈은 막지 않는다.
 
 시작 시각은 Linux 가 `/proc/<pid>/stat` 의 22번째 필드(부팅 이후 clock tick), macOS 가
@@ -508,7 +517,7 @@ macOS 실 기기 측정(Darwin 27.0 arm64, 격리 debug GUI 인스턴스):
 
 - 시작 시각은 살아 있는 프로세스에서 `ps -o lstart` 의 초와 일치했고 같은 PID 를 다시 읽어도 같았다.
   좀비와 root 프로세스도 읽었고, 회수한 PID 는 읽지 못했다.
-- 아래 측정은 점유가 permit 1개짜리 동시 실행 제한이던 때의 것이다. 반환 시점을 정하는 경로는 지금의 풀
+- 아래 측정은 Run 이 감독 없이 Tasty 의 자식이던 때의 것이라, 리더는 명령이다. 점유도 permit 1개짜리 동시 실행 제한이던 때의 것이다. 반환 시점을 정하는 경로는 지금의 풀
   요소와 같다.
 - `sh -c 'sleep 300 & …; exit 0'` Run 에 permit 1개 제한을 걸고 취소했다. 리더가 끝나고 sleep 이
   출력을 쥔 상태에서 그룹 SIGKILL 을 보냈다(01:15:01.202). kqueue 로 잡은 sleep 종료는 .203 이었다. permit 은
@@ -799,7 +808,7 @@ handle 이 남은 task(종료 확인 중)의 실행 기록은 지우지 않는�
 executor 의 `held_handles`·`held_budget` 는 in-memory only이라 재시작 시 비지만, 풀 배정 표 파일과 store 의 handle·예산 예약은 영속이라 leak 가능. `judge_at_start`(`crates/tasty-task-runtime/src/runner_thread.rs`)로 묶여 있고, **runner thread 없이도** 호출 가능하다 — 부팅 경로(위 "재시작 계약")와 `run_loop` 진입부(수동/plugin start) 양쪽이 이 함수 하나를 공유한다:
 
 - `purge_stale_holders` — Running task 중 풀 요소를 입력으로 받는 것(`wants_elements`)의 요소와 예산 예약을 release 하고 task=Failed("host restart"). 돌려주지 못한 것이 있어도 실패로 끝낸다. 저장된 handle 이 있으면 남겨서 켜져 있는 러너의 tick(`settle::settle_unwatched_handles`)이나 다음 러너 시작이 그 handle 로 다시 돌려준다. handle 이 없으면 다시 돌려줄 근거가 없다(위 "dispatch 게이트"의 한계). 단 저장된 handle(지금 회차의 것)로 다시 감시할 task 는 건드리지 않는다(`runner_host/holdings.rs::handle_resumes`). 본 작업 중이면 `ShellProcess`, 후처리 실행을 시작한(`started`) 회차면 같은 실행 번호의 `PostprocessProcess` 다. 그 점유는 아래 reload 가 정한다. 후처리를 기다리는(`pending`, 재시도 대기 포함) 회차도 뺀다. 실행 중인 프로세스는 없지만 reload 가 예약대로 후처리를 실행하므로 점유를 쥔 채 이어 간다(그때 저장된 handle 은 직전 본 작업의 `ShellProcess` 나 직전 실행의 `PostprocessProcess` 다). 점유가 없는 같은 단계의 task 와 결과가 같다. 다른 머신에 맡긴 회차(`poll_method` 가 `machines.run` 인 `PolledDispatch`)도 뺀다. 그 실행은 이 호스트가 꺼진 동안에도 돌기 때문이다. 기존 세션에 지시를 아직 보내지 않은 agent task(`pending_instruction` 이 남은 `AgentTurn`)도 뺀다. 전처리 중이던 회차(`preprocess` 를 적은 `AwaitDispatchAnswer`)도 빼고, 아래 reload 가 전처리가 끝난 것을 확인한 뒤 반환한다. 예산 요구량이 있는 회차는 예산용 판정(`budget_judgement`)이 이어 간다고 보면(기한 안의 `AwaitExternal`, `PolledDispatch`, `BarrierPoll` 등) 뺀다. 정리 대상의 요소와 예약은 task id 로 찾아 반환한다(`release_own_holdings`).
-- `reload_handles`(key `tasty.agent.handle.<task_id>`, 호스트 전체 scope) — `ShellProcess` 는 저장한 PID·시작 시각으로 같은 프로세스가 살아 있는지 검사(`runner_host/run_group.rs` 의 `liveness`, 시작 시각이 없는 옛 레코드는 PID 생존만 본다. 시작 시각을 읽지 못하면 끝난 것으로 보지 않고 복원해 다음 조회에서 다시 판정하며, 복원한 후처리도 같다. alive 복원 / dead 는 영속 `run_result`로 저장된 결과를 반영, 없으면 `unknown`). 같은 호스트에서 러너만 멈췄다 켜면 이전 감시자가 출력 수집과 결과 저장을 마칠 때까지 기다린다. 같은 workspace·작업·PID의 저장 결과가 있으면 새 러너가 해당 종료 코드와 출력을 회수한다. 결과 레코드의 `pid`·`started_at` 이 handle 의 PID·시작 시각과 다르면 다른 회차의 결과라 쓰지 않는다. handle 에 시작 시각이 없으면 PID 만 본다. 되찾은 결과가 본 작업의 성공이고 후처리가 남았으면 점유와 handle 을 남기고 러너가 후처리를 이어 실행한다. 호스트 자체를 재시작하면 기존 감시자는 사라진다. 프로세스가 살아 있는 동안 task 는 Running 이고 풀 요소와 예산 예약을 쥔다. 러너 시작 때 executor 가 handle 과 예산 예약을 넘겨받아(`adopt_run`·`adopt_budget`) 끝날 때 반환한다. 풀 요소의 배정은 풀 관리자가 task id 로 이어 가므로 넘겨받을 것이 없다. 끝날 때 회수할 결과가 없으면 `unknown`(`reason`: `run result lost: pid N ended after a host restart …`)이 된다. 저장된 결과가 없는 죽은 pid 도 `unknown`(`… ended before the runner resumed watching it …`)이다. 호스트가 내려간 동안 끝난 경우와, 부팅 정리 뒤 러너를 켜기 전에 끝난 경우(부팅 정리는 살아 있는 handle 을 복원만 하고 감시하지 않는다)가 여기에 든다. 이렇게 task 를 끝내면(저장 결과 또는 `unknown`) 그 task 가 쥔 점유를 반환한다(`release_own_holdings`). 성공한 실행이 남기기로 한 요소는 그 실행의 것으로 둔다. 러너를 켜지 않으면 감시할 주체가 없어 끝난 뒤에도 다음 러너 시작까지 점유가 남는다. handle 이 남았는데 task 가 이미 Running 이 아니면(러너가 꺼진 동안 `cancel` 했는데 그때 정리를 마치지 못한 경우 등) 위 "dispatch 게이트" 의 러너 없는 취소와 같은 정리(`settle_ended_task`)를 한다. 남은 프로세스 묶음을 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 쥔 풀 요소와 예산 예약을 반환한다. 부팅 정리와 러너 시작(러너를 멈췄다 다시 켤 때) 모두 이 경로를 지난다. `PolledDispatch`/`BarrierPoll` 은 insert-only 복원(다음 tick poll). `AgentTurn` 은 `pending_instruction` 이 남고 회차에 세션 연결(`agent`)이 없을 때만 복원해 러너가 지시를 보내고, 그 밖에는 턴을 귀속할 수 없어 `agent_unavailable` 로 끝낸다. `AwaitDispatchAnswer` 는 응답 통로가 재시작을 넘지 못하므로 바로 `unknown`(`dispatch outcome unknown: …`)으로 확정한다. 전처리 중이던 회차면 남은 전처리 묶음을 먼저 끝낸다. 2초 안에 끝난 것을 확인하지 못하면 handle 과 점유를 남기고 러너가 넘겨받아, tick 마다 다시 확인하고 끝난 것을 확인하면 `unknown` 으로 확정해 반환한다. 부팅 정리처럼 넘겨받을 러너가 없으면 다음 러너 시작이 다시 확인한다. PolledDispatch 첫 poll 이 injector 미준비면 `INJECTOR_GRACE_MS=30s` 안에서 Active 유지. `AwaitExternal { deadline_ms, .. }` 은 `deadline_ms` 가 이미 지났으면 즉시 `Failed`(구 포맷도 `deadline_ms` 기본값 0 이라 이 분기), 아직이면 insert-only 복원하고 저장된 기한을 공유 대기에 다시 건다. poll 은 관여하지 않고, 켜져 있는 러너의 tick 이 기한을 검사해 지나면 시간 초과로 끝낸다(위 "재시작 계약" 참조). 그때 task 를 읽지 못했거나 다시 내면 기록될 수 있는 저장 오류로 실패를 기록하지 못하면 대기를 되돌려 다음 검사에서 다시 한다(조건은 위 "재시작 계약").
+- `reload_handles`(key `tasty.agent.handle.<task_id>`, 호스트 전체 scope) — `ShellProcess` 는 감독이 살아 있으면 복원하고, 끝났으면 저장된 `run_result` 나 실행 폴더의 결과로 회차를 끝낸다(위 [`Run` 의 감독 프로세스](#run-의-감독-프로세스)). 어느 쪽도 없으면 묶음이 빈 뒤에 `unknown`(`run result lost: …`)이다. 읽지 못한 것이 있으면 끝난 것으로 보지 않고 복원해 다음 조회에서 다시 판정한다. `supervised` 키가 없는 `ShellProcess` 레코드는 결과를 남길 감독이 없으므로 바로 `unknown` 이다. 러너만 멈췄다 켠 때와 호스트를 다시 시작한 때가 같다. 복원한 후처리는 저장한 PID·시작 시각으로 판정한다(`runner_host/run_group.rs` 의 `liveness`). 되찾은 결과가 본 작업의 성공이고 후처리가 남았으면 점유와 handle 을 남기고 러너가 후처리를 이어 실행한다. 프로세스가 살아 있는 동안 task 는 Running 이고 풀 요소와 예산 예약을 쥔다. 러너 시작 때 executor 가 handle 과 예산 예약을 넘겨받아(`adopt_run`·`adopt_budget`) 끝날 때 반환한다. 풀 요소의 배정은 풀 관리자가 task id 로 이어 가므로 넘겨받을 것이 없다. 이렇게 task 를 끝내면(저장 결과 또는 `unknown`) 그 task 가 쥔 점유를 반환한다(`release_own_holdings`). 성공한 실행이 남기기로 한 요소는 그 실행의 것으로 둔다. 러너를 켜지 않으면 감시할 주체가 없어 끝난 뒤에도 다음 러너 시작까지 점유가 남는다. handle 이 남았는데 task 가 이미 Running 이 아니면(러너가 꺼진 동안 `cancel` 했는데 그때 정리를 마치지 못한 경우 등) 위 "dispatch 게이트" 의 러너 없는 취소와 같은 정리(`settle_ended_task`)를 한다. 남은 프로세스 묶음을 끝내고 종료를 확인한 뒤 handle 을 지우고 그 task 가 쥔 풀 요소와 예산 예약을 반환한다. 부팅 정리와 러너 시작(러너를 멈췄다 다시 켤 때) 모두 이 경로를 지난다. `PolledDispatch`/`BarrierPoll` 은 insert-only 복원(다음 tick poll). `AgentTurn` 은 `pending_instruction` 이 남고 회차에 세션 연결(`agent`)이 없을 때만 복원해 러너가 지시를 보내고, 그 밖에는 턴을 귀속할 수 없어 `agent_unavailable` 로 끝낸다. `AwaitDispatchAnswer` 는 응답 통로가 재시작을 넘지 못하므로 바로 `unknown`(`dispatch outcome unknown: …`)으로 확정한다. 전처리 중이던 회차면 남은 전처리 묶음을 먼저 끝낸다. 2초 안에 끝난 것을 확인하지 못하면 handle 과 점유를 남기고 러너가 넘겨받아, tick 마다 다시 확인하고 끝난 것을 확인하면 `unknown` 으로 확정해 반환한다. 부팅 정리처럼 넘겨받을 러너가 없으면 다음 러너 시작이 다시 확인한다. PolledDispatch 첫 poll 이 injector 미준비면 `INJECTOR_GRACE_MS=30s` 안에서 Active 유지. `AwaitExternal { deadline_ms, .. }` 은 `deadline_ms` 가 이미 지났으면 즉시 `Failed`(구 포맷도 `deadline_ms` 기본값 0 이라 이 분기), 아직이면 insert-only 복원하고 저장된 기한을 공유 대기에 다시 건다. poll 은 관여하지 않고, 켜져 있는 러너의 tick 이 기한을 검사해 지나면 시간 초과로 끝낸다(위 "재시작 계약" 참조). 그때 task 를 읽지 못했거나 다시 내면 기록될 수 있는 저장 오류로 실패를 기록하지 못하면 대기를 되돌려 다음 검사에서 다시 한다(조건은 위 "재시작 계약").
 - **읽지 못한 것은 없는 것으로 보지 않는다**(`runner_thread/unread.rs`). 저장된 handle·보고·실행 결과·task 나 그 목록을 읽지 못했거나 결과를 기록하지 못한 회차는 끝났다고 판정하지 않고 handle 과 점유를 남긴다. 켜져 있는 러너는 tick 마다 그 회차만 다시 판정해(`retry_unread`) 이어받거나 끝낸다. 목록을 읽지 못했으면 러너가 지켜보지 않는 회차를 모두 다시 본다. 부팅 정리는 다시 볼 tick 이 없어 다음 러너 시작에 맡긴다. 이어받은 뒤의 조회도 저장된 보고나 결과를 읽지 못하면 다음 tick 에 다시 읽는다. 복원한 `AwaitExternal` 의 기한이 지났을 때 task 를 읽지 못했거나 다시 내면 기록될 수 있는 저장 오류로 시간 초과를 기록하지 못하면 다음 검사로 미룬다. 읽기 오류가 이어지면 회차마다 처음 한 번만 경고하고 그 뒤는 debug 로 남긴다.
 
 `ReduceImmediate`/`CustomImmediate`/`ImmediateFail` 은 영속 안 함(다음 tick 즉시 흡수 + reload 시 재dispatch side-effect 위험).

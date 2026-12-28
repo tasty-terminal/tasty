@@ -22,7 +22,7 @@ use crate::runner_host::{
     HANDLE_KEY_PREFIX, RunnerContext, handle_key, handle_value, postprocess_result_key,
     run_result_key,
 };
-use crate::test_runs::{run_of, sh, started_in};
+use crate::test_runs::{RUN_NONCE, run_of, sh, started_in, supervised_handle};
 
 const JOB: &str = "tr-job";
 const DEAD_PID: u32 = 0xFFFF_FFFE;
@@ -46,6 +46,7 @@ fn ctx(faults: &Arc<Faults>) -> (tempfile::TempDir, RunnerContext) {
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     };
     define_slots(&ctx.pools, dir.path(), "gpu", 1);
     (dir, ctx)
@@ -99,6 +100,14 @@ fn put_handle(ctx: &RunnerContext, attempt: &str, handle: &DispatchHandle, start
     put(ctx, &handle_key(JOB), value);
 }
 
+/// `pid` 를 감독으로 하는 본 작업의 handle.
+fn put_run_handle(ctx: &RunnerContext, attempt: &str, pid: u32) {
+    let MemoryValue::Json(value) = handle_value(supervised_handle(pid), Some(attempt)) else {
+        panic!("handle value is JSON");
+    };
+    put(ctx, &handle_key(JOB), value);
+}
+
 fn gpu_is_held(ctx: &RunnerContext) -> bool {
     !holders(&ctx.pools, "gpu").is_empty()
 }
@@ -126,9 +135,8 @@ fn finish(ctx: &RunnerContext, registry: &RunnerRegistry) -> Task {
 
 fn saved_run_result(ctx: &RunnerContext) {
     let attempt = holding_job(ctx, json!({}));
-    let handle = DispatchHandle::ShellProcess { pid: DEAD_PID };
-    put_handle(ctx, &attempt, &handle, Value::Null);
-    let result = json!({"kind": "done", "exit_code": 0, "pid": DEAD_PID});
+    put_run_handle(ctx, &attempt, DEAD_PID);
+    let result = json!({"kind": "done", "exit_code": 0, "nonce": RUN_NONCE});
     put(ctx, &run_result_key(JOB), result);
 }
 
@@ -218,8 +226,7 @@ fn a_live_run_whose_handle_was_not_read_keeps_its_pool_member() {
     let (_dir, ctx) = ctx(&faults);
     let attempt = holding_job(&ctx, json!({}));
     let child = OwnedChild::leading_group(sleeper(0));
-    let handle = DispatchHandle::ShellProcess { pid: child.id() };
-    put_handle(&ctx, &attempt, &handle, start_time(child.id()));
+    put_run_handle(&ctx, &attempt, child.id());
 
     Faults::arm(&faults.key_reads, u32::MAX);
     purge_and_reload_on_restart(&ctx, 1);

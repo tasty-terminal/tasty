@@ -60,18 +60,13 @@ impl Dirs {
         std::fs::read_to_string(self.at(name)).map_or(0, |text| text.lines().count())
     }
 
-    /// 끝난 명령의 결과가 저장되기를 기다린다. 시험에서는 호스트를 내린 뒤에도 명령의 부모가 살아 있어 그
-    /// 결과를 남긴다. 호스트를 다시 띄우기 전에 기다려야 어느 쪽이 먼저인지에 결과가 달라지지 않는다.
-    fn saved_result(&self, run: &str) -> (MemoryStore, String) {
-        let key = format!("tasty.agent.run_result.{run}");
+    /// 저장된 handle 이 적은 감독의 PID.
+    fn supervisor(&self, run: &str) -> u32 {
         let store = MemoryStore::open(&self.at("mem.db")).unwrap();
-        let global = tasty_memory::Scope::Global;
-        assert!(holds_by_every(
-            Instant::now() + WAIT,
-            Duration::from_millis(10),
-            |_| store.exists(&global, &key).unwrap_or(false)
-        ));
-        (store, key)
+        let handle = crate::runner_host::read_handle(&store, WS, run)
+            .unwrap()
+            .expect("the handle of a started run");
+        crate::runner_host::process_of_record(&handle).unwrap().pid
     }
 
     /// 러너를 켜지 않은 호스트.
@@ -98,6 +93,15 @@ impl Dirs {
         let desk = TaskRunDesk::new(svc.clone(), self.at("defs"));
         Host { svc, desk }
     }
+}
+
+/// 프로세스가 끝나 회수될 때까지 기다린다.
+fn until_gone(pid: u32) {
+    assert!(holds_by_every(
+        Instant::now() + WAIT,
+        Duration::from_millis(10),
+        |_| tasty_agent::platform::process_start::start_time(pid).is_none()
+    ));
 }
 
 struct Host {
@@ -336,8 +340,10 @@ fn a_run_goes_on_after_the_host_restarts() {
     assert_eq!(host.desk.status(&run).unwrap().state, TaskState::Running);
     drop(host);
 
+    // 호스트가 꺼진 동안 끝난다. 결과는 감독이 남긴 것뿐이다.
+    let supervisor = dirs.supervisor(&run);
     open_gate(&dirs);
-    drop(dirs.saved_result(&run));
+    until_gone(supervisor);
     let host = dirs.host();
     let last = host.ended(&run);
     assert_eq!(last.state, TaskState::Succeeded, "{last:?}");
@@ -359,11 +365,7 @@ fn a_run_goes_on_after_the_host_restarts() {
 fn a_run_lost_while_the_host_was_off_is_unknown_until_retried() {
     let dirs = Dirs::new();
     let host = dirs.host();
-    let script = format!(
-        "echo $$ >> '{}'; {}",
-        dirs.at("pid").display(),
-        waits_for_gate(&dirs)
-    );
+    let script = waits_for_gate(&dirs);
     let run = host.placed("k1", &script, take(), false);
     let first = host.until(&run, |s| *s == TaskState::Running);
     assert!(holds_by_every(
@@ -372,22 +374,12 @@ fn a_run_lost_while_the_host_was_off_is_unknown_until_retried() {
         |_| dirs.lines("log") == 1
     ));
     drop(host);
-    let pid: i32 = std::fs::read_to_string(dirs.at("pid"))
-        .unwrap()
-        .trim()
-        .parse()
-        .unwrap();
-    // SAFETY: 시험이 띄운 명령이 적은 자기 PID 로 그 그룹에 신호만 보낸다. 메모리를 건드리지 않는다.
-    assert_eq!(unsafe { libc::kill(-pid, libc::SIGKILL) }, 0);
-    // 호스트와 함께 사라졌을 결과라 지운다.
-    let (mut store, key) = dirs.saved_result(&run);
-    let global = tasty_memory::Scope::Global;
-    assert!(holds_by_every(
-        Instant::now() + WAIT,
-        Duration::from_millis(10),
-        |_| store.delete(HOST_OWNER, &global, &key, None).is_ok()
-    ));
-    drop(store);
+    // 감독은 자기와 명령이 든 그룹의 리더다.
+    let supervisor = dirs.supervisor(&run);
+    let group = -i32::try_from(supervisor).unwrap();
+    // SAFETY: 시험이 띄운 감독의 그룹에 신호만 보낸다. 메모리를 건드리지 않는다.
+    assert_eq!(unsafe { libc::kill(group, libc::SIGKILL) }, 0);
+    until_gone(supervisor);
 
     let host = dirs.host();
     let lost = host.until(&run, |s| !matches!(s, TaskState::Running));

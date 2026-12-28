@@ -170,9 +170,19 @@ fn define_slow(host: &Host, dir: &Path) -> std::path::PathBuf {
 
 #[cfg(unix)]
 pub(super) fn start_runner(host: &Host) {
+    tasty_task_runtime::test_child::supervise_in_this_binary();
     let tasks = &host.core.tasks;
     tasks.set_workflow_workspace(WS);
     tasks.host_runner_start(&tasks.host_scope());
+}
+
+/// 이 바이너리의 시험이 시작한 `run` 의 감독으로 다시 띄우는 시험. 이름은
+/// [`tasty_task_runtime::test_child::TEST_NAME`] 이다.
+#[cfg(unix)]
+#[test]
+#[ignore = "started by other tests as the supervisor of one run"]
+fn supervises_one_run_when_asked() {
+    tasty_task_runtime::test_child::supervise_if_asked();
 }
 
 /// 러너가 꺼진 호스트에서는 정할 수 없다. 실행을 남기지 않고 까닭을 답하며, 넘긴 요소는 터미널에 남는다.

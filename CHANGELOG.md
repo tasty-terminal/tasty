@@ -43,6 +43,7 @@
 - workflow의 [`reduce` task](docs/dev-guide/agent-runner.md#reduce-task)가 custom 전략의 셸을 실행하는 중에 Tasty가 꺼지거나 러너가 멈추면, 그 회차는 다시 켜도 자동으로 다시 실행되지 않고 결과 불명(`unknown`)으로 끝난다. 전에는 셸을 처음부터 다시 실행했다. 셸의 효과를 확인한 뒤 `tasty agent task-retry`나 `task-cancel`로 정한다.
 - [workflow 목록](docs/features/agent-collaboration/screens/workflow-list-popup.md)에서 취소한 실행이 건너뜀이 아니라 취소로 보이고, 상태 필터에 취소가 생겼다. workflow 화면의 선택 목록도 같은 기호를 쓴다.
 - workflow 목록의 행이 좁으면 이름은 120px을 지키고 오른쪽 요약이 [정해진 순서로](docs/features/agent-collaboration/screens/workflow-list-popup.md#목록-행) 빠진다. 요약에 마우스를 올리면 전체 문구가 나온다. 모든 행에 붙던 `run` 태그는 없앴다.
+- 작업의 `run` 명령이 도는 동안 Tasty가 꺼졌다 켜져도 [같은 회차가 종료 코드와 출력의 끝부분, 표지 줄을 받는다](docs/dev-guide/agent-runner.md#run-의-감독-프로세스). 전에는 결과를 잃어 `unknown`이 되거나, 네트워크에 맡긴 명령이면 한 번 더 실행됐다. 명령마다 `tasty` 프로세스가 하나 더 보인다. 그 프로세스까지 강제로 끝나거나 컴퓨터가 꺼지면 결과를 받지 못한다. 이전 버전에서 시작해 업데이트할 때까지 돌던 명령의 결과도 받지 못한다.
 
 ### Fixed
 

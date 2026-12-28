@@ -204,12 +204,31 @@ impl Drop for Leftovers {
             let same = started_at.is_some()
                 && tasty_agent::platform::process_start::start_time(pid) == started_at;
             if same && !gone(pid) {
-                // SAFETY: 이 시험이 띄운 프로세스가 만든, 시작 시각까지 같은 프로세스에만 보낸다. 정수
-                // 인자만 넘긴다.
-                unsafe { libc::kill(pid as i32, libc::SIGKILL) };
+                let pid = pid as i32;
+                // SAFETY: 정수 인자만 넘기는 조회다.
+                let leads = unsafe { libc::getpgid(pid) } == pid;
+                let target = if leads { -pid } else { pid };
+                // SAFETY: 이 시험이 띄운 프로세스가 만든, 시작 시각까지 같은 프로세스에만 보낸다. 그룹의
+                // 리더면 그 그룹에 보낸다. 정수 인자만 넘긴다.
+                unsafe { libc::kill(target, libc::SIGKILL) };
             }
         }
     }
+}
+
+/// 새 프로세스 그룹의 리더로 도는 프로세스. 끝나면 바로 회수한다.
+pub(crate) fn live_leader() -> (u32, Leftovers) {
+    use std::os::unix::process::CommandExt;
+    let mut child = std::process::Command::new("sleep")
+        .arg("60")
+        .process_group(0)
+        .spawn()
+        .expect("spawn sleep");
+    let mut left = Leftovers::default();
+    left.push(child.id());
+    let pid = child.id();
+    std::thread::spawn(move || child.wait());
+    (pid, left)
 }
 
 #[test]

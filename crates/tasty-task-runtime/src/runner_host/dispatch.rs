@@ -1,22 +1,13 @@
 //! 회차 시작: 실행 인자 준비와 command 종류별 dispatch.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread;
-
 use serde_json::json;
-use tasty_agent::runner::{DispatchHandle, PollOutcome};
-use tasty_agent::task::report::ReportSource;
+use tasty_agent::runner::DispatchHandle;
 use tasty_agent::{
     ReducerStrategy, Task, TaskCommand, TaskResult, TypedReducerInput, reduce_typed,
 };
 use tasty_ipc::host_call::InjectError;
 
-use super::{
-    HostExecutor, LateCall, PluginCallError, RUN_RESULT_POISON_REPORTED, RunProc, ShellChildEntry,
-    child_env, dispatch_attempt, drain_capped, drain_capped_observed, now_ms, persist_run_result,
-    report, run_group, shell_outcome_from_status, typed_inputs,
-};
+use super::{HostExecutor, LateCall, PluginCallError, dispatch_attempt, now_ms, typed_inputs};
 
 /// 회차 시작의 실패. 실행되지 않았음이 확실한 실패만 다음 tick 에 다시 시작한다.
 #[derive(Debug)]
@@ -77,160 +68,9 @@ impl HostExecutor {
             }
             TaskCommand::Run { command, cwd, .. } => {
                 if command.is_empty() {
-                    return Err("Run: empty command".to_string().into());
+                    return Err("Run: empty command".into());
                 }
-                let argv = typed_inputs::run_argv(task, command);
-                let stdin_payload = typed_inputs::run_stdin(task);
-                let (program, args) = argv.split_first().expect("non-empty");
-                let mut cmd = std::process::Command::new(program);
-                tasty_utils::process::hide_console(&mut cmd);
-                cmd.args(args)
-                    .env_clear()
-                    .envs(child_env::inherited())
-                    .envs(report::report_env(task, ReportSource::Run))
-                    .envs(report::input_env(task));
-                if let Some(c) = cwd {
-                    cmd.current_dir(
-                        tasty_utils::path_resolve::resolve_native_path(c)
-                            .map_err(|e| format!("Run cwd: {e}"))?,
-                    );
-                }
-                cmd.stdout(std::process::Stdio::piped());
-                cmd.stderr(std::process::Stdio::piped());
-                run_group::configure(&mut cmd);
-                // 입력을 받지 않는 명령이 Tasty 의 표준 입력을 물려받아 읽으면 끝나지 않을 수 있다.
-                cmd.stdin(if stdin_payload.is_some() {
-                    std::process::Stdio::piped()
-                } else {
-                    std::process::Stdio::null()
-                });
-                let run_start = now_ms();
-                let mut child = cmd
-                    .spawn()
-                    .map_err(|e| format!("Run spawn '{program}': {e}"))?;
-                let pid = child.id();
-                // 자식을 회수하기 전이라 PID 가 다른 프로세스에 쓰이지 않는다.
-                let started_at = run_group::adopt(pid);
-                self.run_procs
-                    .insert(task.id.clone(), RunProc { pid, started_at });
-                if let (Some(payload), Some(mut pipe)) = (stdin_payload, child.stdin.take()) {
-                    // 자식이 stdin 을 읽지 않아도 실행이 막히지 않도록 별도 스레드에서 쓰고 닫는다.
-                    // 읽지 않고 끝난 자식이면 쓰기가 파이프 끊김으로 끝난다. 정상 사용이라 경고하지 않는다.
-                    thread::Builder::new()
-                        .name(format!("agent-shell-stdin-pid{pid}"))
-                        .spawn(move || {
-                            use std::io::Write;
-                            match pipe.write_all(&payload) {
-                                Ok(()) => {}
-                                Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
-                                    tracing::debug!("Run stdin for pid {pid} was not read: {e}");
-                                }
-                                Err(e) => tracing::warn!("Run stdin write for pid {pid}: {e}"),
-                            }
-                        })
-                        .map_err(|e| format!("Run stdin writer spawn '{program}': {e}"))?;
-                }
-                // 자식이 파이프를 채운 채 종료를 기다리지 않도록 stdout·stderr를 wait와 동시에 읽는다.
-                let stdout_pipe = child.stdout.take().expect("stdout piped");
-                let stderr_pipe = child.stderr.take().expect("stderr piped");
-                let stdout_thread = thread::Builder::new()
-                    .name(format!("agent-shell-stdout-pid{pid}"))
-                    .spawn(move || drain_capped(stdout_pipe))
-                    .map_err(|e| format!("Run stdout drain spawn '{program}': {e}"))?;
-                // stderr 의 표지 줄은 그 자리에서 이 회차 report 에 쓴다. 결과 확정은 이 스레드가
-                // 끝난 뒤라 표지 줄은 모두 블록이 닫히기 전에 들어간다.
-                let mut markers =
-                    report::report_address(task, ReportSource::StderrMarker).map(|addr| {
-                        report::MarkerSink::new(
-                            self.ctx.memory.clone(),
-                            self.ctx.report_limits.clone(),
-                            addr,
-                        )
-                    });
-                let stderr_thread = thread::Builder::new()
-                    .name(format!("agent-shell-stderr-pid{pid}"))
-                    .spawn(move || {
-                        let drained = drain_capped_observed(stderr_pipe, |chunk| {
-                            if let Some(m) = markers.as_mut() {
-                                m.observe(chunk);
-                            }
-                        });
-                        if let Some(m) = markers.as_mut() {
-                            m.finish();
-                        }
-                        drained
-                    })
-                    .map_err(|e| format!("Run stderr drain spawn '{program}': {e}"))?;
-                let result_cell: Arc<Mutex<Option<PollOutcome>>> = Arc::new(Mutex::new(None));
-                let cell_clone = result_cell.clone();
-                let hub = self.ctx.task_waker_hub.clone();
-                let mem_clone = self.ctx.memory.clone();
-                let task_id_clone = task.id.clone();
-                let ws = task.workspace_id;
-                // 계약의 허용 종료 코드로 성공을 판정한다. 숫자 코드가 없으면 실패다.
-                let allowed_exit = task.contract.allowed_exit_codes();
-                let run_ended = Arc::new(AtomicBool::new(false));
-                self.confirmed_ends.insert(
-                    task.id.clone(),
-                    (RunProc { pid, started_at }, run_ended.clone()),
-                );
-                // watcher 스레드가 늦게 돌기 시작해도 다른 러너가 이 Run 을 결과 없이 끝난 것으로 보지 않게 먼저 적는다.
-                let collecting = hub.collect_run(ws, &task_id_clone, pid);
-                // 자식 종료 뒤에도 상속된 파이프가 열려 있으면 drain join은 계속 기다릴 수 있다.
-                let watcher = thread::Builder::new()
-                    .name(format!("agent-shell-watcher-pid{pid}"))
-                    .spawn(move || {
-                        let proc = RunProc { pid, started_at };
-                        let status = child.wait();
-                        let (stdout, stderr) = (stdout_thread.join(), stderr_thread.join());
-                        let confirmed = status.is_ok() && stdout.is_ok() && stderr.is_ok();
-                        let stdout = stdout.unwrap_or_default();
-                        let stderr = stderr.unwrap_or_default();
-                        // 리더와 출력이 모두 끝나야 Run 이 끝난다. 그 전의 취소는 그룹을 끝낸다.
-                        run_group::forget(pid);
-                        run_ended.store(confirmed, Ordering::Release);
-                        let run_end = now_ms();
-                        let mut outcome = match status {
-                            Ok(status) => {
-                                let success =
-                                    status.code().is_some_and(|c| allowed_exit.contains(&c));
-                                shell_outcome_from_status(
-                                    pid,
-                                    status.code(),
-                                    success,
-                                    stdout,
-                                    stderr,
-                                )
-                            }
-                            Err(e) => PollOutcome::Failed(format!("Run wait: {e}")),
-                        };
-                        // 프로세스와 출력 수집이 끝난 시각을 보존한다. 다음 poll까지는 대기다.
-                        if let PollOutcome::Done(result) | PollOutcome::Exited(result) =
-                            &mut outcome
-                            && let Some(output) = &mut result.output
-                        {
-                            output[tasty_agent::task::timing::RUN_SPAN] =
-                                json!([run_start, run_end]);
-                        }
-                        persist_run_result(&mem_clone, ws, &task_id_clone, proc, &outcome);
-                        // 결과를 기록하지 못하면 poll은 계속 Active라 poison을 알리고 cell을 사용한다.
-                        *tasty_utils::poison::recover_mutex(
-                            cell_clone.lock(),
-                            "agent run result cell",
-                            &RUN_RESULT_POISON_REPORTED,
-                        ) = Some(outcome);
-                        drop(collecting);
-                        hub.wake_runner(ws);
-                    })
-                    .map_err(|e| format!("Run watcher spawn '{program}': {e}"))?;
-                self.shell_children.insert(
-                    pid,
-                    ShellChildEntry {
-                        result: result_cell,
-                        _watcher: watcher,
-                    },
-                );
-                Ok(DispatchHandle::ShellProcess { pid })
+                self.start_supervised(task, command, cwd.as_deref())
             }
             TaskCommand::Custom {
                 ipc_method,

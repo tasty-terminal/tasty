@@ -6,7 +6,7 @@ use tasty_agent::TaskStore;
 use tasty_memory::HOST_OWNER;
 
 /// 사용자가 며칠 안에 결과를 확인한다는 가정으로 정한 잠정 보존 기간. 실사용 측정에 근거한 값은 아니다.
-const AGENT_TASK_GC_MIN_AGE_MS: u64 = 7 * 24 * 60 * 60 * 1000;
+pub(super) const AGENT_TASK_GC_MIN_AGE_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
 /// 종결된 지 오래된 실행 기록을 지운다. 풀 요소나 handle 을 쥔 것은 남긴다.
 pub(crate) fn delete_old_runs(ctx: &RunnerContext, workspace_id: u32) {

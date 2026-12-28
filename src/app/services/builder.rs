@@ -215,6 +215,10 @@ impl AppServicesBuilder {
         let home = self
             .home
             .ok_or_else(|| anyhow::anyhow!("HomeDirectory missing"))?;
+        let tasks = match home.tasty_config() {
+            Some(home) => tasks.with_data_home(&home),
+            None => tasks,
+        };
         let definitions = home
             .tasty_config()
             .map(|path| path.join_local(tasty_agent::task_def::files::TASKS_DIR))

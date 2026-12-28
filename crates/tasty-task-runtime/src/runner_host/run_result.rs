@@ -1,14 +1,13 @@
 //! 실행 결과의 직렬화·저장·조회.
 
-use super::run_stop::HANDLE_STARTED_AT_FIELD;
 use super::store_keys::{delete_if_present, delete_slots};
 use super::*;
 use crate::reason::RUN_STREAMS;
+use tasty_run_supervisor::protocol::RunId;
 
 #[cfg(test)]
 pub(super) use tasty_run_supervisor::capture::CAPTURE_TAIL_CAP;
 pub(crate) use tasty_run_supervisor::capture::DrainedStream;
-pub(super) use tasty_run_supervisor::capture::{drain_capped, drain_capped_observed};
 
 /// task 오류에 저장할 poll 응답 요약의 바이트 상한.
 pub(super) const POLL_FAILURE_SUMMARY_CAP: usize = 2 * 1024;
@@ -101,52 +100,37 @@ fn exit_summary(code: Option<i32>) -> String {
     }
 }
 
-/// 자식 종료와 출력 수집 뒤 결과를 그 프로세스(PID 와 시작 시각)와 함께 저장한다. 실패하면 경고하지만 cell에는 결과를 계속 전달한다.
+/// 실행의 결과를 그 실행의 nonce 와 함께 저장한다. 저장하지 못하면 오류를 돌려준다. 결과 파일이 남아 있어 부르는
+/// 쪽이 다시 저장할 수 있다.
 pub(crate) fn persist_run_result(
-    memory: &tasty_memory::writer::MemoryAccess,
-    _workspace_id: u32,
+    ctx: &RunnerContext,
     task_id: &str,
-    proc: RunProc,
+    nonce: &RunId,
     outcome: &PollOutcome,
-) {
+) -> tasty_agent::Result<()> {
     let mut value = run_outcome_to_value(outcome);
-    value["pid"] = proc.pid.into();
-    value[HANDLE_STARTED_AT_FIELD] = proc.started_at.into();
-    let value = MemoryValue::Json(value);
-    let key = run_result_key(task_id);
-    let res = crate::store_call::blocking(memory, move |mem| {
-        mem.put(
-            HOST_OWNER,
-            &Scope::Global,
-            &key,
-            &value,
-            &PutOpts::default(),
-        )
-    });
-    if let Err(e) = res {
-        tracing::warn!("persist run_result {task_id}: {e}");
-    }
+    value["nonce"] = nonce.as_str().into();
+    let (key, value) = (run_result_key(task_id), MemoryValue::Json(value));
+    ctx.with_memory(move |mem| {
+        let opts = PutOpts::default();
+        mem.put(HOST_OWNER, &Scope::Global, &key, &value, &opts)?;
+        Ok(())
+    })
 }
 
-fn is_result_of(record: &serde_json::Value, proc: RunProc) -> bool {
-    let number = |key| record.get(key).and_then(|v| v.as_u64());
-    number("pid") == Some(proc.pid.into())
-        && (proc.started_at.is_none() || number(HANDLE_STARTED_AT_FIELD) == proc.started_at)
-}
-
-/// `proc` 이 남긴 결과. PID 나 시작 시각이 다르면 같은 task 의 다른 실행이 남긴 결과라 쓰지 않는다. 시작
-/// 시각을 모르는 실행은 PID 만 본다. 읽지 못하면 오류다.
+/// `nonce` 의 실행이 남긴 결과. 같은 task 의 다른 실행이 남긴 결과는 쓰지 않는다. 읽지 못하면 오류다.
 pub(crate) fn load_run_result(
     ctx: &RunnerContext,
-    _workspace_id: u32,
     task_id: &str,
-    proc: RunProc,
+    nonce: &RunId,
 ) -> tasty_agent::Result<Option<PollOutcome>> {
-    let key = run_result_key(task_id);
+    let (key, nonce) = (run_result_key(task_id), nonce.clone());
     ctx.with_memory(move |mem| {
         let entry = mem.get(&Scope::Global, &key)?;
         Ok(match entry.map(|entry| entry.value) {
-            Some(MemoryValue::Json(v)) if is_result_of(&v, proc) => run_outcome_from_value(&v),
+            Some(MemoryValue::Json(v)) if v["nonce"] == nonce.as_str() => {
+                run_outcome_from_value(&v)
+            }
             _ => None,
         })
     })
@@ -201,7 +185,7 @@ pub(crate) fn evict_task_side_keys_in(
     }
 }
 
-/// 재시작 뒤 Run 의 종료 결과를 회수할 수 없을 때 Unknown 사유의 머리말.
+/// Run 이 결과를 남기지 않고 끝났을 때 Unknown 사유의 머리말.
 pub(crate) const RUN_RESULT_LOST: &str = "run result lost";
 
 pub(super) fn run_outcome_to_value(outcome: &PollOutcome) -> serde_json::Value {

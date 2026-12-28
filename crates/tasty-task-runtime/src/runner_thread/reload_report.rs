@@ -9,7 +9,7 @@ use tasty_agent::{TaskId, TaskState};
 use tasty_memory::{HOST_OWNER, Scope};
 
 use super::{RunnerContext, Unread, read_task, restart_holders};
-use crate::runner_host::{evict_run_result, handle_key};
+use crate::runner_host::{Recorded, evict_run_result, handle_key, read_handle};
 
 /// 재시작 복구의 완료 보고를 기록한 결과.
 pub(super) enum ReloadReport {
@@ -51,14 +51,24 @@ fn reload_completion_unrecorded(task_id: &TaskId, e: tasty_agent::AgentError) ->
     }
 }
 
-pub(super) fn evict_handle(ctx: &RunnerContext, _workspace_id: u32, task_id: &TaskId) {
-    let (scope, key) = (Scope::Global, handle_key(task_id));
-    ctx.with_memory(move |mem| {
-        mem.delete(HOST_OWNER, &scope, &key, None)
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "failed to evict a finished task handle; reload will retry");
-            });
+/// handle 을 지우고, 지운 뒤에 그 실행의 폴더를 지운다. 폴더가 먼저 없어지면 남은 handle 로 결과를 찾을 수 없다.
+pub(super) fn evict_handle(ctx: &RunnerContext, workspace_id: u32, task_id: &TaskId) {
+    let id = task_id.clone();
+    let evicted = ctx.with_memory(move |mem| -> tasty_agent::Result<_> {
+        let handle = read_handle(&*mem, workspace_id, &id)?;
+        mem.delete(HOST_OWNER, &Scope::Global, &handle_key(&id), None)?;
+        Ok(handle)
     });
+    match evicted {
+        Ok(handle) => {
+            if let Some(recorded) = handle.as_ref().and_then(Recorded::of) {
+                recorded.remove_dir(&ctx.run_root);
+            }
+        }
+        Err(error) => {
+            tracing::warn!(%error, "failed to evict a finished task handle; reload will retry");
+        }
+    }
 }
 
 /// 결과를 확정하고 점유를 반환한다. 본 작업의 결과를 기록한 뒤 후처리가 남은 회차는 점유와 handle 을 남기고,

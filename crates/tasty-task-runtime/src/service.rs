@@ -1,10 +1,12 @@
 //! 작업 실행 자원을 소유하고 IPC·App이 부르는 작업 API를 제공한다.
 //! 작업 정의·상태·결과의 원본은 memory의 TaskStore이며 이 서비스는 두 번째 사본을 만들지 않는다.
 
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
 use tasty_ipc::host_call::HostIpcInjector;
 use tasty_memory::MemoryStorage;
+use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::event_feed::AgentEventQueue;
 use crate::hook_wait::HookTaskWaits;
@@ -120,6 +122,23 @@ pub struct TaskService {
     host_dispatch_timeout_ms: Arc<std::sync::atomic::AtomicU64>,
     /// 이 호스트의 workflow workspace id. 모든 task 실행이 쓰는 workspace 다. 아직 없으면 0 이다.
     workflow_workspace: Arc<std::sync::atomic::AtomicU32>,
+    /// `run` 의 실행 폴더를 두는 곳.
+    run_root: Arc<PathBuf>,
+}
+
+/// 데이터 홈에서 `run` 의 실행 폴더를 두는 폴더의 이름.
+const RUNS_DIR: &str = "task-runs";
+
+/// 홈을 모르는 구성에는 memory 의 파일도 없다. 실행은 되고, 재시작 뒤 이어 갈 기록이 없다.
+#[cfg(not(test))]
+fn default_run_root() -> Arc<PathBuf> {
+    let home = tasty_utils::path::tasty_home().unwrap_or_else(std::env::temp_dir);
+    Arc::new(home.join_local(RUNS_DIR))
+}
+
+#[cfg(test)]
+fn default_run_root() -> Arc<PathBuf> {
+    crate::test_runs::run_root()
 }
 
 impl TaskService {
@@ -142,6 +161,7 @@ impl TaskService {
             budget_runtime: Default::default(),
             pools: Default::default(),
             store_fallback: None,
+            run_root: default_run_root(),
             host_dispatch_timeout_ms: Arc::new(std::sync::atomic::AtomicU64::new(
                 crate::runner_host::HOST_DISPATCH_TIMEOUT.as_millis() as u64,
             )),
@@ -151,6 +171,12 @@ impl TaskService {
     /// 저장소가 memory 대체 모드임을 알린다. `cause` 는 대체 모드의 원인 이름이다.
     pub fn with_store_fallback(mut self, cause: Option<String>) -> Self {
         self.store_fallback = cause;
+        self
+    }
+
+    /// `run` 의 실행 폴더를 `home` 아래에 둔다. 정하지 않으면 데이터 홈이다.
+    pub fn with_data_home(mut self, home: &Path) -> Self {
+        self.run_root = Arc::new(home.join_local(RUNS_DIR));
         self
     }
 
@@ -222,6 +248,7 @@ impl TaskService {
                     .load(std::sync::atomic::Ordering::Acquire),
             ),
             workflow_workspace: self.workflow_workspace.clone(),
+            run_root: self.run_root.clone(),
         }
     }
 
@@ -312,7 +339,7 @@ impl TaskService {
         }
     }
 
-    /// 오래된 실행 기록을 지워도 된다. 부르기 전에는 부팅 정리도 러너도 실행 기록을 지우지 않는다. 결과를
+    /// 오래된 실행 기록과 쓰지 않는 실행 폴더를 지워도 된다. 부르기 전에는 부팅 정리도 러너도 실행 기록을 지우지 않는다. 결과를
     /// 옮겨 적는 쪽이 꺼진 동안 끝난 실행을 다 읽은 뒤에 부른다. 기다리지 않는다.
     pub fn allow_run_cleanup(&self) {
         let ctx = self.runner_context(&self.host_scope());
@@ -328,6 +355,7 @@ impl TaskService {
                     }
                     Err(error) => tracing::warn!(%error, "old task runs not deleted"),
                 }
+                crate::runner_thread::run_dirs::sweep(&ctx, tasty_utils::time::now_system());
             });
         if let Err(error) = spawned {
             tracing::warn!(%error, "old task runs not deleted; the thread was not started");

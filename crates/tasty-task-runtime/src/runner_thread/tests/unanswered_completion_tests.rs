@@ -34,6 +34,7 @@ fn setup() -> (Arc<Faults>, RunnerContext, Arc<AgentEventQueue>) {
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     };
     let mut content = custom("system.ping");
     content["output_schema"] = serde_json::json!({"type": "object", "fields": {}});

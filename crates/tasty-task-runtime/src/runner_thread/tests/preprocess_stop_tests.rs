@@ -713,7 +713,7 @@ fn a_restart_does_not_hand_over_a_preparation_of_another_attempt() {
 }
 
 /// 본 작업의 handle 을 끝내 저장하지 못한 채 러너가 내려가도, 러너 밖의 취소 정리는 저장된 전처리의
-/// handle 만 보고 점유를 놓지 않는다. 다음 러너가 시작하면 예전처럼 정리한다.
+/// handle 만 보고 점유를 놓지 않는다. 명령은 시작하지 않고, 기다리던 감독은 러너가 내려가며 끝낸다.
 #[test]
 fn a_run_whose_handle_was_never_saved_keeps_its_pool_member_after_the_runner_is_gone() {
     use tasty_memory::testing::faults::{Faults, FaultyStore};
@@ -733,7 +733,7 @@ fn a_run_whose_handle_was_never_saved_keeps_its_pool_member_after_the_runner_is_
     f.reported(&runner);
     Faults::arm(&faults.key_writes, u32::MAX);
     f.tick(&mut runner);
-    let main = read_pid(&f._dir.path().join_local("main.pid"));
+    let supervisor = runner.executor.supervisor_of(&f.task.id).unwrap();
     assert_eq!(f.stored_handle()["kind"], "await_dispatch_answer");
     f.cancel();
     let captured = f.captured();
@@ -741,21 +741,13 @@ fn a_run_whose_handle_was_never_saved_keeps_its_pool_member_after_the_runner_is_
     Faults::arm(&faults.key_writes, 0);
 
     let settling = f.settling_is_put_off(captured);
-    assert!(!gone(main), "본 작업이 끝나 있어 시험이 성립하지 않는다");
+    assert!(eventually_gone(supervisor));
     let next = f.restored();
     assert!(!f.ctx.task_waker_hub.is_starting(1, &f.task.id));
     assert!(settling.join().unwrap());
     assert!(gpu_holders(&f.ctx.pools).is_empty() && !handle_left(&f.mem, &f.task.id));
     drop(next);
-    let main_proc = crate::runner_host::RunProc {
-        pid: main,
-        started_at: process_start::start_time(main),
-    };
-    assert_eq!(
-        main_proc.terminate(),
-        crate::runner_host::Termination::Signalled
-    );
-    assert!(eventually_gone(main));
+    assert!(!f._dir.path().join_local("main.pid").exists());
 }
 
 /// 예산 예약을 돌려주지 못했거나 task 를 읽지 못했으면 handle 을 남기고, 다음 정리가 모두 정리한다.

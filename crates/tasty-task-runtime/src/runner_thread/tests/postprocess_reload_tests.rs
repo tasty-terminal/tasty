@@ -4,10 +4,10 @@ use serde_json::{Value, json};
 use tasty_agent::runner::RunnerLoop;
 use tasty_agent::task::Completion;
 use tasty_agent::task::postprocess::{PostprocessOutcome, PostprocessReport};
-use tasty_memory::{MemoryValue, PutOpts};
+use tasty_memory::{MemoryValue, PutOpts, Scope};
 use tasty_utils::local_path::LocalPathExt as _;
 
-use super::super::runner_host::{handle_value, postprocess_result_key};
+use super::super::runner_host::{handle_key, handle_value, postprocess_result_key};
 use super::*;
 use crate::pool::fixture::wants;
 use crate::runner_host::HostExecutor;
@@ -35,6 +35,7 @@ fn fresh_ctx() -> (tempfile::TempDir, RunnerContext) {
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     };
     // 풀을 요구하는 시험이 쓰는 요소 1개짜리 풀.
     crate::pool::fixture::define_slots(&ctx.pools, td.path(), "gpu", 1);
@@ -735,10 +736,9 @@ fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::
     let id = JUDGE.to_string();
     let attempt = started_in(ctx, run).attempt.unwrap().id;
     let pid = 0xFFFF_FFFE_u32;
-    let MemoryValue::Json(handle) = handle_value(
-        serde_json::to_value(DispatchHandle::ShellProcess { pid }).unwrap(),
-        Some(&attempt),
-    ) else {
+    let MemoryValue::Json(handle) =
+        handle_value(crate::test_runs::supervised_handle(pid), Some(&attempt))
+    else {
         panic!("handle value is JSON");
     };
     put(ctx, &handle_key(&id), handle);
@@ -746,7 +746,7 @@ fn holding_judge_with_a_saved_main_result(ctx: &RunnerContext, log: &std::path::
     put(
         ctx,
         &super::super::runner_host::run_result_key(&id),
-        json!({"kind": "done", "exit_code": 0, "pid": pid}),
+        json!({"kind": "done", "exit_code": 0, "nonce": crate::test_runs::RUN_NONCE}),
     );
 }
 
@@ -785,7 +785,8 @@ fn one_failed_read_during_the_start_does_not_leave_the_pool_member_behind() {
                 runner.running.contains_key(JUDGE) || judge(&ctx).state.is_terminal(),
                 "{case}: 회차를 잊었다"
             );
-            missed |= !taken;
+            // 본 작업의 결과를 읽지 못한 회차는 이어받아 두고 다음 조회에서 다시 읽는다.
+            missed |= !taken || (failed && key == "tasty.agent.run_result.");
             if !judge(&ctx).state.is_terminal() {
                 tick_until(&ctx, &mut runner, &case, || judge(&ctx).state.is_terminal());
             }

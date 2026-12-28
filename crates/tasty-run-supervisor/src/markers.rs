@@ -159,7 +159,9 @@ fn write_lines(mut file: File, queue: Receiver<Vec<u8>>) -> u64 {
         written += 1;
         Ok(())
     });
-    if let Err(e) = result.and_then(|()| file.sync_all()) {
+    // 쓴 줄이 없으면 내릴 것이 없다. 바쁜 디스크에서는 내리는 동안 결과의 게시가 늦어진다.
+    let synced = result.and_then(|()| if written > 0 { file.sync_all() } else { Ok(()) });
+    if let Err(e) = synced {
         crate::note(&format_args!("marker lines: {e}"));
     }
     written

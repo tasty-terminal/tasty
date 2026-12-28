@@ -14,6 +14,7 @@
 //! [`withdraw`] 가 한다.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -23,8 +24,8 @@ use tasty_memory::{HOST_OWNER, MemoryValue, Scope};
 use super::RunnerContext;
 use crate::runner_host::network::withdraw;
 use crate::runner_host::{
-    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, RunProc, Termination, end_as_unknown, handle_key,
-    may_have_started, process_of_record, read_handle, release_own_holdings,
+    HANDLE_ATTEMPT_FIELD, HANDLE_KEY_PREFIX, Recorded, RunProc, Termination, end_as_unknown,
+    handle_key, may_have_started, read_handle, release_own_holdings,
 };
 
 /// 프로세스 묶음을 끝낸 뒤 종료를 확인할 때까지 기다리는 상한. SIGKILL·job 종료는 보통 수 ms
@@ -59,7 +60,7 @@ impl CapturedSettlement {
         let stored = match &handle.value {
             MemoryValue::Json(value) => Stored::of(value),
             _ => Stored {
-                proc: None,
+                run: None,
                 attempt: None,
             },
         };
@@ -114,10 +115,10 @@ pub(super) fn settle_captured(
             return false;
         }
     }
-    // Signal the captured process only, never a newly read process. Its PID/start identity is
-    // checked by RunProc; a concurrent retry cannot redirect this signal to its new handle.
-    if let Some(proc) = captured.stored.proc.filter(|p| p.started_at.is_some())
-        && !end_by(proc, Instant::now() + BACKGROUND_CONFIRM_WAIT)
+    // Signal the captured run only, never a newly read one. Its identity is checked before each
+    // signal; a concurrent retry cannot redirect this signal to its new handle.
+    if let Some(run) = captured.stored.confirmable()
+        && !end_by(run, &ctx.run_root, Instant::now() + BACKGROUND_CONFIRM_WAIT)
     {
         return false;
     }
@@ -144,25 +145,44 @@ fn release_captured(
     workspace: u32,
     captured: &CapturedSettlement,
 ) -> tasty_agent::Result<bool> {
-    let (captured, hub) = (captured.clone(), ctx.task_waker_hub.clone());
+    let (target, hub) = (captured.clone(), ctx.task_waker_hub.clone());
     let task_id = captured.task.id.clone();
-    ctx.settling(&[(workspace, task_id.as_str())], move |mem, ops| {
-        if hub.is_starting(workspace, &captured.task.id) {
-            return Ok(false);
-        }
-        // Revalidate both identities in the same unit as CAS deletion and holdings release.
-        // 점유를 먼저 돌려준다. 예산 반환이 실패하면 handle 을 남겨 다음 정리가 다시 한다.
-        if captured.matches(mem, workspace)? {
-            release_own_holdings(mem, ops, workspace, &captured.task.id)?;
-            mem.delete(
-                HOST_OWNER,
-                &Scope::Global,
-                &captured.handle.key,
-                Some(captured.handle.version),
-            )?;
-        }
-        Ok(true)
-    })
+    let released = ctx.settling(
+        &[(workspace, task_id.as_str())],
+        move |mem, ops| -> tasty_agent::Result<_> {
+            let captured = &target;
+            if hub.is_starting(workspace, &captured.task.id) {
+                return Ok(Released::Starting);
+            }
+            // Revalidate both identities in the same unit as CAS deletion and holdings release.
+            // 점유를 먼저 돌려준다. 예산 반환이 실패하면 handle 을 남겨 다음 정리가 다시 한다.
+            if captured.matches(mem, workspace)? {
+                release_own_holdings(mem, ops, workspace, &captured.task.id)?;
+                mem.delete(
+                    HOST_OWNER,
+                    &Scope::Global,
+                    &captured.handle.key,
+                    Some(captured.handle.version),
+                )?;
+                return Ok(Released::Deleted);
+            }
+            Ok(Released::Superseded)
+        },
+    );
+    if matches!(released, Ok(Released::Deleted)) {
+        captured.stored.remove_dir(&ctx.run_root);
+    }
+    Ok(!matches!(released?, Released::Starting))
+}
+
+/// [`release_captured`] 의 저장 단위가 한 일.
+enum Released {
+    /// 러너가 그 task 의 실행을 시작하고 있어 아무것도 하지 않았다.
+    Starting,
+    /// 점유를 돌려주고 handle 을 지웠다.
+    Deleted,
+    /// 잡아 둔 handle 이 이미 바뀌었거나 없다.
+    Superseded,
 }
 
 /// 취소한 task 들을 별도 스레드에서 정리한다. 호출은 기다리지 않는다.
@@ -207,13 +227,13 @@ fn settle_within(
     }
     let stored = Stored::of(&handle);
     // 시작 시각이 없는 옛 handle 은 같은 프로세스인지 알 수 없어 기다리지 않는다(이전 동작).
-    if let Some(proc) = stored.proc.filter(|p| p.started_at.is_some()) {
+    if let Some(run) = stored.confirmable() {
         // 리더가 이미 끝났어도 그룹 구성원이 남았을 수 있어 신호를 보냈는지와 관계없이 확인한다.
-        if !end_by(proc, deadline()) {
+        if !end_by(run, &ctx.run_root, deadline()) {
             tracing::warn!(
                 "agent task {} (ws {workspace_id}): pid {} was not confirmed to have ended in time; its holdings stay until the runner confirms the exit",
                 task.id,
-                proc.pid
+                run.proc().pid
             );
             return false;
         }
@@ -285,14 +305,14 @@ pub(crate) fn settle_unwatched_handles(
             }
             MemoryValue::Json(v) => Stored::of(v),
             _ => Stored {
-                proc: None,
+                run: None,
                 attempt: None,
             },
         };
         // 시작 시각이 없는 옛 handle 은 같은 프로세스인지 알 수 없어 기다리지 않는다(이전 동작).
-        if let Some(proc) = stored.proc.filter(|p| p.started_at.is_some()) {
-            proc.terminate();
-            if !proc.has_ended() {
+        if let Some(run) = stored.confirmable() {
+            run.terminate(&ctx.run_root);
+            if !run.has_ended(&ctx.run_root) {
                 continue;
             }
         }
@@ -360,19 +380,33 @@ pub(crate) fn stored_handle_ids(
         .collect())
 }
 
-/// 저장된 handle 한 건의 프로세스와 회차. 정리할 handle 이 확인한 그 handle 인지 가리는 데 쓴다
+/// 저장된 handle 한 건의 실행과 회차. 정리할 handle 이 확인한 그 handle 인지 가리는 데 쓴다
 /// (v1 task 는 회차 id 가 없어 프로세스로 가린다).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Stored {
-    proc: Option<RunProc>,
+    run: Option<Recorded>,
     attempt: Option<String>,
 }
 
 impl Stored {
     pub(crate) fn of(value: &Value) -> Self {
         Self {
-            proc: process_of_record(value),
+            run: Recorded::of(value),
             attempt: record_attempt(value),
+        }
+    }
+
+    /// 끝난 것을 확인할 수 있는 실행. 시작 시각이 없으면 같은 프로세스인지 알 수 없어 뺀다.
+    fn confirmable(&self) -> Option<&Recorded> {
+        self.run
+            .as_ref()
+            .filter(|run| run.proc().started_at.is_some())
+    }
+
+    /// 지운 handle 의 실행이 남긴 폴더를 지운다.
+    fn remove_dir(&self, root: &Path) {
+        if let Some(run) = &self.run {
+            run.remove_dir(root);
         }
     }
 }
@@ -420,20 +454,20 @@ fn try_finalize(
 ) -> tasty_agent::Result<()> {
     let scope = Scope::Global;
     let key = handle_key(task_id);
-    let (id, expected) = (task_id.to_string(), expected.clone());
+    let (id, wanted) = (task_id.to_string(), expected.clone());
     let now = super::now_ms();
-    let ended = ctx.settling(
+    let deleted = ctx.settling(
         &[(workspace_id, task_id)],
-        move |mem, ops| -> tasty_agent::Result<Option<Task>> {
+        move |mem, ops| -> tasty_agent::Result<Option<Option<Task>>> {
             let current = match mem.get(&scope, &key)?.map(|entry| entry.value) {
                 Some(MemoryValue::Json(value)) => Stored::of(&value),
                 Some(_) => Stored {
-                    proc: None,
+                    run: None,
                     attempt: None,
                 },
                 None => return Ok(None),
             };
-            if current != expected {
+            if current != wanted {
                 return Ok(None);
             }
             let mut ended = None;
@@ -450,9 +484,13 @@ fn try_finalize(
                 None => ops.give_back_all(workspace_id, &id),
             }
             mem.delete(HOST_OWNER, &scope, &key, None)?;
-            Ok(ended)
+            Ok(Some(ended))
         },
     )?;
+    let Some(ended) = deleted else {
+        return Ok(());
+    };
+    expected.remove_dir(&ctx.run_root);
     if ended.is_some() {
         ctx.fire_terminal_tasks(workspace_id, ended);
     }
@@ -461,30 +499,31 @@ fn try_finalize(
 
 /// 프로세스 묶음을 끝내고 [`KILL_CONFIRM_WAIT`] 안에 끝난 것을 확인했는가. 시작 시각이 없는 기록은 같은
 /// 프로세스인지 알 수 없어 기다리지 않는다.
-pub(super) fn end_process(proc: RunProc) -> bool {
+pub(super) fn end_process(ctx: &RunnerContext, proc: RunProc) -> bool {
     if proc.started_at.is_none() {
         return true;
     }
-    end_by(proc, Instant::now() + KILL_CONFIRM_WAIT)
+    let deadline = Instant::now() + KILL_CONFIRM_WAIT;
+    end_by(&Recorded::Process(proc), &ctx.run_root, deadline)
 }
 
-/// 묶음을 끝내고 `deadline` 까지 끝난 것을 확인했는가. 기한이 이미 지났어도 한 번은 확인한다. 리더를 읽지
-/// 못해 신호를 보낼지 판정하지 못했으면 기다리는 동안 다시 판정한다. 기한이 지난 뒤에는 새 신호를 보내지 않고
-/// 끝났는지만 본다.
-fn end_by(proc: RunProc, deadline: Instant) -> bool {
-    end_by_on(proc, deadline, Instant::now, tasty_utils::time::sleep)
+/// 묶음을 끝내고 `deadline` 까지 끝난 것을 확인했는가. 기한이 이미 지났어도 한 번은 확인한다. 신호를 보낼지
+/// 판정하지 못했으면 기다리는 동안 다시 판정한다. 기한이 지난 뒤에는 새 신호를 보내지 않고 끝났는지만 본다.
+fn end_by(run: &Recorded, root: &Path, deadline: Instant) -> bool {
+    end_by_on(run, root, deadline, Instant::now, tasty_utils::time::sleep)
 }
 
 /// [`end_by`] 의 본문. 시각과 잠은 인자로 받는다.
 pub(super) fn end_by_on(
-    proc: RunProc,
+    run: &Recorded,
+    root: &Path,
     deadline: Instant,
     now: impl Fn() -> Instant,
     sleep: impl Fn(Duration),
 ) -> bool {
-    let mut sent = proc.terminate();
+    let mut sent = run.terminate(root);
     loop {
-        if proc.has_ended() {
+        if run.has_ended(root) {
             return true;
         }
         let left = deadline.saturating_duration_since(now());
@@ -493,7 +532,7 @@ pub(super) fn end_by_on(
         }
         sleep(left.min(KILL_CONFIRM_STEP));
         if sent == Termination::Undecided && now() < deadline {
-            sent = proc.terminate();
+            sent = run.terminate(root);
         }
     }
 }

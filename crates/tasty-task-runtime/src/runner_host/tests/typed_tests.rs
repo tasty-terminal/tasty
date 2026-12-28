@@ -137,11 +137,8 @@ fn a_failed_run_with_full_escape_heavy_tails_still_settles() {
             error.len()
         );
         // 재시작용 셀이 저장된다.
-        let proc = super::RunProc {
-            pid: 4242,
-            started_at: None,
-        };
-        persist_run_result(&ctx.memory, 1, &task.id, proc, &outcome);
+        let nonce = &exec.supervised[&task.id].run.nonce;
+        persist_run_result(&ctx, &task.id, nonce, &outcome).unwrap();
         let stored = ctx.with_store(|mem| {
             mem.get(&tasty_memory::Scope::Global, &run_result_key(&task.id))
                 .unwrap()

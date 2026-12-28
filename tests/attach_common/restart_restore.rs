@@ -104,7 +104,7 @@ fn a_restarted_host_restores_every_workspace_and_surface() {
     assert_eq!(host.call("system.info", json!({}))["layout_slot"], slot);
 }
 
-/// 다시 시작한 뒤 runner 는 꺼져 있고, 돌던 task 는 사용자가 runner 를 켠 뒤에 결과 불명으로 끝난다.
+/// 다시 시작한 뒤 runner 는 꺼져 있고, 돌던 task 는 사용자가 runner 를 켠 뒤에 자기 명령의 결과로 끝난다.
 /// 그 task 를 다시 실행하지 않는다.
 #[test]
 fn a_restarted_host_keeps_the_runner_off_and_does_not_run_the_task_again() {
@@ -140,11 +140,11 @@ fn a_restarted_host_keeps_the_runner_off_and_does_not_run_the_task_again() {
     assert_eq!(runner["running"], false, "{runner}");
     assert_eq!(task_state(&|m, p| host.call(m, p), &task), "running");
 
-    // 명령의 프로세스는 호스트와 따로 살아 있을 수 있다. 끝나게 한 뒤에 결과를 본다.
+    // 명령은 호스트와 따로 돌고 있다. 끝나게 한 뒤에 결과를 본다.
     std::fs::write(marks.path().join_local("go"), "").expect("go");
     start_runner(&|m, p| host.call(m, p));
-    eventually("the outcome is unknown", || {
-        task_state(&|m, p| host.call(m, p), &task) == "unknown"
+    eventually("the task succeeds", || {
+        task_state(&|m, p| host.call(m, p), &task) == "succeeded"
     });
     assert_eq!(runs(), 1);
 }

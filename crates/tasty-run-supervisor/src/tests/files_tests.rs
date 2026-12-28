@@ -42,6 +42,22 @@ fn a_run_folder_is_made_once() {
     RunDir::open(dir.path(), &id()).expect("open");
 }
 
+#[test]
+fn only_run_folders_are_listed_and_a_removed_one_is_gone() {
+    let root = tempfile::tempdir().expect("root");
+    let runs = root.path().join_local("task-runs");
+    assert_eq!(run_ids(&runs).expect("no root yet"), []);
+    let dir = RunDir::create(&runs, &id()).expect("create");
+    dir.write_input(b"in").expect("input");
+    fs::create_dir(runs.join_local("notes")).expect("another folder");
+    fs::write(runs.join_local("f".repeat(32)), b"").expect("a plain file");
+    assert_eq!(run_ids(&runs).expect("list"), [id()]);
+    let again = RunDir::open(dir.path(), &id()).expect("open");
+    dir.remove().expect("remove");
+    again.remove().expect("already gone");
+    assert_eq!(run_ids(&runs).expect("list"), []);
+}
+
 #[cfg(unix)]
 #[test]
 fn a_linked_run_folder_is_refused() {
@@ -51,4 +67,5 @@ fn a_linked_run_folder_is_refused() {
     let link = root.path().join_local(id().as_str());
     std::os::unix::fs::symlink(&target, &link).expect("link");
     assert!(RunDir::open(&link, &id()).is_err());
+    assert_eq!(run_ids(root.path()).expect("list"), []);
 }

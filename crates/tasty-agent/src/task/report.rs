@@ -144,9 +144,29 @@ pub struct ReportBlock {
     /// 저장한 텍스트의 바이트 합. 블록 상한과 비교한다.
     #[serde(default)]
     pub stored_bytes: u64,
+    /// 이미 반영한 stderr 표지 줄의 마지막 순번([`StderrLine::seq`]). 다시 읽은 줄을 거르는 저장 전용
+    /// 값이고 조회에는 나오지 않는다.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub stderr_seq: u64,
     /// 뒤 회차가 시작될 때(retry) 이 회차가 끝난 상태. 마지막 회차는 task 의 상태를 쓴다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settled: Option<TaskState>,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
+}
+
+/// run 의 stderr 에서 찾은 표지 줄 하나.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StderrLine {
+    /// 그 실행의 표지 줄 가운데 몇 번째인가(1부터). [`ReportEntry::seq`] 와 다르다.
+    pub seq: u64,
+    /// 관찰한 시각(epoch ms).
+    pub at_ms: u64,
+    pub text: String,
+    /// 읽는 쪽이 이미 버린 바이트 수([`ReportBlock::append_cut`]).
+    pub cut_before: u64,
 }
 
 /// append 결과. 블록 상한에 걸려도 실패가 아니다.
@@ -215,6 +235,36 @@ impl ReportBlock {
             omit_by_limit,
         });
         AppendOutcome::Stored { seq, omit_by_limit }
+    }
+
+    /// 아직 반영하지 않은 표지 줄만 더한다. 순번의 빈자리는 본문을 잃은 줄이라 `omitted_appends` 로 센다.
+    /// `through` 는 더 올 줄이 없을 때의 마지막 순번이다. 거기까지 남은 빈자리도 센다. 바뀐 것이 있으면 참이다.
+    pub fn append_stderr(
+        &mut self,
+        source: ReportSource,
+        lines: &[StderrLine],
+        through: Option<u64>,
+        limits: ReportLimits,
+    ) -> bool {
+        let before = self.stderr_seq;
+        for line in lines {
+            if line.seq <= self.stderr_seq {
+                continue;
+            }
+            self.pass_stderr(line.seq - 1);
+            self.append_cut(source, &line.text, line.cut_before, limits, line.at_ms);
+            self.stderr_seq = line.seq;
+        }
+        if let Some(last) = through {
+            self.pass_stderr(last);
+        }
+        self.stderr_seq != before
+    }
+
+    /// `last` 까지의 표지 줄을 본문 없이 지나간다.
+    fn pass_stderr(&mut self, last: u64) {
+        self.omitted_appends += last.saturating_sub(self.stderr_seq);
+        self.stderr_seq = self.stderr_seq.max(last);
     }
 }
 

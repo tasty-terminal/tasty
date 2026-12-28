@@ -122,6 +122,23 @@ impl Steps {
         });
     }
 
+    /// 그 자리의 명령을 지켜보는 감독만 갑자기 끝낸다. 감독은 명령의 부모다.
+    fn supervisor_dies(&self, id: &str) {
+        let pids = std::fs::read_to_string(self.at(&format!("pids.{id}"))).expect("pids");
+        let command = pids.lines().last().expect("the command");
+        let parent = std::process::Command::new("ps")
+            .args(["-o", "ppid=", "-p", command])
+            .output()
+            .expect("ps");
+        let parent = String::from_utf8(parent.stdout).expect("a pid");
+        let parent = parent.trim();
+        assert!(parent.parse::<u32>().is_ok_and(|p| p > 1), "{parent}");
+        let killed = std::process::Command::new("kill")
+            .args(["-9", parent])
+            .status();
+        assert!(killed.expect("kill").success());
+    }
+
     fn never_overlapped(&self) {
         assert!(!self.at("overlap").exists(), "a task ran twice at once");
     }
@@ -724,13 +741,16 @@ fn outputs_too_large_for_one_request_all_arrive() {
     assert_eq!(unconfirmed(&net.master, &placed(&net, &run)).len(), 1);
 }
 
-/// `b`의 종료 코드를 잃게 하고, 아직 도는 `c`가 멈춘 뒤에만 새 회차가 열리는지 본다. 앞 회차의 `b`와 `c`가 돌고
-/// 있고 그 머신을 껐다 켠 뒤에 부른다.
+/// `b`의 감독만 끝내 종료 코드를 잃게 하고, 아직 도는 `c`가 멈춘 뒤에만 새 회차가 열리는지 본다. 앞 회차의 `b`와
+/// `c`가 돌고 있고 그 머신을 껐다 켠 뒤에 부른다.
 fn starts_over_after_an_outcome_got_lost(master: &Restartable, steps: &Steps, run: &str) {
     steps.stays_running("b");
     steps.stays_running("c");
+    steps.supervisor_dies("b");
+    // 결과를 남길 감독이 없어도 명령이 도는 동안은 끝난 것으로 보지 않는다.
+    tasty_utils::time::sleep(Duration::from_secs(5));
+    steps.stays_running("b");
     assert_eq!(steps.started().len(), 3);
-    // 다시 켜진 머신은 앞서 띄운 프로세스의 종료 코드를 알 수 없다.
     steps.go("b");
     eventually("all the tasks start again", || steps.started().len() == 6);
     steps.never_overlapped();

@@ -44,6 +44,7 @@ fn ctx_on(store: impl tasty_memory::MemoryStorage + 'static) -> (tempfile::TempD
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     };
     define_pools(&ctx, dir.path());
     (dir, ctx)
@@ -280,11 +281,10 @@ fn a_run_that_ended_without_a_runner_returns_what_it_acquired() {
     let (_dir, ctx) = ctx();
     let mut host = Host::new(&ctx);
     let run = host.start(&ctx, GPU_AND_DB);
-    let collecting = || ctx.task_waker_hub.is_collecting(1, &run.task.id, run.pid);
-    assert!(collecting(), "a started run is not marked as collecting");
     run.kill();
-    // 이 실행을 띄운 쪽이 끝을 확인하고 결과를 저장할 때까지 기다린다.
-    assert!(holds(|| !collecting()));
+    // 이 실행을 띄운 쪽이 감독을 회수할 때까지 기다린다.
+    let start_time = tasty_agent::platform::process_start::start_time;
+    assert!(holds(|| start_time(run.pid).is_none()));
     let Host { exec, left: _left } = host;
     drop(exec);
     purge_and_reload_on_restart(&ctx, 1);

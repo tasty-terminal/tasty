@@ -124,9 +124,12 @@ fn only_a_task_that_starts_something_is_marked() {
 /// 시작하지 못한 회차의 표시는 남기지 않는다.
 #[test]
 fn an_attempt_that_could_not_start_leaves_no_mark() {
-    let (_dir, ctx) = fresh_ctx();
-    let program = "/no/such/program/in-tests";
-    let task = ready(&ctx, argv("tr-refused", &[program]));
+    let (dir, mut ctx) = fresh_ctx();
+    // 실행 폴더를 만들 수 없다. 없는 프로그램은 감독이 시작한 뒤에 드러난다.
+    let root = dir.path().join_local("not-a-folder");
+    std::fs::write(&root, "").unwrap();
+    ctx.run_root = std::sync::Arc::new(root);
+    let task = ready(&ctx, argv("tr-refused", &["true"]));
     let mut exec = HostExecutor::new(ctx.clone());
     let outcome = exec.dispatch(&task);
     assert!(

@@ -60,3 +60,33 @@ pub fn drain_capped_observed<R: std::io::Read>(
         data,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cut_stream_does_not_keep_a_part_of_a_character() {
+        let whole = "가".repeat(CAPTURE_TAIL_CAP / 3 + 10);
+        let kept = drain_capped(whole.as_bytes());
+        assert!(kept.truncated);
+        assert!(kept.data.len() <= CAPTURE_TAIL_CAP);
+        assert_eq!(
+            kept.data.len() as u64 + kept.dropped_bytes,
+            whole.len() as u64
+        );
+        assert!(kept.text().chars().all(|c| c == '가'));
+    }
+
+    #[test]
+    fn a_long_stream_keeps_its_tail_and_counts_what_was_dropped() {
+        let mut input = vec![b'a'; CAPTURE_TAIL_CAP];
+        // 끝부분에 다른 바이트를 넣어 앞부분이 아닌 tail이 남았는지 확인한다.
+        input.extend([b'b'; 100]);
+        let kept = drain_capped(input.as_slice());
+        assert_eq!(kept.data.len(), CAPTURE_TAIL_CAP);
+        assert!(kept.truncated);
+        assert_eq!(kept.dropped_bytes, 100);
+        assert!(kept.data.ends_with(&[b'b'; 100]));
+    }
+}

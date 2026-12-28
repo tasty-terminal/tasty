@@ -4,8 +4,8 @@ use serde_json::Value;
 use tasty_memory::{MemoryValue, PutOpts, Scope};
 
 use super::super::report::{
-    AppendOutcome, ReportAddress, ReportBlock, ReportLimits, ReportToken, check_report_key_room,
-    max_attempt, project_auto, report_auto_key, report_key,
+    AppendOutcome, ReportAddress, ReportBlock, ReportLimits, ReportToken, StderrLine,
+    check_report_key_room, max_attempt, project_auto, report_auto_key, report_key,
 };
 use super::super::{Task, TaskId, TaskState};
 use super::{TaskStore, WorkspaceId};
@@ -59,12 +59,21 @@ impl TaskStore<'_> {
         Ok((outcome, block.room(limits)))
     }
 
-    /// 저장하지 않고 건너뛴 append `count` 개를 `omitted_appends` 에 한 번에 더한다. 받는 조건은
-    /// append 와 같다. 블록이 가득 찬 뒤의 stderr 표지 줄을 모아 쓴다.
-    pub fn count_report_omissions(&mut self, addr: &ReportAddress, count: u64) -> Result<()> {
+    /// run 의 stderr 표지 줄을 한 번의 쓰기로 반영하고, 반영한 마지막 순번을 돌려준다. 이미 반영한 줄은
+    /// 건너뛰므로 같은 줄을 다시 넘겨도 된다([`ReportBlock::append_stderr`]). 바뀐 것이 없으면 쓰지 않는다.
+    /// 받는 조건은 append 와 같다.
+    pub fn append_stderr_markers(
+        &mut self,
+        addr: &ReportAddress,
+        lines: &[StderrLine],
+        through: Option<u64>,
+        limits: ReportLimits,
+    ) -> Result<u64> {
         let mut block = self.open_report_block(addr, || true)?;
-        block.omitted_appends += count;
-        self.put_report_block(&addr.task_id, &block)
+        if block.append_stderr(addr.source, lines, through, limits) {
+            self.put_report_block(&addr.task_id, &block)?;
+        }
+        Ok(block.stderr_seq)
     }
 
     /// 주소가 가리키는 열린 회차의 블록. 토큰·닫힘·호출자 검사를 여기서 한다.

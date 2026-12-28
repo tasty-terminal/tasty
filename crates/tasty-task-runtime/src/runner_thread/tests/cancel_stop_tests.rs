@@ -16,8 +16,9 @@ use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryStore, MemoryValue, PutOpts,
 use crate::pool::PoolManager;
 use crate::pool::fixture::{define_slots, task_takes, wants};
 use crate::process_gone_tests_support::gone;
-use crate::runner_host::{HostExecutor, RunnerContext, handle_key};
-use crate::test_runs::{run_of, sh, stored};
+use crate::runner_host::supervised::SupervisedRun;
+use crate::runner_host::{HostExecutor, RunnerContext, handle_key, read_handle};
+use crate::test_runs::{run_of, sh, stored, supervised_since};
 use crate::{TaskScope, TaskService};
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -49,6 +50,7 @@ fn ctx_on(memory: Arc<Mutex<dyn MemoryStorage>>) -> RunnerContext {
         pools: Default::default(),
         host_dispatch_timeout: crate::runner_host::HOST_DISPATCH_TIMEOUT,
         workflow_workspace: Default::default(),
+        run_root: crate::test_runs::run_root(),
     }
 }
 
@@ -77,7 +79,7 @@ fn eventually_gone(pid: u32) -> bool {
     tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(10), |_| gone(pid))
 }
 
-/// 이전 호스트가 띄운 Run 처럼 새 프로세스 그룹으로 실행한다. 회수는 별도 스레드가 한다(재시작
+/// 이전 호스트가 띄운 전처리·후처리처럼 새 프로세스 그룹으로 실행한다. 회수는 별도 스레드가 한다(재시작
 /// 뒤에는 init 이, 같은 호스트에서는 watcher 가 회수한다).
 fn spawn_family(pid_file: &Path) -> (u32, u64, u32) {
     let mut cmd = std::process::Command::new("sh");
@@ -99,11 +101,52 @@ fn run_command(mem: &Arc<Mutex<dyn MemoryStorage>>, script: String) -> Task {
     stored(&mut *mem.lock().unwrap(), run)
 }
 
-/// 러너가 요소를 받고 실행한 뒤 멈췄거나 호스트가 다시 뜬 상태: Running 이고, 실행 handle 이 저장돼 있고,
-/// 풀 `gpu` 의 요소가 그 task 에 이어져 있다. 배정은 호스트가 다시 떠도 남는다.
+/// 이전 러너가 시작하고 멈춘 본 작업. task 는 Running 이고, handle 이 저장돼 있고, 풀의 요소가 그 task 에 이어져
+/// 있다. 배정은 호스트가 다시 떠도 남는다.
+fn earlier_run(
+    mem: &Arc<Mutex<dyn MemoryStorage>>,
+    ctx: &RunnerContext,
+    task: &Task,
+) -> SupervisedRun {
+    let mut exec = HostExecutor::new(ctx.clone());
+    let DispatchOutcome::Started(_) = exec.dispatch(task) else {
+        panic!("dispatch");
+    };
+    running_attempt(mem, &task.id);
+    let guard = mem.lock().unwrap();
+    let handle = read_handle(&*guard, 1, &task.id).unwrap().expect("handle");
+    SupervisedRun::of_record(&handle).expect("a supervised run")
+}
+
+/// 감독이 돌리는 명령의 PID.
+fn command_pid(mem: &Arc<Mutex<dyn MemoryStorage>>, ctx: &RunnerContext, id: &str) -> u32 {
+    let run = {
+        let guard = mem.lock().unwrap();
+        let handle = read_handle(&*guard, 1, id).unwrap().expect("handle");
+        SupervisedRun::of_record(&handle).expect("a supervised run")
+    };
+    let mut pid = None;
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + WAIT,
+            Duration::from_millis(10),
+            |_| {
+                let member = run.dir(&ctx.run_root).unwrap().read_member().unwrap();
+                pid = member.map(|m| m.command_pid);
+                pid.is_some()
+            }
+        ),
+        "the command did not start"
+    );
+    pid.expect("pid")
+}
+
+/// `pid` 를 감독으로 적은 본 작업을 Running 으로 두고 풀 `gpu` 의 요소를 잇는다. 실행 폴더는 없다.
 fn hold(mem: &Arc<Mutex<dyn MemoryStorage>>, pools: &PoolManager, id: &str, pid: u32, t: u64) {
     let attempt = running_attempt(mem, id);
-    put_handle(mem, id, &handle_record(pid, t, attempt.as_deref()));
+    let mut record = supervised_since(pid, t);
+    record[crate::runner_host::HANDLE_ATTEMPT_FIELD] = attempt.into();
+    put_handle(mem, id, &record);
     task_takes(pools, "gpu", 1, id);
 }
 
@@ -239,8 +282,10 @@ fn cancelling_with_no_runner_kills_the_run_then_returns_its_pool_member() {
     let pools = gpu_pool(svc.pools(), td.path());
     let pid_file = td.path().join_local("grandchild.pid");
     let task = run_task(&mem, &pid_file);
-    let (pid, started_at, grandchild) = spawn_family(&pid_file);
-    hold(&mem, &pools, &task.id, pid, started_at);
+    let pid = earlier_run(&mem, &svc.runner_context(&scope), &task)
+        .proc
+        .pid;
+    let grandchild = read_pid(&pid_file);
 
     svc.task_cancel(&scope, &task.id, 2000).unwrap();
     assert!(eventually_gone(pid), "취소한 Run 이 남았다");
@@ -265,8 +310,8 @@ fn a_run_cancelled_before_the_restart_cleanup_is_killed_by_it() {
     let pools = gpu_pool(&ctx.pools, td.path());
     let pid_file = td.path().join_local("grandchild.pid");
     let task = run_task(&mem, &pid_file);
-    let (pid, started_at, grandchild) = spawn_family(&pid_file);
-    hold(&mem, &pools, &task.id, pid, started_at);
+    let pid = earlier_run(&mem, &ctx, &task).proc.pid;
+    let grandchild = read_pid(&pid_file);
     {
         let mut guard = mem.lock().unwrap();
         TaskStore::new(&mut *guard, HOST_OWNER)
@@ -330,41 +375,38 @@ fn a_reused_pid_is_neither_killed_nor_taken_for_the_run() {
     assert!(gpu_holders(&pools).is_empty());
 }
 
-/// 리더는 끝났지만 그룹 구성원이 출력을 쥐고 있어 Run 이 끝나지 않은 명령. 구성원의 PID 를 쓴다.
-fn leader_exits_member_holds_output(pid_file: &Path) -> String {
+/// 명령은 끝났지만 그 자식이 출력을 쥐고 있어 끝나지 않은 Run. 자식의 PID 를 쓴다.
+fn command_exits_member_holds_output(pid_file: &Path) -> String {
     format!("sleep 60 & echo $! > {}; exit 0", pid_file.display())
 }
 
-/// 리더가 끝날 때까지 기다린다. watcher 가 회수하므로 PID 가 사라진다.
-fn wait_leader_reaped(pid: u32) {
+/// 프로세스가 끝나 회수될 때까지 기다린다.
+fn wait_reaped(pid: u32) {
     let deadline = Instant::now() + WAIT;
     assert!(
         tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(10), |_| {
             process_start::start_time(pid).is_none()
         }),
-        "leader did not end"
+        "pid {pid} did not end"
     );
 }
 
-/// 리더가 먼저 끝나고 구성원이 출력을 쥔 채 남은 Run 은 아직 Running 이다. 취소하면 리더 생존과
-/// 관계없이 그룹을 끝내고, 그룹이 빈 뒤에 반환한다.
+/// 명령이 먼저 끝나고 그 자식이 출력을 쥔 채 남은 Run 은 아직 Running 이다. 취소하면 남은 자식까지 끝내고,
+/// 그룹이 빈 뒤에 반환한다.
 #[test]
-fn cancelling_a_run_whose_leader_ended_kills_the_members_still_holding_its_output() {
+fn cancelling_a_run_whose_command_ended_kills_the_members_still_holding_its_output() {
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let ctx = ctx_on(mem.clone());
     let pools = gpu_pool(&ctx.pools, td.path());
     let pid_file = td.path().join_local("member.pid");
-    let task = run_command(&mem, leader_exits_member_holds_output(&pid_file));
+    let task = run_command(&mem, command_exits_member_holds_output(&pid_file));
     let mut exec = HostExecutor::new(ctx.clone());
     let DispatchOutcome::Started(handle) = exec.dispatch(&task) else {
         panic!("dispatch");
     };
-    let tasty_agent::runner::DispatchHandle::ShellProcess { pid } = handle else {
-        panic!("{handle:?}");
-    };
     let member = read_pid(&pid_file);
-    wait_leader_reaped(pid);
+    wait_reaped(command_pid(&mem, &ctx, &task.id));
     assert!(
         matches!(exec.poll(&handle), PollOutcome::Active),
         "출력을 쥔 구성원이 남아 Run 은 끝나지 않았다"
@@ -383,9 +425,9 @@ fn cancelling_a_run_whose_leader_ended_kills_the_members_still_holding_its_outpu
     assert!(gone(member), "반환했는데 출력을 쥔 구성원이 살아 있다");
 }
 
-/// 러너가 꺼진 동안의 취소도 같다. watcher 는 러너가 멈춰도 출력을 기다리므로 이 호스트의 Run 이다.
+/// 러너가 꺼진 동안의 취소도 같다. 감독은 러너가 멈춰도 출력을 기다린다.
 #[test]
-fn cancelling_with_no_runner_kills_the_members_left_after_the_leader() {
+fn cancelling_with_no_runner_kills_the_members_left_after_the_command() {
     let td = tempfile::tempdir().unwrap();
     let mem = memory(td.path());
     let svc = TaskService::new(
@@ -395,30 +437,11 @@ fn cancelling_with_no_runner_kills_the_members_left_after_the_leader() {
     );
     let scope = TaskScope::new(svc.runner_registry().clone());
     let pools = gpu_pool(svc.pools(), td.path());
-    // 러너의 문맥은 서비스와 같은 배정 표를 쓴다.
-    let ctx = RunnerContext {
-        pools: pools.clone(),
-        ..ctx_on(mem.clone())
-    };
+    let ctx = svc.runner_context(&scope);
     let pid_file = td.path().join_local("member.pid");
-    let task = run_command(&mem, leader_exits_member_holds_output(&pid_file));
-    {
-        let mut exec = HostExecutor::new(ctx.clone());
-        let DispatchOutcome::Started(handle) = exec.dispatch(&task) else {
-            panic!("dispatch");
-        };
-        let tasty_agent::runner::DispatchHandle::ShellProcess { pid } = handle else {
-            panic!("{handle:?}");
-        };
-        {
-            let mut guard = mem.lock().unwrap();
-            TaskStore::new(&mut *guard, HOST_OWNER)
-                .set_state(1, &task.id, TaskState::Running, 1100)
-                .unwrap();
-        }
-        wait_leader_reaped(pid);
-        // 러너가 멈춘다(executor 가 사라진다). 풀 요소와 handle 은 남는다.
-    }
+    let task = run_command(&mem, command_exits_member_holds_output(&pid_file));
+    earlier_run(&mem, &ctx, &task);
+    wait_reaped(command_pid(&mem, &ctx, &task.id));
     let member = read_pid(&pid_file);
     assert!(!gone(member));
     assert_eq!(gpu_holders(&pools), vec![task.id.clone()]);
@@ -442,7 +465,7 @@ fn spawn_member(pgid: u32) -> std::process::Child {
         .unwrap()
 }
 
-/// 재시작 뒤 넘겨받은 Run 도 취소하면 그룹 전체를 끝내고, 그룹이 빈 뒤에야 반환한다(리더만 보지 않는다).
+/// 재시작 뒤 넘겨받은 Run 도 취소하면 그룹 전체를 끝내고, 그룹이 빈 뒤에야 반환한다(감독만 보지 않는다).
 #[test]
 fn a_restored_run_returns_its_holdings_only_after_its_group_is_empty() {
     let td = tempfile::tempdir().unwrap();
@@ -451,9 +474,8 @@ fn a_restored_run_returns_its_holdings_only_after_its_group_is_empty() {
     let pools = gpu_pool(&ctx.pools, td.path());
     let pid_file = td.path().join_local("grandchild.pid");
     let task = run_task(&mem, &pid_file);
-    let (pid, started_at, _grandchild) = spawn_family(&pid_file);
+    let pid = earlier_run(&mem, &ctx, &task).proc.pid;
     let mut member = spawn_member(pid);
-    hold(&mem, &pools, &task.id, pid, started_at);
     let mut exec = HostExecutor::new(ctx.clone());
     assert_eq!(super::purge_and_reload_on_restart(&ctx, 1).len(), 1);
     let task = super::load_task(&ctx, 1, &task.id).unwrap();
@@ -463,7 +485,7 @@ fn a_restored_run_returns_its_holdings_only_after_its_group_is_empty() {
 
     cancel_stored(&mem, &task.id);
     exec.release_permit(&task.id);
-    assert!(eventually_gone(pid), "리더가 남았다");
+    assert!(eventually_gone(pid), "감독이 남았다");
     // 구성원은 SIGKILL 을 받았지만 회수 전(좀비)이라 그룹이 비지 않았다.
     for _ in 0..30 {
         exec.maintain();
@@ -503,15 +525,7 @@ fn cancel_with_no_runner_answers_before_the_exit_is_confirmed() {
     let pools = gpu_pool(svc.pools(), td.path());
     let pid_file = td.path().join_local("unused.pid");
     let task = run_task(&mem, &pid_file);
-    // 시험이 회수하기 전까지 좀비로 남아 끝난 것이 확인되지 않는 Run.
-    let mut leader = std::process::Command::new("sleep")
-        .arg("60")
-        .process_group(0)
-        .spawn()
-        .unwrap();
-    let pid = leader.id();
-    let started_at = process_start::start_time(pid).unwrap();
-    hold(&mem, &pools, &task.id, pid, started_at);
+    let (_, mut member) = unconfirmable_run(&mem, &svc.runner_context(&scope), &task);
 
     let t0 = Instant::now();
     svc.task_cancel(&scope, &task.id, 2000).unwrap();
@@ -526,7 +540,7 @@ fn cancel_with_no_runner_answers_before_the_exit_is_confirmed() {
         vec![task.id.clone()],
         "종료 확인 전에 반환했다"
     );
-    leader.wait().unwrap();
+    member.wait().unwrap();
     let deadline = Instant::now() + WAIT;
     while !gpu_holders(&pools).is_empty() && Instant::now() < deadline {
         tasty_utils::time::sleep(Duration::from_millis(10));
@@ -538,19 +552,15 @@ fn cancel_with_no_runner_answers_before_the_exit_is_confirmed() {
     assert!(!handle_left(&mem, &task.id));
 }
 
-/// 그룹 안에 시험이 회수하지 않은 구성원(좀비)을 남기는 이전 회차. SIGKILL 뒤에도 그룹이 비지 않아
-/// 종료 확인이 기다린다. 리더는 별도 스레드가 회수한다.
-fn spawn_unconfirmable_group() -> (u32, u64, std::process::Child) {
-    let mut leader = std::process::Command::new("sleep")
-        .arg("60")
-        .process_group(0)
-        .spawn()
-        .unwrap();
-    let pid = leader.id();
-    let started_at = process_start::start_time(pid).unwrap();
-    let member = spawn_member(pid);
-    std::thread::spawn(move || leader.wait());
-    (pid, started_at, member)
+/// 그룹 안에 시험이 회수하지 않은 구성원(좀비)을 남기는 이전 회차와 감독의 PID. SIGKILL 뒤에도 그룹이 비지 않아
+/// 종료 확인이 기다린다.
+fn unconfirmable_run(
+    mem: &Arc<Mutex<dyn MemoryStorage>>,
+    ctx: &RunnerContext,
+    task: &Task,
+) -> (u32, std::process::Child) {
+    let pid = earlier_run(mem, ctx, task).proc.pid;
+    (pid, spawn_member(pid))
 }
 
 /// Running 으로 바꾸고 회차 id 를 돌려준다.
@@ -615,14 +625,9 @@ fn a_retry_waits_until_the_cancelled_attempts_group_is_confirmed_empty() {
     let pools = gpu_pool(svc.pools(), td.path());
     let pid_file = td.path().join_local("new-attempt.pid");
     let task = run_task(&mem, &pid_file);
-    let (pid, started_at, mut member) = spawn_unconfirmable_group();
-    let old = running_attempt(&mem, &task.id);
-    task_takes(&pools, "gpu", 1, &task.id);
-    put_handle(
-        &mem,
-        &task.id,
-        &handle_record(pid, started_at, old.as_deref()),
-    );
+    let (pid, mut member) = unconfirmable_run(&mem, &svc.runner_context(&scope), &task);
+    read_pid(&pid_file);
+    std::fs::remove_file(&pid_file).unwrap();
 
     svc.task_cancel(&scope, &task.id, 2000).unwrap();
     svc.task_retry(&scope, &task.id, 2100).unwrap();
@@ -728,14 +733,7 @@ fn a_handle_the_reload_could_not_settle_is_settled_by_the_running_runner() {
     let pools = gpu_pool(svc.pools(), td.path());
     let pid_file = td.path().join_local("unused.pid");
     let task = run_task(&mem, &pid_file);
-    let (pid, started_at, mut member) = spawn_unconfirmable_group();
-    let attempt = running_attempt(&mem, &task.id);
-    task_takes(&pools, "gpu", 1, &task.id);
-    put_handle(
-        &mem,
-        &task.id,
-        &handle_record(pid, started_at, attempt.as_deref()),
-    );
+    let (pid, mut member) = unconfirmable_run(&mem, &svc.runner_context(&scope), &task);
     // 러너가 꺼진 동안 저장소에서 바로 취소된 회차(백그라운드 정리가 없다).
     {
         let mut guard = mem.lock().unwrap();
@@ -784,21 +782,12 @@ fn a_run_still_confirming_its_exit_is_neither_settled_nor_deleted() {
         let scope = TaskScope::new(svc.runner_registry().clone());
         let desk = crate::task_runs::TaskRunDesk::new(svc.clone(), td.path().join_local("defs"));
         let pools = gpu_pool(svc.pools(), td.path());
-        let mut run = run_of("tr-family", sh("true"));
+        let mut run = run_of("tr-family", sh("exec sleep 60"));
         if takes_gpu {
             run = wants(run, "gpu", "gpu");
         }
         let task = stored(&mut *mem.lock().unwrap(), run);
-        let (pid, started_at, mut member) = spawn_unconfirmable_group();
-        let attempt = running_attempt(&mem, &task.id);
-        if takes_gpu {
-            task_takes(&pools, "gpu", 1, &task.id);
-        }
-        put_handle(
-            &mem,
-            &task.id,
-            &handle_record(pid, started_at, attempt.as_deref()),
-        );
+        let (pid, mut member) = unconfirmable_run(&mem, &svc.runner_context(&scope), &task);
         svc.task_cancel(&scope, &task.id, 2000).unwrap();
 
         let refused = desk.delete(&task.id).unwrap_err().to_string();
