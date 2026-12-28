@@ -1,10 +1,42 @@
 //! 번들 원본의 `min_tasty_version`을 복사·교체 전에 비교한다.
 //! 버전 읽기(`read_installed_version` 등)는 비교하지 않아 상위 설치본을 그대로 두고,
 //! 실제로 파일을 바꾸기 직전에만 이 판정을 쓴다.
+//!
+//! 규칙은 둘이다. 동봉 원본의 복사·교체는 경고를 보이고 확인받을 화면이 없어, 본체가 요구보다
+//! 낮으면 거절한다([`bundle_requires_newer_tasty`]). 사용자 확인을 받을 수 있는 설치 경로는
+//! `major.minor`만 비교하고 거절하지 않는 [`tasty_version_fit`]을 쓴다.
 
 use std::path::Path;
 
-use tasty_plugin_manifest::Manifest;
+use anyhow::Context as _;
+use tasty_plugin_manifest::{Manifest, TastyVersionFit};
+use tasty_utils::local_path::LocalPathExt as _;
+
+/// `dir`의 플러그인이 대상으로 삼은 Tasty와 실행 중인 본체의 `major.minor`가 같은지 판정한다.
+/// `Differs`면 호출하는 쪽이 경고를 보이고 사용자가 계속하겠다고 할 때만 설치한다.
+/// 버전 부족을 경고만 하는 빌드인지는 보지 않는다.
+/// 본체 버전이 정해지지 않았으면 원문 형식만 검사하고, 통과하면 `Matches`다.
+/// 매니페스트가 없거나, 읽을 수 없거나, TOML이 아니거나, 값의 형식이 틀리면 본체 버전과 상관없이
+/// 오류다.
+pub fn tasty_version_fit(dir: &Path) -> anyhow::Result<TastyVersionFit> {
+    let path = dir.join_local("tasty-plugin.toml");
+    let source = std::fs::read_to_string(&path)
+        .with_context(|| format!("cannot read {}", path.display()))?;
+    fit_of(&source, tasty_plugin_manifest::host_tasty_version())
+}
+
+/// 원문 `source`와 본체 버전 `host`로 판정한다. `host`가 없으면 원문 형식만 검사한다.
+fn fit_of(source: &str, host: Option<&semver::Version>) -> anyhow::Result<TastyVersionFit> {
+    match host {
+        Some(host) => tasty_plugin_manifest::tasty_version_fit_source(source, host),
+        None => {
+            // 비교할 본체 버전이 없다. 임의의 버전으로 불러 판정은 버리고 원문 오류만 전달한다.
+            let any = semver::Version::new(0, 0, 0);
+            tasty_plugin_manifest::tasty_version_fit_source(source, &any)?;
+            Ok(TastyVersionFit::Matches)
+        }
+    }
+}
 
 /// 번들 원본을 받아들일 수 없으면 그 거절을 돌려준다. 거절 사유는 매니페스트 읽기 실패(파일이
 /// 없는 경우 제외)·UTF-8 디코딩 실패·TOML 오류·`min_tasty_version` 형식 오류, 그리고 실행 중인
@@ -40,7 +72,6 @@ mod tests {
     use super::*;
     use crate::builtin::file_upgrade::{Entry, prepare};
     use crate::builtin::{BuiltinUpgradeAction, PluginsConfig};
-    use tasty_utils::local_path::LocalPathExt as _;
 
     fn plugin(dir: &Path, id: &str, min: &str) {
         std::fs::create_dir_all(dir).expect("dir");
@@ -94,6 +125,71 @@ mod tests {
             plugin(dir.path(), "com.example.x", line);
             assert!(bundle_requires_newer_tasty(dir.path()).is_none(), "{line}");
             assert_eq!(refusal_reason(dir.path()), None, "{line}");
+        }
+    }
+
+    #[test]
+    fn the_fit_of_a_folder_warns_on_another_minor_version_and_fails_when_unreadable() {
+        crate::test_support::host_tasty_1_0_0();
+        let dir = tempfile::tempdir().expect("tempdir");
+        assert!(tasty_version_fit(dir.path()).is_err(), "no manifest");
+        for (line, differs) in [
+            ("", false),
+            (r#"min_tasty_version = "1.0.9""#, false),
+            (r#"min_tasty_version = "1.1.0""#, true),
+            (r#"min_tasty_version = "0.9.9""#, true),
+        ] {
+            plugin(dir.path(), "com.example.x", line);
+            let fit = tasty_version_fit(dir.path()).expect(line);
+            assert_eq!(fit != TastyVersionFit::Matches, differs, "{line}");
+        }
+        for line in [r#"min_tasty_version = "1.0""#, "min_tasty_version = 1.0.0"] {
+            plugin(dir.path(), "com.example.x", line);
+            assert!(tasty_version_fit(dir.path()).is_err(), "{line}");
+        }
+        std::fs::write(dir.path().join_local("tasty-plugin.toml"), b"id = \"\xff\"")
+            .expect("write");
+        assert!(tasty_version_fit(dir.path()).is_err(), "not UTF-8");
+    }
+
+    /// 본체 버전은 프로세스 전역이라 다른 시험이 정한다. 미설정 갈래는 `fit_of`로 직접 잰다.
+    #[test]
+    fn without_a_host_version_the_source_is_still_checked() {
+        for source in [
+            "id = \"com.example.x\"\n",
+            "min_tasty_version = \"1.1.0\"\n",
+        ] {
+            let fit = fit_of(source, None).expect(source);
+            assert_eq!(fit, TastyVersionFit::Matches, "{source}");
+        }
+        for source in [
+            "min_tasty_version = 0.15.0\n",
+            "min_tasty_version = \"1.0\"\n",
+            "min_tasty_version = 1\n",
+        ] {
+            assert!(fit_of(source, None).is_err(), "{source}");
+        }
+    }
+
+    /// 두 규칙이 갈리는 자리: 패치만 높은 요구는 새 판정에 맞지만 동봉 경로는 거절한다.
+    /// 마이너가 낮은 요구는 그 반대다.
+    #[test]
+    fn the_bundle_rule_still_refuses_by_patch_and_accepts_older_targets() {
+        crate::test_support::host_tasty_1_0_0();
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (min, matches, refused) in [("1.0.1", true, true), ("0.9.9", false, false)] {
+            plugin(
+                dir.path(),
+                "com.example.x",
+                &format!(r#"min_tasty_version = "{min}""#),
+            );
+            let fit = tasty_version_fit(dir.path()).expect(min);
+            assert_eq!(fit == TastyVersionFit::Matches, matches, "{min}");
+            assert_eq!(
+                bundle_requires_newer_tasty(dir.path()).is_some(),
+                refused,
+                "{min}"
+            );
         }
     }
 

@@ -3,7 +3,7 @@ name = "tasty-hub"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Tasty Hub client: lists themes, downloads them and keeps track of the installed ones"
+description = "Tasty Hub client: lists and downloads themes and plugins, and keeps track of the installed themes"
 
 [dependencies]
 tasty-themes = { path = "../tasty-themes" }

@@ -144,6 +144,32 @@ fn source_that_is_not_toml_is_left_to_load() {
 }
 
 #[test]
+fn the_fit_compares_major_and_minor_in_both_directions() {
+    let fit = |line: &str| tasty_version_fit_source(&source_with(line), &host("1.0.0"));
+    for line in [
+        "",
+        r#"min_tasty_version = "1.0.0""#,
+        r#"min_tasty_version = "1.0.9""#,
+    ] {
+        assert_eq!(fit(line).expect(line), TastyVersionFit::Matches, "{line}");
+    }
+    for target in ["1.1.0", "0.9.9", "2.0.0"] {
+        assert_eq!(
+            fit(&format!(r#"min_tasty_version = "{target}""#)).expect(target),
+            TastyVersionFit::Differs {
+                target: target.into(),
+                current: "1.0.0".into(),
+            }
+        );
+    }
+    for bad in [r#"min_tasty_version = "1.0""#, "min_tasty_version = 1"] {
+        let err = fit(bad).expect_err(bad).to_string();
+        assert!(err.contains("min_tasty_version"), "{bad}: {err}");
+    }
+    assert!(tasty_version_fit_source("not = [toml", &host("1.0.0")).is_err());
+}
+
+#[test]
 fn locked_official_plugin_manifests_load() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join_local("../tasty-test-support/fixtures/official-plugins");

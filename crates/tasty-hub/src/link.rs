@@ -46,7 +46,7 @@ fn number(s: &str) -> bool {
     !s.is_empty() && (s == "0" || !s.starts_with('0')) && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn semver(s: &str) -> bool {
+pub(crate) fn semver(s: &str) -> bool {
     if s.len() > 64 {
         return false;
     }

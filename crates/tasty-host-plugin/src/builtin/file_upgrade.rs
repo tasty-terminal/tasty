@@ -1,6 +1,7 @@
 //! Owned file half of runtime builtin upgrades. Live generations remain on the host loop.
 pub(crate) mod min_version;
 mod source;
+pub use min_version::tasty_version_fit;
 
 use tasty_utils::local_path::LocalPathExt as _;
 

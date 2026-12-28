@@ -1,7 +1,11 @@
 //! hub API를 읽는 클라이언트. 로그인과 쿠키를 쓰지 않는다.
 
 mod install;
+mod plugins;
 pub use install::{Finding, Proposal, ReviewedDownload, ScriptReview, Warning};
+pub use plugins::{
+    PluginDetail, PluginDownload, PluginFile, PluginPage, PluginSummary, current_target,
+};
 use std::time::Duration;
 
 use base64::Engine;
@@ -18,6 +22,8 @@ pub const PAGE_SIZE: u32 = 10;
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 요청을 보낸 때부터 본문을 다 받을 때까지.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+/// 플러그인 아카이브처럼 수 MB인 파일에 쓰는, 같은 구간의 제한.
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// hub가 받는 테마 파일의 상한과 같다.
 const MAX_THEME_BYTES: usize = 256 * 1024;
 /// 설명 2만 자와 변경 내용 1만 자가 든 상세 응답을 담을 수 있는 크기.
@@ -54,11 +60,18 @@ pub struct ThemeDownload {
 }
 
 #[derive(Deserialize)]
-struct ItemPageBody {
-    items: Vec<SummaryBody>,
+struct ItemPageBody<T> {
+    items: Vec<T>,
     page: u32,
     limit: u32,
     total: u64,
+}
+
+impl<T> ItemPageBody<T> {
+    fn pages(&self) -> u32 {
+        let pages = self.total.div_ceil(u64::from(self.limit.max(1))).max(1);
+        u32::try_from(pages).unwrap_or(u32::MAX)
+    }
 }
 
 #[derive(Deserialize)]
@@ -113,6 +126,18 @@ struct Answer {
     yanked: bool,
 }
 
+/// 본문을 읽다 멈춘 까닭. 한도를 넘은 것의 뜻은 부르는 쪽마다 다르다.
+enum ReadError {
+    TooLarge,
+    Hub(HubError),
+}
+
+impl From<HubError> for ReadError {
+    fn from(error: HubError) -> Self {
+        Self::Hub(error)
+    }
+}
+
 impl Client {
     /// `app_version`은 User-Agent에만 쓴다.
     pub fn new(address: HubAddress, app_version: &str) -> Self {
@@ -128,9 +153,23 @@ impl Client {
 
     /// 공개 테마 한 쪽. `query`가 비면 모두, 있으면 맞는 것만 인기 순서로 읽는다.
     pub fn themes(&self, query: &str, page: u32) -> Result<ThemePage, HubError> {
+        let body: ItemPageBody<SummaryBody> = self.items("theme", query, page)?;
+        Ok(ThemePage {
+            page: body.page.max(1),
+            pages: body.pages(),
+            themes: body.items.into_iter().filter_map(summary).collect(),
+        })
+    }
+
+    fn items<T: serde::de::DeserializeOwned>(
+        &self,
+        kind: &str,
+        query: &str,
+        page: u32,
+    ) -> Result<ItemPageBody<T>, HubError> {
         let mut url = self.address.join(&["api", "v1", "items"]);
         url.query_pairs_mut()
-            .append_pair("kind", "theme")
+            .append_pair("kind", kind)
             .append_pair("sort", "popular")
             .append_pair("page", &page.max(1).to_string())
             .append_pair("limit", &PAGE_SIZE.to_string());
@@ -138,13 +177,7 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().append_pair("q", &query);
         }
-        let body: ItemPageBody = json(&self.get(url, MAX_JSON_BYTES)?.bytes)?;
-        let pages = body.total.div_ceil(u64::from(body.limit.max(1))).max(1);
-        Ok(ThemePage {
-            themes: body.items.into_iter().filter_map(summary).collect(),
-            page: body.page.max(1),
-            pages: u32::try_from(pages).unwrap_or(u32::MAX),
-        })
+        json(&self.get(url, MAX_JSON_BYTES)?.bytes)
     }
 
     /// 항목의 최신 버전을 받아 hub의 기록과 대조하고, 이 앱이 읽을 수 있는 테마인지 확인한다.
@@ -193,27 +226,40 @@ impl Client {
     }
 
     fn get(&self, url: Url, limit: usize) -> Result<Answer, HubError> {
+        self.get_within(url, limit, REQUEST_TIMEOUT)
+            .map_err(|error| match error {
+                ReadError::TooLarge => HubError::Server("the answer is too large".into()),
+                ReadError::Hub(error) => error,
+            })
+    }
+
+    fn get_within(&self, url: Url, limit: usize, timeout: Duration) -> Result<Answer, ReadError> {
         // 호출 하나가 짧고 드물어 런타임과 연결을 남겨 두지 않는다.
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(|error| HubError::Unreachable(error.to_string()))?
-            .block_on(self.get_async(url, limit))
+            .block_on(self.get_async(url, limit, timeout))
     }
 
-    async fn get_async(&self, url: Url, limit: usize) -> Result<Answer, HubError> {
+    async fn get_async(
+        &self,
+        url: Url,
+        limit: usize,
+        timeout: Duration,
+    ) -> Result<Answer, ReadError> {
         let client = reqwest::Client::builder()
             .user_agent(&self.agent)
             // hub의 API는 리다이렉트하지 않는다. 다른 곳으로 보내는 응답은 따라가지 않는다.
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(REQUEST_TIMEOUT)
+            .timeout(timeout)
             .tls_version_min(reqwest::tls::Version::TLS_1_2)
             .build()
             .map_err(unreachable)?;
         let mut response = client.get(url).send().await.map_err(unreachable)?;
         if response.status() != StatusCode::OK {
-            return Err(HubError::Server(response.status().to_string()));
+            return Err(HubError::Server(response.status().to_string()).into());
         }
         let header = |name: &str| {
             response
@@ -229,12 +275,12 @@ impl Client {
             .iter()
             .any(|v| v != "false");
         if response.headers().get_all("repr-digest").iter().count() > 1 {
-            return Err(HubError::Server("ambiguous digest".into()));
+            return Err(HubError::Server("ambiguous digest".into()).into());
         }
         let mut bytes = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
             if bytes.len() + chunk.len() > limit {
-                return Err(HubError::Server("the answer is too large".into()));
+                return Err(ReadError::TooLarge);
             }
             bytes.extend_from_slice(&chunk);
         }

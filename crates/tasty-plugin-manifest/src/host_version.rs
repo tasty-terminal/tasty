@@ -92,6 +92,40 @@ pub fn check_min_tasty_version_source(source: &str, host: &semver::Version) -> a
     Ok(())
 }
 
+/// 플러그인이 대상으로 삼은 Tasty와 실행 중인 본체가 맞는지. 맞지 않는다는 판정은 거절이 아니다.
+/// 호출하는 쪽이 사용자에게 두 버전을 알리고 계속할지 묻는다.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TastyVersionFit {
+    Matches,
+    Differs { target: String, current: String },
+}
+
+/// 매니페스트 원문 `source`의 `min_tasty_version`과 `host`의 `major.minor`가 같은지 본다.
+/// 패치 차이는 보지 않고, 본체가 더 높아도 다르면 `Differs`다. 키가 없으면 `Matches`다.
+/// 원문이 TOML이 아니거나 값의 형식이 틀리면 오류다.
+pub fn tasty_version_fit_source(
+    source: &str,
+    host: &semver::Version,
+) -> anyhow::Result<TastyVersionFit> {
+    let table = source
+        .parse::<toml::Table>()
+        .map_err(|e| anyhow::anyhow!("invalid manifest: {e}"))?;
+    let Some(value) = table.get("min_tasty_version") else {
+        return Ok(TastyVersionFit::Matches);
+    };
+    let text = value
+        .as_str()
+        .ok_or_else(|| format_error(&value.to_string()))?;
+    let target = parse_release_version(text).ok_or_else(|| format_error(text))?;
+    if (host.major, host.minor) == (target.major, target.minor) {
+        return Ok(TastyVersionFit::Matches);
+    }
+    Ok(TastyVersionFit::Differs {
+        target: text.to_string(),
+        current: format!("{}.{}.{}", host.major, host.minor, host.patch),
+    })
+}
+
 #[cfg(test)]
 thread_local! {
     /// 이 스레드에서 매니페스트 원문을 읽은 횟수. 한 번 읽기 계약을 시험이 잰다.

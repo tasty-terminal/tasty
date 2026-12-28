@@ -1,0 +1,78 @@
+{
+  "kind": "plugin",
+  "id": "8g60sw64n0",
+  "pluginId": "com.tasty.agent-stream",
+  "name": "Agent Stream",
+  "summary": "Tails AI agent session transcripts and normalizes them into structured stream events",
+  "owner": {
+    "id": "00000000-0000-0000-0000-000000000000",
+    "displayName": "author"
+  },
+  "latestVersion": {
+    "version": "0.2.26",
+    "changelog": "Files of the official release v0.1.9. The archives are not signed.",
+    "createdAt": "2026-12-17T11:02:53.916817Z",
+    "yanked": false,
+    "yankedAt": null,
+    "file": null,
+    "platformFiles": [
+      {
+        "target": "x86_64-pc-windows-msvc",
+        "name": "com.tasty.agent-stream-0.2.26-x86_64-pc-windows-msvc.tar.gz",
+        "size": 2205531,
+        "sha256": "7da99b1c419317af37efbae1b21a54584f9bdf5ed3194a2662e0fe7db1fb4ab2",
+        "downloadUrl": "/api/v1/items/plugin/8g60sw64n0/versions/0.2.26/download/x86_64-pc-windows-msvc"
+      },
+      {
+        "target": "aarch64-pc-windows-msvc",
+        "name": "com.tasty.agent-stream-0.2.26-aarch64-pc-windows-msvc.tar.gz",
+        "size": 2074630,
+        "sha256": "d63e116834696f4f3253764f573a30a9762a46320b5da8c0f1f3bc85034e8dc2",
+        "downloadUrl": "/api/v1/items/plugin/8g60sw64n0/versions/0.2.26/download/aarch64-pc-windows-msvc"
+      },
+      {
+        "target": "aarch64-apple-darwin",
+        "name": "com.tasty.agent-stream-0.2.26-aarch64-apple-darwin.tar.gz",
+        "size": 1276584,
+        "sha256": "57b188a0dcdd5b4dabafb5893a9be0e0fb078d3e17e0dcdeb970c377f62cbfa8",
+        "downloadUrl": "/api/v1/items/plugin/8g60sw64n0/versions/0.2.26/download/aarch64-apple-darwin"
+      },
+      {
+        "target": "x86_64-unknown-linux-gnu",
+        "name": "com.tasty.agent-stream-0.2.26-x86_64-unknown-linux-gnu.tar.gz",
+        "size": 1411379,
+        "sha256": "56b6e75a42102e922c459971f6ab3c2a9dd8a27d14ec3fe656d45abe5904140f",
+        "downloadUrl": "/api/v1/items/plugin/8g60sw64n0/versions/0.2.26/download/x86_64-unknown-linux-gnu"
+      },
+      {
+        "target": "aarch64-unknown-linux-gnu",
+        "name": "com.tasty.agent-stream-0.2.26-aarch64-unknown-linux-gnu.tar.gz",
+        "size": 1366061,
+        "sha256": "68e26021baa0e4f9108448712796adf112253c5e0b679f43270b34d00957b27b",
+        "downloadUrl": "/api/v1/items/plugin/8g60sw64n0/versions/0.2.26/download/aarch64-unknown-linux-gnu"
+      }
+    ],
+    "skillUrl": null,
+    "externalUrl": null,
+    "languageCode": null,
+    "languagePackForm": null,
+    "requiredFonts": null,
+    "warningLevel": null,
+    "warningFindings": null,
+    "warningCounts": null,
+    "warningFindingsTruncated": null,
+    "textPreview": null,
+    "textPreviewTruncated": null
+  },
+  "certified": true,
+  "warningLevel": null,
+  "languageCode": null,
+  "publishedAt": "2026-12-17T11:02:53.917213Z",
+  "updatedAt": "2026-12-17T11:02:53.917211Z",
+  "viewCount": 0,
+  "downloadCount": 4,
+  "description": "Official Tasty plugin.\n\nRequires Tasty 0.16.2 or later.",
+  "homepageUrl": "https://github.com/tasty-terminal/tasty-official-plugins/tree/v0.1.9/docs/plugins/agent-stream",
+  "createdAt": "2026-12-17T11:02:53.854854Z",
+  "hidden": null
+}

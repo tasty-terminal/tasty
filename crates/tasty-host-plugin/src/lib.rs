@@ -4,6 +4,7 @@
 // 이유: 테스트의 let _는 사유 검사 대상이 아니다. 제품 코드에는 이 면제를 적용하지 않는다.
 #![cfg_attr(test, allow(clippy::let_underscore_must_use))]
 
+pub mod archive;
 pub mod builtin;
 pub mod bundle_sig;
 pub mod command_registry;

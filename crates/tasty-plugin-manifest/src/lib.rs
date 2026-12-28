@@ -40,8 +40,8 @@ mod tests;
 pub use caller_context::{CallerContextDecl, CallerIdFormat, CallerPathEnvDecl};
 pub use host_actions::{INHERITABLE_HOST_ACTIONS, is_inheritable};
 pub use host_version::{
-    TastyVersionTooOld, VersionShortfall, check_min_tasty_version_source, host_tasty_version,
-    set_host_tasty_version,
+    TastyVersionFit, TastyVersionTooOld, VersionShortfall, check_min_tasty_version_source,
+    host_tasty_version, set_host_tasty_version, tasty_version_fit_source,
 };
 pub use kind_capabilities::SurfaceKindCapabilityDecl;
 pub use package::PluginPackage;
