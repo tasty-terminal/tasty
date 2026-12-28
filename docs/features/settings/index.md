@@ -151,6 +151,8 @@ General 의 닫기 동작(`close_behavior`: ask · minimize · quit), Terminal �
 
 ### 단축키 탭 (Keybindings)
 
+메인 윈도우 전환 키는 General 서브탭에 있다. 창마다 지정한 번호는 설정이 아니며 이 탭에 나오지 않는다.
+
 키 조합을 직접 녹화해 바인딩 할당. 충돌 시 확인 팝업으로 수락/거부. (모든 단축키는 `KeybindingSettings` 경유 — 코드 하드코딩 금지.)
 
 ### 가져오기 / 내보내기

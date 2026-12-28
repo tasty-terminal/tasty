@@ -91,6 +91,9 @@ pub struct MainViewState {
     pub(crate) plugins_open: bool,
     #[cfg(feature = "gui")]
     pub(crate) display_window: bool,
+    /// 일반 메인 윈도우 전환의 이 창 번호와 창 목록.
+    #[cfg(feature = "gui")]
+    pub(crate) window_switch: main_window_switch::WindowSwitch,
     /// 메인 창의 Bay 배치. 프레임을 시작할 때 사이드바의 숨김과 설정에서 다시 만든다.
     /// 프레임 사이의 입력 처리는 직전 프레임의 값을 읽는다.
     #[cfg(feature = "gui")]

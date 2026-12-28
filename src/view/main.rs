@@ -140,7 +140,11 @@ pub struct MainView {
     #[cfg(target_os = "linux")]
     pub(crate) webview_polling: bool,
     /// 바인딩 정책을 매 프레임 만들지 않도록 마지막 원본 설정과 카테고리 사용 여부를 보관한다.
-    pub(crate) webview_policy_src: Option<(crate::settings::KeybindingSettings, bool)>,
+    pub(crate) webview_policy_src: Option<(
+        crate::settings::KeybindingSettings,
+        bool,
+        crate::state::display::WindowKeys,
+    )>,
     /// 같은 스냅샷을 만들 때 본 plugin 쪽 epoch 쌍
     /// (`PluginCommandRegistry::revision`, `PluginsConfig::shortcut_revision`).
     /// plugin manager 가 아직 없으면 `None`. 두 값 모두 프로세스 전역 단조 증가라

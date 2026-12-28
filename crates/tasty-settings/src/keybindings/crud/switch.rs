@@ -1,17 +1,23 @@
 use super::*;
 
-/// 탭·workspace·카테고리 전환의 modifier·슬롯·다음/이전 값을 공통으로 다룬다.
+/// 탭·workspace·카테고리·윈도우 전환의 modifier·슬롯·다음/이전 값을 공통으로 다룬다.
 /// 슬롯 수는 각 필드 타입과 같은 상수를 사용한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum SwitchAxis {
     Tab,
     Workspace,
     Category,
+    Window,
 }
 
 impl SwitchAxis {
     /// 순회할 전환 종류 전체.
-    pub const ALL: [SwitchAxis; 3] = [SwitchAxis::Tab, SwitchAxis::Workspace, SwitchAxis::Category];
+    pub const ALL: [SwitchAxis; 4] = [
+        SwitchAxis::Tab,
+        SwitchAxis::Workspace,
+        SwitchAxis::Category,
+        SwitchAxis::Window,
+    ];
 
     /// 이 축의 슬롯 개수.
     pub fn slot_count(self) -> usize {
@@ -19,6 +25,7 @@ impl SwitchAxis {
             SwitchAxis::Tab => super::super::TAB_SWITCH_SLOT_COUNT,
             SwitchAxis::Workspace => super::super::WORKSPACE_SWITCH_SLOT_COUNT,
             SwitchAxis::Category => super::super::CATEGORY_SWITCH_SLOT_COUNT,
+            SwitchAxis::Window => super::super::WINDOW_SWITCH_SLOT_COUNT,
         }
     }
 
@@ -29,6 +36,7 @@ impl SwitchAxis {
             SwitchAxis::Tab => "tab_switch_modifier",
             SwitchAxis::Workspace => "workspace_switch_modifier",
             SwitchAxis::Category => "category_switch_modifier",
+            SwitchAxis::Window => "window_switch_modifier",
         }
     }
 
@@ -38,6 +46,7 @@ impl SwitchAxis {
             SwitchAxis::Tab => "settings.keybindings.tab_switch_modifier_label",
             SwitchAxis::Workspace => "settings.keybindings.workspace_switch_modifier_label",
             SwitchAxis::Category => "settings.keybindings.category_switch_modifier_label",
+            SwitchAxis::Window => "settings.keybindings.window_switch_modifier_label",
         }
     }
 
@@ -47,6 +56,7 @@ impl SwitchAxis {
             SwitchAxis::Tab => &kb.tab_switch_modifier,
             SwitchAxis::Workspace => &kb.workspace_switch_modifier,
             SwitchAxis::Category => &kb.category_switch_modifier,
+            SwitchAxis::Window => &kb.window_switch_modifier,
         }
     }
 
@@ -56,6 +66,7 @@ impl SwitchAxis {
             SwitchAxis::Tab => &mut kb.tab_switch_modifier,
             SwitchAxis::Workspace => &mut kb.workspace_switch_modifier,
             SwitchAxis::Category => &mut kb.category_switch_modifier,
+            SwitchAxis::Window => &mut kb.window_switch_modifier,
         };
         *slot = value.to_string();
     }
@@ -71,6 +82,7 @@ impl SwitchAxis {
             SwitchAxis::Tab => kb.tab_slot_key(idx),
             SwitchAxis::Workspace => kb.workspace_slot_key(idx),
             SwitchAxis::Category => kb.category_slot_key(idx),
+            SwitchAxis::Window => kb.window_slot_key(idx),
         }
     }
 
@@ -80,6 +92,7 @@ impl SwitchAxis {
             SwitchAxis::Tab => kb.set_tab_slot_key(idx, value),
             SwitchAxis::Workspace => kb.set_workspace_slot_key(idx, value),
             SwitchAxis::Category => kb.set_category_slot_key(idx, value),
+            SwitchAxis::Window => kb.set_window_slot_key(idx, value),
         }
     }
 
@@ -92,6 +105,8 @@ impl SwitchAxis {
             (SwitchAxis::Workspace, SwitchStep::Prev) => kb.workspace_prev_key(),
             (SwitchAxis::Category, SwitchStep::Next) => kb.category_next_key(),
             (SwitchAxis::Category, SwitchStep::Prev) => kb.category_prev_key(),
+            (SwitchAxis::Window, SwitchStep::Next) => kb.window_next_key(),
+            (SwitchAxis::Window, SwitchStep::Prev) => kb.window_prev_key(),
         }
     }
 
@@ -104,6 +119,8 @@ impl SwitchAxis {
             (SwitchAxis::Workspace, SwitchStep::Prev) => kb.set_workspace_prev_key(value),
             (SwitchAxis::Category, SwitchStep::Next) => kb.set_category_next_key(value),
             (SwitchAxis::Category, SwitchStep::Prev) => kb.set_category_prev_key(value),
+            (SwitchAxis::Window, SwitchStep::Next) => kb.set_window_next_key(value),
+            (SwitchAxis::Window, SwitchStep::Prev) => kb.set_window_prev_key(value),
         }
     }
 }

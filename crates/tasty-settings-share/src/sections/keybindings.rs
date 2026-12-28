@@ -32,6 +32,7 @@ pub(crate) fn to_doc(
     Ok(Keybindings {
         actions: actions_to_doc(keys)?,
         desktop: Some(DesktopKeybindings {
+            // 문서에는 윈도우 전환 축의 자리가 없다. 내보내지 않고, 가져올 때 이 기기의 값을 남긴다.
             number_switch: NumberSwitch {
                 tab: axis_to_doc(SwitchAxis::Tab, keys)?,
                 workspace: axis_to_doc(SwitchAxis::Workspace, keys)?,
@@ -164,7 +165,7 @@ fn commands_to_doc(
     Ok(plugins)
 }
 
-/// 섹션을 설정에 옮기고 플러그인 명령 단축키를 돌려준다. 스크립트 단축키는 이 기기의 것을 남긴다.
+/// 섹션을 설정에 옮기고 플러그인 명령 단축키를 돌려준다. 스크립트 단축키와 윈도우 전환 키는 이 기기의 것을 남긴다.
 pub(crate) fn apply(section: Keybindings, settings: &mut Settings) -> PluginShortcuts {
     let defaults = KeybindingSettings::default();
     let keys = &mut settings.keybindings;

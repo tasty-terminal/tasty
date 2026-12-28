@@ -4,7 +4,7 @@
 //!
 //! 설정 필드와 script_bindings, 전달받은 PluginBindingInput을 읽는다.
 //! 더블탭·수식키 없는 키·수식키 단독 입력은 제외한다.
-//! 탭/workspace/카테고리/링크 역할은 현재 설정을 사용한다. 링크 역할은 클릭을 일으키는 물리 키의 조합에 붙는다. 카테고리는 folders가 켜졌을 때만 표시한다.
+//! 탭/workspace/카테고리/윈도우/링크 역할은 현재 설정을 사용한다. 링크 역할은 클릭을 일으키는 물리 키의 조합에 붙는다. 카테고리는 folders가 켜졌을 때만 표시한다.
 //! 마우스 캡처 우회는 Shift를 포함한 입력에 적용되지만 안내는 Shift 단독 섹션에 한 번만 표시한다.
 //! 빈 조합도 유지해 바인딩 없음을 보여준다(docs/design/policies/key-mapping.md).
 //!
@@ -53,6 +53,8 @@ pub enum HintRole {
     WorkspaceSwitch,
     /// `category_switch_modifier`(기본 `ctrl+shift`) — 카테고리 전환 + 헤더 숫자 오버레이(folders on).
     CategorySwitch,
+    /// `window_switch_modifier`(기본 `ctrl+alt`) — 일반 메인 윈도우 전환. 화면에 숫자를 겹쳐 그리지 않는다.
+    WindowSwitch,
     /// `link_click_modifier` 단독 — modifier+클릭 링크 열기.
     LinkClick,
 }
@@ -64,6 +66,7 @@ impl HintRole {
             HintRole::TabSwitch => "modifier_hint.role.tab_switch",
             HintRole::WorkspaceSwitch => "modifier_hint.role.workspace_switch",
             HintRole::CategorySwitch => "modifier_hint.role.category_switch",
+            HintRole::WindowSwitch => "modifier_hint.role.window_switch",
             HintRole::LinkClick => "modifier_hint.role.link_click",
         }
     }
@@ -206,6 +209,7 @@ fn build_hint_sections_for(
     let tab_combo = Combo::parse_modifiers(&kb.tab_switch_modifier);
     let ws_combo = Combo::parse_modifiers(&kb.workspace_switch_modifier);
     let cat_combo = Combo::parse_modifiers(&kb.category_switch_modifier);
+    let window_combo = Combo::parse_modifiers(&kb.window_switch_modifier);
     // 클릭 판정(src/view/main/pointer/mouse.rs)과 같은 변환으로 실제 클릭 키의 토큰 조합을 구한다. macOS의 alt는 Option 줄이다.
     let link_combo =
         tasty_key_match::link_click_combo_for(LinkModifier::parse(link_click_modifier), macos);
@@ -221,6 +225,9 @@ fn build_hint_sections_for(
         }
         if categories_enabled && Some(sec.combo) == cat_combo {
             sec.roles.push(HintRole::CategorySwitch);
+        }
+        if Some(sec.combo) == window_combo {
+            sec.roles.push(HintRole::WindowSwitch);
         }
         if Some(sec.combo) == link_combo {
             sec.roles.push(HintRole::LinkClick);
@@ -681,6 +688,23 @@ mod tests {
         assert!(
             sections.iter().any(|s| s.combo != ctrl() && s.is_empty()),
             "빈 상위조합 섹션이 유지되어야 함"
+        );
+    }
+
+    #[test]
+    fn main_window_switch_role_is_listed_on_its_modifier() {
+        let kb = KeybindingSettings::preset_tasty();
+        let combo = Combo::parse_modifiers(&kb.window_switch_modifier).expect("a default modifier");
+        let sections = build_hint_sections(combo, &kb, "ctrl", false, &[]);
+        let section = sections
+            .iter()
+            .find(|s| s.combo == combo)
+            .expect("a section");
+        assert!(section.roles.contains(&HintRole::WindowSwitch));
+        assert!(
+            sections
+                .iter()
+                .all(|s| s.combo == combo || !s.roles.contains(&HintRole::WindowSwitch))
         );
     }
 }

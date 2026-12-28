@@ -7,6 +7,7 @@ use crate::adapters::ui::input::key_level::{
     FieldLevel, KEYBINDING_LEVELS, KeyLevel, PathLevels, numeric_axis_level,
 };
 use crate::settings::KeybindingSettings;
+use crate::state::display::WindowKeys;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct HostCommands {
@@ -20,6 +21,7 @@ pub(crate) struct HostCommands {
 }
 
 impl HostCommands {
+    /// 창 종류로 이미 거른 설정(`state::display::bindings`)이나 메인 창의 설정에서 고른다.
     pub(crate) fn capture(
         kb: &KeybindingSettings,
         explorer: ExplorerKeyUse,
@@ -27,17 +29,22 @@ impl HostCommands {
         key: &Key,
         mods: ModifiersState,
     ) -> Self {
-        Self::capture_in(false, kb, explorer, categories, key, mods)
+        let window = WindowKeys {
+            display: false,
+            window_switch: true,
+        };
+        Self::capture_in(window, kb, explorer, categories, key, mods)
     }
 
     pub(crate) fn capture_in(
-        display: bool,
+        window: WindowKeys,
         kb: &KeybindingSettings,
         explorer: ExplorerKeyUse,
         categories: bool,
         key: &Key,
         mods: ModifiersState,
     ) -> Self {
+        let display = window.display;
         let mut commands = Self {
             cancel_address: explorer.cancels_address_check,
             ..Self::default()
@@ -86,13 +93,14 @@ impl HostCommands {
             commands.script = Some(b.script_id.clone());
             commands.levels = commands.levels.with(KeyLevel::Window);
         }
-        commands.numeric = NumericSwitch::capture(kb, key, mods, categories).filter(|cmd| {
-            !display
-                || matches!(
-                    cmd.axis,
-                    crate::adapters::ui::input::key_level::NumericAxis::Tab
-                )
-        });
+        commands.numeric = NumericSwitch::capture(kb, key, mods, categories, window.window_switch)
+            .filter(|cmd| {
+                !display
+                    || matches!(
+                        cmd.axis,
+                        crate::adapters::ui::input::key_level::NumericAxis::Tab
+                    )
+            });
         if let Some(command) = commands.numeric {
             commands.levels = commands.levels.with(numeric_axis_level(command.axis));
         }

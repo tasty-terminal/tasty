@@ -13,6 +13,8 @@ use crate::{DroppedValue, InstalledPlugins, PluginShortcuts};
 
 const ACTIONS: &str = "keybindings.actions";
 const NUMBER_SWITCH: &str = "keybindings.number_switch";
+/// 문서의 `number_switch`에 자리가 있는 축. 윈도우 축은 문서에 없어 가져와도 바뀌지 않는다.
+const SHARED_AXES: [SwitchAxis; 3] = [SwitchAxis::Tab, SwitchAxis::Workspace, SwitchAxis::Category];
 
 /// 섹션에 없어서 바뀌는 값의 수. 둘은 겹치지 않는다.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -73,7 +75,7 @@ fn settings_paths(path: &str) -> Vec<String> {
         "keybindings.modifiers" | "keybindings.modifiers.explorer_drag_flip" => {
             vec!["keybindings.explorer_drag_flip_modifier".to_owned()]
         }
-        NUMBER_SWITCH => SwitchAxis::ALL
+        NUMBER_SWITCH => SHARED_AXES
             .iter()
             .flat_map(|axis| {
                 let name = axis.modifier_field_id().trim_end_matches("_modifier");

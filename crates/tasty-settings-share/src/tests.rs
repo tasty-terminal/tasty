@@ -389,6 +389,43 @@ fn sections_that_are_not_chosen_and_values_that_are_not_shared_stay() {
     );
 }
 
+/// 윈도우 전환 키는 문서에 자리가 없다. 내보내지 않고, 가져와도 이 기기의 값이 남으며 바뀐 값으로 세지 않는다.
+#[test]
+fn window_switch_keys_stay_on_this_device() {
+    let kinds = [SectionKind::Keybindings];
+    let change = |keys: &mut KeybindingSettings, modifier: &str, key: &str| {
+        keys.window_switch_modifier = modifier.into();
+        keys.set_window_slot_key(6, key);
+        keys.set_window_next_key("");
+        keys.set_window_prev_key(key);
+    };
+    let mut sender = customized();
+    let plain = sender.document(&kinds);
+    change(&mut sender.settings.keybindings, "ctrl+extra", "x");
+    let document = sender.document(&kinds);
+    assert_eq!(document.as_str(), plain.as_str());
+    assert!(!document.as_str().contains("window_switch"));
+
+    let mut own = booted();
+    change(&mut own.keybindings, "alt+extra", "y");
+    let receiver = Device::new(own.clone()).with_plugin(PLUGIN);
+    for document in [document, document_of("keybindings", "[keybindings]\n")] {
+        let plan = receiver.plan(&document, &kinds);
+        let keys = &plan.settings.keybindings;
+        assert_eq!(keys.window_switch_modifier, "alt+extra");
+        assert_eq!(
+            keys.window_switch_slot_keys,
+            own.keybindings.window_switch_slot_keys
+        );
+        assert_eq!((keys.window_next_key(), keys.window_prev_key()), ("", "y"));
+        let changed = &plan.sections[0].changed;
+        assert!(
+            !changed.iter().any(|path| path.contains("window_switch")),
+            "{changed:?}"
+        );
+    }
+}
+
 /// 새 문서의 바이트. 섹션의 순서와 문서에 적는 정보까지 본다.
 #[test]
 fn a_new_document_has_these_bytes() {

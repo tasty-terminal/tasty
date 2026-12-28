@@ -1,4 +1,4 @@
-//! 탭·워크스페이스·카테고리의 빠른 전환 키 설정.
+//! 탭·워크스페이스·카테고리·윈도우의 빠른 전환 키 설정.
 //! 공통 수식키 모드에서는 단일 키를 저장하고 표시·실행 시 수식키와 조합한다.
 //! 개별 지정 모드에서는 완성된 조합을 저장하며 공통 숫자 힌트를 표시하지 않는다.
 //! 일반 동작 및 다른 전환 슬롯과의 충돌을 확인한다.
@@ -23,6 +23,7 @@ fn slot_target(kind: QuickSwitchKind, idx: usize) -> BareTarget {
         QuickSwitchKind::Tab => BareTarget::TabSlot(idx),
         QuickSwitchKind::Workspace => BareTarget::WorkspaceSlot(idx),
         QuickSwitchKind::Category => BareTarget::CategorySlot(idx),
+        QuickSwitchKind::Window => BareTarget::WindowSlot(idx),
     }
 }
 
@@ -35,6 +36,8 @@ fn step_target(kind: QuickSwitchKind, step: SwitchStep) -> BareTarget {
         (QuickSwitchKind::Workspace, SwitchStep::Prev) => BareTarget::WorkspacePrev,
         (QuickSwitchKind::Category, SwitchStep::Next) => BareTarget::CategoryNext,
         (QuickSwitchKind::Category, SwitchStep::Prev) => BareTarget::CategoryPrev,
+        (QuickSwitchKind::Window, SwitchStep::Next) => BareTarget::WindowNext,
+        (QuickSwitchKind::Window, SwitchStep::Prev) => BareTarget::WindowPrev,
     }
 }
 
@@ -68,6 +71,9 @@ fn axis_of(target: BareTarget) -> QuickSwitchKind {
         BareTarget::CategorySlot(_) | BareTarget::CategoryNext | BareTarget::CategoryPrev => {
             QuickSwitchKind::Category
         }
+        BareTarget::WindowSlot(_) | BareTarget::WindowNext | BareTarget::WindowPrev => {
+            QuickSwitchKind::Window
+        }
     }
 }
 
@@ -79,12 +85,15 @@ fn bare_key_value(kb: &KeybindingSettings, target: BareTarget) -> String {
         BareTarget::TabSlot(i) => kb.tab_slot_key(i).unwrap_or("").to_string(),
         BareTarget::WorkspaceSlot(i) => kb.workspace_slot_key(i).unwrap_or("").to_string(),
         BareTarget::CategorySlot(i) => kb.category_slot_key(i).unwrap_or("").to_string(),
+        BareTarget::WindowSlot(i) => kb.window_slot_key(i).unwrap_or("").to_string(),
         BareTarget::TabNext => kb.tab_next_key().to_string(),
         BareTarget::TabPrev => kb.tab_prev_key().to_string(),
         BareTarget::WorkspaceNext => kb.workspace_next_key().to_string(),
         BareTarget::WorkspacePrev => kb.workspace_prev_key().to_string(),
         BareTarget::CategoryNext => kb.category_next_key().to_string(),
         BareTarget::CategoryPrev => kb.category_prev_key().to_string(),
+        BareTarget::WindowNext => kb.window_next_key().to_string(),
+        BareTarget::WindowPrev => kb.window_prev_key().to_string(),
     }
 }
 
@@ -100,12 +109,17 @@ pub fn set_bare_target(kb: &mut KeybindingSettings, target: BareTarget, raw_key:
         BareTarget::CategorySlot(i) => {
             kb.set_category_slot_key(i, raw_key);
         }
+        BareTarget::WindowSlot(i) => {
+            kb.set_window_slot_key(i, raw_key);
+        }
         BareTarget::TabNext => kb.set_tab_next_key(raw_key),
         BareTarget::TabPrev => kb.set_tab_prev_key(raw_key),
         BareTarget::WorkspaceNext => kb.set_workspace_next_key(raw_key),
         BareTarget::WorkspacePrev => kb.set_workspace_prev_key(raw_key),
         BareTarget::CategoryNext => kb.set_category_next_key(raw_key),
         BareTarget::CategoryPrev => kb.set_category_prev_key(raw_key),
+        BareTarget::WindowNext => kb.set_window_next_key(raw_key),
+        BareTarget::WindowPrev => kb.set_window_prev_key(raw_key),
     }
 }
 
@@ -125,6 +139,9 @@ fn bare_modifier(kb: &KeybindingSettings, target: BareTarget) -> &str {
         }
         BareTarget::CategorySlot(_) | BareTarget::CategoryNext | BareTarget::CategoryPrev => {
             &kb.category_switch_modifier
+        }
+        BareTarget::WindowSlot(_) | BareTarget::WindowNext | BareTarget::WindowPrev => {
+            &kb.window_switch_modifier
         }
     }
 }
@@ -163,6 +180,10 @@ fn bare_display_label(target: BareTarget) -> String {
             "settings.keybindings.category_switch_slot_label",
             &(i + 1).to_string(),
         ),
+        BareTarget::WindowSlot(i) => t_fmt(
+            "settings.keybindings.window_switch_slot_label",
+            &(i + 1).to_string(),
+        ),
         BareTarget::TabNext => t("settings.keybindings.tab_switch_next_label").to_string(),
         BareTarget::TabPrev => t("settings.keybindings.tab_switch_prev_label").to_string(),
         BareTarget::WorkspaceNext => {
@@ -177,11 +198,13 @@ fn bare_display_label(target: BareTarget) -> String {
         BareTarget::CategoryPrev => {
             t("settings.keybindings.category_switch_prev_label").to_string()
         }
+        BareTarget::WindowNext => t("settings.keybindings.window_switch_next_label").to_string(),
+        BareTarget::WindowPrev => t("settings.keybindings.window_switch_prev_label").to_string(),
     };
     crate::i18n::command_label(&raw)
 }
 
-/// 모든 quick-switch bare 타겟 목록(슬롯 간 중복 검사용 — 탭·워크스페이스·카테고리 교차 포함).
+/// 모든 quick-switch bare 타겟 목록(슬롯 간 중복 검사용 — 축 사이의 교차 포함).
 fn all_bare_targets() -> Vec<BareTarget> {
     QuickSwitchKind::ALL
         .into_iter()
@@ -191,7 +214,7 @@ fn all_bare_targets() -> Vec<BareTarget> {
 
 /// `target` 에 `candidate_combo`(이미 합성 완료된 최종 콤보 — 규칙 기반이든 개별
 /// 지정이든 호출측이 [`bare_combo`] 와 동일 규칙으로 만들어 넘긴다)를 넣었을 때 겹치는
-/// **다른 슬롯**을 찾는다. 탭/워크스페이스/카테고리 축이 우연히 같은 콤보를 가지면
+/// **다른 슬롯**을 찾는다. 서로 다른 축이 우연히 같은 콤보를 가지면
 /// 교차 충돌도 잡힌다.
 fn find_slot_conflict(
     kb: &KeybindingSettings,
@@ -247,6 +270,7 @@ pub(super) fn draw_quick_switch_section(
             QuickSwitchKind::Tab => &mut keybindings.tab_switch_modifier,
             QuickSwitchKind::Workspace => &mut keybindings.workspace_switch_modifier,
             QuickSwitchKind::Category => &mut keybindings.category_switch_modifier,
+            QuickSwitchKind::Window => &mut keybindings.window_switch_modifier,
         };
         // 플랫폼에서 허용하는 수식키 조합, 설정 파일에만 있는 값, 개별 지정 항목 순이다.
         let names = quick_switch_modifier_options(modifier);
@@ -299,7 +323,7 @@ pub(super) fn draw_quick_switch_section(
             is_individual,
         );
     }
-    // 다음/이전 (세 축 모두 존재 — 카테고리도 대칭).
+    // 다음/이전 (모든 축에 있다).
     for tg in SwitchStep::ALL.map(|s| step_target(kind, s)) {
         slot_row(
             ui,
@@ -380,6 +404,7 @@ fn apply_modifier_transition(
             QuickSwitchKind::Tab => kb.reset_tab_switch_to_defaults(),
             QuickSwitchKind::Workspace => kb.reset_workspace_switch_to_defaults(),
             QuickSwitchKind::Category => kb.reset_category_switch_to_defaults(),
+            QuickSwitchKind::Window => kb.reset_window_switch_to_defaults(),
         }
     }
 }
@@ -835,5 +860,32 @@ mod tests {
             assert_eq!(kb.tab_switch_modifier, INDIVIDUAL);
             assert_eq!(kb.tab_slot_key(0), Some("ctrl+alt+q"));
         }
+    }
+
+    /// 윈도우 축도 다른 축처럼 1~9 슬롯과 다음·이전을 바꾸고 비우며, 겹치는 조합을 알린다.
+    #[test]
+    fn main_window_switch_slots_are_edited_and_checked_like_the_other_axes() {
+        let mut kb = KeybindingSettings::preset_tasty();
+        let windows: Vec<_> = all_bare_targets()
+            .into_iter()
+            .filter(|target| axis_of(*target) == QuickSwitchKind::Window)
+            .collect();
+        assert_eq!(windows.len(), 11);
+        for target in windows {
+            let combo = bare_combo(&kb, target);
+            assert!(find_slot_conflict(&kb, target, &combo).is_none(), "{combo}");
+            set_bare_target(&mut kb, target, "");
+            assert_eq!(bare_key_value(&kb, target), "");
+        }
+        // 개별 지정으로 갔다가 돌아오면 이 축만 기본값으로 돌아간다.
+        apply_modifier_transition(&mut kb, QuickSwitchKind::Window, "ctrl+alt", INDIVIDUAL);
+        assert_eq!(kb.window_next_key(), "");
+        apply_modifier_transition(&mut kb, QuickSwitchKind::Window, INDIVIDUAL, "ctrl+alt");
+        assert_eq!(kb, KeybindingSettings::preset_tasty());
+        let tab = bare_combo(&kb, BareTarget::TabSlot(0));
+        assert_eq!(
+            find_slot_conflict(&kb, BareTarget::WindowNext, &tab),
+            Some(BareTarget::TabSlot(0))
+        );
     }
 }

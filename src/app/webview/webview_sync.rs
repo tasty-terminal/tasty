@@ -588,8 +588,16 @@ fn sync_webviews(
         .as_deref()
         .map(|m| (m.command_registry.revision(), m.config.shortcut_revision()));
     let categories_enabled = engine.runtime.settings.general.workspace_categories_enabled;
-    if view.webview_policy_src.as_ref().map(|(kb, cat)| (kb, *cat))
-        != Some((&engine.runtime.settings.keybindings, categories_enabled))
+    let window_keys = view.state.window_keys();
+    if view
+        .webview_policy_src
+        .as_ref()
+        .map(|(kb, cat, keys)| (kb, *cat, *keys))
+        != Some((
+            &engine.runtime.settings.keybindings,
+            categories_enabled,
+            window_keys,
+        ))
         || view.webview_policy_plugin_epoch != plugin_epoch
     {
         let kb = &engine.runtime.settings.keybindings;
@@ -599,12 +607,12 @@ fn sync_webviews(
             .unwrap_or_default();
         view.webview_key_bridge.set_policy(
             crate::adapters::ui::input::shortcuts::webview_shortcut_policy(
-                &crate::state::display::bindings(view.state.display_window, kb),
+                &crate::state::display::bindings(window_keys, kb),
                 plugin_combos,
                 categories_enabled && !view.state.display_window,
             ),
         );
-        view.webview_policy_src = Some((kb.clone(), categories_enabled));
+        view.webview_policy_src = Some((kb.clone(), categories_enabled, window_keys));
         view.webview_policy_plugin_epoch = plugin_epoch;
     }
     // plugin surface에서는 그 plugin의 명령만 실행되므로 bridge가 surface별로 실행 범위를 판정한다.

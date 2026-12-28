@@ -34,6 +34,11 @@ impl App {
                     "inner_size": { "width": size.width, "height": size.height },
                     "inner_position": position,
                     "scale_factor": winit.scale_factor(),
+                    // 사용자가 지정한 전환 번호. 미지정이거나 일반 메인 윈도우가 아니면 null이다.
+                    "switch_number": view
+                        .as_main()
+                        .and_then(|main| main.state.window_switch.number)
+                        .map(|number| number.get()),
                     "focused": self.view.reports_focus(*wid),
                     "modal": modal == Some(*wid),
                 })

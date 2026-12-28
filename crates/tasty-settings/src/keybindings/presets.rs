@@ -146,6 +146,10 @@ impl KeybindingSettings {
             workspace_switch_prev_key: super::default_workspace_prev_key(),
             category_switch_next_key: super::default_category_next_key(),
             category_switch_prev_key: super::default_category_prev_key(),
+            window_switch_modifier: super::default_window_switch_modifier(),
+            window_switch_slot_keys: super::default_window_slot_keys(),
+            window_switch_next_key: super::default_window_next_key(),
+            window_switch_prev_key: super::default_window_prev_key(),
         }
     }
 
@@ -275,6 +279,10 @@ impl KeybindingSettings {
             workspace_switch_prev_key: super::default_workspace_prev_key(),
             category_switch_next_key: super::default_category_next_key(),
             category_switch_prev_key: super::default_category_prev_key(),
+            window_switch_modifier: super::default_window_switch_modifier(),
+            window_switch_slot_keys: super::default_window_slot_keys(),
+            window_switch_next_key: super::default_window_next_key(),
+            window_switch_prev_key: super::default_window_prev_key(),
         }
     }
 
@@ -404,6 +412,10 @@ impl KeybindingSettings {
             workspace_switch_prev_key: super::default_workspace_prev_key(),
             category_switch_next_key: super::default_category_next_key(),
             category_switch_prev_key: super::default_category_prev_key(),
+            window_switch_modifier: super::default_window_switch_modifier(),
+            window_switch_slot_keys: super::default_window_slot_keys(),
+            window_switch_next_key: super::default_window_next_key(),
+            window_switch_prev_key: super::default_window_prev_key(),
         }
     }
 
@@ -533,6 +545,10 @@ impl KeybindingSettings {
             workspace_switch_prev_key: super::default_workspace_prev_key(),
             category_switch_next_key: super::default_category_next_key(),
             category_switch_prev_key: super::default_category_prev_key(),
+            window_switch_modifier: super::default_window_switch_modifier(),
+            window_switch_slot_keys: super::default_window_slot_keys(),
+            window_switch_next_key: super::default_window_next_key(),
+            window_switch_prev_key: super::default_window_prev_key(),
         }
     }
 

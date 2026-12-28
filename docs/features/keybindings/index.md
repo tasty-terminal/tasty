@@ -73,40 +73,44 @@ plugin 도구의 단축키는 `[[contributes.commands]]`로 선언하고 Plugins
 - **WebView 위의 보조키 없는 키**: 다른 host 동작과 같이 보조키가 없어도 host 가 가져간다. 보조키 없는 문자 키(`r` 등)로 바꾸면 WebView 위에서는 그 글자 입력 대신 새로고침이 된다.
 - **외부 자동화**: 이 신호는 사용자 입력에서만 만든다. 에이전트용 IPC·CLI 는 없다(Markdown 은 기존 `markdown.reload` 가 있다).
 
-### 탭/워크스페이스/카테고리 quick-switch (raw 키 + 축별 modifier 조합)
+### 탭/워크스페이스/카테고리/윈도우 quick-switch (raw 키 + 축별 modifier 조합)
 
 번호 전환·다음/이전 이동은 **콤보가 아니라 raw 키 하나**만 저장하는 별도 필드로 다룬다(단, "개별 지정" 모드 예외 — 아래 참조).
-modifier 는 세 축 각자의 독립 필드 `tab_switch_modifier`/`workspace_switch_modifier`/`category_switch_modifier`(각각 기본 `ctrl`/`alt`/`ctrl+shift`)에서 dispatch 시점에 조합되므로, modifier 드롭다운을 바꾸면 그 축의 모든 슬롯이 즉시 재조합된다.
+modifier 는 네 축 각자의 독립 필드 `tab_switch_modifier`/`workspace_switch_modifier`/`category_switch_modifier`/`window_switch_modifier`(각각 기본 `ctrl`/`alt`/`ctrl+shift`/`ctrl+alt`)에서 dispatch 시점에 조합되므로, modifier 드롭다운을 바꾸면 그 축의 모든 슬롯이 즉시 재조합된다.
 **각 modifier 는 단일 토큰(`"ctrl"`)뿐 아니라 조합(`"ctrl+shift"`)도 허용**하며, 매칭은 일반 바인딩과 동일한 4축 조합 파서(`Combo::parse_modifiers`)를 단일 소스로 쓴다.
 카테고리도 1급 축으로 자기 modifier 필드를 갖는다.
 이 필드들은 콤보 시스템(`GENERAL_BINDING_FIELDS`/`get_bindings`)과 분리되며 index 기반 accessor(`tab_slot_key`/`set_tab_slot_key` 등, `crud.rs`)로 접근한다.
-세 축이 modifier·슬롯 배열·다음/이전을 대칭으로 갖는다는 사실 자체는 `SwitchAxis`/`SwitchStep`(`crud.rs`)이 타입으로 들고 있어, 축을 순회하는 쪽(설정 화면·이식 판정)이 필드 이름을 다시 나열하지 않는다 — 슬롯 수(탭 10 / 워크스페이스 9 / 카테고리 10)도 필드 타입이 쓰는 상수(`TAB_SWITCH_SLOT_COUNT` 등) 하나에서 나온다.
+네 축이 modifier·슬롯 배열·다음/이전을 대칭으로 갖는다는 사실 자체는 `SwitchAxis`/`SwitchStep`(`crud.rs`)이 타입으로 들고 있어, 축을 순회하는 쪽(설정 화면·이식 판정)이 필드 이름을 다시 나열하지 않는다 — 슬롯 수(탭 10 / 워크스페이스 9 / 카테고리 10 / 윈도우 9)도 필드 타입이 쓰는 상수(`TAB_SWITCH_SLOT_COUNT` 등) 하나에서 나온다.
 
 | 필드 | 타입 | 기본값 | 의미 |
 |------|------|--------|------|
-| `tab_switch_modifier` / `workspace_switch_modifier` / `category_switch_modifier` | `String` | `"ctrl"` / `"alt"` / `"ctrl+shift"` | 축별 modifier 조합. `KeybindingSettings::INDIVIDUAL_SWITCH_MODIFIER`(`"individual"`) sentinel 이면 그 축은 규칙 기반이 아니라 "개별 지정" 모드 |
+| `tab_switch_modifier` / `workspace_switch_modifier` / `category_switch_modifier` / `window_switch_modifier` | `String` | `"ctrl"` / `"alt"` / `"ctrl+shift"` / `"ctrl+alt"` | 축별 modifier 조합. `KeybindingSettings::INDIVIDUAL_SWITCH_MODIFIER`(`"individual"`) sentinel 이면 그 축은 규칙 기반이 아니라 "개별 지정" 모드 |
 | `tab_switch_slot_keys` | `[String; 10]` | `["1".."9","0"]` | 탭 1~10번 슬롯 |
 | `workspace_switch_slot_keys` | `[String; 9]` | `["1".."9"]` | 워크스페이스 1~9번 슬롯(0번 없음) |
 | `category_switch_slot_keys` | `[String; 10]` | `["1".."9","0"]` | 카테고리 1~10번 슬롯(reserved normal=1). `category_switch_modifier` 와 합성 |
 | `tab_switch_next_key` / `tab_switch_prev_key` | `String` | `"l"` / `"h"` | 탭 다음/이전 |
 | `workspace_switch_next_key` / `workspace_switch_prev_key` | `String` | `"j"` / `"k"` | 워크스페이스 다음/이전 |
 | `category_switch_next_key` / `category_switch_prev_key` | `String` | `"j"` / `"k"` | 카테고리 다음/이전(다음/이전 **카테고리 자체**로 전환 — 카테고리 내부 워크스페이스 이동인 워크스페이스 축 next/prev 와 다름) |
+| `window_switch_slot_keys` | `[String; 9]` | `["1".."9"]` | 사용자가 그 번호를 지정한 메인 윈도우(순서가 아니다) |
+| `window_switch_next_key` / `window_switch_prev_key` | `String` | `"]"` / `"["` | 메인 윈도우 다음/이전(만든 순서) |
 
-세 축 모두 슬롯 + 다음/이전을 대칭으로 갖는다. 카테고리 modifier 기본값 `ctrl+shift` 는 macOS 스크린샷 예약(`⌘⇧3/4/5`, tasty 가 가로챌 수 없음)과 겹치지 않게 고른 값이고, 카테고리 next/prev 기본 raw 키 `j`/`k` 는 4 프리셋 전수 대조로 다른 액션과 무충돌임을 확인한 값이다(워크스페이스 축과 문자는 같지만 modifier 가 달라 합성 콤보는 겹치지 않는다 — `ctrl+shift+j` vs `alt+j`). slot/next/prev 필드는 모두 필드별 `#[serde(default = "…")]` 를 가져 신규 필드가 없는 구버전 config 를 읽어도 빈 값이 아니라 위 기본값으로 복원된다(`category_switch_modifier` 도 동일 — `"ctrl+shift"` default). 자유 콤보용 `next_tab`/`prev_tab` 필드와는 별개다(Command Palette·더블탭 경로 전용, quick-switch 가 건드리지 않음).
+윈도우 축은 `Engine` 범위이고 다른 축과 조합이 같으면 다른 축이 먼저다. 이 네 필드는 [설정 공유](../settings/index.md)에 넣지 않고 이 컴퓨터에 남긴다. 창에 지정한 번호는 설정 필드가 아니다. 대상과 순서는 [윈도우 전환](../../architecture/multi-window.md#윈도우-전환)에 있다.
+
+네 축 모두 슬롯 + 다음/이전을 대칭으로 갖는다. 카테고리 modifier 기본값 `ctrl+shift` 는 macOS 스크린샷 예약(`⌘⇧3/4/5`, tasty 가 가로챌 수 없음)과 겹치지 않게 고른 값이고, 카테고리 next/prev 기본 raw 키 `j`/`k` 는 4 프리셋 전수 대조로 다른 액션과 무충돌임을 확인한 값이다(워크스페이스 축과 문자는 같지만 modifier 가 달라 합성 콤보는 겹치지 않는다 — `ctrl+shift+j` vs `alt+j`). slot/next/prev 필드는 모두 필드별 `#[serde(default = "…")]` 를 가져 신규 필드가 없는 구버전 config 를 읽어도 빈 값이 아니라 위 기본값으로 복원된다(`category_switch_modifier` 도 동일 — `"ctrl+shift"` default). 자유 콤보용 `next_tab`/`prev_tab` 필드와는 별개다(Command Palette·더블탭 경로 전용, quick-switch 가 건드리지 않음).
 
 `explorer_drag_flip_modifier`(`String`, 기본 macOS `"extra"`·다른 OS `"ctrl"`)도 콤보 필드가 아닌 modifier 조합이다. explorer 드래그 중 이 조합을 누르고 있으면 놓기 동작(같은 디스크 이동, 다른 디스크 복사)을 뒤집는다. 눌린 modifier 가 이 조합을 모두 포함하면 누른 것으로 본다. 필드가 없는 config 는 기본값으로 읽는다(`#[serde(default)]`). 설정 UI 는 General 서브탭 끝, 엔트리 아래 구분선 뒤의 한 행이다. 라벨 · modifier Select(`field-width-md`) · caption 모양이고, 선택지는 이 OS 의 단일 modifier 를 기본값 먼저 둔 목록이다(macOS Option · Command · Control · Shift, 다른 OS Ctrl · Alt · Win/Super · Shift, `explorer_drag_flip_modifier_options`). config.toml 에 목록 밖의 조합(`alt+shift` 등)이 있으면 목록 끝에 더해 그대로 보이고 유지된다. 라벨 열 폭에도 이 행 라벨이 들어간다. 다른 OS 에서 가져온 `extra` 은 그 OS 의 같은 위치 키(macOS Option · Windows Win · Linux Super)로 동작한다. 동작은 [Explorer 파일 작업](../../surfaces/explorer/file-operations.md#드래그-앤-드롭)에 있다.
 
-#### quick-switch 섹션 UI (Tab/Workspace 서브탭)
+#### quick-switch 섹션 UI (General/Tab/Workspace 서브탭)
 
-Tab 서브탭(탭 축)과 Workspace 서브탭(워크스페이스 축 + 카테고리 축)의 일반 콤보 목록 아래에 **quick-switch 섹션**이 있다(`keybindings_tab/quick_switch.rs`). 구성:
+General 서브탭(윈도우 축)과 Tab 서브탭(탭 축), Workspace 서브탭(워크스페이스 축 + 카테고리 축)의 일반 콤보 목록 아래에 **quick-switch 섹션**이 있다(`keybindings_tab/quick_switch.rs`). 구성:
 
 1. **modifier 드롭다운** — 공용 Select(트리거 `select-height` 28, 폭 `field-width-md`, caption 없음 — 드래그 반전 행과 같은 모양)로 해당 축 modifier 를 고른다. 선택지는 `tasty_settings::keybindings::quick_switch_modifier_options` 가 만든다: **OS-aware 허용 조합 리스트**(`parse::all_modifier_combos`, extra 축을 포함한 15개 — extra 은 macOS Option · Windows Win · Linux Super), 설정 파일에만 있는 목록 밖 값(있으면 그대로 덧붙여 보이고 다른 항목을 고르기 전까지 유지), 마지막에 **"개별 지정" sentinel 옵션**. 표시는 `format_display`(`"ctrl+shift"` → `Ctrl+Shift`), "개별 지정"은 별도 번역 라벨이다. 현재 값은 항상 목록에 있으므로 첫 옵션을 골라도 선택이 바뀐다. 값이 실제로 바뀐 경우에만 슬롯을 이관·복원하며(규칙 → 개별 지정은 합성 조합 저장, 개별 지정 → 규칙은 그 축 기본 슬롯 복원, 규칙끼리는 raw 키 유지), 같은 값을 다시 고르면 슬롯을 건드리지 않는다. 시험: `quick_switch.rs` 의 `select_row` 시험(헤드리스 egui 클릭).
-2. **슬롯 1~N 버튼** — 탭 1~10번 / 워크스페이스 1~9번 / 카테고리 1~10번. 규칙 기반 축은 저장된 raw 키를 현재 modifier 조합과 **표시 시점에 합성**한 `"{Modifier}+{Key}"`(예: `Ctrl+Shift+1`) 라벨을 보여주고, 개별 지정 축은 슬롯 필드에 이미 저장된 **완전 콤보**를 그대로 표시한다.
-3. **다음/이전 버튼 2개** — `*_next_key`/`*_prev_key`(세 축 모두).
+2. **슬롯 1~N 버튼** — 탭 1~10번 / 워크스페이스 1~9번 / 카테고리 1~10번 / 윈도우 1~9번. 규칙 기반 축은 저장된 raw 키를 현재 modifier 조합과 **표시 시점에 합성**한 `"{Modifier}+{Key}"`(예: `Ctrl+Shift+1`) 라벨을 보여주고, 개별 지정 축은 슬롯 필드에 이미 저장된 **완전 콤보**를 그대로 표시한다.
+3. **다음/이전 버튼 2개** — `*_next_key`/`*_prev_key`(네 축 모두).
 
 버튼을 누르면 그 축이 규칙 기반이면 **bare-key 녹화**(`capture_bare_key` — modifier 가 하나라도 눌리면 무효, modifier 없는 순수 키 하나만 유효), 개별 지정이면 **일반 콤보 녹화**(`capture_winit_key_combo` — 일반 액션과 동일하게 modifier 포함 자유 조합)로 진입한다. Escape 는 두 경우 모두 슬롯을 비운다. 캡처 분기는 `RecordingSlot.field_kind`(`Combo`/`BareKey(BareTarget)`/`IndividualSlot(BareTarget)`/`Outgoing(usize)` — 마지막은 [Sub events](#sub-events-서브탭)의 보낼 키)로 결정되고, `SettingsUiState::recording_is_bare_key()`(`FieldKind::BareKey(_)` 만 매치)가 winit 이벤트 캡처 경로를 가른다(`view/settings.rs`) — `IndividualSlot` 은 이 패턴에 안 걸려 자동으로 `capture_winit_key_combo` 경로를 탄다.
 
-**충돌 검사**는 최종 콤보(규칙 기반은 `"{modifier}+{key}"` 합성값, 개별 지정은 저장값 그대로) 기준으로 두 가지를 본다: ① 일반 액션과의 충돌(`find_conflict` — `next_tab`/`prev_tab` 포함), ② 다른 quick-switch 슬롯과의 중복(슬롯 배열 자체 순회, 탭↔워크스페이스↔카테고리 교차 포함, 개별 지정 축도 동일하게 포함). 두 축이 같은 조합을 갖는 상태는 애초에 저장되지 않는다(`switch_target_for` 에는 우선순위 로직이 없다). 충돌 시 기존 확인 팝업(`PendingBinding`)을 재사용하며, accept 시 상대가 일반 필드면 그 바인딩을, 다른 슬롯이면 그 슬롯을 비운다. 또한 modifier 변경 등으로 현재 슬롯 콤보가 일반 액션과 겹치면 섹션 하단에 경고 라벨을 표시해 조용히 넘기지 않는다.
+**충돌 검사**는 최종 콤보(규칙 기반은 `"{modifier}+{key}"` 합성값, 개별 지정은 저장값 그대로) 기준으로 두 가지를 본다: ① 일반 액션과의 충돌(`find_conflict` — `next_tab`/`prev_tab` 포함), ② 다른 quick-switch 슬롯과의 중복(슬롯 배열 자체 순회, 축 사이의 교차 포함, 개별 지정 축도 동일하게 포함). 설정 화면에서는 두 축이 같은 조합을 갖는 상태를 저장하지 않는다. 설정 파일에서 modifier 가 같으면 `switch_target_for` 가 탭 · 워크스페이스 · 카테고리 · 윈도우 순으로 먼저 맞는 축을 고른다. 충돌 시 기존 확인 팝업(`PendingBinding`)을 재사용하며, accept 시 상대가 일반 필드면 그 바인딩을, 다른 슬롯이면 그 슬롯을 비운다. 또한 modifier 변경 등으로 현재 슬롯 콤보가 일반 액션과 겹치면 섹션 하단에 경고 라벨을 표시해 조용히 넘기지 않는다.
 
 #### "개별 지정" 모드
 
@@ -120,9 +124,9 @@ modifier 드롭다운에서 **"개별 지정"**(sentinel `KeybindingSettings::IN
 #### dispatch — 키 입력 → 전환
 
 실제 키 소비는 `input/shortcuts/numeric.rs`가 담당한다. `NumericSwitch::capture`가 키에서 축과 슬롯을 정하고 `NumericSwitch::apply`가 전환한다.
-**개별 지정 축**은 규칙 기반 판정보다 먼저 검사한다(세 축 각각 modifier == sentinel 이면 그 축의 next/prev·슬롯을 `matches_binding` 으로 직접 매칭 — 위 "개별 지정 모드" 참조, 카테고리 축은 folders 게이트도 함께 적용).
-규칙 기반 축은 `Key::Character` 이면(슬롯 키가 `"q"` 같은 문자일 수 있으므로 숫자 여부를 따지지 않는다) 대상(Tab/Workspace/Category)을 switch-number 오버레이와 **단일 소스**인 `switch_target_for(kb, ctrl, shift, alt, extra)` 로 판정한다 — 세 축 각각의 modifier 조합(`Combo::parse_modifiers`)과 현재 눌린 조합이 **정확히 일치**할 때만 그 대상을 선택한다(단일 토큰은 조합의 부분집합이라 그대로 동작, `ctrl` 단독 ≠ `ctrl+shift`).
-정확 일치라 다른 대상의 조합과 섞이지 않고 우선순위 로직이 없다.
+**개별 지정 축**은 규칙 기반 판정보다 먼저 검사한다(네 축 각각 modifier == sentinel 이면 그 축의 next/prev·슬롯을 `matches_binding` 으로 직접 매칭 — 위 "개별 지정 모드" 참조, 카테고리 축은 folders 게이트도 함께 적용).
+규칙 기반 축은 `Key::Character` 이면(슬롯 키가 `"q"` 같은 문자일 수 있으므로 숫자 여부를 따지지 않는다) 대상(Tab/Workspace/Category/Window)을 switch-number 오버레이와 **단일 소스**인 `switch_target_for(kb, ctrl, shift, alt, extra)` 로 판정한다 — 네 축 각각의 modifier 조합(`Combo::parse_modifiers`)과 현재 눌린 조합이 **정확히 일치**할 때만 그 대상을 선택한다(단일 토큰은 조합의 부분집합이라 그대로 동작, `ctrl` 단독 ≠ `ctrl+shift`).
+정확 일치라 다른 대상의 조합과 섞이지 않는다. 윈도우 축에는 겹쳐 그리는 숫자가 없다. 전환에 참가하지 않는 창(디스플레이·플러그인 창)은 윈도우 축을 보지 않는다.
 macOS의 **단축키 → Alt 키**에서 Cmd(기본) 또는 Option을 고른다. `alt`는 선택한 키이고 `extra`는 나머지 키다. Windows·Linux에서는 각각 Alt와 Win·Super다.
 대상이 잡히면 **next/prev 키를 먼저**(커스텀 슬롯 키가 next/prev 키와 겹칠 때 next/prev 우선), 그 다음 슬롯 배열을 `position` 검색한다.
 매칭 결과:
@@ -281,7 +285,7 @@ Escape 는 설정 창 열기 요청을 먼저 취소한다. 그 밖에는 포커
 
 ### 편집 — 녹화 + 충돌
 
-Settings Keybindings 탭에서 키 조합을 직접 **녹화**해 할당한다. 충돌(같은 조합이 다른 액션에 이미) 시 확인 팝업으로 수락/거부. 편집은 draft 에 쌓이고 Save 시 커밋(`crud.rs`). quick-switch 슬롯의 bare-key 녹화·충돌 흐름은 위 [quick-switch 섹션 UI](#quick-switch-섹션-ui-tabworkspace-서브탭) 참조.
+Settings Keybindings 탭에서 키 조합을 직접 **녹화**해 할당한다. 충돌(같은 조합이 다른 액션에 이미) 시 확인 팝업으로 수락/거부. 편집은 draft 에 쌓이고 Save 시 커밋(`crud.rs`). quick-switch 슬롯의 bare-key 녹화·충돌 흐름은 위 [quick-switch 섹션 UI](#quick-switch-섹션-ui-generaltabworkspace-서브탭) 참조.
 
 ### 프리셋
 
@@ -336,6 +340,8 @@ tasty 는 4개 프리셋을 제공한다. 각 프리셋은 **바인딩 문자열
 | focus_surface_next/prev | alt+] / alt+[ | (동일) | (동일) | (동일) |
 | tab_switch_modifier / workspace_switch_modifier | ctrl / alt | (동일) | (동일) | (동일) |
 | category_switch_modifier | ctrl+shift | (동일) | (동일) | (동일) |
+| window_switch_modifier | ctrl+alt | (동일) | (동일) | (동일) |
+| window_switch_next_key / window_switch_prev_key | ] / [ | (동일) | (동일) | (동일) |
 
 > Pane/Surface 포커스는 tasty 고유라 전 프리셋 동일(분할은 위 표대로 프리셋마다 다르다). `next_tab`/`prev_tab` 은 `ctrl+tab`/`alt+tab` 이 OS 단축키와 충돌해 기본값 없음.
 
@@ -483,7 +489,7 @@ General → Workspace → Pane → Tab → Surface → Clipboard → Zoom → Ex
 
 각 서브탭 *내부* 항목 순서: **① 생성/분할 → ② 탐색(next/prev/focus) → ③ 수정(rename/convert) → ④ 닫기 → ⑤ 수식키(modifier, separator 로 구분)**.
 
-**어느 서브탭에 두는가** — 그 동작의 *대상 엔티티* 이름을 가진 서브탭에 둔다. `new_tab`→Tab, `split_pane_*`→Pane, `close_surface`→Surface. 수식키도 대상 엔티티 서브탭(`tab_switch_modifier`→Tab, `workspace_switch_modifier`·`category_switch_modifier`→Workspace). cascade 인 `close_active` 는 가장 먼저 닫히는 대상이 탭이라 Tab.
+**어느 서브탭에 두는가** — 그 동작의 *대상 엔티티* 이름을 가진 서브탭에 둔다. `new_tab`→Tab, `split_pane_*`→Pane, `close_surface`→Surface. 수식키도 대상 엔티티 서브탭(`tab_switch_modifier`→Tab, `workspace_switch_modifier`·`category_switch_modifier`→Workspace, `window_switch_modifier`→General). cascade 인 `close_active` 는 가장 먼저 닫히는 대상이 탭이라 Tab.
 
 Markdown 열기와 직접 전환은 호스트 단축키 목록에 없다. 기존 사용자 지정 키는 자동으로 이전하지 않는다. 플러그인이 명령을 제공하면 플러그인 단축키에서 지정한다. 현재 화면을 바꾸려면 `convert_surface`에서 Markdown을 고른다.
 

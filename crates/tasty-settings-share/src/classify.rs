@@ -60,6 +60,22 @@ const KEPT: &[(&str, &str)] = &[
     ("performance.output_redraw_fps", "tuned to this device"),
     ("performance.input_redraw_fps", "tuned to this device"),
     ("keybindings.script_bindings", "scripts of this device"),
+    (
+        "keybindings.window_switch_modifier",
+        "no place in the shared document",
+    ),
+    (
+        "keybindings.window_switch_slot_keys",
+        "no place in the shared document",
+    ),
+    (
+        "keybindings.window_switch_next_key",
+        "no place in the shared document",
+    ),
+    (
+        "keybindings.window_switch_prev_key",
+        "no place in the shared document",
+    ),
     ("memory", "tuned to this device"),
     ("remote_transfer", "folder on this device"),
     ("webhook", "security choice of this device"),
@@ -92,17 +108,16 @@ fn under(path: &str, name: &str) -> bool {
 }
 
 fn is_classified(path: &str) -> bool {
-    if let Some(field) = path
-        .strip_prefix("keybindings.")
-        .filter(|field| *field != "script_bindings")
-    {
+    if KEPT.iter().any(|(name, _)| under(path, name)) {
+        return true;
+    }
+    if let Some(field) = path.strip_prefix("keybindings.") {
         return KEYBINDING_PARTS.contains(&field)
             || KeybindingSettings::binding_fields().any(|(id, _)| *id == field);
     }
     // `general`처럼 넓은 이름은 최상위 필드가 새로 생긴 것만 잡는다. 그 안의 새 필드는 섹션 변환이 구조체를
     // `..` 없이 분해하므로 컴파일이 멈춘다.
-    KEPT.iter().any(|(name, _)| under(path, name))
-        || EXPORTED.iter().any(|(name, _)| under(path, name))
+    EXPORTED.iter().any(|(name, _)| under(path, name))
 }
 
 #[test]

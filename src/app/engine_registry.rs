@@ -116,6 +116,18 @@ impl WindowAttachment {
     }
 }
 
+/// 서로 다른 창에 붙은 표식 `count`개. 창을 만들지 않고 전환 목록을 채우는 시험이 쓴다.
+#[cfg(test)]
+pub(crate) fn test_attachments(count: u64) -> Vec<WindowAttachment> {
+    (1..=count)
+        .map(|n| WindowAttachment {
+            window: WindowId::from(n),
+            engine: EngineId::for_test(),
+            generation: 1,
+        })
+        .collect()
+}
+
 mod terminal_output;
 pub(super) use terminal_output::SessionOutput;
 

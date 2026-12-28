@@ -16,6 +16,8 @@ pub enum SwitchTarget {
     /// 카테고리 전환 (`category_switch_modifier`, 기본 `ctrl+shift`).
     /// folders 기능 on 일 때만 의미. modifier-exclusive: 세 축 조합이 충돌 없이 배타.
     Category,
+    /// 일반 메인 윈도우 전환 (`window_switch_modifier`, 기본 `ctrl+alt`). 겹쳐 그리는 숫자는 없다.
+    Window,
 }
 
 /// draw 경로(탭 바 / 사이드바)가 매 프레임 읽는 switch-number overlay 스냅샷.
@@ -31,7 +33,7 @@ pub struct SwitchOverlayState {
     pub pane_id: Option<u32>,
 }
 
-/// 설정된 탭·워크스페이스·카테고리 modifier 조합과 정확히 일치하는 대상을 반환한다.
+/// 설정된 탭·워크스페이스·카테고리·윈도우 modifier 조합과 정확히 일치하는 대상을 반환한다. 같은 조합이면 앞의 축이 이긴다.
 /// 카테고리 기능의 사용 여부는 호출부에서 확인한다.
 /// 입력은 정규화된 값이다. alt 토큰은 macOS의 Command, 나머지 플랫폼의 Alt이며
 /// option은 macOS의 Option, 나머지 플랫폼의 Win·Super다(`tasty_key_match::token_axes`).
@@ -56,6 +58,9 @@ pub fn switch_target_for(
     }
     if Combo::parse_modifiers(&kb.category_switch_modifier) == Some(held) {
         return Some(SwitchTarget::Category);
+    }
+    if Combo::parse_modifiers(&kb.window_switch_modifier) == Some(held) {
+        return Some(SwitchTarget::Window);
     }
     None
 }
@@ -233,6 +238,10 @@ mod tests {
             switch_target_for(&kb, true, true, false, false),
             Some(SwitchTarget::Category)
         );
+        assert_eq!(
+            switch_target_for(&kb, true, false, true, false),
+            Some(SwitchTarget::Window)
+        );
         assert_ne!(
             switch_target_for(&kb, true, false, false, false),
             Some(SwitchTarget::Category)
@@ -241,8 +250,8 @@ mod tests {
 
     #[test]
     fn switch_target_mixed_modifier_is_none() {
-        let kb = KeybindingSettings::default(); // 탭=ctrl, ws=alt, cat=ctrl+shift
-        assert_eq!(switch_target_for(&kb, true, false, true, false), None); // ctrl+alt
+        let kb = KeybindingSettings::default(); // 탭=ctrl, ws=alt, cat=ctrl+shift, 윈도우=ctrl+alt
+        assert_eq!(switch_target_for(&kb, true, true, true, false), None); // ctrl+alt+shift
         assert_eq!(switch_target_for(&kb, false, true, false, false), None); // shift 단독
         assert_eq!(switch_target_for(&kb, false, false, false, false), None); // 무 modifier
     }

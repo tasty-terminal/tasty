@@ -18,3 +18,4 @@ pub(crate) mod plugin_menu;
 pub(super) mod preset_actions;
 pub(crate) mod queued_menu;
 pub(super) mod saved_row_menu;
+pub(super) mod window_number_menu;

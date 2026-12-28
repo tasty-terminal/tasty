@@ -653,6 +653,9 @@ fn quick_switch_fields_not_in_general_bindings() {
         "workspace_switch_prev_key",
         "category_switch_next_key",
         "category_switch_prev_key",
+        "window_switch_slot_keys",
+        "window_switch_next_key",
+        "window_switch_prev_key",
     ] {
         assert!(
             KeybindingSettings::GENERAL_BINDING_FIELDS
@@ -722,6 +725,7 @@ fn presets_never_default_to_individual_modifier() {
             &kb.tab_switch_modifier,
             &kb.workspace_switch_modifier,
             &kb.category_switch_modifier,
+            &kb.window_switch_modifier,
         ] {
             assert_ne!(
                 modifier.as_str(),
@@ -876,6 +880,7 @@ fn combo_field_ids(kb: &KeybindingSettings) -> Vec<String> {
         "tab_switch_slot_keys",
         "workspace_switch_slot_keys",
         "category_switch_slot_keys",
+        "window_switch_slot_keys",
         "script_bindings",
         "sub_events",
     ];
@@ -989,6 +994,10 @@ fn switch_axis_slot_count_matches_the_array() {
     assert_eq!(
         SwitchAxis::Category.slot_count(),
         kb.category_switch_slot_keys.len()
+    );
+    assert_eq!(
+        SwitchAxis::Window.slot_count(),
+        kb.window_switch_slot_keys.len()
     );
     // 마지막 슬롯은 있고 그다음은 없다 — 경계가 실제로 그 수다.
     for axis in SwitchAxis::ALL {

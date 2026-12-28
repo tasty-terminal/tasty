@@ -91,6 +91,8 @@ fn host_combos(kb: &KeybindingSettings, categories_enabled: bool) -> Vec<String>
         combos.extend_from_slice(bindings);
     }
 
+    const CATEGORY_AXIS: usize = 2;
+    // 전환에 참가하지 않는 창의 윈도우 축은 넘겨받은 `kb`에서 이미 비어 있다(`state::display::bindings`).
     // 개별 지정은 완성된 조합을, 나머지는 modifier와 키를 합쳐 사용한다.
     let mut axes: Vec<(&str, Vec<&str>)> = vec![
         (
@@ -117,10 +119,18 @@ fn host_combos(kb: &KeybindingSettings, categories_enabled: bool) -> Vec<String>
                 .chain([kb.category_next_key(), kb.category_prev_key()])
                 .collect(),
         ),
+        (
+            kb.window_switch_modifier.as_str(),
+            kb.window_switch_slot_keys
+                .iter()
+                .map(|s| s.as_str())
+                .chain([kb.window_next_key(), kb.window_prev_key()])
+                .collect(),
+        ),
     ];
     // 카테고리를 끄면 카테고리 전환 축은 실행되지 않는다(`handle_numeric_switch_shortcuts`).
     if !categories_enabled {
-        axes.pop();
+        axes.remove(CATEGORY_AXIS);
     }
     for (modifier, raw_keys) in axes {
         for raw in raw_keys {
@@ -216,6 +226,31 @@ mod tests {
             }
         }
         assert!(!policy.combos().is_empty(), "policy should not be empty");
+    }
+
+    /// 윈도우 전환 키는 카테고리를 껐어도 웹뷰 위에서 host 가 가져가고, 전환에 참가하지 않는 창에서는 페이지에 남긴다.
+    #[test]
+    fn main_window_switch_keys_are_claimed_only_where_the_window_takes_part() {
+        use crate::state::display::{WindowKeys, bindings};
+        let kb = kb();
+        let mods = ModifiersState::CONTROL | alt_mod();
+        for window_switch in [true, false] {
+            for display in [false, true] {
+                let window = WindowKeys {
+                    display,
+                    window_switch: window_switch && !display,
+                };
+                let policy =
+                    webview_shortcut_policy(&bindings(window, &kb), Default::default(), false);
+                for key in ["1", "9", "]", "["] {
+                    assert_eq!(
+                        policy.claims(&Key::Character(key.into()), mods),
+                        window.window_switch,
+                        "{key} {window:?}"
+                    );
+                }
+            }
+        }
     }
 
     /// 표기가 달라도 페이지 예약 키와 같은 조합이면 페이지에 남긴다.

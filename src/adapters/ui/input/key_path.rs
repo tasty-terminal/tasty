@@ -184,6 +184,12 @@ fn disable_numeric_axis(kb: &mut KeybindingSettings, axis: NumericAxis) {
             &mut kb.category_switch_next_key,
             &mut kb.category_switch_prev_key,
         ),
+        NumericAxis::Window => (
+            &mut kb.window_switch_modifier,
+            kb.window_switch_slot_keys.as_mut_slice(),
+            &mut kb.window_switch_next_key,
+            &mut kb.window_switch_prev_key,
+        ),
     };
     *modifier = individual;
     slots.iter_mut().for_each(String::clear);

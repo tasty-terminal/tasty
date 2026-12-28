@@ -275,7 +275,7 @@ fn window_matches(
     mods: ModifiersState,
 ) -> HostCommands {
     HostCommands::capture_in(
-        state.display_window,
+        state.window_keys(),
         &engine.settings.keybindings,
         crate::shortcuts::ExplorerKeyUse::capture(state, engine, lookup, mods),
         engine.settings.general.workspace_categories_enabled,

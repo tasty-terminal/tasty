@@ -25,7 +25,7 @@
   카테고리가 1개뿐이면(`workspace_categories_enabled` off 포함) 이 옵션이 on 이어도 기존 로컬 wrap 과 동일하게 동작한다.
   이 옵션은 **워크스페이스 축**의 경계 동작이며, 아래의 **카테고리 축** quick-switch(`Ctrl+Shift`+숫자, 다음·이전 카테고리 `step_category_from`)와는 독립적인 별개 기능이다 — 두 축을 함께 켜도 서로 간섭하지 않는다.
 - **카테고리 quick-switch (카테고리 조합+숫자, 기본 Ctrl+Shift)**: 기존 switch-number 오버레이 축을 재사용한다.
-  카테고리는 독립 축 `category_switch_modifier`(기본 `ctrl+shift`)를 가지며 그 조합이 `SwitchTarget::Category` 로 판정된다(`switch_overlay::switch_target_for` — 세 축 각각의 조합을 정확 일치 매칭).
+  카테고리는 독립 축 `category_switch_modifier`(기본 `ctrl+shift`)를 가지며 그 조합이 `SwitchTarget::Category` 로 판정된다(`switch_overlay::switch_target_for` — 네 축 각각의 조합을 정확 일치 매칭).
   워크스페이스 오버레이와 **modifier-exclusive** — 서로 다른 조합이라 동시에 그려지지 않는다(같은 조합을 갖는 상태는 설정 충돌 차단으로 저장 불가).
   기본값 `ctrl+shift` 는 macOS 스크린샷 예약(`⌘⇧3/4/5`)과 겹치지 않는다.
   번호는 카테고리 순서대로 reserved `normal`("Workspaces")=1, 1–9 then 0(10th), 11번째+ 는 키캡 없음(작동 안 할 숫자는 칠하지 않음).

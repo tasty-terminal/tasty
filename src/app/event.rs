@@ -105,6 +105,15 @@ pub(crate) enum AppEvent {
     CloseWindow(winit::window::WindowId),
     #[cfg(feature = "gui")]
     MinimizeWindow(winit::window::WindowId),
+    /// 사용자가 윈도우 전환 키로 고른 일반 메인 윈도우. 키를 받은 뒤 그 창이 닫혔으면 버린다.
+    #[cfg(feature = "gui")]
+    FocusMainWindow(super::engine_registry::WindowAttachment),
+    /// 사용자가 메뉴에서 고른 이 창의 전환 번호. `None`은 해제다.
+    #[cfg(feature = "gui")]
+    SetWindowSwitchNumber(
+        super::engine_registry::WindowAttachment,
+        Option<crate::state::main_window_switch::WindowNumber>,
+    ),
     #[cfg(feature = "gui")]
     SubEvent(
         tasty_settings::keybindings::SubEventSlot,

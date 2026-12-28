@@ -53,6 +53,18 @@ MainView는 역할(`WindowRole`, `src/view/main/role.rs`)을 하나 갖는다. `
 - **닫은 뒤 남는 창**: `App::remaining_workspace_windows_after_close(target)`는 대상과 함께 닫히는 창을 뺀 작업 공간 창 수다. 함께 닫히는 창은 대상에 연결된 디스플레이 창(`linked_windows`)과 닫히는 창이 주인인 플러그인 창이며, 이어서 닫히는 창까지 따라간다(`App::windows_closing_with`). 주인이 없는 플러그인 창은 남는 창으로 센다. 닫기 전에 계산한다. 닫기 버튼·OS 닫기·halt 중 닫기는 이 값이 0이면 종료 흐름으로 가고, IPC `window.close`는 거절한다(`App::close_keeps_a_workspace_window`). 단 halt 중이 아닐 때 사용자가 플러그인 창을 닫으면 이 값과 관계없이 종료 흐름으로 가지 않는다(`App::request_close_window`). 그 창이 주인인 플러그인 창은 함께 닫힌다. IPC `window.close`와 halt 중 닫기에는 이 예외가 없다. 이 판정은 창 맵에 있는 창의 닫기 요청에만 적용된다. 이미 닫힌 창의 요청은 셈을 하기 전에 버린다(`App::close_request_targets_an_open_window`).
 - 안내·설정 결과 토스트·트레이 Show의 대상은 포커스 창이 작업 공간 창이면 그 창, 아니면 첫 메인 창이다(`role::focused_or_first_main`). 포커스 창이 닫히면 포커스는 메인 창 먼저, 없으면 다른 작업 공간 창으로 간다(`role::focus_after_close`).
 
+## 윈도우 전환
+
+일반 메인 윈도우는 단축키로 서로 오간다. 역할이 `Main`이고 플러그인이 연 창이 아닌 창만 참가한다(`App::is_ordinary_main_window`). 디스플레이 윈도우·플러그인 창·설정·preset 창은 출발지도 목적지도 되지 않는다.
+
+- **순환**: 다음·이전은 창을 만든 순서로 돌고 끝에서 이어진다. 순서는 `EngineId`의 발급 순서다. 포커스나 번호가 바뀌어도, 창을 보관했다가 다시 열어도 같다. 번호가 없는 창도 돈다.
+- **번호**: 사용자가 탭 우클릭 메뉴의 "윈도우 번호"에서 1~9나 미지정을 고른다. 새 창은 미지정이고 자동으로 매기거나 당기지 않는다. 다른 메인 윈도우가 쓰는 번호는 메뉴에서 꺼져 있고, 그 사이 겹치면 `App::set_window_switch_number`가 값을 바꾸지 않고 토스트로 알린다. 창이 닫히거나 번호를 해제하면 다시 쓸 수 있다.
+- **번호의 수명**: 번호는 그 창의 `MainViewState`에만 있다. 설정과 레이아웃에 저장하지 않으므로 설정 가져오기가 바꾸지 않고, 프로세스를 다시 시작하면 미지정이다. 보관한 창은 번호를 지키며, 그동안 다른 창에 그 번호를 지정할 수 없다. 보관한 창으로는 전환하지 않는다.
+- **판정과 실행**: App이 루프 회차마다 각 창에 목록(`Roster`, `src/state/main_window_switch.rs`)을 채운다. 키를 받은 창은 목록으로 대상과 소비 여부를 바로 정하고 `AppEvent::FocusMainWindow`를 보낸다. App은 모달이 없고 대상이 같은 세션의 창으로 열려 있을 때만 최소화를 풀고 OS에 포커스를 요청한다(`App::focus_main_window`).
+- **포커스**: 내부 포커스(`focused_view_id`)는 OS가 `Focused`를 보낼 때 옮긴다. 요청이 실패하면 그대로다. 네이티브 Wayland에서는 컴포지터가 포커스 요청을 받아들이지 않을 수 있고, 최소화한 창을 풀 수 없다.
+
+IPC와 CLI에는 이 전환을 두지 않는다([포커스 정책](../design/policies/focus.md)).
+
 ## 모달 (Modal modality)
 
 프로세스 전역 최대 1개. 설정창·종료 다이얼로그가 대표.

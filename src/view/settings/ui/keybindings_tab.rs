@@ -35,7 +35,7 @@ pub struct PendingBinding {
     pub conflicting_label: Option<String>,
 }
 
-/// 탭·워크스페이스·카테고리 전환 키 슬롯. 수식키는 각 전환 설정과 조합한다.
+/// 탭·워크스페이스·카테고리·윈도우 전환 키 슬롯. 수식키는 각 전환 설정과 조합한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BareTarget {
     /// 탭 quick-switch 슬롯 `idx`(0~9 → 표시 "1번"~"10번").
@@ -44,12 +44,16 @@ pub enum BareTarget {
     WorkspaceSlot(usize),
     /// 카테고리 quick-switch 슬롯 `idx`(0~9 → 표시 "1번"~"10번", reserved normal=1).
     CategorySlot(usize),
+    /// 윈도우 번호 `idx + 1`(idx 0~8). 생성 순서가 아니라 사용자가 창에 지정한 번호다.
+    WindowSlot(usize),
     TabNext,
     TabPrev,
     WorkspaceNext,
     WorkspacePrev,
     CategoryNext,
     CategoryPrev,
+    WindowNext,
+    WindowPrev,
 }
 
 /// 녹화 슬롯이 요구하는 캡처 규칙. 일반 콤보 필드는 modifier 필수([`Combo`]),
@@ -299,6 +303,7 @@ fn draws_entries(sub_tab: KeybindingsSubTab) -> bool {
 /// 엔트리 아래에 quick-switch 섹션을 그리는 서브탭과 그 순서.
 fn quick_switch_kinds(sub_tab: KeybindingsSubTab) -> &'static [QuickSwitchKind] {
     match sub_tab {
+        KeybindingsSubTab::General => &[QuickSwitchKind::Window],
         KeybindingsSubTab::Workspace => &[QuickSwitchKind::Workspace, QuickSwitchKind::Category],
         KeybindingsSubTab::Tab => &[QuickSwitchKind::Tab],
         _ => &[],

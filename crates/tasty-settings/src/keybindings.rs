@@ -6,6 +6,8 @@ pub const TAB_SWITCH_SLOT_COUNT: usize = 10;
 pub const WORKSPACE_SWITCH_SLOT_COUNT: usize = 9;
 /// 카테고리 quick-switch 슬롯 수(1~9 후 0 = 10번째).
 pub const CATEGORY_SWITCH_SLOT_COUNT: usize = 10;
+/// 윈도우 전환 슬롯 수. 사용자가 윈도우에 지정하는 번호 1~9와 같다.
+pub const WINDOW_SWITCH_SLOT_COUNT: usize = 9;
 
 /// 스크립트 ID에 연결할 단축키 하나. 고정 액션 목록과 별도로 저장한다.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -276,6 +278,18 @@ pub struct KeybindingSettings {
     /// 카테고리 quick-switch "이전 카테고리" raw 키. 기본값 `"k"`(vim).
     #[serde(default = "default_category_prev_key")]
     pub category_switch_prev_key: String,
+    /// 일반 메인 윈도우 전환 modifier. 필드가 없으면 default_window_switch_modifier를 사용한다.
+    #[serde(default = "default_window_switch_modifier")]
+    pub window_switch_modifier: String,
+    /// 윈도우 번호 1~9의 raw 키. 슬롯은 생성 순서가 아니라 사용자가 윈도우에 지정한 번호를 가리킨다.
+    #[serde(default = "default_window_slot_keys")]
+    pub window_switch_slot_keys: [String; WINDOW_SWITCH_SLOT_COUNT],
+    /// 생성 순서로 다음 일반 메인 윈도우. 기본값 `"]"`.
+    #[serde(default = "default_window_next_key")]
+    pub window_switch_next_key: String,
+    /// 생성 순서로 이전 일반 메인 윈도우. 기본값 `"["`.
+    #[serde(default = "default_window_prev_key")]
+    pub window_switch_prev_key: String,
 }
 
 /// 누락된 탭 슬롯 필드에 사용할 1~9, 0 기본값.
@@ -323,6 +337,26 @@ fn default_category_prev_key() -> String {
     "k".to_string()
 }
 
+/// 누락된 윈도우 전환 modifier의 기본값. macOS에서는 Control+Command다.
+fn default_window_switch_modifier() -> String {
+    "ctrl+alt".to_string()
+}
+
+/// 누락된 윈도우 번호 키의 기본값 `["1".."9"]`.
+fn default_window_slot_keys() -> [String; WINDOW_SWITCH_SLOT_COUNT] {
+    ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map(String::from)
+}
+
+/// 누락된 "다음 윈도우" 키의 기본값.
+fn default_window_next_key() -> String {
+    "]".to_string()
+}
+
+/// 누락된 "이전 윈도우" 키의 기본값.
+fn default_window_prev_key() -> String {
+    "[".to_string()
+}
+
 /// 누락된 카테고리 modifier의 기본값. 저장 토큰 ctrl+shift를 사용한다.
 fn default_category_switch_modifier() -> String {
     "ctrl+shift".to_string()
@@ -358,7 +392,7 @@ pub fn explorer_drag_flip_modifier_options(current: &str) -> Vec<String> {
     out
 }
 
-/// 설정 화면의 탭·워크스페이스·카테고리 전환 수식키 선택지(저장 토큰). 조합 정렬 순서의 수식키
+/// 설정 화면의 탭·워크스페이스·카테고리·윈도우 전환 수식키 선택지(저장 토큰). 조합 정렬 순서의 수식키
 /// 조합, 설정 파일에만 있는 목록 밖 값(있으면), 마지막에 개별 지정 순이다. 목록 밖 값을 덧붙여야
 /// 그 값이 보이고 다른 항목을 고르기 전까지 유지된다.
 pub fn quick_switch_modifier_options(current: &str) -> Vec<String> {
@@ -426,6 +460,10 @@ mod presets;
 #[cfg(test)]
 #[path = "keybindings/tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "keybindings/tests/main_window_switch_tests.rs"]
+mod main_window_switch_tests;
 
 #[cfg(test)]
 #[path = "keybindings/tests/explorer_list_tests.rs"]

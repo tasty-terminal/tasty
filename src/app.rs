@@ -41,6 +41,8 @@ mod key_bubble_tests;
 #[cfg(all(debug_assertions, feature = "gui"))]
 pub(crate) mod loop_measurement;
 #[cfg(feature = "gui")]
+mod main_window_switch;
+#[cfg(feature = "gui")]
 pub(crate) mod modal;
 #[cfg(feature = "gui")]
 mod native_owner;

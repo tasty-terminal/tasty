@@ -103,6 +103,10 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::SettingsImportRecovered(r) => self.settings_import_recovered(r),
             AppEvent::SubEvent(slot, targets) => self.run_sub_event(slot, targets),
             AppEvent::MinimizeWindow(wid) => self.minimize_group(wid, true),
+            AppEvent::FocusMainWindow(target) => self.focus_main_window(target),
+            AppEvent::SetWindowSwitchNumber(window, number) => {
+                self.set_window_switch_number(window, number)
+            }
             AppEvent::Display(request, completion) => {
                 self.dispatch_display(event_loop, request, completion)
             }
@@ -704,6 +708,7 @@ impl ApplicationHandler<AppEvent> for App {
             self.read_window_tree(reply, true);
         }
         self.refresh_display_menus();
+        self.refresh_main_window_switch();
         self.update_display_lists(event_loop);
         self.process_pending_open_preset_window(event_loop);
         // 위 intent·생명주기 적용이 바꾼 키 쥘 곳을 native 입력을 펌프하기 전에 게시한다.

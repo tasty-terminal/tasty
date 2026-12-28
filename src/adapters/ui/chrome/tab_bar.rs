@@ -589,7 +589,8 @@ pub fn draw_pane_tab_bars(
     let switch_overlay_pane = state.switch_overlay().and_then(|o| match o.target {
         crate::adapters::ui::overlays::switch_overlay::SwitchTarget::Tab => o.pane_id,
         crate::adapters::ui::overlays::switch_overlay::SwitchTarget::Workspace
-        | crate::adapters::ui::overlays::switch_overlay::SwitchTarget::Category => None,
+        | crate::adapters::ui::overlays::switch_overlay::SwitchTarget::Category
+        | crate::adapters::ui::overlays::switch_overlay::SwitchTarget::Window => None,
     });
 
     let native_content: Vec<egui::Rect> = state

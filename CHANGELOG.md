@@ -29,6 +29,7 @@
 - markdown 문서를 우클릭해 [새 윈도우로 열기](docs/surfaces/markdown/index.md#문서-우클릭)(명령 `open_in_new_window`)를 고르면 같은 문서가 새 윈도우에서 열린다. 파일로 연 로컬 문서에서만 동작한다.
 - 취소한 workflow 자리에 [취소한 까닭](docs/design/systems/workflow.md#같은-머신-연결) `cancel_cause`(`requested`·`stopped`)가 남는다. `agent.workflow_get`이 보이고, `agent.workflow_cancel`은 맡긴 머신이 실행을 멈출 때 쓰는 `cause: "stopped"`를 받는다.
 - `tasty agent workflow-cancel <실행 id>`가 자리를 적지 않으면 [실행 전체를 취소한다](docs/design/systems/workflow.md#취소). `agent.workflow_cancel`의 `slot`도 생략할 수 있다.
+- 단축키로 메인 윈도우 사이를 [오갈 수 있다](docs/architecture/multi-window.md#윈도우-전환). `Ctrl+Alt+]`와 `Ctrl+Alt+[`는 만든 순서대로 돌고, 탭 우클릭 메뉴의 "윈도우 번호"에서 1~9를 지정한 윈도우는 `Ctrl+Alt`와 그 숫자로 고른다. 키는 설정 › 단축키 › General에서 바꾸거나 지운다. 윈도우 번호는 앱을 다시 시작하면 미지정으로 돌아간다.
 
 ### Changed
 

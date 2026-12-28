@@ -211,7 +211,7 @@ pub fn draw_egui_panels(
     // 만들지 않는다(`explorer_cwd`는 `ExplorerPanel`일 때만 채워진다).
     let explorer_shortcut_chars = if infos.iter().any(|i| i.explorer_cwd.is_some()) {
         crate::explorer_ui::type_ahead::unmodified_binding_chars(&crate::state::display::bindings(
-            state.display_window,
+            state.window_keys(),
             &engine.settings.keybindings,
         ))
     } else {

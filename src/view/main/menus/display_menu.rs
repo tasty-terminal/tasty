@@ -60,6 +60,7 @@ pub(in super::super) fn append(
 
 use super::super::MainView;
 use super::menu_target::tab_position;
+use super::window_number_menu;
 use crate::runtime::engine::engine_read::EngineRead;
 impl MainView {
     pub(in super::super) fn handle_tab_native_menu(
@@ -79,7 +80,18 @@ impl MainView {
         } else {
             Vec::new()
         };
+        window_number_menu::append(&self.state.window_switch, &mut items);
+        let own = self.state.window_switch.roster.as_ref().map(|r| r.own());
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
+            if let Some(number) = result.and_then(window_number_menu::choice)
+                && let Some(own) = own
+            {
+                crate::shortcuts::send_app_event(
+                    &this.proxy,
+                    crate::AppEvent::SetWindowSwitchNumber(own, number),
+                );
+                return;
+            }
             if let Some((_, choice)) = choices.iter().find(|(id, _)| Some(*id) == result) {
                 this.state.dialogs.displays.menu.action = Some(*choice);
                 return;

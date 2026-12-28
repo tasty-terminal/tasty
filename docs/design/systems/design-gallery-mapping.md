@@ -118,7 +118,7 @@ tab="attach"` / `RemoteFormFrame` variant `attach-ref`·`attach-inline`)를 전�
 사이드바 wrapper(`full`)는 입력 보조키와 설정에서 `workspace_switch_held`를 계산한다. workspace 전환은 pane에 한정되지 않는다. 키캡은 기존 탭 아이콘·상태 점의 16px 슬롯을 그대로 사용하고 키를 놓으면 원래 표시로 돌아간다. 실제 사용자 보조키만 읽으므로 IPC로 강제 표시할 수 없다.
 
 **카테고리 quick-switch (기본 Ctrl+Shift, `draw_category`)**: 카테고리는 자기 modifier 필드
-(`category_switch_modifier`, 기본 `"ctrl+shift"`)를 갖는 별도 설정이다. `switch_target_for` 가 세 축(탭/워크스페이스/카테고리)
+(`category_switch_modifier`, 기본 `"ctrl+shift"`)를 갖는 별도 설정이다. `switch_target_for` 가 네 축(탭/워크스페이스/카테고리/윈도우)
 각각의 modifier 조합을 `Combo::parse_modifiers` 로 파싱해 현재 눌린 조합과 **정확히 일치**할 때만
 해당 대상을 반환한다. 다른 보조키가 추가되면 일치하지 않으며 우선순위로 대상을 고르지 않는다. full 은
 카테고리 헤더 **우측**에 키캡(chevron은 접기 상태를 표시하므로 유지, status dot 없음). 번호는 reserved normal("Workspaces")=1, 1–9 then 0(10th), 11th+ 없음. 전환 시 접힘이면 자동

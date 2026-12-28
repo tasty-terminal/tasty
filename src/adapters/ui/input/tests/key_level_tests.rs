@@ -16,7 +16,7 @@ fn serialized_fields() -> Vec<String> {
 #[test]
 fn every_serialized_field_has_exactly_one_level() {
     let fields = serialized_fields();
-    assert_eq!(fields.len(), 123, "직렬화 키 수가 바뀌었다: {fields:?}");
+    assert_eq!(fields.len(), 127, "직렬화 키 수가 바뀌었다: {fields:?}");
     for field in &fields {
         let n = KEYBINDING_LEVELS
             .iter()
@@ -59,6 +59,7 @@ fn both_numeric_modes_use_the_axis_level() {
         (NumericAxis::Tab, "tab"),
         (NumericAxis::Workspace, "workspace"),
         (NumericAxis::Category, "category"),
+        (NumericAxis::Window, "window"),
     ] {
         let want = numeric_axis_level(axis);
         for suffix in ["modifier", "slot_keys", "next_key", "prev_key"] {
@@ -83,6 +84,7 @@ fn both_numeric_modes_use_the_axis_level() {
         numeric_axis_level(NumericAxis::Category),
         KeyLevel::Workspace
     );
+    assert_eq!(numeric_axis_level(NumericAxis::Window), KeyLevel::Engine);
 }
 
 /// plugin 명령: Surface 명령은 Surface, Global 명령은 engine.

@@ -574,12 +574,15 @@ impl App {
             .is_some_and(|e| e.persistence.display.is_some())
         {
             state.display_window = true;
-            state.modifier_hint.display_window = true;
+            state.modifier_hint.keys.display = true;
             state.bay_layout = Default::default();
             state.sidebar_visible = [false; 2];
             state.top_bar_visible = false;
             state.bottom_bar_visible = false;
         }
+        // 보관하기 전의 창 목록은 쓰지 않는다. 다음 회차가 채운다.
+        state.window_switch.roster = None;
+        state.window_switch.number = self.restored_window_number(state.window_switch.number);
         state.move_slot = self.move_slot.clone();
         state.tutorial_history.client = self.tutorial_progress.client();
         let focus = state.window_focus.clone();

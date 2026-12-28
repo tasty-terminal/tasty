@@ -42,7 +42,7 @@ impl View for OtherWindow {
 
 /// `roles` 순서로 실제 MainView 창을 열고(Main이 아니면 시험 생성자로 역할을 바꾼다) 다른 창 `others`개를 더한
 /// App으로 `body`를 부른다. `body`는 연 순서대로의 창 ID(다른 창이 뒤)와 이벤트 루프를 받는다.
-fn with_windows(
+pub(in crate::app) fn with_windows(
     roles: &[WindowRole],
     others: u64,
     body: impl FnOnce(&mut App, &[WindowId], &ActiveEventLoop),

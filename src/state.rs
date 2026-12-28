@@ -31,6 +31,8 @@ mod layout_sweep_tests;
 #[cfg(feature = "gui")]
 pub(crate) mod loading;
 #[cfg(feature = "gui")]
+pub(crate) mod main_window_switch;
+#[cfg(feature = "gui")]
 pub(crate) mod mesh_frames;
 pub(crate) mod pointer;
 #[cfg(all(test, feature = "gui"))]
@@ -212,6 +214,8 @@ impl RequestContext {
             plugins_open: false,
             #[cfg(feature = "gui")]
             display_window: false,
+            #[cfg(feature = "gui")]
+            window_switch: Default::default(),
             #[cfg(feature = "gui")]
             bay_layout: crate::adapters::ui::chrome::bay::boot_layout(engine.settings),
             #[cfg(feature = "gui")]

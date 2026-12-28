@@ -38,13 +38,16 @@ pub(crate) enum NumericAxis {
     Tab,
     Workspace,
     Category,
+    Window,
 }
 
 /// 숫자 전환 축의 level. Tab 축은 Tab, Workspace·Category 축은 workspace를 고르므로 Workspace다.
+/// Window 축은 창 사이를 옮기므로 새 창과 같은 Engine이다.
 pub(crate) fn numeric_axis_level(axis: NumericAxis) -> KeyLevel {
     match axis {
         NumericAxis::Tab => KeyLevel::Tab,
         NumericAxis::Workspace | NumericAxis::Category => KeyLevel::Workspace,
+        NumericAxis::Window => KeyLevel::Engine,
     }
 }
 
@@ -219,6 +222,10 @@ pub(crate) const KEYBINDING_LEVELS: &[(&str, FieldLevel)] = &[
     ("workspace_switch_prev_key", N(NumericAxis::Workspace)),
     ("category_switch_next_key", N(NumericAxis::Category)),
     ("category_switch_prev_key", N(NumericAxis::Category)),
+    ("window_switch_modifier", N(NumericAxis::Window)),
+    ("window_switch_slot_keys", N(NumericAxis::Window)),
+    ("window_switch_next_key", N(NumericAxis::Window)),
+    ("window_switch_prev_key", N(NumericAxis::Window)),
 ];
 
 /// 설정 필드의 소속. 표에 없는 이름이면 `None`(시험이 표와 직렬화 키를 맞춘다).

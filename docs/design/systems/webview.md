@@ -209,6 +209,7 @@ macOS와 Windows의 native keycode·문자·modifier 변환은 각 플랫폼의 
 
 native 자식 창의 키는 winit으로 자동 전달되지 않는다. 각 backend가 논리 키·PhysicalKey·modifier를
 WebViewKeySink에 보내고 공통 bridge가 소비 여부를 동기 반환한다. 소비한 키는 페이지로 보내지 않는다.
+메인 윈도우 전환 키는 전환에 참가하는 창에서만 host가 가져간다. 디스플레이·플러그인 창에서는 페이지가 받는다.
 Linux의 편집 명령은 키를 받은 WebView에서 처리하고(아래 편집 액션), macOS·Windows의 native WebView가 받은 편집 키와 host가 가져간 조합은 bridge의
 native 입력 대기열에 넣어 호스트 루프 회차 끝에 처리한다(`webview_keys::consume_native_inputs`).
 

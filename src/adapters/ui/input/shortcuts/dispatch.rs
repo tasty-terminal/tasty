@@ -674,7 +674,11 @@ impl MainView {
             return true;
         }
         if let Some(numeric) = commands.numeric() {
-            if !numeric.apply(&mut self.state, engine, target) {
+            let proxy = &self.proxy;
+            let mut focus_window = |window| {
+                send_app_event(proxy, crate::AppEvent::FocusMainWindow(window));
+            };
+            if !numeric.apply(&mut self.state, engine, target, &mut focus_window) {
                 return false;
             }
             if engine.workspaces().is_empty() {

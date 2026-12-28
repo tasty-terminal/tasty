@@ -1194,3 +1194,155 @@ fn missing_slots_and_single_surface_steps_do_not_consume_the_key() {
     }
     assert!(!state.move_surface_focus_in(&read, &target, false));
 }
+
+/// `ctrl+alt`와 함께 `pressed`를 누른 창이 내는 결과: (키를 소비했는가, 포커스를 청한 창).
+fn press_window_switch(
+    state: &mut crate::state::MainViewState,
+    engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
+    kb: &crate::settings::KeybindingSettings,
+    pressed: &Key,
+) -> (bool, Option<crate::app::engine_registry::WindowAttachment>) {
+    let commands = super::captured::HostCommands::capture_in(
+        state.window_keys(),
+        kb,
+        Default::default(),
+        true,
+        pressed,
+        mods_ctrl_alt(),
+    );
+    let Some(numeric) = commands
+        .at(crate::adapters::ui::input::key_level::KeyLevel::Engine)
+        .numeric()
+    else {
+        return (false, None);
+    };
+    let target = state.command_target(engine);
+    let mut focused = None;
+    let consumed = numeric.apply(state, engine, &target, &mut |window| focused = Some(window));
+    (consumed, focused)
+}
+
+/// 갈 창이 있으면 포커스를 청하고 소비한다. 없는 번호와 짝 없는 순환은 키를 넘기고, 이미 그 창이면 소비만 한다.
+#[test]
+fn main_window_switch_keys_consume_only_when_there_is_a_window() {
+    use crate::state::main_window_switch::{Roster, WindowNumber};
+    let (mut state, mut session) = fresh_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let kb = crate::settings::KeybindingSettings::default();
+    let number = WindowNumber::new;
+    let w = crate::app::engine_registry::test_attachments(3);
+    let selection = state.active_workspace_index(&read);
+
+    // 창 목록을 받지 않은 창(디스플레이·플러그인)은 윈도우 축을 보지 않는다.
+    for key in ["7", "]", "["] {
+        assert_eq!(
+            press_window_switch(&mut state, &read, &kb, &k_char(key)),
+            (false, None)
+        );
+    }
+    state.window_switch.roster = Roster::new(
+        vec![(w[0], number(7)), (w[1], None), (w[2], number(2))],
+        w[0],
+        Vec::new(),
+    );
+    for (key, want) in [
+        ("]", (true, Some(w[1]))),
+        ("[", (true, Some(w[2]))),
+        ("2", (true, Some(w[2]))),
+        ("7", (true, None)),
+        ("3", (false, None)),
+    ] {
+        assert_eq!(
+            press_window_switch(&mut state, &read, &kb, &k_char(key)),
+            want,
+            "{key}"
+        );
+    }
+    state.window_switch.roster = Roster::new(vec![(w[0], number(7))], w[0], Vec::new());
+    for key in ["]", "["] {
+        assert_eq!(
+            press_window_switch(&mut state, &read, &kb, &k_char(key)),
+            (false, None)
+        );
+    }
+    // 전환은 이 창의 워크스페이스 선택을 바꾸지 않는다.
+    assert_eq!(state.active_workspace_index(&read), selection);
+}
+
+/// 설정 화면이 녹화하는 이름 키(`f9` 등)도 다음·이전·번호 키로 동작한다. 비운 키는 아무 이름 키와도 맞지 않는다.
+#[test]
+fn main_window_switch_accepts_named_keys() {
+    use crate::state::main_window_switch::{Roster, WindowNumber};
+    let (mut state, mut session) = fresh_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let mut kb = crate::settings::KeybindingSettings {
+        window_switch_next_key: "f9".into(),
+        window_switch_prev_key: String::new(),
+        ..Default::default()
+    };
+    kb.window_switch_slot_keys[1] = "pageup".into();
+    let w = crate::app::engine_registry::test_attachments(3);
+    state.window_switch.roster = Roster::new(
+        vec![(w[0], None), (w[1], None), (w[2], WindowNumber::new(2))],
+        w[0],
+        Vec::new(),
+    );
+    for (key, want) in [
+        (k_named(NamedKey::F9), (true, Some(w[1]))),
+        (k_named(NamedKey::PageUp), (true, Some(w[2]))),
+        (k_named(NamedKey::F8), (false, None)),
+        (k_char("]"), (false, None)),
+        (k_char("["), (false, None)),
+        (k_char("2"), (false, None)),
+    ] {
+        assert_eq!(
+            press_window_switch(&mut state, &read, &kb, &key),
+            want,
+            "{key:?}"
+        );
+    }
+}
+
+/// 설정 화면은 마이너스 키를 `minus`로 녹화하고 누른 키는 `-` 문자로 온다. 다음·이전·번호 키 모두 두 표기를 같게 받는다.
+#[test]
+fn main_window_switch_accepts_the_recorded_minus_key() {
+    use crate::state::main_window_switch::{Roster, WindowNumber};
+    let (mut state, mut session) = fresh_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let w = crate::app::engine_registry::test_attachments(3);
+    state.window_switch.roster = Roster::new(
+        vec![(w[0], None), (w[1], WindowNumber::new(2)), (w[2], None)],
+        w[0],
+        Vec::new(),
+    );
+    for stored in ["minus", "-"] {
+        let cleared = || crate::settings::KeybindingSettings {
+            window_switch_next_key: String::new(),
+            window_switch_prev_key: String::new(),
+            ..Default::default()
+        };
+        let mut next = cleared();
+        next.window_switch_next_key = stored.into();
+        let mut previous = cleared();
+        previous.window_switch_prev_key = stored.into();
+        let mut number = cleared();
+        number.window_switch_slot_keys[1] = stored.into();
+        for (kb, window) in [(next, w[1]), (previous, w[2]), (number, w[1])] {
+            assert_eq!(
+                press_window_switch(&mut state, &read, &kb, &k_char("-")),
+                (true, Some(window)),
+                "{stored}"
+            );
+            for other in ["=", "_", "m", "]"] {
+                assert_eq!(
+                    press_window_switch(&mut state, &read, &kb, &k_char(other)),
+                    (false, None),
+                    "{stored} {other}"
+                );
+            }
+        }
+    }
+}

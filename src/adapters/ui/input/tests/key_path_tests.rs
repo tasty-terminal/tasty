@@ -88,6 +88,23 @@ fn a_numeric_axis_off_the_path_turns_both_modes_off() {
     assert_eq!(filtered.workspace_switch_next_key, "ctrl+f10");
 }
 
+/// 윈도우 축은 Engine level이라 어느 경로에서나 남고, 끄면 두 모드가 함께 꺼진다.
+#[test]
+fn the_main_window_switch_axis_stays_on_every_path() {
+    let mut kb = KeybindingSettings::default();
+    let filtered = path_keybindings(&kb, Some(PathLevels::engine_only()));
+    assert_eq!(filtered.window_switch_modifier, kb.window_switch_modifier);
+    assert_eq!(filtered.window_switch_slot_keys, kb.window_switch_slot_keys);
+    disable_numeric_axis(&mut kb, NumericAxis::Window);
+    assert_eq!(
+        kb.window_switch_modifier,
+        KeybindingSettings::INDIVIDUAL_SWITCH_MODIFIER
+    );
+    assert!(kb.window_switch_slot_keys.iter().all(String::is_empty));
+    assert!(kb.window_switch_next_key.is_empty());
+    assert!(kb.window_switch_prev_key.is_empty());
+}
+
 /// T-12a-1: 스크립트 단축키는 Window level이다. Window가 없는 경로에서는 걸러진다.
 #[test]
 fn a_script_shortcut_is_a_window_candidate() {

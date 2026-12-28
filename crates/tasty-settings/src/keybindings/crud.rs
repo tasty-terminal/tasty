@@ -912,6 +912,22 @@ impl KeybindingSettings {
         }
     }
 
+    /// 윈도우 번호 `idx + 1`(idx 0~8)의 raw 키. 범위 밖이면 None.
+    pub fn window_slot_key(&self, idx: usize) -> Option<&str> {
+        self.window_switch_slot_keys.get(idx).map(|s| s.as_str())
+    }
+
+    /// 윈도우 번호 `idx + 1`(idx 0~8)의 raw 키를 설정. 범위 밖이면 false.
+    pub fn set_window_slot_key(&mut self, idx: usize, key: &str) -> bool {
+        match self.window_switch_slot_keys.get_mut(idx) {
+            Some(slot) => {
+                *slot = key.to_string();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// 탭 quick-switch "다음/이전" raw 키.
     pub fn tab_next_key(&self) -> &str {
         &self.tab_switch_next_key
@@ -954,6 +970,20 @@ impl KeybindingSettings {
         self.category_switch_prev_key = key.to_string();
     }
 
+    /// 윈도우 전환 "다음/이전" raw 키.
+    pub fn window_next_key(&self) -> &str {
+        &self.window_switch_next_key
+    }
+    pub fn window_prev_key(&self) -> &str {
+        &self.window_switch_prev_key
+    }
+    pub fn set_window_next_key(&mut self, key: &str) {
+        self.window_switch_next_key = key.to_string();
+    }
+    pub fn set_window_prev_key(&mut self, key: &str) {
+        self.window_switch_prev_key = key.to_string();
+    }
+
     // 개별 지정에서 공통 modifier 방식으로 바꾸면 슬롯·다음·이전 값을 기본값으로 돌린다.
     // 각 슬롯에 설정한 전체 콤보에서 하나의 공통 modifier를 정하지 않는다.
 
@@ -976,6 +1006,13 @@ impl KeybindingSettings {
         self.category_switch_slot_keys = super::default_category_slot_keys();
         self.category_switch_next_key = super::default_category_next_key();
         self.category_switch_prev_key = super::default_category_prev_key();
+    }
+
+    /// 윈도우 축 슬롯/다음/이전을 기본값으로 복원.
+    pub fn reset_window_switch_to_defaults(&mut self) {
+        self.window_switch_slot_keys = super::default_window_slot_keys();
+        self.window_switch_next_key = super::default_window_next_key();
+        self.window_switch_prev_key = super::default_window_prev_key();
     }
 
     /// Format a binding string for display (e.g. "ctrl+shift+n" → "Ctrl+Shift+N").
