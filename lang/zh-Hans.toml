@@ -2513,18 +2513,6 @@ mirror_structural_forward_failed = "远程工作区无法应用该更改。"
 mirror_restore_empty = "远程工作区中没有可恢复的项目。"
 mirror_markdown_truncated = "远程文档过大，镜像仅显示部分内容。"
 close_blocked_hard_occupied = "未关闭，远程会话正在使用其中一个终端。请先强制分离，再重试。"
-mirror_capture_saved = "已将截图图像和路径复制到远程剪贴板。"
-mirror_capture_failed = "无法将截图复制到远程剪贴板。"
-# 경로 텍스트는 원격 클립보드에 썼지만 이미지는 올리지 못했다. 괄호 안에 사유가 붙는다.
-mirror_capture_path_only = "仅将截图路径复制到远程剪贴板。图像复制失败。"
-# 원격 Tasty가 이미지 게시 여부를 알리지 않는 옛 버전이다. 경로만 복사됐다.
-mirror_capture_path_only_old_server = "已将截图路径复制到远程剪贴板。远程 Tasty 无法复制图像。"
-# 단축키를 누를 때 mirror 연결이 이미 없어 캡처를 시작하지 않았다.
-mirror_capture_unavailable = "远程连接不可用，未截取屏幕。"
-# 로컬에 저장했지만 원격에 보내지 못했다. {} 는 로컬 저장 경로다.
-mirror_capture_not_sent = "无法将截图发送到远程 Tasty。仅保存在本地：{}"
-# 업로드를 보냈지만 원격 회신 전에 연결이 끝났다. 원격 클립보드 상태를 알 수 없다.
-mirror_capture_unconfirmed = "确认截图复制完成前，远程连接已断开。"
 # 임시 mirror는 연결 종료 시 제거한다. 매핑된 mirror는 재연결 안내를 사용한다.
 mirror_disconnected = "远程连接已断开。镜像工作区已关闭。"
 # 매핑된 워크스페이스와 scrollback을 유지한 채 자동 재연결을 시도한다.

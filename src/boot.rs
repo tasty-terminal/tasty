@@ -324,13 +324,6 @@ fn run_due_timers(
                 // 회수 기록과 알림은 공용 함수가 끝낸다.
                 engine.reclaim_standalone_ptys(Instant::now());
             }
-            crate::app::ticks::timers::Tick::CaptureSweep => {
-                engine
-                    .remote
-                    .host
-                    .capture_uploads
-                    .sweep_expired(Instant::now());
-            }
             crate::app::ticks::timers::Tick::LogPrune => {
                 let now_ms = u64::try_from(app.services.now_unix_millis()).unwrap_or(0);
                 app.services.submit_periodic_prune(now_ms);

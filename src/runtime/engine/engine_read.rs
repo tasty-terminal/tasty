@@ -47,8 +47,6 @@ pub(crate) struct EngineRead<'a> {
     row_states: &'a HashMap<u32, &'static str>,
     #[cfg(feature = "gui")]
     row_views: &'a HashMap<u32, crate::remote::state::RowView>,
-    #[cfg(feature = "gui")]
-    mirror_capture_pastes: &'a HashMap<u32, crate::remote::state::MirrorCapturePaste>,
     mirror_cwd: &'a HashMap<u32, crate::core::state::RemoteCwd>,
     #[cfg(feature = "gui")]
     html_entry_hosts: &'a HashSet<u32>,
@@ -131,8 +129,6 @@ impl<'a> EngineRef<'a> {
             row_states: &self.remote.client.row_states,
             #[cfg(feature = "gui")]
             row_views: &self.remote.client.row_views,
-            #[cfg(feature = "gui")]
-            mirror_capture_pastes: &self.remote.client.mirror_capture_pastes,
             mirror_cwd: &self.remote.client.mirror_surface_cwd,
             #[cfg(feature = "gui")]
             html_entry_hosts: &self.remote.host.html_entry_hosts,
@@ -234,15 +230,6 @@ impl EngineRead<'_> {
         self.mirror_location_of(surface_id)
             .map(|location| location.host.clone())
             .unwrap_or_default()
-    }
-
-    /// 이 mirror workspace에 아직 붙여넣을 수 있는 스크린샷 기록.
-    #[cfg(feature = "gui")]
-    pub(crate) fn mirror_capture_paste(
-        &self,
-        workspace: u32,
-    ) -> Option<&crate::remote::state::MirrorCapturePaste> {
-        self.mirror_capture_pastes.get(&workspace)
     }
 
     /// 원격 창의 연결 정보가 아직 없더라도 로컬 문법으로 돌아가지 않는다.

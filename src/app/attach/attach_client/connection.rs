@@ -252,7 +252,6 @@ impl App {
                     profile: target.profile.clone(),
                     pending_list_dir_consumers: HashMap::new(),
                     git_query_requesters: HashMap::new(),
-                    capture_uploads: HashMap::new(),
                     markdown_locals,
                     html_locals,
                     resync_pending: None,
@@ -451,8 +450,6 @@ impl App {
             sess.state.next_delta_focus = None;
             // 옛 연결의 목록 요청은 다시 응답하지 않는다. 소비자는 자체 timeout으로 실패 처리한다.
             sess.state.pending_list_dir_consumers.clear();
-            // 옛 연결로 올린 캡처의 회신도 오지 않는다.
-            let abandoned_captures = std::mem::take(&mut sess.state.capture_uploads);
             sess.state.resync_pending = None;
             sess.state.resync_awaiting_window = false;
             sess.state.phase = SessionState::Connected;
@@ -465,7 +462,6 @@ impl App {
             tracing::info!(
                 "gui attach: mirror workspace {local_workspace} 재연결 성공 (remote ws {workspace})"
             );
-            self.abandon_capture_uploads(abandoned_captures);
             self.probe_remote_home(local_workspace);
             Ok(())
         };
@@ -558,7 +554,7 @@ impl App {
         idx: usize,
         phase: SessionState,
     ) -> (Option<u32>, u32) {
-        let (row, local_workspace, markdown_locals, abandoned_captures) = {
+        let (row, local_workspace, markdown_locals) = {
             let sess = &mut self.remote.sessions[idx];
             sess.transport.html.documents.clear();
             for mirror in sess.transport.html.mirrors.values() {
@@ -572,7 +568,6 @@ impl App {
                 sess.state.saved_row,
                 sess.state.local_workspace,
                 sess.state.markdown_locals.clone(),
-                std::mem::take(&mut sess.state.capture_uploads),
             )
         };
         // 닫힌 연결의 편집 결과를 새 구독이나 보류 중인 붙여넣기로 넘기지 않는다.
@@ -586,7 +581,6 @@ impl App {
                     .set_edit_support(local, false);
             }
         }
-        self.abandon_capture_uploads(abandoned_captures);
         // 기다리던 원문 요청을 request_id=0으로 취소하고 표시 중인 원문도 끊김 상태로 바꾼다.
         for local in markdown_locals {
             push_markdown_content_result(
@@ -656,7 +650,6 @@ impl App {
         // 응답을 받을 수 없어진 git-viewer 요청을 취소한다.
         if from_disconnect {
             self.notify_git_viewer_mirror_lost(&sess.state.git_query_requesters);
-            self.abandon_capture_uploads(sess.state.capture_uploads.clone());
         }
         let (markdown, html) = (&sess.state.markdown_locals, &sess.state.html_locals);
         super::documents::destroy(
@@ -754,11 +747,6 @@ pub(super) fn remove_mirror_workspace_from_engine(
         engine.forget_remotely_gone_surface(local);
         super::agent_children::forget_mirror_child(engine, local);
     }
-    engine
-        .remote
-        .client
-        .mirror_capture_pastes
-        .remove(&local_workspace);
     engine.remove_mirror_workspace(local_workspace);
     state.reconcile_presentation(engine);
     // mirror만 남았다면 원격 끊김 때문에 사용자 창을 닫는 대신 기본 workspace를 만든다.

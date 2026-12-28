@@ -19,12 +19,11 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
 - 필드 정의는 `crates/tasty-attach-protocol/src/descriptor.rs`의 AttachedWorkspaceDescriptor와 `lib.rs`의 StreamControl·StructuralOp, `request.rs`의 AttachRequest를 따른다. stream_capabilities가 없으면 빈 목록, pty_input이 없으면 vt로 읽는다. path_syntax 미지정과 알 수 없는 값은 원격 경로 양식을 단정할 근거가 아니다.
 - system.info의 지원 목록과 현재 연결의 descriptor 목록은 서로 다르다. 선택 기능은 그 기능을 협상하는 위치에서 확인한다. 모르는 확장 이벤트를 기존 요청의 성공으로 해석하지 않는다.
 - `list_dir_request`, `git_query_request`, `markdown_content_request`는 같은 request_id의 `list_dir_result`, `git_query_result`, `markdown_content_result`로 응답한다. Git의 worktree_path와 diff_path가 없으면 null 키를 유지한다. `markdown_changed`는 요청 응답과 독립된 변경 알림이다.
-- 캡처는 upload_id별로 seq 0부터 total개를 보낸 뒤 commit한다. 빈 파일도 빈 청크 한 개를 보낸다. `capture_result`는 commit한 업로드와 연결한다. bulk 데이터와 캡처 JSON의 인코딩을 혼용하지 않는다.
 - client_loss_notify는 손실 통지 수신 선언이다. StreamHub는 선언한 연결에 누적 손실을 loss로 알리고, 수신자는 다시 붙어 스냅샷으로 복구한다. 터미널 구독이 넘치면 선언과 관계없이 연결이 종료될 수 있다. 리사이즈 결과와 입력 수신·처리 확인은 각자 요청의 의미만 보장한다. 점유를 잃은 뒤에는 이전 입력을 새 대상으로 재전송하지 않는다.
 
 ## 호스트 적합성
 
-- 서버·GUI·CLI는 `tasty_attach_protocol::decode_control`로 공통 메시지를 읽는다. 공통 형식으로 읽히지 않으면 각 방향의 확장을 시도하고 모르는 사건은 무시한다. `outbound::ServerReply`는 송신 필드를 결정하고 `reply::AttachReply`는 이전 버전에서 빠질 수 있는 필드를 처리한다. 거절 응답의 holder와 목록의 volume은 모르면 null이다. 캡처에 이미지 결과가 없으면 image 키를 생략한다.
+- 서버·GUI·CLI는 `tasty_attach_protocol::decode_control`로 공통 메시지를 읽는다. 공통 형식으로 읽히지 않으면 각 방향의 확장을 시도하고 모르는 사건은 무시한다. `outbound::ServerReply`는 송신 필드를 결정하고 `reply::AttachReply`는 이전 버전에서 빠질 수 있는 필드를 처리한다. 거절 응답의 holder와 목록의 volume은 모르면 null이다.
 - `rpc.rs`는 workspace.list, attach.list, workspace.create, system.info의 엔진 정보 형식을 정의한다. system.info의 capabilities는 이름과 버전을 가진 객체 목록이다. descriptor의 stream_capabilities는 연결에서 쓸 수 있는 이름 목록이다. loss는 수신 측 선언을 별도로 요구하며 workspace-close와 HTML 계열은 descriptor에서 확인한다. 새 연결에서는 다시 협상한다.
 - 일반 점유에서 holder가 연결을 다시 시도한다. 제공자는 이미 연결한 holder에게 `request_offer`로 역점유를 요청할 수 있고 응답은 `offer_reply`로 받는다([역점유 요청](../features/remote-attach/index.md#이미-연결한-상대에게-역점유-요청하기)). 요청만으로 점유가 바뀌지 않으며 역할을 바꾸더라도 descriptor는 제공자 쪽에서 보낸다. mirror를 다시 점유해 중계하지 않는다.
 - 새 호스트는 `tests/attach_common/conformance.rs`에 전송 계층을 통과한 프레임을 제공한다. 첫 응답은 workspace_opening_frame으로, 분할 성공과 뒤따르는 전체 트리는 split_frames로 대조한다. 시간 제한은 호출자가 정한다. 분할 트리 기준 파일은 `crates/tasty-model/src/layout/split.golden.json`이다. 트리 구성과 표시 상태는 모델에 두고 메시지 계층에는 완성된 JSON만 전달한다.
@@ -68,15 +67,12 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
 - `list_dir_request`
 - `git_query_request`
 - `markdown_content_request`
-- `capture_chunk`
-- `capture_commit`
 
 ## 서버 응답과 변경 알림
 
 `crates/tasty-attach-protocol/src/reply.rs`의 `AttachReply`가 다음 사건을 구별한다. 거절 사유와 점유자, 조회 실패, 최초 스냅샷의 순서는 `src/remote/server/stream_contract.rs`에서 실제 송신 큐로 확인한다.
 
 - `attach_error`
-- `capture_result`
 - `list_dir_result`
 - `git_query_result`
 - `markdown_content_result`

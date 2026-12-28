@@ -132,13 +132,6 @@ pub(crate) enum EngineAction {
         request: crate::core::PendingImageUpload,
     },
     #[cfg(feature = "gui")]
-    Screenshot {
-        target: Option<SurfaceBinding>,
-        mirror_workspace: Option<u32>,
-        view: std::sync::Weak<()>,
-        destination: crate::app::screenshot::screenshot_capture::CaptureDestination,
-    },
-    #[cfg(feature = "gui")]
     Explorer(super::requests_in::requests::explorer::BoundExplorerCommand),
     /// 탐색기 미리보기 패널의 토글·폭을 model 에 남겨 레이아웃 스냅샷에 싣는다.
     #[cfg(feature = "gui")]
@@ -248,24 +241,6 @@ impl EngineAction {
             }
             #[cfg(feature = "gui")]
             Self::WorkflowSelection { .. } => self.apply_workflow_selection(engine),
-            #[cfg(feature = "gui")]
-            Self::Screenshot {
-                target,
-                mirror_workspace,
-                view,
-                destination,
-            } => {
-                if target
-                    .as_ref()
-                    .is_none_or(|target| target.current(&engine.as_ref()))
-                {
-                    engine.remote.client.pending_screenshot_captures.push((
-                        *mirror_workspace,
-                        view.clone(),
-                        *destination,
-                    ));
-                }
-            }
             #[cfg(feature = "gui")]
             Self::ImageUpload { target, request } => {
                 if target.current(&engine.as_ref()) {

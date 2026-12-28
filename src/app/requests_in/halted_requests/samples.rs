@@ -143,9 +143,7 @@ impl Uploader {
             .acquire_workspace(workspace, &surfaces, &surfaces, client)
             .expect("the workspace is free");
         occupancy.set_attachment_ready(client, lock.granted_seq, true);
-        let now = std::time::Instant::now();
         for id in [COMMITTED, LEFT] {
-            server::append_capture_upload(engine, hub, client, id, b"x", now);
             server::begin_bulk_transfer(
                 engine,
                 &Default::default(),
@@ -167,8 +165,6 @@ impl Uploader {
     }
 
     pub(crate) fn commit(&self, app: &App) {
-        let capture = json!({"event": "capture_commit", "upload_id": COMMITTED, "file_name": "a"});
-        control(app, self.client, &capture);
         let bulk = json!({"event": "bulk_commit", "transfer_id": COMMITTED});
         control(app, self.bulk, &bulk);
     }
@@ -182,8 +178,6 @@ impl Uploader {
     /// 거절한 업로드의 버퍼만 회수했다. 점유와 다른 업로드는 연결이 살아 있는 동안 남는다.
     pub(crate) fn assert_commits_released(&self, engine: &mut EngineMut<'_>) {
         let host = &mut engine.remote.host;
-        let capture = host.capture_uploads.take(self.client, COMMITTED);
-        assert!(capture.is_none(), "the refused capture keeps its buffer");
         let bulk = host.bulk_transfers.take(self.bulk, COMMITTED);
         assert!(bulk.is_none(), "the refused transfer keeps its buffer");
         let holder = engine.live.occupancy.workspace_holder(self.workspace);
@@ -194,7 +188,6 @@ impl Uploader {
         let holder = engine.live.occupancy.workspace_holder(self.workspace);
         assert_eq!(holder, None, "a gone client keeps the workspace");
         let host = &mut engine.remote.host;
-        assert!(host.capture_uploads.take(self.client, LEFT).is_none());
         assert!(host.bulk_transfers.take(self.bulk, LEFT).is_none());
     }
 }

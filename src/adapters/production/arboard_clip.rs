@@ -1,10 +1,7 @@
 //! Application-owned clipboard; retain the selection owner across RPC/OSC52 requests.
 //!
-//! On a native Wayland start, a call on the event loop thread (OSC 52, IPC, a local capture, a
-//! remote capture published there) writes the Wayland selection that the windows' data device owner
-//! holds; arboard there speaks only X11. Other threads cannot reach that owner and keep arboard, so
-//! the remote capture job leaves its publish to the event loop when [`publishes_on_this_thread`]
-//! says the selection lives here.
+//! On native Wayland, the event loop owns the selection for OSC 52, IPC and screenshots.
+//! Other threads can only access the X11 clipboard through arboard.
 
 use crate::clipboard::{
     ClipboardContext,
@@ -289,13 +286,4 @@ mod wayland_reads {
             assert!(finish(999).unwrap().is_err());
         }
     }
-}
-
-/// The native Wayland selection lives on this thread, so a clipboard write must happen here rather
-/// than on a worker. Always false off Linux and outside a native Wayland start.
-pub(crate) fn publishes_on_this_thread() -> bool {
-    #[cfg(target_os = "linux")]
-    return crate::file::drag::TextSelection::on_this_thread().is_some();
-    #[cfg(not(target_os = "linux"))]
-    false
 }

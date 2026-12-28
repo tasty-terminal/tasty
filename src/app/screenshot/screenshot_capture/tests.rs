@@ -122,21 +122,6 @@ fn the_fifth_waiting_capture_is_refused_as_busy() {
     }
 }
 
-/// Given 네이티브 Wayland로 시작했다, When 원격 캡처 전 지문 읽기가 실패한다, Then 예상된 분기라
-/// 캡처마다 warn을 남기지 않는다. X11 시작이나 알 수 없는 시작의 실패는 그대로 warn이다.
-#[test]
-fn a_fingerprint_failure_is_expected_only_on_a_native_wayland_start() {
-    use crate::clipboard::error::DisplayBackend;
-    assert!(fingerprint_read_fails_by_design(DisplayBackend::Wayland {
-        x_failed: false
-    }));
-    assert!(fingerprint_read_fails_by_design(DisplayBackend::Wayland {
-        x_failed: true
-    }));
-    assert!(!fingerprint_read_fails_by_design(DisplayBackend::Unknown));
-    assert!(!fingerprint_read_fails_by_design(DisplayBackend::Other));
-}
-
 fn tiny_png() -> Vec<u8> {
     let image = image::RgbaImage::from_pixel(2, 2, image::Rgba([4, 5, 6, 255]));
     let mut png = Vec::new();
@@ -178,7 +163,6 @@ fn queue_outcome(path: std::path::PathBuf) -> ScreenshotCaptureOutcome {
         engine: engine.id,
         destination: CaptureDestination::Queue { session },
         source_view: None,
-        remote_target: None,
         source_window: None,
         result: Ok(CapturedFile {
             path: path.clone(),
@@ -321,4 +305,93 @@ fn screenshot_crop_keeps_original_pixels_across_a_display_boundary() {
             Err(CaptureError::Cancelled)
         ));
     }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires an isolated X11 display, GPU and a noninteractive region capture tool"]
+fn mirror_screenshots_stay_on_the_local_desktop() {
+    use crate::app::attach::attach_client::tests::test_session_with_frames;
+    use crate::app::attach::auto_attach::test_rig::{ROW, with_window};
+    use crate::app::screenshot::ScreenshotCommand;
+    use std::time::{Duration, Instant};
+    use tasty_utils::test_wait::holds_by;
+
+    assert_eq!(
+        std::env::var("TASTY_E2E_DISPLAY").unwrap(),
+        std::env::var("DISPLAY").unwrap()
+    );
+    let settle = |app: &mut App| {
+        assert!(holds_by(Instant::now() + Duration::from_secs(15), || {
+            app.poll_screenshot_captures();
+            !app.screenshot_workers.has_pending()
+        }));
+    };
+    with_window(|app, window, _| {
+        let id = app.engines.of_window(window).unwrap();
+        let mut row = tasty_model::Workspace::new_with_terminal_marker(
+            ROW,
+            "remote".into(),
+            ROW + 1,
+            ROW + 2,
+            ROW + 3,
+        );
+        row.mirror = true;
+        app.engines.get_mut(id).unwrap().push_mirror_workspace(row);
+        let (session, frames) = test_session_with_frames(ROW, [(42, ROW + 3)].into());
+        app.remote.sessions.push(session);
+        let main = app
+            .view
+            .views
+            .get_mut(&window)
+            .unwrap()
+            .as_main_mut()
+            .unwrap();
+        let read = app.engines.read(id).unwrap();
+        main.state
+            .navigation
+            .select_workspace(&read.workspaces(), ROW);
+        assert_eq!(main.state.command_target(&read).surface_id(), Some(ROW + 3));
+        let origin = main.state.webview_identity.clone();
+
+        app.handle_screenshot_command(origin.clone(), ScreenshotCommand::Copy);
+        settle(app);
+        let mut clipboard = arboard::Clipboard::new().unwrap();
+        let path = clipboard.get_text().unwrap();
+        let image = clipboard.get_image().unwrap();
+        let saved = image::open(&path).unwrap().into_rgba8();
+        assert_eq!(image.bytes.as_ref(), saved.as_raw());
+        assert!(frames.try_recv().is_err());
+
+        app.handle_screenshot_command(origin, ScreenshotCommand::StartQueue);
+        settle(app);
+        for x in [10, 40] {
+            let main = app
+                .view
+                .views
+                .get_mut(&window)
+                .unwrap()
+                .as_main_mut()
+                .unwrap();
+            main.state
+                .dialogs
+                .capture_queue
+                .selector
+                .as_mut()
+                .unwrap()
+                .pending = Some([x, 10, 20, 15]);
+            settle(app);
+        }
+        let queue = &app.screenshot_queue;
+        assert_eq!(queue.queue().len(), 2);
+        for &item in queue.queue() {
+            assert_eq!(
+                image::image_dimensions(queue.item(item).unwrap().original).unwrap(),
+                (20, 15)
+            );
+        }
+        assert_eq!(clipboard.get_text().unwrap(), path);
+        assert_eq!(clipboard.get_image().unwrap().bytes, image.bytes);
+        assert!(frames.try_recv().is_err());
+    });
 }

@@ -450,8 +450,6 @@ impl MainView {
         false
     }
 
-    /// 캡처가 끝나기 전 포커스가 바뀌어도 대상이 바뀌지 않도록 여기서 로컬/원격을 정해 큐에 넣는다.
-    /// 실제 캡처는 App의 백그라운드 작업이 수행한다.
     fn match_capture_bindings(
         state: &mut crate::state::MainViewState,
         engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
@@ -463,15 +461,12 @@ impl MainView {
             "screenshot_queue_start",
             "screenshot_queue_paste_one",
             "screenshot_queue_paste_all",
+            "screenshot_to_clipboard",
         ] {
             if commands.has(action) {
                 Self::queue_capture_command(state, engine, t, proxy, action);
                 return true;
             }
-        }
-        if commands.has("screenshot_to_clipboard") {
-            Self::queue_screenshot_to_clipboard(state, engine, t);
-            return true;
         }
         false
     }
@@ -888,67 +883,39 @@ impl MainView {
         proxy: &winit::event_loop::EventLoopProxy<crate::AppEvent>,
         action: &str,
     ) {
-        use crate::app::screenshot::screenshot_queue::run::PasteMode;
-        if target.draft.is_some() {
+        let Some(command) = Self::screenshot_command(engine, target, action) else {
             return;
-        }
-        let mode = match action {
-            "screenshot_queue_start" => None,
-            "screenshot_queue_paste_one" => Some(PasteMode::One),
-            "screenshot_queue_paste_all" => Some(PasteMode::All),
-            _ => return,
-        };
-        let paste = match mode {
-            None => None,
-            Some(mode) => {
-                let Some(target) = target.surface_id().and_then(|sid| {
-                    crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, sid)
-                }) else {
-                    return;
-                };
-                Some((mode, target))
-            }
         };
         send_app_event(
             proxy,
-            crate::AppEvent::ScreenshotQueueCommand {
+            crate::AppEvent::Screenshot {
                 origin: state.webview_identity.clone(),
-                paste,
+                command,
             },
         );
     }
 
-    pub(crate) fn queue_screenshot_to_clipboard(
-        state: &mut crate::state::MainViewState,
-        engine: &crate::runtime::engine::engine_read::EngineRead<'_>,
-        t: &CommandTarget,
-    ) {
-        // 초안에는 아직 surface 가 없다. 생성 뒤 찍으면 사용자가 보지 않은 화면이 된다.
-        if let Some(draft) = t.draft {
-            tracing::info!(
-                "screenshot_to_clipboard ignored: pending attach draft {} is selected",
-                draft.0
-            );
-            return;
+    pub(super) fn screenshot_command(
+        engine: &EngineRead<'_>,
+        target: &CommandTarget,
+        action: &str,
+    ) -> Option<crate::app::screenshot::ScreenshotCommand> {
+        use crate::app::screenshot::{ScreenshotCommand, screenshot_queue::run::PasteMode};
+        if target.draft.is_some() {
+            return None;
         }
-        let mirror_ws_id = t.surface_id().and_then(|sid| {
-            let (idx, _pane_id) = engine.find_workspace_index_for_surface(sid)?;
-            let ws = engine.workspace_at(idx)?;
-            ws.mirror.then_some(ws.id)
-        });
-        let target = t.surface_id().and_then(|surface| {
-            crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(engine, surface)
-        });
-        state.dispatch_intent(
-            crate::intent::Intent::Engine(crate::app::engine_action::EngineAction::Screenshot {
-                target,
-                mirror_workspace: mirror_ws_id,
-                view: state.webview_identity.clone(),
-                destination:
-                    crate::app::screenshot::screenshot_capture::CaptureDestination::Clipboard,
-            })
-            .from_user_shortcut("screenshot"),
-        );
+        let mode = match action {
+            "screenshot_to_clipboard" => return Some(ScreenshotCommand::Copy),
+            "screenshot_queue_start" => return Some(ScreenshotCommand::StartQueue),
+            "screenshot_queue_paste_one" => PasteMode::One,
+            "screenshot_queue_paste_all" => PasteMode::All,
+            _ => return None,
+        };
+        let surface = crate::runtime::surfaces::surface_binding::SurfaceBinding::capture(
+            engine,
+            target.surface_id()?,
+        )?;
+        Some(ScreenshotCommand::Paste(mode, surface))
     }
 
     /// 프리셋 적용 팝업을 연다. 워크스페이스 프리셋은 창 범위, 탭·pane 프리셋은 명령 대상 탭·pane 의 범위다.

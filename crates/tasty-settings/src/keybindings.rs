@@ -146,8 +146,7 @@ pub struct KeybindingSettings {
     pub next_tab: Vec<String>,
     /// Focus previous tab in the current pane.
     pub prev_tab: Vec<String>,
-    /// 화면 캡처 파일의 경로를 클립보드에 복사한다. 원격 mirror에서는 파일을 원격으로 보내
-    /// 원격 클립보드에 기록한다. 필드가 없으면 default_screenshot_to_clipboard를 사용한다.
+    /// Copy the screenshot image and its local file path to the local clipboard.
     #[serde(default = "default_screenshot_to_clipboard")]
     pub screenshot_to_clipboard: Vec<String>,
     #[serde(default)]

@@ -166,16 +166,12 @@ pub(crate) enum AppEvent {
     /// 자동 attach 워커의 결과 채널을 확인한다. 터널 핸들은 별도 채널로 전달한다.
     #[cfg(feature = "gui")]
     AutoAttachReady,
-    /// 완료한 화면 캡처를 결과 채널에서 받아 클립보드에 넣거나 원격으로 올린다.
     #[cfg(feature = "gui")]
     ScreenshotCaptureReady,
     #[cfg(feature = "gui")]
-    ScreenshotQueueCommand {
+    Screenshot {
         origin: std::sync::Weak<()>,
-        paste: Option<(
-            super::screenshot::screenshot_queue::run::PasteMode,
-            crate::runtime::surfaces::surface_binding::SurfaceBinding,
-        )>,
+        command: super::screenshot::ScreenshotCommand,
     },
     /// 원격 업로드 결과를 받아 처음 지정한 mirror surface에 경로를 붙여넣는다.
     #[cfg(feature = "gui")]

@@ -33,7 +33,7 @@ attach의 서버·클라이언트 처리와 연결·점유·복구 규칙을 설
 | `survivors.rs` | 서버 descriptor와 기존 자원을 비교해 재사용·교체·회수 |
 | `resources.rs` | 터미널·종류 인스턴스 생성, 입력 binding, 플러그인 통지 |
 | `forward.rs` | 원 target에 묶인 구조·입력·조회 요청 전달 |
-| `bulk.rs` | 캡처·bulk 전송과 원 connection epoch 검사 |
+| `bulk.rs` | bulk 전송과 원 connection epoch 검사 |
 | `wire.rs` | control payload 해석·인코딩; App/Engine 접근 없음 |
 | `html.rs` | opt-in HTML 요청 dispatch·응답 적용·문서 수명 정리; native viewer는 별도 capability |
 | `user_waits.rs` | 사용자 요청 접수와 대기: 구조 요청의 View draft 등록과 journal 접수, mirror surface로 보낸 사용자 입력의 확인 receipt, 원격 구조 결과·Delta 적용 뒤 run·draft 정산과 포커스 대상 결정 |
@@ -574,7 +574,7 @@ raise에는 mirror 차단이 있고 clear에는 서버로 전달할 메시지 �
 | 알림 소리 | `EngineMut::hand_notification_sound_to_attach_client`(`src/remote/notification_sound.rs`), `NOTIFICATION_SOUND_CAPABILITY`, `App::mirror_receives_notification_sounds`, `MirrorOutbox`, `NotificationBelonging`(`src/app/command.rs`) | `a_new_notification_sound_goes_to_the_attach_client_that_holds_its_surface`, `only_notifications_that_belong_to_the_workspace_hand_their_sound_to_its_holder`, `a_surface_from_another_workspace_does_not_pick_the_sound_holder`, `headless_hands_only_sounds_of_notifications_that_belong_to_the_workspace`, `a_notification_sound_becomes_its_own_event`, `notification_sounds_after_a_loss_marker_are_dropped`, `notification_sounds_neither_take_output_room_nor_desync`, `restoring_the_front_keeps_the_sound_limit`, `a_droppable_frame_is_dropped_without_a_loss` |
 | OSC 52 복사 진행 | `CopyProgress`(`src/remote/copy_progress.rs`), `App::settle_attach_copies`·`fail_copies_of_ending_sessions`·`copy_result_scope`(`src/app/attach/attach_client/copy_waits.rs`), `attach_loading` | `copy_progress_tests.rs`, `copy_waits.rs`의 시험 |
 
-선언을 처리하기 전의 짧은 구간, 구독 경계에 걸친 시퀀스, 이 기능 전 버전과 섞인 조합에서는 양쪽이 함께 처리하거나 어느 쪽도 효과를 내지 않을 수 있다. 서버 사용자의 직접 선택 복사, IPC `clipboard.set_text`, 원격 캡처 게시는 raw 바이트 효과가 아니라 이 구분을 쓰지 않는다.
+선언을 처리하기 전의 짧은 구간, 구독 경계에 걸친 시퀀스, 이 기능 전 버전과 섞인 조합에서는 양쪽이 함께 처리하거나 어느 쪽도 효과를 내지 않을 수 있다. 서버 사용자의 직접 선택 복사, IPC `clipboard.set_text`, 로컬 스크린샷 복사는 raw 바이트 효과가 아니라 이 구분을 쓰지 않는다.
 
 ## mesh mirror 채널
 
@@ -871,7 +871,7 @@ client 가 mirror 를 걷어내면 원격에 `Detach` 를 보내 원격 점유(h
   ([창 없는 상태의 세션 수명](../features/remote-attach/index.md#창-없는-상태parked에서의-세션-수명)).
   attach 설정 중에는 같은 동기 함수에서 워크스페이스를 만든 뒤 세션을 추가하므로,
   아직 워크스페이스를 만들지 않은 세션이 이 검사에 걸리지는 않는다.
-- **`cleanup_mirror_workspace`(공용, `from_disconnect: bool` 파라미터로 위 두 트리거 구분)**: mirror ws·터미널·mirror busy 엔트리·mesh 프레임 캐시 제거(창 있는 engine → parked engine 순으로 찾는다. 고아 판정과 달리 임시 engine은 찾지 않는다. 이미 없으면 skip) → `Detach`를 송신 큐에 넣는다 → `ClientTransport::close_locally`로 전송의 끝을 확정하고 소켓을 바로 닫는다 → 세션에 저장된 원격 행(`saved_row`)이 있으면 `from_disconnect` 값과 관계없이 `forget_row`로 그 행의 진행 중 시도 표지(`Remote.active`)와 대기·재연결 스케줄을 지워, 이미 걷어낸 세션에 대한 재연결 시도를 남기지 않는다 → 세션을 버릴 때 작업 스레드 join과 끝점(SSH 연결) 회수를 회수 스레드에 넘긴다. `true`일 때만 창에 끊김 toast를 띄우고, 응답을 받을 수 없는 원격 그래프 조회·git 조회·캡처 업로드를 끝낸다. 원격은 `Detach`를 받거나, 전달되지 못했으면 연결이 끝난 것을 보고 read loop break → `Disconnected` → `release_all_for_client`(workspace+surface lock 해제).
+- **`cleanup_mirror_workspace`(공용, `from_disconnect: bool` 파라미터로 위 두 트리거 구분)**: mirror ws·터미널·mirror busy 엔트리·mesh 프레임 캐시 제거(창 있는 engine → parked engine 순으로 찾는다. 고아 판정과 달리 임시 engine은 찾지 않는다. 이미 없으면 skip) → `Detach`를 송신 큐에 넣는다 → `ClientTransport::close_locally`로 전송의 끝을 확정하고 소켓을 바로 닫는다 → 세션에 저장된 원격 행(`saved_row`)이 있으면 `from_disconnect` 값과 관계없이 `forget_row`로 그 행의 진행 중 시도 표지(`Remote.active`)와 대기·재연결 스케줄을 지워, 이미 걷어낸 세션에 대한 재연결 시도를 남기지 않는다 → 세션을 버릴 때 작업 스레드 join과 끝점(SSH 연결) 회수를 회수 스레드에 넘긴다. `true`일 때만 창에 끊김 toast를 띄우고, 응답을 받을 수 없는 원격 그래프 조회·git 조회를 끝낸다. 원격은 `Detach`를 받거나, 전달되지 못했으면 연결이 끝난 것을 보고 read loop break → `Disconnected` → `release_all_for_client`(workspace+surface lock 해제).
 - **적용 순회는 정리와 같은 범위다**: `apply_attach_client_output` 은 mirror 이벤트의 적용 대상을 창 있는 engine → parked engine 순으로 찾고(`mirror_output_host`), 찾은 뒤에만 reader 버퍼를 drain 한다 — 창이 없는 parked 구간에 도착한 출력·구조 delta 도 그 engine 에 즉시 적용된다(docs/dev-guide/attach-behavior.md). 고아 판정만 임시 engine 까지 찾으므로 정리·적용보다 범위가 넓다. mirror 워크스페이스가 임시 engine 에만 있으면 세션은 유지되지만 적용 대상은 없고, 그동안 reader 버퍼는 drain 하지 않는다. 새 mirror 는 실제 창에만 만든다(`install_new_mirror`).
 
 ## force-detach

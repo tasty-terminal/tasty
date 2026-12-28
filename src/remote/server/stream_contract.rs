@@ -102,11 +102,6 @@ fn control_rejections_preserve_their_wire_bytes() {
         &sink,
         r#"{"event":"markdown_content_result","ok":false,"reason":"client does not hold a workspace attach","request_id":7,"surface_id":3}"#,
     );
-    let failed = capture_result_payload(8, Err("full".to_owned()));
-    assert_eq!(
-        serde_json::to_string(&failed).unwrap(),
-        r#"{"event":"capture_result","ok":false,"reason":"full","upload_id":8}"#
-    );
 }
 
 #[test]

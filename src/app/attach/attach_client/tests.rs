@@ -161,7 +161,6 @@ pub(crate) fn test_session_with_frames(
             profile: None,
             pending_list_dir_consumers: HashMap::new(),
             git_query_requesters: HashMap::new(),
-            capture_uploads: HashMap::new(),
             html_locals: Default::default(),
             markdown_locals: HashSet::new(),
             resync_pending: None,

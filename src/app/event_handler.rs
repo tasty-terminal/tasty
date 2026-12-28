@@ -251,9 +251,9 @@ impl ApplicationHandler<AppEvent> for App {
                 self.poll_remote_browsers();
                 self.drain_auto_attach_results();
             }
-            AppEvent::ScreenshotQueueCommand { origin, paste } => {
+            AppEvent::Screenshot { origin, command } => {
                 if !self.journal.is_halted() && !self.journal.pauses_observation() {
-                    self.handle_screenshot_queue_command(origin, paste);
+                    self.handle_screenshot_command(origin, command);
                 }
             }
             AppEvent::ScreenshotCaptureReady => {
@@ -607,7 +607,6 @@ impl ApplicationHandler<AppEvent> for App {
                 Tick::WebviewKeyPoll => {}
                 // 접근 시점의 lazy 정리를 보완한다.
                 Tick::PtySweep => self.poll_pty_sweep(),
-                Tick::CaptureSweep => self.poll_capture_sweep(),
                 Tick::LogPrune => self.poll_log_prune(),
             }
         }
@@ -1796,9 +1795,6 @@ impl App {
                 crate::remote::explorer_navigation::receive(engine, client, &msg)
             });
         }
-        for (client_id, msg) in outcome.capture_uploads.drain(..) {
-            self.apply_capture_upload_msg(client_id, msg, hub);
-        }
         for (client_id, msg) in outcome.list_dir_requests.drain(..) {
             self.apply_list_dir_request_msg(client_id, msg, hub);
         }
@@ -1990,71 +1986,6 @@ impl App {
                 op,
             );
             crate::app::journal::commands::inbound::refuse(hub, client_id, op_id, reason);
-        }
-    }
-
-    /// workspace 점유자를 찾아 캡처 청크를 누적하거나 파일 저장·클립보드 갱신을 완료한다.
-    fn apply_capture_upload_msg(
-        &mut self,
-        client_id: u32,
-        msg: tasty_ipc::stream_hub::CaptureUploadMsg,
-        hub: &tasty_ipc::stream_hub::StreamHub,
-    ) {
-        use tasty_ipc::stream_hub::CaptureUploadMsg;
-        match msg {
-            CaptureUploadMsg::CaptureChunk {
-                upload_id,
-                data_b64,
-                ..
-            } => {
-                use base64::Engine as _;
-                let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(&data_b64) else {
-                    tracing::warn!(
-                        "capture upload: invalid base64 chunk (client {client_id}, upload {upload_id})"
-                    );
-                    return;
-                };
-                match find_workspace_holder_engine_mut(engines_mut!(self), client_id) {
-                    Some(mut engine) => crate::remote::server::append_capture_upload(
-                        &mut engine,
-                        hub,
-                        client_id,
-                        upload_id,
-                        &bytes,
-                        std::time::Instant::now(),
-                    ),
-                    None => tracing::warn!(
-                        "capture upload: client {client_id} does not hold a workspace — dropping chunk"
-                    ),
-                }
-            }
-            CaptureUploadMsg::CaptureCommit {
-                upload_id,
-                file_name,
-            } => {
-                let admitted = find_workspace_holder_engine_mut(engines_mut!(self), client_id).map(
-                    |mut engine| {
-                        crate::remote::server::admit_capture_upload(
-                            &mut engine,
-                            hub,
-                            client_id,
-                            upload_id,
-                        )
-                    },
-                );
-                match admitted {
-                    Some(admitted) => {
-                        self.store_capture_off_thread(
-                            hub, client_id, upload_id, file_name, admitted,
-                        );
-                    }
-                    None => reply_without_workspace_attach(
-                        hub,
-                        client_id,
-                        serde_json::json!({ "event": "capture_result", "upload_id": upload_id }),
-                    ),
-                }
-            }
         }
     }
 

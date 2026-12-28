@@ -69,17 +69,6 @@ pub enum MirrorEvent {
         tree: Value,
         surfaces: Vec<Value>,
     },
-    /// capture_result 커스텀 이벤트. 경로는 원격 파일시스템의 경로다. `ok` 는 경로 텍스트를 원격
-    /// 클립보드에 쓴 것이고, 저장만 하고 쓰지 못했으면 `ok` 가 false 인 채 `path` 가 온다.
-    CaptureResult {
-        upload_id: Option<u64>,
-        ok: bool,
-        path: Option<String>,
-        reason: Option<String>,
-        /// 이미지도 함께 게시했는가. None 이면 이 필드를 싣지 않는 옛 서버라 경로만 쓴 것이다.
-        image: Option<bool>,
-        image_reason: Option<String>,
-    },
     /// list_dir_result 커스텀 이벤트. dir은 서버가 반환한 절대경로다.
     ListDirResult {
         request_id: u64,
@@ -409,9 +398,6 @@ pub struct ClientSessionState {
     /// 회신을 기다리는 원격 git 조회와 그 결과를 받을 plugin. 회신을 받으면 지운다.
     /// 재연결 뒤에도 남겨, 세션을 닫을 때 기다리던 plugin에 취소를 보낸다.
     pub git_query_requesters: HashMap<u64, String>,
-    /// 회신을 기다리는 캡처 업로드와 그 요청을 만든 View. 회신은 이 View에만 알리고,
-    /// 목록에 없는 upload_id 의 회신(중복·지연)은 안내하지 않는다.
-    pub capture_uploads: HashMap<u64, std::sync::Weak<()>>,
     /// 로컬 markdown surface ID. mirror 교체·삭제는 일반 lifecycle 큐를 거치지 않아 직접 destroy를 보낸다.
     pub markdown_locals: HashSet<u32>,
     pub html_locals: HashSet<u32>,
@@ -557,14 +543,6 @@ impl MirrorEvent {
                 ),
                 |sum, value| sum.saturating_add(json(value)),
             ),
-            Self::CaptureResult {
-                path,
-                reason,
-                image_reason,
-                ..
-            } => text(path)
-                .saturating_add(text(reason))
-                .saturating_add(text(image_reason)),
             Self::ExplorerOp(value) => json(value),
             Self::AgentChild(msg) => serde_json::to_value(msg).map_or(0, |value| json(&value)),
             Self::GraphHop(msg) => msg.encode().map_or(0, |v| v.len()),

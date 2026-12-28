@@ -1,4 +1,4 @@
-//! 요청이 없어도 TTL이 지난 PTY·캡처 업로드와 오래된 로그를 주기적으로 정리한다.
+//! Reclaim expired PTYs and prune old logs even when no requests arrive.
 //! 접근 시 정리도 유지한다. pty.spawn·pty.list는 주기 타이머를 기다리지 않고 같은 회수를 적용한다.
 
 use std::time::Instant;
@@ -16,13 +16,6 @@ impl App {
         }
         for mut engine in self.engines_mut().parked() {
             engine.reclaim_standalone_ptys(now);
-        }
-    }
-
-    pub(crate) fn poll_capture_sweep(&mut self) {
-        let now = Instant::now();
-        for engine in self.engines_mut().windowed_and_parked() {
-            engine.remote.host.capture_uploads.sweep_expired(now);
         }
     }
 

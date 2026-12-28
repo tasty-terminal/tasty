@@ -61,9 +61,7 @@ popup 이 닫히거나 다른 디렉토리로 옮기면 이전 요청의 receipt
 
 ### 원격 브라우징 (attach 커스텀 이벤트)
 
-원격은 attach 세션이 이미 열어둔 `StreamTag::Control` 채널을 그대로 재사용한다(스크린샷 캡처
-기능의 `capture_chunk`/`capture_commit`/`capture_result` 와 동일한 "`StreamControl` enum 이
-인식 못 하는 `event` 태그" 패턴).
+원격 디렉터리 조회는 attach 세션의 `StreamTag::Control` 채널에서 별도의 `event` 태그를 쓴다.
 
 1. wrapper는 원 mirror projection token과 `{ local_ws_id, request_id, dir }`를
    `EngineAction::ListDirectory`로 보내고 popup을 `FpLoadState::Loading { request_id, sent_at }`로 전이한다.

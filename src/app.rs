@@ -291,7 +291,7 @@ pub(crate) struct App {
     pub(crate) screenshot_queue: screenshot::screenshot_queue::ScreenshotQueue,
     /// 이미지 파일 저장처럼 이벤트 루프를 멈추는 작업을 실행하는 worker.
     #[cfg(feature = "gui")]
-    pub(crate) image_jobs: files::image_jobs::ImageWorker<files::image_jobs::ImageJobDone>,
+    pub(crate) image_jobs: files::image_jobs::ImageWorker<files::image_jobs::paste::SavedPaste>,
     /// mirror 이미지 paste 업로드 워커 스레드 → 메인 루프 결과 채널.
     #[cfg(feature = "gui")]
     pub(crate) image_upload_tx: std::sync::mpsc::Sender<attach::image_upload::ImageUploadOutcome>,

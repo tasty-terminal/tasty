@@ -148,14 +148,6 @@ fn parse_terminal_read_result(payload: &[u8]) -> Option<MirrorEvent> {
 fn parse_reply(payload: &[u8]) -> Option<MirrorEvent> {
     use crate::ipc::stream::reply::AttachReply;
     Some(match serde_json::from_slice(payload).ok()? {
-        AttachReply::CaptureResult(wire) => MirrorEvent::CaptureResult {
-            upload_id: wire.upload_id,
-            ok: wire.ok,
-            path: wire.path,
-            reason: wire.reason,
-            image: wire.image,
-            image_reason: wire.image_reason,
-        },
         AttachReply::GitQueryResult(wire) => {
             let truncated = wire.truncated_status || wire.truncated_log || wire.truncated_diff;
             // The former flattened payload included the event key in plugin data.

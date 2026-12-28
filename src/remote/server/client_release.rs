@@ -9,7 +9,6 @@ impl EngineMut<'_> {
         let released = self.live.occupancy.release_all_for_client(client);
         self.remote.forget_client_structures(client);
         self.remote.host.bulk_transfers.clear_client(client);
-        self.remote.host.capture_uploads.clear_client(client);
         self.remote.host.mesh_mirror.remove_for_client(client);
         !released.is_empty()
     }

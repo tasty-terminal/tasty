@@ -280,13 +280,6 @@ impl MainView {
             }
         };
         let mirror = sid.and_then(|surface| engine.mirror_workspace_of(surface));
-        if let Some(path) = mirror.and_then(|workspace| {
-            let paste = engine.mirror_capture_paste(workspace)?;
-            let now = crate::clipboard::context::paste_fingerprint(content.as_ref());
-            paste.path_for(now).map(str::to_string)
-        }) {
-            return self.paste_text_to(engine, sid, path);
-        }
         let Some(content) = content else {
             return false;
         };

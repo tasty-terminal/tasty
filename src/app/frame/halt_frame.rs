@@ -24,7 +24,8 @@ impl App {
         self.services.poll_memory_writer();
         // 원격의 답을 기다리던 응답은 바로 아래에서 거둔다.
         self.end_remote_waits_while_halted();
-        self.reply_halted_captures();
+        // Dropping completed pastes removes files that can no longer be delivered.
+        drop(self.image_jobs.take_results());
         self.serve_halted_stream();
         self.collect_plugin_file_shutdown();
         self.finish_preset_captures();

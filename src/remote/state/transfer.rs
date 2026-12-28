@@ -13,7 +13,6 @@ impl ClientState {
             row_tokens,
             row_states,
             row_views,
-            mirror_capture_pastes,
             mirror_workspace_ids,
             mirror_locations
         );

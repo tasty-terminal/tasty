@@ -673,7 +673,6 @@ impl AppServices {
         Ok(approval_records::submit(self.memory_access(), change))
     }
 
-    /// 캡처 worker와 원격 클립보드 처리에도 같은 구현을 주입한다.
     pub(crate) fn clipboard_arc(&self) -> Arc<dyn ClipboardSystem> {
         self.clipboard.clone()
     }

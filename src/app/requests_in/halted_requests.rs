@@ -5,8 +5,7 @@ use crate::runtime::engine::engine_access::EngineMut;
 use tasty_ipc::explorer_op::{ExplorerOpMsg, RefusedOp};
 use tasty_ipc::html_transfer::HtmlRequest;
 use tasty_ipc::stream_hub::{
-    BulkEvent, CaptureUploadMsg, GitQueryRequestMsg, InputEvent, ListDirRequestMsg,
-    PUMP_MESSAGE_BUDGET, StreamHub,
+    BulkEvent, GitQueryRequestMsg, InputEvent, ListDirRequestMsg, PUMP_MESSAGE_BUDGET, StreamHub,
 };
 
 // GUI 시험은 Linux에서만, 헤드리스 시험은 모든 OS에서 이 표본을 쓴다.
@@ -18,7 +17,6 @@ pub(crate) mod samples;
 #[derive(Default)]
 pub(crate) struct HaltedRelease {
     disconnected: Vec<u32>,
-    captures: Vec<(u32, u64)>,
     bulk: Vec<(u32, u64)>,
     /// 이미 연 HTML 문서에 온 명령과 중단 사유.
     html: Vec<(u32, HtmlRequest)>,
@@ -32,9 +30,6 @@ impl HaltedRelease {
             engine.end_html_transfer(hub, *client, msg, &self.refusal);
         }
         let host = &mut engine.remote.host;
-        for &(client, upload) in &self.captures {
-            drop(host.capture_uploads.take(client, upload));
-        }
         for &(client, transfer) in &self.bulk {
             drop(host.bulk_transfers.take(client, transfer));
         }
@@ -114,12 +109,6 @@ impl App {
                     server::push_git_query_result(hub, client, request_id, kind, result);
                 },
             );
-        }
-        for (client, msg) in outcome.capture_uploads {
-            if let CaptureUploadMsg::CaptureCommit { upload_id, .. } = msg {
-                server::push_capture_result(&hub, client, upload_id, Err(refusal.clone()));
-                release.captures.push((client, upload_id));
-            }
         }
         for (client, event) in outcome.bulk_events {
             // 일반 회차와 같이 bulk 연결이 보낸 것에만 답한다.

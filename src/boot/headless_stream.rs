@@ -86,7 +86,6 @@ impl tasty_attach_host::router::HostRouter for HeadlessRouter<'_, '_> {
         apply_mesh_requests(self.app, self.engine, outcome);
     }
     fn content(&mut self, outcome: &mut PumpOutcome, _: &StreamHub) {
-        apply_capture_uploads(self.app, self.engine, outcome);
         apply_file_requests(self.app, self.engine, outcome);
         apply_explorer_ops(self.app, self.engine, outcome);
         apply_agent_children(self.app, self.engine, outcome);
@@ -266,52 +265,6 @@ fn push_mesh_error(app: &App, client_id: StreamClientId, surface_id: u32) {
         serde_json::to_vec(&reply).unwrap_or_default(),
     );
     let _ = app.stream_hub.push(client_id, frame); // 연결 종료·손실은 허브가 처리하며 오류 응답은 재시도하지 않는다.
-}
-
-fn apply_capture_uploads(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut PumpOutcome) {
-    for (client_id, msg) in std::mem::take(&mut outcome.capture_uploads) {
-        use tasty_ipc::stream_hub::CaptureUploadMsg;
-        match msg {
-            CaptureUploadMsg::CaptureChunk {
-                upload_id,
-                data_b64,
-                ..
-            } => {
-                use base64::Engine as _;
-                match base64::engine::general_purpose::STANDARD.decode(&data_b64) {
-                    Ok(bytes) if engine.live.occupancy.client_holds_workspace(client_id) => {
-                        crate::remote::server::append_capture_upload(
-                            engine,
-                            &app.stream_hub,
-                            client_id,
-                            upload_id,
-                            &bytes,
-                            std::time::Instant::now(),
-                        );
-                    }
-                    Ok(_) => tracing::warn!(
-                        "capture upload: client {client_id} does not hold a workspace — dropping chunk"
-                    ),
-                    Err(_) => tracing::warn!(
-                        "capture upload: invalid base64 chunk (client {client_id}, upload {upload_id})"
-                    ),
-                }
-            }
-            CaptureUploadMsg::CaptureCommit {
-                upload_id,
-                file_name,
-            } => {
-                crate::remote::server::finalize_capture_upload(
-                    engine,
-                    &app.services,
-                    &app.stream_hub,
-                    client_id,
-                    upload_id,
-                    &file_name,
-                );
-            }
-        }
-    }
 }
 
 fn apply_file_requests(app: &mut App, engine: &mut EngineMut<'_>, outcome: &mut PumpOutcome) {

@@ -50,8 +50,6 @@ pub(crate) enum Tick {
     SurfaceResizeEvents,
     /// 접근 시 정리를 보완해 요청이 없어도 TTL이 지난 headless PTY를 회수한다.
     PtySweep,
-    /// 다음 청크가 오지 않아도 만료한 업로드를 정리한다.
-    CaptureSweep,
     /// 로그 추가가 없어도 보존 정책을 확인하고 memory 만료 행을 청소한다. 로그 정리의 실제 실행
     /// 간격은 log_retention이 따로 제한하고, 만료 행 청소는 틱마다 한다.
     LogPrune,
@@ -109,14 +107,6 @@ pub(crate) fn register_steady_state(hub: &mut TimerHub<Tick>, now: Instant) {
     // every는 drain 뒤 다음 시각을 미래로 옮긴다. 외부 상태로 매번 재등록하는 once_at과 다르다.
     hub.every(
         Tick::PtySweep,
-        SWEEP_TICK_INTERVAL,
-        Precision::Lax {
-            slack: SWEEP_TICK_SLACK,
-        },
-        now,
-    );
-    hub.every(
-        Tick::CaptureSweep,
         SWEEP_TICK_INTERVAL,
         Precision::Lax {
             slack: SWEEP_TICK_SLACK,
@@ -410,7 +400,6 @@ mod tests {
 
         for (key, interval, slack) in [
             (Tick::PtySweep, SWEEP_TICK_INTERVAL, SWEEP_TICK_SLACK),
-            (Tick::CaptureSweep, SWEEP_TICK_INTERVAL, SWEEP_TICK_SLACK),
             (
                 Tick::LogPrune,
                 LOG_PRUNE_TICK_INTERVAL,

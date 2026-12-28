@@ -4,28 +4,11 @@ use serde::Deserialize;
 #[derive(Debug, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum AttachReply {
-    CaptureResult(CaptureResultWire),
     GitQueryResult(GitQueryResultWire),
     ListDirResult(ListDirResultWire),
     MarkdownContentResult(MarkdownContentResultWire),
     MarkdownChanged { surface_id: u32 },
     AttachError { reason: String, holder: Option<u32> },
-}
-
-/// 옛 서버는 `image`·`image_reason` 을 싣지 않는다. 그 응답의 `ok` 는 경로만 쓴 성공이다.
-#[derive(Debug, Deserialize)]
-pub struct CaptureResultWire {
-    #[serde(default)]
-    pub upload_id: Option<u64>,
-    pub ok: bool,
-    #[serde(default)]
-    pub path: Option<String>,
-    #[serde(default)]
-    pub reason: Option<String>,
-    #[serde(default)]
-    pub image: Option<bool>,
-    #[serde(default)]
-    pub image_reason: Option<String>,
 }
 
 /// kind별 데이터는 flatten으로 받고 호스트가 해석하지 않은 채 git-viewer로 전달한다.
@@ -103,12 +86,6 @@ mod tests {
     #[test]
     fn response_tags_and_legacy_fields_are_checked_together() {
         let parse = serde_json::from_str::<AttachReply>;
-        let AttachReply::CaptureResult(c) =
-            parse(r#"{"event":"capture_result","ok":true}"#).unwrap()
-        else {
-            panic!()
-        };
-        assert!(c.image.is_none() && c.upload_id.is_none());
         let AttachReply::AttachError { reason, holder } =
             parse(r#"{"event":"attach_error","reason":"occupied","holder":7}"#).unwrap()
         else {

@@ -1,4 +1,4 @@
-//! 조회와 캡처 업로드에 쓰는 Control 본문. 연결·화면별 수신자 정보는 로컬에 남긴다.
+//! Control requests for directory listings, Git queries and Markdown content.
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,16 +18,6 @@ pub enum AttachRequest {
     MarkdownContentRequest {
         request_id: u64,
         surface_id: u32,
-    },
-    CaptureChunk {
-        upload_id: u64,
-        seq: u32,
-        total: u32,
-        data_b64: String,
-    },
-    CaptureCommit {
-        upload_id: u64,
-        file_name: String,
     },
 }
 
@@ -68,22 +58,6 @@ mod tests {
                     surface_id: 7,
                 },
                 r#"{"event":"markdown_content_request","request_id":44,"surface_id":7}"#,
-            ),
-            (
-                CaptureChunk {
-                    upload_id: 1,
-                    seq: 0,
-                    total: 1,
-                    data_b64: "".into(),
-                },
-                r#"{"data_b64":"","event":"capture_chunk","seq":0,"total":1,"upload_id":1}"#,
-            ),
-            (
-                CaptureCommit {
-                    upload_id: 1,
-                    file_name: "a.png".into(),
-                },
-                r#"{"event":"capture_commit","file_name":"a.png","upload_id":1}"#,
             ),
         ] {
             assert_eq!(

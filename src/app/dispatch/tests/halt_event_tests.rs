@@ -526,7 +526,6 @@ fn remote_queries_sent_after_the_halt_are_refused() {
     let requests = [
         json!({"event": "list_dir_request", "request_id": 1, "dir": ""}),
         json!({"event": "git_query_request", "request_id": 2, "surface_id": 101, "kind": "snapshot"}),
-        json!({"event": "capture_commit", "upload_id": 3, "file_name": "shot.png"}),
         json!({"event": "explorer_favorites", "change": {"method": "list"}}),
         json!({"event": "explorer_op_request", "op_id": 4, "op": {}}),
     ];
@@ -549,7 +548,7 @@ fn remote_queries_sent_after_the_halt_are_refused() {
         .collect();
     assert_eq!(
         answers.len(),
-        3,
+        2,
         "a query passed the earlier one: {answers:?}"
     );
     drop(earlier);
@@ -564,7 +563,7 @@ fn remote_queries_sent_after_the_halt_are_refused() {
             .find(|answer| answer["event"] == event)
             .unwrap_or_else(|| panic!("{event} is missing: {answers:?}"))
     };
-    for event in ["list_dir_result", "git_query_result", "capture_result"] {
+    for event in ["list_dir_result", "git_query_result"] {
         assert_eq!(answer(event)["reason"], refusal, "{event}");
     }
     let favorites = answer("explorer_favorites_result");
@@ -629,75 +628,6 @@ fn a_remote_client_gone_after_the_halt_releases_what_it_held() {
     round(&mut events, &mut app);
     let session = app.engines.session_mut(engine).expect("session");
     uploader.assert_released(&mut session.borrow_mut());
-}
-
-/// 중단 전에 접수한 원격 캡처는 저장을 마치면 그 결과를 보낸다. 클립보드 게시가 이벤트 루프에 남았으면 올리지 않고
-/// 저장한 경로와 중단 사유를 보낸다.
-#[test]
-fn a_capture_accepted_before_the_halt_is_still_answered() {
-    use crate::app::files::image_jobs::{ImageJobDone, capture};
-    use crate::remote::{server, transfer_spool};
-    alone!("a_capture_accepted_before_the_halt_is_still_answered");
-    let mut events = crate::x11_test_loop::x11_event_loop();
-    let mut app = app(&events);
-    let hub = app.stream_hub.clone();
-    let client_id = hub.alloc_id();
-    let frames = hub.register(client_id);
-    let binding = hub.client_binding(client_id).expect("connected");
-    let dir = tempfile::tempdir().expect("tempdir");
-    let (release, held) = std::sync::mpsc::channel::<()>();
-    let mut held = Some(held);
-    for (upload_id, published) in [(1, true), (2, false)] {
-        let held = held.take();
-        let dir = dir.path().to_path_buf();
-        let owner = transfer_spool::TransferOwner::for_connection(binding.clone());
-        let store = move || {
-            if let Some(held) = held {
-                held.recv().expect("released");
-            }
-            let bytes = transfer_spool::Spool::new().expect("spool");
-            let name = format!("{upload_id}.png");
-            let result = server::prepare_capture(Some(dir), &name, bytes).map(|prepared| {
-                let clipboard = crate::adapters::test::mock_clipboard::MockClipboard::default();
-                if published {
-                    let saved = server::publish_capture(&clipboard, prepared);
-                    capture::CaptureStage::Published(saved)
-                } else {
-                    capture::CaptureStage::Prepared(prepared)
-                }
-            });
-            ImageJobDone::Capture(capture::StoredCapture {
-                client_id,
-                upload_id,
-                owner,
-                result,
-            })
-        };
-        assert!(app.image_jobs.submit(0, store).is_ok());
-    }
-    let refusal = halt(&mut app);
-    round(&mut events, &mut app);
-    assert!(frames.try_recv().is_err(), "nothing is stored yet");
-    release.send(()).expect("the worker waits");
-    let mut answers: Vec<Value> = Vec::new();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while answers.len() < 2 {
-        assert!(Instant::now() < deadline, "unanswered: {answers:?}");
-        turn(&mut events, &mut app, Duration::from_millis(10));
-        while let Ok(frame) = frames.try_recv() {
-            answers.push(serde_json::from_slice(&frame.payload).expect("json"));
-        }
-    }
-    for (answer, (upload_id, ok)) in answers.iter().zip([(1, true), (2, false)]) {
-        assert_eq!(answer["event"], "capture_result");
-        assert_eq!(
-            (&answer["upload_id"], &answer["ok"]),
-            (&json!(upload_id), &json!(ok))
-        );
-        let path = answer["path"].as_str().expect("the saved path");
-        assert!(path.ends_with(&format!("{upload_id}.png")), "{path}");
-    }
-    assert_eq!(answers[1]["reason"], refusal);
 }
 
 /// 중단 전에 시작한 OS 열기는 끝나면 플러그인에 답하고 run을 끝낸다. 시작하지 않은 열기는 중단 사유로 끝낸다.

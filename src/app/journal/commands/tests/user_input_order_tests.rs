@@ -6,7 +6,7 @@ use crate::app::App;
 use crate::app::attach::attach_activation;
 use crate::app::command::{DomainIntent, SendPayload};
 use crate::app::dispatch_domain::DispatchSource;
-use crate::app::files::image_jobs::{ImageJobDone, paste};
+use crate::app::files::image_jobs::paste;
 use crate::runtime::engine::engine_session::EngineId;
 use crate::runtime::surfaces::surface_binding::SurfaceBinding;
 use crate::runtime::surfaces::surface_restorer::JournalPlaceholder;
@@ -153,17 +153,15 @@ impl Held {
         let path = saved.path().to_path_buf();
         self.app
             .image_jobs
-            .submit(0, move || {
-                ImageJobDone::Paste(paste::SavedPaste {
-                    engine,
-                    request: paste::PasteRequest {
-                        target,
-                        origin_view: std::sync::Weak::new(),
-                        bracketed: false,
-                        queue_ticket: None,
-                    },
-                    file: Ok(saved),
-                })
+            .submit(0, move || paste::SavedPaste {
+                engine,
+                request: paste::PasteRequest {
+                    target,
+                    origin_view: std::sync::Weak::new(),
+                    bracketed: false,
+                    queue_ticket: None,
+                },
+                file: Ok(saved),
             })
             .expect("accepted");
         assert!(

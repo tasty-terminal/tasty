@@ -1,4 +1,4 @@
-//! 화면은 항상 로컬에서 캡처하고, 처음 요청할 때 정한 로컬·mirror 클립보드로 결과를 보낸다.
+//! Single captures go to the local clipboard. Continuous captures stay in the local queue.
 //! 사용자의 선택을 기다리는 OS 캡처는 워커에서 실행한다.
 
 mod commands;
@@ -26,13 +26,11 @@ pub(crate) struct ScreenshotCaptureOutcome {
     pub(crate) engine: crate::runtime::engine::engine_session::EngineId,
     pub(crate) destination: CaptureDestination,
     pub(crate) source_view: Option<std::sync::Weak<()>>,
-    pub(crate) remote_target: Option<crate::app::attach::attach_client::RemoteTarget>,
     /// 요청의 원 View에 해당하는 창. View 없는 요청은 worker 시작 전에 버린다.
     pub(crate) source_window: Option<WindowId>,
     pub(crate) result: Result<CapturedFile, CaptureError>,
 }
 
-/// 워커가 준비한 캡처 파일. 로컬 게시에는 디코딩한 이미지를, mirror 전송에는 파일 바이트를 싣는다.
 pub(crate) struct CapturedFile {
     pub(crate) path: std::path::PathBuf,
     pub(crate) payload: CapturePayload,
@@ -41,11 +39,6 @@ pub(crate) struct CapturedFile {
 pub(crate) enum CapturePayload {
     /// 로컬 클립보드에 올릴 이미지. 디코딩하지 못했으면 그 사유다.
     Local(Result<crate::ports::clipboard::ClipboardImage, String>),
-    /// 원격에 올릴 파일 바이트와 캡처 전의 로컬 클립보드 지문. 읽지 못했으면 지문이 없다.
-    Mirror {
-        bytes: Vec<u8>,
-        clipboard_before: Option<u64>,
-    },
     /// 대기열에 넣을 파일. 디코드해 열 수 있음을 확인했다. 넘기기 전에 버려지면 파일이 지워진다.
     Queue(crate::app::screenshot::screenshot_queue::OwnedCaptureFile),
     Desktop(image::RgbaImage, egui::ColorImage),
@@ -54,7 +47,7 @@ pub(crate) enum CapturePayload {
 impl App {
     pub(crate) fn poll_screenshot_captures(&mut self) {
         self.poll_selector();
-        self.trigger_pending_screenshot_captures();
+        self.screenshot_workers.reap();
         self.drain_screenshot_capture_results();
     }
 
@@ -95,25 +88,9 @@ impl App {
             self.spawn_screenshot_capture(
                 engine,
                 Some(origin),
-                None,
                 WorkerDestination::Crop(session.id, pixels, rect),
                 Some(window),
             );
-        }
-    }
-
-    fn trigger_pending_screenshot_captures(&mut self) {
-        self.screenshot_workers.reap();
-        let mut reqs = Vec::new();
-        for session in self.engines.all_sessions_mut() {
-            reqs.extend(
-                std::mem::take(&mut session.remote.client.pending_screenshot_captures)
-                    .into_iter()
-                    .map(|workspace| (session.id, workspace)),
-            );
-        }
-        for (engine, (mirror_ws_id, origin_view, destination)) in reqs {
-            self.start_screenshot_capture(engine, mirror_ws_id, origin_view, destination);
         }
     }
 
@@ -131,7 +108,6 @@ impl App {
     fn start_screenshot_capture(
         &mut self,
         engine: crate::runtime::engine::engine_session::EngineId,
-        mirror_ws_id: Option<u32>,
         origin_view: std::sync::Weak<()>,
         destination: CaptureDestination,
     ) {
@@ -144,50 +120,20 @@ impl App {
             tracing::debug!("discarding a capture request of an ended queue session");
             return;
         }
-        let source_view = Some(origin_view.clone());
-        if let CaptureDestination::Queue { session } = destination {
-            self.screenshot_queue.set_selecting(session, true);
-            // 대기열 항목은 로컬 파일이다. mirror 사전 검사와 클립보드 지문을 쓰지 않는다.
-            self.spawn_screenshot_capture(
-                engine,
-                source_view,
-                None,
-                WorkerDestination::Queue(session),
-                source_window,
-            );
-            return;
-        }
-
-        let remote_target =
-            mirror_ws_id.and_then(|workspace| self.capture_remote_target(workspace, None));
-        if mirror_ws_id.is_some() && remote_target.is_none() {
-            tracing::debug!("capture mirror disappeared before start");
-            self.toast_screenshot_origin(
-                &origin_view,
-                crate::i18n::t("attach.toast.mirror_capture_unavailable").to_string(),
-                ToastKind::Warning,
-            );
-            return;
-        }
-        let destination = if mirror_ws_id.is_some() {
-            WorkerDestination::Mirror
-        } else {
-            WorkerDestination::Local
+        let worker = match destination {
+            CaptureDestination::Clipboard => WorkerDestination::Local,
+            CaptureDestination::Queue { session } => {
+                self.screenshot_queue.set_selecting(session, true);
+                WorkerDestination::Queue(session)
+            }
         };
-        self.spawn_screenshot_capture(
-            engine,
-            source_view,
-            remote_target,
-            destination,
-            source_window,
-        );
+        self.spawn_screenshot_capture(engine, Some(origin_view), worker, source_window);
     }
 
     fn spawn_screenshot_capture(
         &mut self,
         engine: crate::runtime::engine::engine_session::EngineId,
         source_view: Option<std::sync::Weak<()>>,
-        remote_target: Option<crate::app::attach::attach_client::RemoteTarget>,
         worker_destination: WorkerDestination,
         source_window: Option<WindowId>,
     ) {
@@ -206,7 +152,6 @@ impl App {
                 engine,
                 destination,
                 source_view,
-                remote_target,
                 source_window,
                 result,
             });
@@ -273,7 +218,6 @@ impl App {
                 engine,
                 destination,
                 source_view,
-                remote_target,
                 source_window,
                 result,
             } = outcome;
@@ -397,18 +341,6 @@ impl App {
                     let (message, kind) = local_copy_toast(&copy, &path);
                     self.toast_screenshot_origin(&origin, message, kind);
                 }
-                CapturePayload::Mirror {
-                    bytes,
-                    clipboard_before,
-                } => {
-                    self.send_capture_to_mirror(
-                        &origin,
-                        remote_target,
-                        &path,
-                        bytes,
-                        clipboard_before,
-                    );
-                }
                 CapturePayload::Desktop(..) | CapturePayload::Queue(_) => {
                     tracing::warn!("queue capture reached the clipboard path; file removed");
                 }
@@ -453,73 +385,6 @@ impl App {
         }
     }
 
-    /// 보낸 업로드는 원격 회신이나 연결 종료 안내가 결과를 알린다. 보내지 못했으면 여기서 알린다.
-    fn send_capture_to_mirror(
-        &mut self,
-        origin: &std::sync::Weak<()>,
-        remote_target: Option<crate::app::attach::attach_client::RemoteTarget>,
-        path: &std::path::Path,
-        bytes: Vec<u8>,
-        clipboard_before: Option<u64>,
-    ) {
-        let sent = match remote_target.filter(|target| self.remote_target_is_current(target)) {
-            Some(target) => {
-                let sent = self.upload_capture_to_mirror(&target, path, bytes, origin.clone());
-                if sent {
-                    self.remember_mirror_capture(&target, clipboard_before);
-                }
-                sent
-            }
-            None => {
-                tracing::debug!("capture remote connection retired before upload");
-                false
-            }
-        };
-        if !sent {
-            self.toast_screenshot_origin(
-                origin,
-                crate::i18n::t_fmt_fit(
-                    "attach.toast.mirror_capture_not_sent",
-                    &path.display().to_string(),
-                ),
-                ToastKind::Warning,
-            );
-        }
-    }
-
-    /// 이전 캡처의 경로는 새 캡처가 대신한다. 지문이 없으면 변경을 판정할 수 없어 기록하지 않는다.
-    fn remember_mirror_capture(
-        &mut self,
-        target: &crate::app::attach::attach_client::RemoteTarget,
-        clipboard_before: Option<u64>,
-    ) {
-        let Some(engine) = self
-            .engines
-            .all_sessions_mut()
-            .find(|session| session.id == target.engine)
-        else {
-            return;
-        };
-        match clipboard_before {
-            Some(clipboard_before) => {
-                engine.remote.client.mirror_capture_pastes.insert(
-                    target.workspace,
-                    crate::remote::state::MirrorCapturePaste {
-                        clipboard_before,
-                        remote_path: None,
-                    },
-                );
-            }
-            None => {
-                engine
-                    .remote
-                    .client
-                    .mirror_capture_pastes
-                    .remove(&target.workspace);
-            }
-        }
-    }
-
     /// 취소를 포함한 캡처 결과를 원 View에 알린다.
     fn report_capture_failure(&mut self, origin: &std::sync::Weak<()>, err: CaptureError) {
         log_capture_failure(&err);
@@ -551,20 +416,6 @@ impl App {
         main.mark_dirty();
     }
 
-    /// 회신을 받을 수 없게 된 원격 캡처 업로드를 요청한 View에 알린다.
-    pub(crate) fn abandon_capture_uploads(
-        &mut self,
-        uploads: std::collections::HashMap<u64, std::sync::Weak<()>>,
-    ) {
-        for origin in uploads.into_values() {
-            self.toast_screenshot_origin(
-                &origin,
-                crate::i18n::t("attach.toast.mirror_capture_unconfirmed").to_string(),
-                ToastKind::Warning,
-            );
-        }
-    }
-
     /// 경로 텍스트와 이미지를 함께 올린다. 이미지를 올리지 못하면 경로만 올리고 그 결과를 구분한다.
     fn write_capture_to_local_clipboard(
         &mut self,
@@ -582,30 +433,6 @@ impl App {
             tracing::warn!("screenshot capture: local clipboard publish incomplete: {outcome:?}");
         }
         outcome
-    }
-
-    /// 업로드를 원격에 모두 넘겼으면 true 다.
-    fn upload_capture_to_mirror(
-        &mut self,
-        target: &crate::app::attach::attach_client::RemoteTarget,
-        path: &std::path::Path,
-        bytes: Vec<u8>,
-        origin: std::sync::Weak<()>,
-    ) -> bool {
-        let file_name = path
-            .file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "screenshot.png".to_string());
-        match self.forward_capture_to_remote_clipboard(target, &file_name, &bytes, origin) {
-            Ok(()) => true,
-            Err(e) => {
-                tracing::warn!(
-                    "screenshot capture: forward to mirror workspace {} failed: {e}",
-                    target.workspace
-                );
-                false
-            }
-        }
     }
 }
 
@@ -729,7 +556,6 @@ fn log_capture_failure(err: &CaptureError) {
 #[derive(Debug)]
 enum WorkerDestination {
     Local,
-    Mirror,
     Queue(crate::app::screenshot::screenshot_queue::SessionId),
     Crop(
         crate::app::screenshot::screenshot_queue::SessionId,
@@ -741,7 +567,7 @@ enum WorkerDestination {
 impl WorkerDestination {
     fn outcome_destination(&self) -> CaptureDestination {
         match self {
-            Self::Local | Self::Mirror => CaptureDestination::Clipboard,
+            Self::Local => CaptureDestination::Clipboard,
             Self::Queue(session) | Self::Crop(session, ..) => {
                 CaptureDestination::Queue { session: *session }
             }
@@ -795,25 +621,15 @@ fn region_style() -> anyhow::Result<String> {
 
 /// 캡처한 파일을 읽어 목적지에 맞게 준비한다. 큰 그림의 디코딩도 여기(워커)에서 한다.
 fn capture_and_maybe_read(destination: WorkerDestination) -> Result<CapturedFile, CaptureError> {
-    let for_mirror = match destination {
-        WorkerDestination::Local => false,
-        WorkerDestination::Mirror => true,
+    match destination {
+        WorkerDestination::Local => {}
         WorkerDestination::Queue(_) => return desktop_preview(),
         WorkerDestination::Crop(_, pixels, rect) => return crop_desktop(&pixels, rect),
     };
-    // 사용자가 영역을 고르는 동안 복사한 내용을 캡처 이전 상태로 잘못 기록하지 않게 먼저 읽는다.
-    let clipboard_before = for_mirror.then(local_clipboard_fingerprint).flatten();
     let path = capture_region()?;
     // 캡처 뒤 파일 읽기 실패는 사용자 취소·캡처 권한 거절과 구별한다.
     let bytes = std::fs::read(&path).map_err(|e| CaptureError::Storage(e.into()))?;
-    let payload = if for_mirror {
-        CapturePayload::Mirror {
-            bytes,
-            clipboard_before,
-        }
-    } else {
-        CapturePayload::Local(crate::clipboard::capture_image::decode_png(bytes))
-    };
+    let payload = CapturePayload::Local(crate::clipboard::capture_image::decode_png(bytes));
     Ok(CapturedFile { path, payload })
 }
 
@@ -828,37 +644,6 @@ fn prepare_queue_file(path: std::path::PathBuf) -> Result<CapturedFile, CaptureE
         path,
         payload: CapturePayload::Queue(file),
     })
-}
-
-/// 읽지 못하면 없음으로 돌려준다. 이 캡처만 붙여넣기 대상에서 빠지고 전송은 그대로 진행한다.
-fn local_clipboard_fingerprint() -> Option<u64> {
-    let mut clipboard =
-        crate::clipboard::ClipboardContext::new(crate::clipboard::error::DisplayBackend::Unknown);
-    match clipboard.read_paste() {
-        Ok(content) => Some(crate::clipboard::context::paste_fingerprint(
-            content.as_ref(),
-        )),
-        Err(error) => {
-            if fingerprint_read_fails_by_design(crate::clipboard::error::DisplayBackend::at_start())
-            {
-                tracing::debug!(
-                    "screenshot capture: no local clipboard fingerprint on a native Wayland start: {error}"
-                );
-            } else {
-                tracing::warn!("screenshot capture: local clipboard read failed: {error}");
-            }
-            None
-        }
-    }
-}
-
-/// The fingerprint reads through arboard, which cannot read a native Wayland selection; there
-/// every read fails and is an expected branch, not a fault worth a warning per capture.
-fn fingerprint_read_fails_by_design(start: crate::clipboard::error::DisplayBackend) -> bool {
-    matches!(
-        start,
-        crate::clipboard::error::DisplayBackend::Wayland { .. }
-    )
 }
 
 /// Native capture may wait for the user. No timeout is treated as completion or OS cancellation.

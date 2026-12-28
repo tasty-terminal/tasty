@@ -2,7 +2,6 @@
 //! 작업 하나는 결과 하나를 돌려준다. 결과 값이 아직 전달하지 않은 파일을 소유하므로, 대상이
 //! 사라져 결과를 버리면 그 파일도 함께 회수된다.
 
-pub(crate) mod capture;
 pub(crate) mod paste;
 #[cfg(test)]
 mod tests;
@@ -46,12 +45,6 @@ impl std::fmt::Display for ImageJobRejected {
 }
 
 type Work<T> = Box<dyn FnOnce() -> T + Send>;
-
-/// App 이 받는 작업 결과.
-pub(crate) enum ImageJobDone {
-    Paste(paste::SavedPaste),
-    Capture(capture::StoredCapture),
-}
 
 impl crate::app::App {
     pub(crate) fn poll_image_jobs(&mut self) {
@@ -99,11 +92,11 @@ impl crate::app::App {
                         Some(queued) => paste::save_copy(&file_name, &queued.source),
                         None => paste::save(&file_name, &png_bytes),
                     };
-                    ImageJobDone::Paste(paste::SavedPaste {
+                    paste::SavedPaste {
                         engine,
                         request,
                         file,
-                    })
+                    }
                 });
             match (submitted, ticket) {
                 (Ok(()), _) => {}
@@ -142,28 +135,7 @@ impl crate::app::App {
 
     fn apply_image_job_results(&mut self) {
         for done in self.image_jobs.take_results() {
-            match done {
-                ImageJobDone::Paste(saved) => self.apply_saved_paste(saved),
-                ImageJobDone::Capture(stored) => self.apply_stored_capture(stored),
-            }
-        }
-    }
-
-    /// 중단 회차에 부른다. 이미 저장을 마친 원격 캡처의 결과만 보낸다. 입력하지 않을 붙여넣기의 파일은 결과와 함께
-    /// 회수된다.
-    pub(crate) fn reply_halted_captures(&mut self) {
-        let Some(refusal) = self.journal.halted_refusal() else {
-            return;
-        };
-        for done in self.image_jobs.take_results() {
-            match done {
-                ImageJobDone::Capture(stored) => {
-                    capture::reply_without_publishing(&self.stream_hub, stored, &refusal);
-                }
-                ImageJobDone::Paste(_) => {
-                    tracing::debug!("clipboard image saved after the halt; file removed");
-                }
-            }
+            self.apply_saved_paste(done);
         }
     }
 
@@ -295,6 +267,7 @@ impl<T: Send + 'static> ImageWorker<T> {
     }
 
     /// 작업을 접수한다. 호출자는 기다리지 않는다. 결과는 [`take_results`](Self::take_results)로 받는다.
+    #[cfg(test)]
     pub(crate) fn submit(
         &mut self,
         held_bytes: u64,

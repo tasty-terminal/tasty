@@ -393,12 +393,12 @@ impl MainView {
             ),
             "open_preset_window" => Self::open_preset_window(state),
             "open_file_picker" => Self::open_file_picker_tool(state, engine, target),
-            "screenshot_queue_start"
+            "screenshot_to_clipboard"
+            | "screenshot_queue_start"
             | "screenshot_queue_paste_one"
             | "screenshot_queue_paste_all" => {
                 Self::queue_capture_command(state, engine, target, proxy, action_id)
             }
-            "screenshot_to_clipboard" => Self::queue_screenshot_to_clipboard(state, engine, target),
             "apply_workspace_preset" => {
                 Self::open_preset_apply_popup(state, engine, PresetApplyScope::Workspace, target);
             }

@@ -4,9 +4,6 @@ mod apply_event;
 mod copies;
 
 #[cfg(test)]
-#[path = "output/tests/capture_tests.rs"]
-mod capture_tests;
-#[cfg(test)]
 #[path = "output/tests/close_history_tests.rs"]
 mod close_history_tests;
 #[cfg(test)]
@@ -405,7 +402,7 @@ struct MirrorHost<'a, 'engine> {
     state: &'a mut crate::state::MainViewState,
     engine: &'a mut EngineMut<'engine>,
     windowed: bool,
-    /// 창의 View. 요청한 View에만 보내는 안내(캡처 회신)가 대조한다.
+    /// Only the requesting View should receive a targeted notification.
     view: Option<std::sync::Weak<()>>,
     /// 저장 행이 막혀 손실 복구가 다시 붙지 않는다. 복구 안내를 내지 않는다.
     row_blocked: bool,
@@ -630,91 +627,6 @@ fn release_for_resync(sess: &mut AttachClientSession, host: &mut MirrorHost<'_, 
         crate::i18n::t("attach.toast.mirror_desynced").to_string(),
         crate::adapters::ui::ToastKind::Warning,
     );
-}
-
-/// 회신이 말한 범위만 알린다. 이미지 게시 여부를 싣지 않은 옛 서버의 성공은 경로만 쓴 성공이다.
-fn show_mirror_capture_result(
-    host: &mut MirrorHost<'_, '_>,
-    origin: &std::sync::Weak<()>,
-    result: MirrorCaptureResult,
-) {
-    use crate::adapters::ui::ToastKind;
-    let MirrorCaptureResult {
-        ok,
-        path,
-        reason,
-        image,
-        image_reason,
-    } = result;
-    // 경로·사유는 길이를 모른다. 꼬리가 잘려 파일 이름이 사라지지 않도록 가운데를 줄인다.
-    let with_detail = |key: &str, detail: Option<String>| {
-        let base = crate::i18n::t(key);
-        match detail {
-            Some(d) if !d.is_empty() => {
-                crate::i18n::fit_fragment(&d, |fragment| format!("{base} ({fragment})"))
-            }
-            _ => base.to_string(),
-        }
-    };
-    let (msg, kind) = match (ok, image) {
-        (false, _) => (
-            with_detail("attach.toast.mirror_capture_failed", reason),
-            ToastKind::Warning,
-        ),
-        (true, Some(true)) => (
-            with_detail("attach.toast.mirror_capture_saved", path),
-            ToastKind::Success,
-        ),
-        (true, Some(false)) => (
-            with_detail("attach.toast.mirror_capture_path_only", image_reason),
-            ToastKind::Warning,
-        ),
-        // 경로는 클립보드에 있다. 붙이면 토스트 길이 한도에 걸려 안내가 잘린다.
-        (true, None) => (
-            crate::i18n::t("attach.toast.mirror_capture_path_only_old_server").to_string(),
-            ToastKind::Info,
-        ),
-    };
-    host.toast_for(origin, msg, kind);
-}
-
-/// 기다리는 업로드의 회신만 안내한다. 이미 답한 업로드의 중복 회신이나 끊긴 뒤 정리한
-/// 업로드의 늦은 회신을 다른 요청의 결과로 보이지 않게 한다.
-fn apply_capture_result(
-    sess: &mut AttachClientSession,
-    host: &mut MirrorHost<'_, '_>,
-    upload_id: Option<u64>,
-    result: MirrorCaptureResult,
-) {
-    let Some(origin) = upload_id.and_then(|id| sess.state.capture_uploads.remove(&id)) else {
-        tracing::debug!(
-            ?upload_id,
-            ok = result.ok,
-            "attach mirror: 기다리지 않는 캡처 회신이라 안내하지 않는다"
-        );
-        return;
-    };
-    // 클립보드 쓰기만 실패한 회신에도 저장 경로가 있으며, 그 경로는 붙여넣을 수 있다.
-    if let (Some(paste), Some(path)) = (
-        host.engine
-            .remote
-            .client
-            .mirror_capture_pastes
-            .get_mut(&sess.state.local_workspace),
-        result.path.as_ref(),
-    ) {
-        paste.remote_path = Some(path.clone());
-    }
-    show_mirror_capture_result(host, &origin, result);
-}
-
-/// `MirrorEvent::CaptureResult` 중 안내에 쓰는 필드.
-struct MirrorCaptureResult {
-    ok: bool,
-    path: Option<String>,
-    reason: Option<String>,
-    image: Option<bool>,
-    image_reason: Option<String>,
 }
 
 /// 원격 회신이 공통으로 싣는 결과 봉투.

@@ -1,22 +1,12 @@
-//! Send bounded capture and bulk payloads on their original connection epoch.
+//! Send bounded bulk payloads on their original connection epoch.
 
 #[cfg(test)]
 mod tests;
 
-use super::forward::RemoteTarget;
-use super::wire::send_control_frame;
-use crate::app::App;
 use crate::ipc::stream;
-use crate::ipc::stream::{AttachRequest, StreamControl, StreamTag};
+use crate::ipc::stream::{StreamControl, StreamTag};
 use std::sync::atomic::{AtomicU64, Ordering};
 use tasty_ipc::client::{BulkConnection, BulkOpener};
-
-/// 원격은 client_id로도 구별하므로 업로드 ID는 프로세스 안에서 구별되면 된다.
-static NEXT_CAPTURE_UPLOAD_ID: AtomicU64 = AtomicU64::new(1);
-
-fn next_capture_upload_id() -> u64 {
-    NEXT_CAPTURE_UPLOAD_ID.fetch_add(1, Ordering::Relaxed)
-}
 
 /// bulk ID도 원격 client_id와 함께 사용한다.
 static NEXT_BULK_TRANSFER_ID: AtomicU64 = AtomicU64::new(1);
@@ -31,61 +21,6 @@ const BULK_CHUNK_RAW_LEN: usize = stream::MAX_FRAME_LEN as usize - stream::BULK_
 /// 이미지 업로드 결과 처리가 원격 정책 거절과 전송 오류를 구별하는 접두사다.
 /// 거절이면 Dismiss만, 나머지 오류면 Retry를 제공하므로 문구를 임의로 바꾸지 않는다.
 pub(crate) const BULK_REJECT_PREFIX: &str = "remote rejected bulk upload: ";
-
-/// base64 팽창과 JSON 오버헤드를 포함해 Control 프레임 상한 안에 들도록 여유를 둔다.
-const CAPTURE_CHUNK_RAW_LEN: usize = 700 * 1024;
-
-impl App {
-    /// 캡처를 원격에 올리고 원격 클립보드에 경로를 넣도록 요청한다.
-    /// StreamControl enum 밖의 capture_chunk/capture_commit 이벤트를 사용한다.
-    /// commit 을 보낸 업로드만 `origin` View 와 함께 회신 대기 목록에 넣는다.
-    pub(crate) fn forward_capture_to_remote_clipboard(
-        &mut self,
-        target: &RemoteTarget,
-        file_name: &str,
-        bytes: &[u8],
-        origin: std::sync::Weak<()>,
-    ) -> anyhow::Result<()> {
-        if !self.remote_target_is_current(target) {
-            anyhow::bail!("capture connection retired before delivery");
-        }
-        let frame_tx = target.sender.clone();
-        let upload_id = next_capture_upload_id();
-
-        use base64::Engine as _;
-        let chunks: Vec<&[u8]> = if bytes.is_empty() {
-            vec![&[][..]]
-        } else {
-            bytes.chunks(CAPTURE_CHUNK_RAW_LEN).collect()
-        };
-        let total = chunks.len() as u32;
-        for (seq, chunk) in chunks.into_iter().enumerate() {
-            let msg = AttachRequest::CaptureChunk {
-                upload_id,
-                seq: seq as u32,
-                total,
-                data_b64: base64::engine::general_purpose::STANDARD.encode(chunk),
-            }
-            .into_control()?;
-            send_control_frame(&frame_tx, &msg)?;
-        }
-        let commit = AttachRequest::CaptureCommit {
-            upload_id,
-            file_name: file_name.into(),
-        }
-        .into_control()?;
-        send_control_frame(&frame_tx, &commit)?;
-        if let Some(session) = self
-            .remote
-            .sessions
-            .iter_mut()
-            .find(|session| session.state.local_workspace == target.workspace)
-        {
-            session.state.capture_uploads.insert(upload_id, origin);
-        }
-        Ok(())
-    }
-}
 
 /// 파일을 transfer_id·seq 헤더가 있는 청크로 나눈다. 빈 입력은 청크 없이 begin·commit만 보낸다.
 fn bulk_chunk_frames(transfer_id: u64, bytes: &[u8]) -> Vec<Vec<u8>> {

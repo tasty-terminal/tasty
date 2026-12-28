@@ -189,7 +189,6 @@ const RULES: &[Rule] = &[
                 "src/app/screenshot/screenshot_capture.rs",
                 &["write_capture_to_local_clipboard"],
             ),
-            within("src/remote/server.rs", &["publish_capture"]),
             within(
                 "src/ports/clipboard.rs",
                 &[

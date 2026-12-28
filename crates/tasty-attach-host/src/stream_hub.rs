@@ -83,9 +83,6 @@ pub struct PumpOutcome {
     /// ([`StreamControl::MeshFullResendRequest`](crate::stream::StreamControl)),
     /// e.g. after a client-side decode error or reconnect.
     pub mesh_full_resend_requests: Vec<(StreamClientId, u32)>,
-    /// capture 업로드 제어 메시지. StreamControl과 다른 event 태그를 쓰며 그 파싱 실패 뒤 확인한다.
-    pub capture_uploads: Vec<(StreamClientId, CaptureUploadMsg)>,
-    /// 원격 디렉터리 조회. 같은 Control 채널에서 capture 메시지 다음으로 파싱한다.
     pub explorer_navigation: Vec<(StreamClientId, crate::explorer_op::ExplorerNavigation)>,
     pub list_dir_requests: Vec<(StreamClientId, ListDirRequestMsg)>,
     pub favorite_requests: Vec<(StreamClientId, tasty_attach_protocol::favorites::Request)>,
@@ -167,25 +164,6 @@ pub enum BulkEvent {
     },
     /// 전송 완료 — 서버가 저장 확정 후 `BulkResult` 회신.
     Commit { transfer_id: u64 },
-}
-
-/// Screenshot→remote-clipboard mid-session control messages. See
-/// [`PumpOutcome::capture_uploads`] doc for why this lives outside `StreamControl`.
-#[derive(Debug, Clone, serde::Deserialize)]
-#[serde(tag = "event", rename_all = "snake_case")]
-pub enum CaptureUploadMsg {
-    /// One chunk of base64-encoded file bytes. `seq`/`total` are carried for
-    /// diagnostics only — chunks are appended in arrival order (TCP is ordered
-    /// per-connection), not reordered by `seq`.
-    CaptureChunk {
-        upload_id: u64,
-        seq: u32,
-        total: u32,
-        data_b64: String,
-    },
-    /// Marks the upload complete — the main loop finalizes (write file + set the
-    /// local clipboard to its path) and replies with a `capture_result` event.
-    CaptureCommit { upload_id: u64, file_name: String },
 }
 
 /// attach holder가 원격 디렉터리를 조회하는 제어 메시지.
@@ -1088,8 +1066,6 @@ impl StreamHub {
     ) {
         if self.collect_html_request(client_id, payload, out) {
             // The HTML helper owns capability declarations and request order.
-        } else if let Ok(msg) = serde_json::from_slice::<CaptureUploadMsg>(payload) {
-            out.capture_uploads.push((client_id, msg));
         } else if let Ok(msg) = serde_json::from_slice::<ListDirRequestMsg>(payload) {
             out.list_dir_requests.push((client_id, msg));
         } else if let Ok(msg) =
@@ -2268,7 +2244,7 @@ mod tests {
     }
 
     #[test]
-    fn pump_inbound_classifies_capture_chunk_and_commit() {
+    fn legacy_screenshot_uploads_are_ignored() {
         let hub = StreamHub::new();
         let (tx, inbound_rx) = mpsc::channel();
         let chunk = serde_json::json!({
@@ -2294,24 +2270,7 @@ mod tests {
         })
         .unwrap();
         let out = hub.pump_inbound(&inbound_rx);
-        assert_eq!(out.capture_uploads.len(), 2);
-        match &out.capture_uploads[0] {
-            (5, CaptureUploadMsg::CaptureChunk { upload_id, .. }) => assert_eq!(*upload_id, 42),
-            other => panic!("expected CaptureChunk, got {other:?}"),
-        }
-        match &out.capture_uploads[1] {
-            (
-                5,
-                CaptureUploadMsg::CaptureCommit {
-                    upload_id,
-                    file_name,
-                },
-            ) => {
-                assert_eq!(*upload_id, 42);
-                assert_eq!(file_name, "screenshot-1.png");
-            }
-            other => panic!("expected CaptureCommit, got {other:?}"),
-        }
+        assert!(out.bulk_events.is_empty());
         assert!(out.structural_ops.is_empty());
         assert!(out.resize_requests.is_empty());
         assert!(out.input_events.is_empty());
@@ -2369,7 +2328,6 @@ mod tests {
             }
             other => panic!("expected ListDirRequest from client 3, got {other:?}"),
         }
-        assert!(out.capture_uploads.is_empty());
         assert!(out.structural_ops.is_empty());
         assert!(out.resize_requests.is_empty());
         assert!(out.input_events.is_empty());
@@ -2433,7 +2391,6 @@ mod tests {
             other => panic!("expected GitQueryRequest from client 3, got {other:?}"),
         }
         assert!(out.list_dir_requests.is_empty());
-        assert!(out.capture_uploads.is_empty());
     }
 
     #[test]
@@ -2532,7 +2489,6 @@ mod tests {
             (9u32, BulkEvent::Commit { transfer_id: 100 })
         );
         assert!(out.structural_ops.is_empty());
-        assert!(out.capture_uploads.is_empty());
     }
 
     #[test]

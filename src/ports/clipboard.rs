@@ -6,6 +6,7 @@ pub trait ClipboardSystem: Send + Sync {
     /// 텍스트와 이미지를 한 번의 게시로 함께 올린다. 성공하면 두 형식을 모두 읽을 수 있다.
     /// 실패하면 클립보드에 무엇이 남았는지 보장하지 않으므로 호출자는 [`publish_text_with_image`] 처럼
     /// 텍스트만 다시 쓴다. 이미지 게시를 지원하지 않는 어댑터는 기본 구현대로 오류를 돌려준다.
+    #[cfg(any(feature = "gui", test))]
     fn write_text_and_image(&self, _text: &str, _image: &ClipboardImage) -> anyhow::Result<()> {
         anyhow::bail!("this clipboard cannot publish images")
     }
@@ -29,6 +30,7 @@ pub type TextRead = Result<anyhow::Result<String>, u64>;
 
 /// 클립보드에 올릴 이미지. `png` 는 저장 파일과 같은 바이트이고 `rgba` 는 그것을 디코딩한 픽셀이다.
 /// PNG 를 그대로 받는 OS 형식과 픽셀이 필요한 형식(Windows DIB)이 같은 내용을 갖게 한다.
+#[cfg(any(feature = "gui", test))]
 #[derive(Clone, PartialEq, Eq)]
 pub struct ClipboardImage {
     pub png: Vec<u8>,
@@ -38,6 +40,7 @@ pub struct ClipboardImage {
     pub rgba: Vec<u8>,
 }
 
+#[cfg(any(feature = "gui", test))]
 impl std::fmt::Debug for ClipboardImage {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ClipboardImage")
@@ -49,6 +52,7 @@ impl std::fmt::Debug for ClipboardImage {
 }
 
 /// 경로 텍스트와 이미지를 게시한 결과. 저장 파일과는 별개로 클립보드에 무엇이 올라갔는지만 말한다.
+#[cfg(any(feature = "gui", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CaptureCopy {
     /// 경로 텍스트와 이미지를 함께 게시했다.
@@ -61,6 +65,7 @@ pub enum CaptureCopy {
 
 /// 이미지가 준비됐으면 텍스트와 함께 게시하고, 이미지를 준비하지 못했거나 함께 게시하지 못했으면
 /// 텍스트만 다시 쓴다. 이미지 게시가 일부 형식만 남긴 상태를 성공으로 보고하지 않기 위해서다.
+#[cfg(any(feature = "gui", test))]
 pub fn publish_text_with_image(
     clipboard: &dyn ClipboardSystem,
     text: &str,

@@ -103,7 +103,7 @@ WebView와 페이지 스크립트는 클립보드 형식을 직접 기록한다.
 
 붙여넣기 읽기 오류는 한 번 알리고 클립보드 내용을 보내지 않는다. 텍스트 형식이 없을 때만
 이미지를 읽으며 빈 텍스트나 빈 클립보드는 아무것도 붙여넣지 않는다. 오류 뒤 bracketed-paste
-시작·종료 바이트나 일부 텍스트를 보내지 않는다. 붙여넣기 단축키를 눌렀고 원래 대상이 유지되면 원래 키를 터미널로 넘긴다. mirror 터미널에서 원격 캡처나 로컬 캡처 경로를 다루는 예외는 [원격 스크린샷](../remote-screenshot-clipboard/index.md#mirror-터미널에-붙여넣기)에 있다.
+시작·종료 바이트나 일부 텍스트를 보내지 않는다. 붙여넣기 단축키를 눌렀고 원래 대상이 유지되면 원래 키를 터미널로 넘긴다. mirror 터미널에서 로컬 캡처 경로를 다루는 예외는 [스크린샷을 클립보드로](../remote-screenshot-clipboard/index.md#mirror-터미널에-붙여넣기)에 있다.
 
 X11·XWayland의 터미널 붙여넣기는 별도 스레드에서 텍스트와 이미지를 읽는다. 창마다 한 번에 하나만 읽으며,
 읽는 도중 새 요청이 들어오면 가장 최근 요청만 처리한다. 결과가 오기 전에 창이나 터미널의 포커스가 바뀌거나
@@ -136,14 +136,14 @@ OSC 52 쓰기·읽기, IPC `clipboard.set_text`, 캡처 게시도 같은 장치�
 
 도구 → 스크린샷 대기열에서 위쪽 대기열과 아래쪽 히스토리를 각각 가로로 스크롤한다. 위쪽에서 드래그해 전송 순서를 바꾸거나 히스토리 항목을 원하는 자리에 끌어다 놓아 복원한다. 더블클릭하면 크게 보이고 그림을 클릭하면 목록으로 돌아간다. 항목을 선택해 삭제할 수 있다. 전송 중인 항목은 이동하거나 삭제할 수 없다. 창을 닫아도 다른 창에서 같은 대기열을 계속 사용한다. 앱을 종료하면 대기열과 히스토리가 사라진다.
 
-일반 붙여넣기와 시스템 클립보드는 그대로 유지한다. 입력이 거절되면 해당 항목과 뒤 항목을 대기열에 보존한다. 전송을 수락한 항목은 [설정의 히스토리 한도](../settings/index.md#숫자-칸)에 따라 보관한다. 원격 미러에서는 서버에 PNG를 올리고 해당 터미널이 경로 입력을 수락한 뒤에만 히스토리로 옮긴다. 수락 확인을 지원하지 않는 서버에는 보내지 않는다. 회신 전에 연결이 끊기거나 30초가 지나면 전송 결과를 알 수 없어 전체 붙여넣기가 멈춘다. 해당 터미널의 입력을 확인한 뒤 필요한 경우 한 장 붙여넣기로 다시 보낸다. 원격 클립보드에는 [단건 캡처](../remote-screenshot-clipboard/index.md)를 사용한다.
+연속 캡처는 mirror에서도 로컬 대기열에만 저장한다. 일반 붙여넣기와 시스템 클립보드는 그대로 유지한다. 입력이 거절되면 해당 항목과 뒤 항목을 대기열에 보존한다. 전송을 수락한 항목은 [설정의 히스토리 한도](../settings/index.md#숫자-칸)에 따라 보관한다. 원격 미러에서는 서버에 PNG를 올리고 해당 터미널이 경로 입력을 수락한 뒤에만 히스토리로 옮긴다. 수락 확인을 지원하지 않는 서버에는 보내지 않는다. 회신 전에 연결이 끊기거나 30초가 지나면 전송 결과를 알 수 없어 전체 붙여넣기가 멈춘다. 해당 터미널의 입력을 확인한 뒤 필요한 경우 한 장 붙여넣기로 다시 보낸다. [단건 캡처](../remote-screenshot-clipboard/index.md)는 원격 워크스페이스에서도 로컬 클립보드에 이미지와 파일 경로를 복사한다.
 
 ### 로컬 이미지 붙여넣기 저장
 
 로컬(비-mirror) 터미널의 이미지 붙여넣기는 PNG 인코딩까지 View 에서 하고, 임시 디렉터리 생성과 파일 쓰기는 App 의 이미지 worker(`src/app/files/image_jobs.rs`)가 한다. GUI 이벤트 루프는 파일 I/O 를 기다리지 않는다. PNG 인코딩은 아직 View 의 호출 스택에서 한다. 네이티브 Wayland 에서 다른 앱의 `image/png` 를 받으면 그 PNG 를 RGBA 로 푸는 디코딩도 winit 스레드의 같은 호출 스택에서 한다. 읽기 상한 64 MiB 는 압축 바이트의 상한이고 디코딩·재인코딩에 드는 CPU 시간의 상한은 아니다.
 
 - **계약**: 붙여넣기 시점의 대상 binding(surface 와 activation·자원 세대), bracketed 여부, 파일 이름, PNG 바이트를 고정한다(`image_jobs::paste::PendingImageSave`). 붙여넣기 뒤 포커스가 바뀌어도 대상은 바뀌지 않는다.
-- **상한**: worker 스레드 하나가 접수 순서대로 한 건씩 실행한다. GUI 서버가 받은 원격 캡처의 저장·디코딩([remote-screenshot-clipboard](../remote-screenshot-clipboard/index.md))도 같은 worker 와 건수 상한을 쓴다. 결과를 회수하지 않은 작업은 최대 8건(`MAX_JOBS`), 메모리에 든 입력 바이트 합은 최대 256 MiB(`MAX_HELD_BYTES`)다. 넘으면 저장하지 않고 요청한 창의 그 터미널 범위에 경고 토스트(`toast.image_paste_busy`)를 띄운다.
+- **상한**: worker 스레드 하나가 접수 순서대로 한 건씩 실행한다. 결과를 회수하지 않은 작업은 최대 8건(`MAX_JOBS`), 메모리에 든 입력 바이트 합은 최대 256 MiB(`MAX_HELD_BYTES`)다. 넘으면 저장하지 않고 요청한 창의 그 터미널 범위에 경고 토스트(`toast.image_paste_busy`)를 띄운다.
 - **완료**: App 이 원 대상의 세대와 hard 점유를 다시 확인한 뒤에만 경로를 입력한다. 터미널이 닫혔거나 같은 번호의 새 터미널로 바뀌었거나, 다른 client 가 점유 중이면 입력하지 않는다.
 - **큰 이미지**: 대기·실행 중인 작업이 없으면 256 MiB 를 넘는 이미지 한 건도 저장한다. 그 건이 끝날 때까지 다른 요청은 상한에 걸려 거절된다.
 - **입력 순서**: 경로는 저장이 끝난 시점에 입력한다. 저장이 끝나기 전에 친 글자는 경로보다 먼저 들어갈 수 있다(mirror 이미지 업로드와 같다). 이미지 붙여넣기 두 건은 접수 순서대로 입력한다. 복원된 터미널에 먼저 보류한 입력이 남아 있으면 경로는 App이 저장 결과를 받은 때를 도착 시점으로 삼아 그 입력 뒤에 서고, 그 뒤에 온 입력은 경로 뒤에 들어간다([입력 순서](../../architecture/index.md)).
@@ -251,7 +251,7 @@ egui-mesh 플러그인 surface 가 키를 받는 동안의 편집 키도 [편집
 ## 인터페이스
 
 - **사용자**: 복사/붙여넣기/선택(위), 현재 클립보드 내용은 plugin 뷰어 팝업.
-- **AI Agent / CLI**: 단발 클립보드 **read** 는 각 에이전트 프로세스의 직접 접근 영역(docs/dev-guide/plugin-permissions.md) — host 가 read IPC 를 노출하지 않는다. **write** 는 `clipboard.set_text` IPC(`Permission::ClipboardWrite`)/CLI `tasty clipboard set-text <text>` 로 host 가 노출한다 — [remote-screenshot-clipboard](../remote-screenshot-clipboard/index.md) 의 원격 캡처 반영도 같은 `ClipboardSystem` 을 쓰되, 이 IPC 를 거치지 않고 경로 텍스트와 이미지를 함께 올린다(`write_text_and_image`).
+- **AI Agent / CLI**: 단발 클립보드 **read** 는 각 에이전트 프로세스의 직접 접근 영역(docs/dev-guide/plugin-permissions.md) — host 가 read IPC 를 노출하지 않는다. **write** 는 `clipboard.set_text` IPC(`Permission::ClipboardWrite`)/CLI `tasty clipboard set-text <text>` 로 host 가 노출한다 — [스크린샷을 클립보드로](../remote-screenshot-clipboard/index.md) 기능도 같은 `ClipboardSystem` 을 쓰되, 이 IPC 를 거치지 않고 경로 텍스트와 이미지를 함께 올린다(`write_text_and_image`).
 
 ## 비-목표
 

@@ -1,14 +1,14 @@
 //! Commands carry a weak reference to the invoking view. Never use the focused window.
 use super::{App, CaptureDestination, ToastKind};
-use crate::app::screenshot::screenshot_queue::run::{PasteMode, StartPaste};
-use crate::runtime::surfaces::surface_binding::SurfaceBinding;
+use crate::app::screenshot::ScreenshotCommand;
+use crate::app::screenshot::screenshot_queue::run::StartPaste;
 use std::sync::Weak;
 
 impl App {
-    pub(crate) fn handle_screenshot_queue_command(
+    pub(crate) fn handle_screenshot_command(
         &mut self,
         origin: Weak<()>,
-        paste: Option<(PasteMode, SurfaceBinding)>,
+        command: ScreenshotCommand,
     ) {
         let Some(window) = self.view.views.iter().find_map(|(&window, view)| {
             view.main_in(crate::view::main::role::RoleScope::Workspace)
@@ -20,16 +20,22 @@ impl App {
         let Some(engine) = self.engines.of_window(window) else {
             return;
         };
-        let Some((mode, target)) = paste else {
-            if let Ok(session) = self.screenshot_queue.begin_capture_session(window) {
-                self.start_screenshot_capture(
-                    engine,
-                    None,
-                    origin,
-                    CaptureDestination::Queue { session },
-                );
+        let (mode, target) = match command {
+            ScreenshotCommand::Copy => {
+                self.start_screenshot_capture(engine, origin, CaptureDestination::Clipboard);
+                return;
             }
-            return;
+            ScreenshotCommand::StartQueue => {
+                if let Ok(session) = self.screenshot_queue.begin_capture_session(window) {
+                    self.start_screenshot_capture(
+                        engine,
+                        origin,
+                        CaptureDestination::Queue { session },
+                    );
+                }
+                return;
+            }
+            ScreenshotCommand::Paste(mode, target) => (mode, target),
         };
         if self.engines.read(engine).is_none_or(|read| {
             !target.current_in(&read)

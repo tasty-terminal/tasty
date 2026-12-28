@@ -65,7 +65,7 @@ fn stream_control_bulk_begin_commit_result_roundtrip() {
 }
 
 #[test]
-fn bulk_events_are_distinct_from_capture_and_structural() {
+fn bulk_transfers_cannot_accept_screenshot_uploads() {
     // A bulk_begin must not be misread as a foreign event and vice-versa —
     // the `event` tag keeps the mid-session control messages disjoint.
     let begin = serde_json::to_string(&StreamControl::BulkBegin {
@@ -78,13 +78,12 @@ fn bulk_events_are_distinct_from_capture_and_structural() {
         serde_json::from_str::<StreamControl>(&begin).unwrap(),
         StreamControl::BulkBegin { .. }
     ));
-    // The screenshot capture-upload events are NOT StreamControl variants — they must
-    // still fail to parse as one (bulk added no accidental collision).
     for capture in [
         r#"{"event":"capture_chunk","upload_id":1,"seq":0,"total":1,"data_b64":"AA=="}"#,
         r#"{"event":"capture_commit","upload_id":1,"file_name":"x.png"}"#,
     ] {
         assert!(serde_json::from_str::<StreamControl>(capture).is_err());
+        assert!(serde_json::from_str::<crate::AttachRequest>(capture).is_err());
     }
 }
 

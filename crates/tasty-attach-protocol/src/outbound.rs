@@ -29,18 +29,6 @@ pub enum ServerReply<'a> {
         #[serde(flatten)]
         result: Outcome<Value>,
     },
-    CaptureResult {
-        upload_id: u64,
-        ok: bool,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        path: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        image: Option<bool>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        image_reason: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        reason: Option<String>,
-    },
 }
 
 #[derive(Serialize)]
@@ -142,17 +130,6 @@ mod tests {
                     holder: None,
                 },
                 r#"{"event":"attach_error","holder":null,"reason":"full"}"#,
-            ),
-            (
-                ServerReply::CaptureResult {
-                    upload_id: 2,
-                    ok: true,
-                    path: Some("p".into()),
-                    image: Some(false),
-                    image_reason: Some("missing".into()),
-                    reason: None,
-                },
-                r#"{"event":"capture_result","image":false,"image_reason":"missing","ok":true,"path":"p","upload_id":2}"#,
             ),
         ];
         for (reply, expected) in cases {

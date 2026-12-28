@@ -232,25 +232,6 @@ pub(super) fn apply_one_mirror_event(
             request_id,
             outcome,
         ),
-        MirrorEvent::CaptureResult {
-            upload_id,
-            ok,
-            path,
-            reason,
-            image,
-            image_reason,
-        } => apply_capture_result(
-            sess,
-            host,
-            upload_id,
-            MirrorCaptureResult {
-                ok,
-                path,
-                reason,
-                image,
-                image_reason,
-            },
-        ),
         ev @ MirrorEvent::ListDirResult { .. } => list_dir::apply(sess, host, ev),
         MirrorEvent::GitQueryResult {
             request_id,

@@ -273,15 +273,29 @@ fn a_screenshot_for_a_draft_is_dropped() {
     let read = session.read();
     let _draft = select_pending_draft(&mut state, &read);
     let target = state.command_target(&read);
-    MainView::queue_screenshot_to_clipboard(&mut state, &read, &target);
-    assert!(state.take_pending_intents().is_empty());
+    assert!(MainView::screenshot_command(&read, &target, "screenshot_to_clipboard").is_none());
+}
 
+#[test]
+fn only_pasting_a_screenshot_requires_a_surface() {
+    use crate::app::screenshot::ScreenshotCommand;
+    let (state, session) = two_tabs();
+    let read = session.read();
     let target = CommandTarget {
-        draft: None,
-        ..target
+        surface: None,
+        ..state.command_target(&read)
     };
-    MainView::queue_screenshot_to_clipboard(&mut state, &read, &target);
-    assert_eq!(state.take_pending_intents().len(), 1);
+    let command = |name| MainView::screenshot_command(&read, &target, name);
+    assert!(matches!(
+        command("screenshot_to_clipboard"),
+        Some(ScreenshotCommand::Copy)
+    ));
+    assert!(matches!(
+        command("screenshot_queue_start"),
+        Some(ScreenshotCommand::StartQueue)
+    ));
+    assert!(command("screenshot_queue_paste_one").is_none());
+    assert!(command("screenshot_queue_paste_all").is_none());
 }
 
 /// 입력 때 정한 대상이 없어졌으면 그 명령은 실행하지 않는다. 대상이 없던 명령은 해당하지 않는다.
@@ -1054,4 +1068,30 @@ fn child_graph_does_not_use_the_terminal_behind_a_pending_draft() {
     assert!(draft.surface_id().is_none());
     MainView::toggle_child_graph_popup(&mut state, &read, &draft);
     assert!(state.take_pending_intents().is_empty());
+}
+
+#[test]
+fn mirror_screenshots_bind_a_remote_target_only_for_explicit_paste() {
+    use crate::app::screenshot::ScreenshotCommand;
+    let (state, session, sid, _root) = crate::state::tests::explorer_fixture(true);
+    let read = session.read();
+    let target = CommandTarget {
+        surface: Some(CommandSurfaceTarget::Surface(sid)),
+        ..state.command_target(&read)
+    };
+    let command = |name| MainView::screenshot_command(&read, &target, name);
+    assert!(matches!(
+        command("screenshot_to_clipboard"),
+        Some(ScreenshotCommand::Copy)
+    ));
+    assert!(matches!(
+        command("screenshot_queue_start"),
+        Some(ScreenshotCommand::StartQueue)
+    ));
+    for action in ["screenshot_queue_paste_one", "screenshot_queue_paste_all"] {
+        let Some(ScreenshotCommand::Paste(_, binding)) = command(action) else {
+            panic!("missing paste target for {action}");
+        };
+        assert!(binding.mirror_workspace().is_some());
+    }
 }
