@@ -13,7 +13,7 @@ Tab은 구조 트리에서 하위 레이아웃 하나와 이름, 그리고 구�
 | 탭 안 선택 surface | surface ID | Tab 노드의 surface 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
 | busy 표시 | 점 표시·없음 | 계산 | 저장하지 않음 | 탭의 모든 surface busy의 OR | surface busy 변화 |
 | attention 표시 | 없음, `Completion`, `NeedsInput` | 계산 | 저장하지 않음 | 탭의 모든 surface attention 중 가장 높은 kind | surface attention 변화 |
-| 점유 | N/A | — | — | — | 점유는 surface·workspace 단위다. 탭 닫기는 탭 안 surface의 hard 점유를 검사한다 |
+| 점유 | N/A | — | — | — | 점유는 surface·workspace 단위다. 탭 닫기는 탭 안 surface의 hard 점유(레이아웃 공유가 켜진 점유는 제외)를 검사한다 |
 
 ### 활성·표시·포커스의 구분
 
@@ -51,7 +51,7 @@ Tab은 구조 트리에서 하위 레이아웃 하나와 이름, 그리고 구�
 | pane 있음 | 에이전트 `tab.create` | 새 탭이 생기고 선택은 그대로다 | — | 없음([포커스 정책](../../design/policies/focus.md#에이전트가-만든-탭과-선택)) |
 | 탭 둘 이상 | 사용자 탭 선택 | pane의 선택 탭 변경 | — | 다른 pane 불변. 새로 보이는 복원 자리는 활성화된다([empty](../../surfaces/empty/index.md#생성갱신종료)) |
 | 탭 둘 이상 | 재정렬·다른 pane으로 이동 | 구조 순서·소속 변경 | — | 선택 ID 유지([포커스 정책](../../design/policies/focus.md#재정렬에서도-포커스-대상은-보존된다)) |
-| pane에 탭 둘 이상 | 탭 닫기 | 탭과 그 surface 제거 | hard 점유 surface가 있으면 거절. mirror 탭은 서버로 전달 | 닫힌 탭이 선택이었으면 생존 탭으로 보정. 닫은 항목 기록에 남는다 |
+| pane에 탭 둘 이상 | 탭 닫기 | 탭과 그 surface 제거 | hard 점유 surface(레이아웃 공유가 켜진 점유는 제외)가 있으면 거절. mirror 탭은 서버로 전달 | 닫힌 탭이 선택이었으면 생존 탭으로 보정. 닫은 항목 기록에 남는다 |
 | pane에 탭 하나 | 탭 닫기 | 변화 없음 | 구조 명령이 거절한다(`close_facts`, `crates/tasty-core/src/command/retirement.rs`) | pane은 닫히지 않는다 |
 | 탭에 surface 하나 | 그 surface 닫기 | 탭 닫기로 올라간다. 탭이 pane의 마지막이면 pane, workspace의 마지막 pane이면 workspace까지 올라간다 | 각 단계의 거절 조건은 해당 계층 | [pane](pane.md#전이) |
 | 닫은 항목 기록 있음 | 닫은 항목 복원 | 새 ID로 탭 생성 | 대상 pane이 없으면 실패하고 기록에 돌려놓지 않는다 | [닫힌 항목 복원](../../features/closed-tab-restore/index.md) |

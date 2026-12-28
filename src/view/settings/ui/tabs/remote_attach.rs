@@ -1,4 +1,4 @@
-//! 원격 attach 연결의 무응답 끊김 시간과 재연결 시도 시간을 편집한다. 저장소는 RemoteAttachSettings다.
+//! 원격 attach 연결의 무응답 끊김 시간, 재연결 시도 시간, 점유 양보, 점유 중 로컬 레이아웃 조작 허용을 편집한다. 저장소는 RemoteAttachSettings다.
 
 use tasty_settings::{HEARTBEAT_TIMEOUT_SECS_RANGE, RECONNECT_TIMEOUT_SECS_RANGE};
 use tasty_ui_widgets::{SettingsRow, settings_label_column, vspace};
@@ -23,7 +23,11 @@ pub fn draw_remote_attach_tab(ui: &mut egui::Ui, settings: &mut Settings) {
         .hint(t("settings.remote_attach.heartbeat_timeout_desc"));
     let reconnect = SettingsRow::new(t("settings.remote_attach.reconnect_window"))
         .hint(t("settings.remote_attach.reconnect_window_desc"));
-    let col = settings_label_column(ui, &th, [&row, &reconnect]);
+    let yield_first = SettingsRow::new(t("settings.remote_attach.yield_first"))
+        .hint(t("settings.remote_attach.yield_first_desc"));
+    let local_layout = SettingsRow::new(t("settings.remote_attach.allow_local_layout"))
+        .warning_hint(t("settings.remote_attach.allow_local_layout_notice"));
+    let col = settings_label_column(ui, &th, [&row, &reconnect, &yield_first, &local_layout]);
 
     let heartbeat = &mut settings.remote_attach.heartbeat_timeout_secs;
     seconds_row(
@@ -45,6 +49,14 @@ pub fn draw_remote_attach_tab(ui: &mut egui::Ui, settings: &mut Settings) {
         RECONNECT_TIMEOUT_SECS_RANGE,
         window,
     );
+    yield_first.show(ui, &th, col, |ui| {
+        let on = &mut settings.remote_attach.yield_first;
+        tasty_ui_widgets::switch(ui, &th, on, None, true);
+    });
+    local_layout.show(ui, &th, col, |ui| {
+        let on = &mut settings.remote_attach.allow_local_layout;
+        tasty_ui_widgets::switch(ui, &th, on, None, true);
+    });
 }
 
 /// 초 단위 정수 칸 하나. 칸이 범위로 맞춰 확정하므로 u64를 벗어나지 않는다.

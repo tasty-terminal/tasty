@@ -35,7 +35,7 @@
   - Accessibility
   - Overlay(오버레이류 표시 설정 — 현재는 토스트 자동 소멸 시간 `Toast duration` 1~10s 1행 → [toast](../../design/systems/toast.md))
   - Remote transfer(원격 mirror 파일 전송 수신측 저장 정책 — `Save folder`(mono 경로 Input + Browse… Tasty 폴더 피커, 기본 `~/.tasty/transfers/`) + `Maximum size`(정수 mono Input + 정적 `MiB` suffix, 기본 500 MiB) 2행, `RemoteTransferSettings{dir, max_mb}` 편집 → [remote-attach](../remote-attach/index.md))
-  - Remote attach(원격 attach 연결 — `Attach connections` 헤딩 아래 `Disconnect after`(정수 mono Input 오른쪽 정렬 + 정적 mono `s` suffix, 10~600, 기본 30)와 `Keep reconnecting for`(같은 칸, 0~3600, 기본 300) 2행, 범위 밖 입력은 공용 danger 문장. `RemoteAttachSettings{heartbeat_timeout_secs, reconnect_timeout_secs}` 편집. 무응답 끊김 시간은 재시작 없이 새 연결부터 적용 → [remote-attach](../remote-attach/index.md#무응답-끊김-시간), 재연결 시간 창 → [remote-attach](../remote-attach/index.md#저장된-원격-행의-연결과-재연결))
+  - Remote attach(원격 attach 연결 — `Attach connections` 헤딩 아래 `Disconnect after`(정수 mono Input 오른쪽 정렬 + 정적 mono `s` suffix, 10~600, 기본 30)와 `Keep reconnecting for`(같은 칸, 0~3600, 기본 300) 2행, 범위 밖 입력은 공용 danger 문장. 그 아래 스위치 `Yield to other devices`(기본 꺼짐)와 `Allow layout changes while attached`(기본 꺼짐, 경고 도움말) 2행. `RemoteAttachSettings{heartbeat_timeout_secs, reconnect_timeout_secs, yield_first, allow_local_layout}` 편집. 양보는 다음 연결부터 → [remote-attach](../remote-attach/index.md#양보-우선), 레이아웃 허용은 다음 점유부터 → [remote-attach](../remote-attach/index.md#서버피점유측-비-holder-구조-변경-차단). 두 값은 설정 공유로 옮기지 않는다. 무응답 끊김 시간은 재시작 없이 새 연결부터 적용 → [remote-attach](../remote-attach/index.md#무응답-끊김-시간), 재연결 시간 창 → [remote-attach](../remote-attach/index.md#저장된-원격-행의-연결과-재연결))
   - Display(macOS 전용 — Alt/Option/Shift 단축키 표시 스타일 드롭다운 3개. 텍스트("Alt"/"Option"/"Shift", 기본값)와 macOS 심볼("⌘"/"⌥"/"⇧") 중 독립 선택, `alt` 는 "Cmd" 텍스트도 선택 가능. 저장 포맷에는 영향 없음 → [key-mapping](../../design/policies/key-mapping.md))
   - Permissions(macOS 전용 — 권한 상태 표시, [모든 권한 요청하기](파일 폴더와 화면 기록을 한 번에 요청하며 요청 중에는 비활성), 전체 디스크 접근 권한 패널 바로가기. 권한 요청이 시작되는 유일한 화면이다 → [macos-permissions](../macos-permissions/index.md)).
   - Import / Export(설정 파일 내보내기와 가져오기 → [가져오기 / 내보내기](#가져오기--내보내기))
@@ -58,7 +58,7 @@ L2 섹션은 좌측에 목록으로 뜨고 **필터 텍스트로 검색** 가능
 | 설명 | 자리 |
 |---|---|
 | 한 행이나 폼 칸의 고정 설명(주의 포함) | 라벨 바로 뒤 도움말(`HelpHint`, 아래쪽 말풍선). 말풍선은 240 폭 안에서 줄을 바꾸고 자르지 않는다 |
-| 켜면 위험이 따르는 설정(General 의 웹훅 외부 수신, Terminal › TUI 의 OSC 52 읽기) | 같은 도움말의 경고 삼각형(`HelpHintTone::Warning`). 오류에는 쓰지 않는다 |
+| 켜면 위험이 따르는 설정(General 의 웹훅 외부 수신, General › Remote attach 의 로컬 레이아웃 조작 허용, Terminal › TUI 의 OSC 52 읽기) | 같은 도움말의 경고 삼각형(`HelpHintTone::Warning`). 오류에는 쓰지 않는다 |
 | 페이지나 섹션 전체에 공통인 설명 | 그것이 덮는 행들 앞, 곧 페이지 맨 위나 섹션 머리글 바로 아래의 정보 안내 줄(`settings_info_note`) |
 | 범위·입력 오류, 저장 실패, 잰 값, 값 예시, 고른 값에 따르는 줄, 빈 상태, 진행과 결과, 조건이 맞을 때만 나오는 경고 | 그 자리에 그대로 보인다 |
 

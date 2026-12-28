@@ -11,7 +11,7 @@ Pane은 구조 트리에서 ID와 탭 목록만 가진다(`crates/tasty-model/sr
 | 선택 탭 | pane마다 tab ID 하나 | Pane 노드의 tab 선택 칸(View의 `NavigationState` 연산이 씀) | 메모리 | View 선택 | 로컬 사용자 |
 | 탭바 스크롤 | 논리 px | View의 `MainViewState.tab_bar_scroll`(pane ID별) | 메모리 | View 표시 | 로컬 사용자, 활성 탭 추종 보정 |
 | busy·attention | N/A | — | — | — | pane 단위 값과 소비처가 없다 |
-| 점유 | N/A | — | — | — | 점유는 surface·workspace 단위다. pane 닫기는 pane 안 모든 surface의 hard 점유를 검사한다 |
+| 점유 | N/A | — | — | — | 점유는 surface·workspace 단위다. pane 닫기는 pane 안 모든 surface의 hard 점유(레이아웃 공유가 켜진 점유는 제외)를 검사한다 |
 
 포커스 pane이 없거나 사라졌으면 workspace의 첫 pane을 쓴다(`NavigationState::pane_id`). 선택 탭은 다르다. 선택 기록이 없을 때만 첫 탭을 쓰고, 선택한 탭이 사라졌으면 직전 순서의 다음 생존 탭, 없으면 이전 생존 탭을 고른다(`NavigationState::tab_id`, [포커스 정책](../../design/policies/focus.md#삭제로-인한-인덱스-이동에서도-포커스-대상은-보존된다)). 활성 탭 추종 스크롤 규칙은 [작업 영역](../../features/work-area/index.md#pane--상위-레이아웃-탭-무관)에 있다.
 
@@ -28,7 +28,7 @@ pane 포커스는 탭바 클릭, 영역 클릭, 방향 이동 단축키처럼 �
 | pane P | pane 분할(`split --level pane`) | P 옆에 새 pane이 생기고 새 탭 하나를 가진다 | 공간 부족이면 거절([작업 영역](../../features/work-area/index.md#분할-비율과-탐색기-칸-하한)) | 사용자 분할이면 새 pane으로 포커스, 에이전트 분할이면 포커스 유지 |
 | pane P | P의 탭 전환 | P의 선택 탭 변경 | — | 다른 pane의 선택, 상위 레이아웃, 포커스 pane 불변 |
 | pane P | P의 탭 재정렬 | 순서 변경 | — | P의 선택 탭 ID 유지 |
-| workspace에 pane 둘 이상 | pane 닫기 | pane과 그 안의 모든 탭·surface 제거. 탭을 다른 pane으로 옮기지 않는다(`drop_pane`, `crates/tasty-core/src/evolve.rs`) | hard 점유 surface가 있으면 거절. mirror pane은 서버로 전달 | 닫힌 pane이 포커스였으면 첫 생존 pane으로 보정. 그 pane의 선택 탭·탭바 스크롤·분할 힌트는 회수 |
+| workspace에 pane 둘 이상 | pane 닫기 | pane과 그 안의 모든 탭·surface 제거. 탭을 다른 pane으로 옮기지 않는다(`drop_pane`, `crates/tasty-core/src/evolve.rs`) | hard 점유 surface(레이아웃 공유가 켜진 점유는 제외)가 있으면 거절. mirror pane은 서버로 전달 | 닫힌 pane이 포커스였으면 첫 생존 pane으로 보정. 그 pane의 선택 탭·탭바 스크롤·분할 힌트는 회수 |
 | workspace에 pane 하나 | pane 닫기 | 변화 없음 | 구조 명령이 거절한다(`close_facts`) | — |
 | 마지막 탭의 마지막 surface | surface 닫기 | pane 닫기로 올라간다. workspace의 마지막 pane이면 workspace 닫기로 올라간다 | 각 단계의 거절 조건 | [workspace](workspace.md#전이) |
 | 분할선 | 비율 변경 | 상위 레이아웃 비율 변경 | 0.1~0.9 밖이면 거절 | 탭·선택 불변 |
@@ -52,7 +52,7 @@ workspace W가 좌우 pane P·Q로 나뉘고 각각 탭 둘을 가진다. 두 pa
 
 1. P의 탭을 전환하면 P의 선택 탭만 바뀐다. Q의 선택 탭과 P·Q의 좌우 배치는 그대로다. 입력은 여전히 P로 간다.
 2. P의 탭을 재정렬하면 순서만 바뀌고 P의 선택 탭 ID는 그대로다.
-3. Q를 닫으면 Q와 Q의 두 탭과 그 surface가 사라지고 P가 W 전체를 차지한다. 포커스 pane은 P였으므로 바뀌지 않는다. Q 안에 hard 점유 surface가 있었다면 닫기는 거절된다.
+3. Q를 닫으면 Q와 Q의 두 탭과 그 surface가 사라지고 P가 W 전체를 차지한다. 포커스 pane은 P였으므로 바뀌지 않는다. Q 안에 hard 점유 surface가 있었다면 닫기는 거절된다. 그 점유의 레이아웃 공유가 켜져 있으면 닫힌다.
 4. Q의 선택 탭이 보이는 것은 Q에 입력이 간다는 뜻이 아니다. Q를 클릭해야 포커스 pane이 Q가 된다.
 
 원격 생성 대기 pane은 응답 전에 분할 자리로 그려지지만 도메인 ID가 없다. 응답이 적용되면 실제 pane이 생기고, 그 전에 연결 epoch가 끝나면 대기 그림만 사라진다([원격 생성 대기 그림](index.md#원격-생성-대기-그림)).

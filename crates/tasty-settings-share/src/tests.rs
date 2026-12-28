@@ -347,6 +347,8 @@ fn sections_that_are_not_chosen_and_values_that_are_not_shared_stay() {
     own.general.startup_command = "own".into();
     own.general.allow_clipboard_read = true;
     own.general.explorer_view_mode = "grid".into();
+    own.remote_attach.yield_first = true;
+    own.remote_attach.allow_local_layout = true;
     own.terminal_input.initialized_defaults = BTreeSet::from(["p/app".to_owned()]);
     own.appearance.default_font.custom_font_path = "/own/font".into();
     own.appearance.plugin_font_overrides.insert(
@@ -376,6 +378,7 @@ fn sections_that_are_not_chosen_and_values_that_are_not_shared_stay() {
     assert_eq!(s.general.startup_command, "own");
     assert!(s.general.allow_clipboard_read);
     assert_eq!(s.general.explorer_view_mode, "grid");
+    assert!(s.remote_attach.yield_first && s.remote_attach.allow_local_layout);
     assert_eq!(s.terminal_input.initialized_defaults.len(), 1);
     assert_eq!(s.appearance.default_font.custom_font_path, "/own/font");
     let explorer = &s.appearance.plugin_font_overrides["explorer"];

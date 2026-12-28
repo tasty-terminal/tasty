@@ -240,6 +240,37 @@ impl EngineMut<'_> {
             notified,
         })
     }
+    /// workspace 점유를 얻는다. 살아 있는 점유자가 양보를 밝혔으면 그 자리를 이어받고 끊긴 쪽에 알린다.
+    /// `own_previous`는 요청자의 직전 연결이다(`OccupancyRegistry::take_over_workspace`).
+    pub(crate) fn acquire_or_take_over_workspace(
+        &mut self,
+        id: u32,
+        terminals: &[u32],
+        members: &[u32],
+        client: u32,
+        own_previous: Option<u32>,
+    ) -> Result<crate::core::attach::AttachLock, crate::core::attach::AttachError> {
+        let (lock, yielded) = self.live.occupancy.take_over_workspace(
+            id,
+            terminals,
+            members,
+            client,
+            own_previous,
+        )?;
+        if let Some(previous) = yielded {
+            self.remote.forget_structure_sent(id);
+            let notified = self.remote.notify_detached(
+                previous.holder,
+                tasty_ipc::stream::FORCE_DETACH_YIELDED,
+                previous.ready,
+            );
+            tracing::info!(
+                "attach: client {} yielded workspace {id} to client {client} (notified: {notified})",
+                previous.holder
+            );
+        }
+        Ok(lock)
+    }
     /// 원격 변경으로 사라지는 surface의 기록을 지운다. 이 길에는 닫기 알림이 없다. 사용자가 먼저 닫은 surface는 이미
     /// 트리에 없고 닫기 알림이 따로 나간다.
     #[cfg(feature = "gui")]

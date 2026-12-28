@@ -11,9 +11,12 @@
 //! | writer: sender 전부 사라짐·panic | `Lost` | writer가 바로(`WriterExit`) |
 //! | heartbeat | 사유가 오르면 멈춘다 | 확정하지 않음 |
 mod mesh_cursor;
+mod open_link;
 
 use super::client_session::{FrameSender, MirrorEvent, MirrorOutbox};
 use super::transport_end::{EndReason, TransportEnd};
+pub use open_link::UnansweredLink;
+use open_link::receive_open_link;
 use serde_json::Value;
 use std::net::TcpStream;
 use std::sync::Arc;
@@ -345,6 +348,7 @@ pub const SSH_ENDPOINT_PORT: u16 = 0;
 pub fn attach_handshake(
     endpoint: &mut AttachEndpoint,
     workspace: u32,
+    options: &remote_link::AttachOptions,
     log_prefix: &str,
     cancel: &super::outbound::AttemptToken,
     heartbeat_timeout: std::time::Duration,
@@ -356,23 +360,33 @@ pub fn attach_handshake(
     let connection = endpoint
         .connection(cancel.link_cancel())
         .map_err(|error| super::outbound::retired_or(Some(cancel), error))?;
+    // 서버가 점유를 바꾸기 전에 스스로 대조하게 한다. 인스턴스 ID 형식이 아닌 값은 싣지 않는다.
+    let options = remote_link::AttachOptions {
+        expect_instance: endpoint
+            .expected_instance()
+            .and_then(remote_link::parse_instance_id),
+        ..options.clone()
+    };
     let (conn, client_id) = StreamConnection::open_on(
         connection,
         &config,
         AttachTarget::Workspace(workspace),
+        &options,
         cancel.link_cancel(),
     )
     .map_err(|error| super::outbound::retired_or(Some(cancel), error))?;
     if let Some(expected) = &endpoint.expect_instance
         && conn.peer_instance_id().as_deref() != Some(expected.as_str())
     {
-        // 링크를 놓으면 서버가 이 연결의 점유를 푼다.
+        // 기대하는 인스턴스를 읽지 않는 이전 서버는 이미 점유를 줬을 수 있다. 링크를 놓으면 그 점유를 푼다.
         drop(conn);
         return Err(TargetChanged.into());
     }
-    // 라이브러리는 handshake가 끝나면 취소 등록을 푼다. 이 시도가 끝날 때까지 취소가 링크를 닫게 한다.
-    cancel.register_closer(conn.closer())?;
-    receive_descriptor(conn, client_id, log_prefix, None)
+    receive_open_link(conn, client_id, log_prefix, cancel)
+}
+
+fn server_instance(conn: &StreamConnection) -> Option<u128> {
+    remote_link::parse_instance_id(&conn.peer_instance_id()?)
 }
 
 fn receive_descriptor(
@@ -419,6 +433,7 @@ fn receive_descriptor(
     }
     let write_half = conn.writer();
     Ok(AttachHandshake {
+        server_instance: server_instance(&conn),
         resize_acks: descriptor_has_capability(&ctrl, stream::RESIZE_ACK_CAPABILITY),
         paste_receipts,
         input_acks: descriptor_has_capability(&ctrl, stream::INPUT_ACK_CAPABILITY),
@@ -459,6 +474,8 @@ fn receive_descriptor(
 pub struct AttachHandshake {
     pub conn: StreamConnection,
     pub client_id: u32,
+    /// `client_id`를 발급한 서버의 인스턴스.
+    pub server_instance: Option<u128>,
     pub write_half: StreamWriter,
     pub name: String,
     pub surfaces: Vec<Value>,
@@ -1307,6 +1324,8 @@ pub struct PreparedConnection {
     pub port: u16,
     pub remote_workspace: u32,
     pub client_id: u32,
+    /// `client_id`를 발급한 서버의 인스턴스.
+    pub server_instance: Option<u128>,
     pub name: String,
     pub surfaces: Vec<Value>,
     pub tree: Value,

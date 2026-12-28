@@ -161,12 +161,21 @@ fn a_popup_takeover_keeps_held_requests_and_joined_runs_for_its_result() {
         graph_surface: None,
         tutorial: None,
         endpoint_port: None,
+        sent_resume: None,
     };
-    app.fail_pending_mirror(
-        tasty_remote::pending_connection::ConnectionTicket(1),
-        &popup,
-        "workspace attach rejected: already_attached".to_string(),
+    let ticket = tasty_remote::pending_connection::ConnectionTicket(1);
+    let token = app.remote.begin_attempt(Some(ROW), None).unwrap();
+    app.remote.hold_failed(
+        ticket,
+        token,
+        tasty_remote::transport::OccupiedRefusal {
+            holder: Some(9),
+            server: Some(1),
+        }
+        .into(),
     );
+    let message = app.remote.connection_error(ticket).expect("a failure");
+    app.fail_pending_mirror(ticket, &popup, message);
     app.advance_row_waits();
     let answered =
         serde_json::to_value(rx.try_recv().expect("the held request is answered")).unwrap();
@@ -176,7 +185,10 @@ fn a_popup_takeover_keeps_held_requests_and_joined_runs_for_its_result() {
     );
     let ended = crate::request_runs::lookup(run, None).unwrap();
     assert_eq!(ended["state"], "failed", "{ended}");
-    assert!(ended.to_string().contains("occupied"), "{ended}");
+    assert!(
+        ended.to_string().contains("another client holds"),
+        "{ended}"
+    );
 }
 
 /// 손실 뒤 재동기화(Resync) 중인 행: 단계는 Connected 지만 소켓을 놓았다.
@@ -363,6 +375,7 @@ fn queue_first_connect_install(app: &mut App, user: bool) {
         graph_surface: None,
         tutorial: None,
         endpoint_port: None,
+        sent_resume: None,
     };
     app.state.mirror_attempts.register_connection(
         tasty_remote::pending_connection::ConnectionTicket(1),

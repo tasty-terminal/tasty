@@ -136,6 +136,7 @@ pub(crate) fn overview_workspaces(
                 busy_count: read.busy_count(&sids),
                 mirror: ws.mirror,
                 ws_holder: occupancy.workspace_holder(ws.id),
+                ws_yields: occupancy.workspace_yields(ws.id),
                 surfaces,
             }
         })

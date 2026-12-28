@@ -11,8 +11,8 @@ use std::sync::{Arc, Mutex, Weak};
 use anyhow::{Result, bail};
 
 use crate::remote_link::{
-    self, AttachTarget, AttemptCancel, ChannelConfig, ChannelReader, ChannelWriter, DialConfig,
-    EndReason, Endpoint, Link, LinkCloser, LinkError, RawChannel,
+    self, AttachOptions, AttachTarget, AttemptCancel, ChannelConfig, ChannelReader, ChannelWriter,
+    DialConfig, EndReason, Endpoint, Link, LinkCloser, LinkError, RawChannel,
 };
 use crate::stream::{StreamFrame, StreamTag};
 
@@ -38,14 +38,15 @@ impl StreamConnection {
         Self::from_link(link)
     }
 
-    /// 이미 연 첫 채널로 `target` attach 링크를 연다. [`Self::open`]과 같다.
+    /// 이미 연 첫 채널로 `target` attach 링크를 연다. [`Self::open`]과 같고 `options`를 함께 싣는다.
     pub fn open_on(
         connection: remote_link::Connection,
         config: &DialConfig,
         target: AttachTarget,
+        options: &AttachOptions,
         cancel: &AttemptCancel,
     ) -> Result<(Self, u32)> {
-        let link = remote_link::dial_link_on(connection, config, target, cancel)?;
+        let link = remote_link::dial_link_on(connection, config, target, options, cancel)?;
         Self::from_link(link)
     }
 

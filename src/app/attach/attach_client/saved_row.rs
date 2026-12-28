@@ -39,10 +39,11 @@ impl App {
         cancelled
     }
 
-    /// 서버가 강제로 끊은 저장된 원격 행의 연결 대상에 표지를 남긴다. 관측 단계만 부른다. 사용자가
+    /// 서버가 강제로 끊은 저장된 원격 행의 연결 대상에 표지를 남긴다. 관측 단계와 재연결 시간의
+    /// 만료(`end_expired_reconnect_windows`, 버린 시도의 늦은 거절 포함)만 부른다. 사용자가
     /// 끊은 행처럼 그 행을 다시 열어도 붙지 않고, 표지는 연결 대상으로 저장해 클라이언트를 다시 시작해도
     /// 남는다. 연결 버튼·메뉴·`remote.connect` 같은 명시적 연결만 표지를 지우고 다시 붙인다.
-    pub(super) fn mark_force_detached_target(&mut self, row: u32) {
+    pub(in crate::app::attach) fn mark_force_detached_target(&mut self, row: u32) {
         self.remote.user_disconnected.insert(row);
         self.remote.force_detached.insert(row);
         self.mark_force_detached_row(row);
@@ -73,15 +74,16 @@ impl App {
 
     /// 멈춤 뒤에 미룬 명시적 연결을 시작한다. 그 행에 남은 시도(자동 시도 포함)를 먼저 거둬 옛 시도의
     /// 결과가 새 시도의 진행 표지와 슬롯을 바꾸지 않게 한다. 표지는 다시 지우지 않는다. 의사를 남긴
-    /// 명시적 연결이 이미 지웠고, 그 뒤에 선 표지는 명시적 시도를 막지 않는다.
-    pub(super) fn connect_after_stop(&mut self, row: u32) {
+    /// 명시적 연결이 이미 지웠고, 그 뒤에 선 표지는 명시적 시도를 막지 않는다. `expect`는 그 연결이 남긴 기대
+    /// 인스턴스다(`connect_browsed_row`).
+    pub(super) fn connect_after_stop(&mut self, row: u32, expect: Option<String>) {
         if self.saved_row_binding(row).is_none() {
             return;
         }
         self.abandon_row_attempts(row, "an explicit connect after the stop replaces it");
         self.remote.pending_reactivation.remove(&row);
         tracing::info!("gui attach: saved remote row {row} 의 멈춤 뒤 미룬 명시적 연결을 시작한다");
-        self.restart_disconnected_row(row, None, true);
+        self.restart_disconnected_row(row, None, true, expect);
     }
 
     /// 행에 아직 유효한 사용자 시도(명시적 연결·원격 팝업)가 있는지.
@@ -92,8 +94,8 @@ impl App {
     }
 
     /// 명시적 연결이 그 행 세션의 지금 전송에 정한 멈춤에 연결 의사를 남긴다. 다른 전송의 멈춤에는
-    /// 남기지 않는다.
-    pub(crate) fn note_connect_after_stop(&mut self, row: u32) {
+    /// 남기지 않는다. 기대 인스턴스 `expect`도 함께 남긴다. 뒤에 온 명시적 연결의 것이 앞의 것을 대신한다.
+    pub(crate) fn note_connect_after_stop(&mut self, row: u32, expect: Option<&str>) {
         if let Some(session) = self
             .remote
             .sessions
@@ -108,6 +110,7 @@ impl App {
                 .filter(|stop| stop.is_for(&epoch))
             {
                 stop.connect_after = true;
+                stop.expect_instance = expect.map(str::to_owned);
             }
         }
     }
@@ -123,6 +126,7 @@ impl App {
             .and_then(|session| session.state.stop_after_events.as_mut())
         {
             stop.connect_after = false;
+            stop.expect_instance = None;
         }
     }
 
@@ -173,6 +177,22 @@ impl App {
         tracing::info!(
             "gui attach: mirror workspace {local_workspace} 재동기화 시도 폐기 뒤 재연결 대기(Reconnecting) 진입 (row {row}, live attempt {live})"
         );
+    }
+
+    /// 재동기화 연결을 버린 행의 세션을 재연결 중으로 둔다. 재연결 시간이 0이면 끊긴 행이 된다.
+    pub(crate) fn reconnect_after_discarded_resync(&mut self, row: u32) {
+        let Some(idx) = self
+            .remote
+            .sessions
+            .iter()
+            .position(|session| session.state.saved_row == Some(row))
+        else {
+            return;
+        };
+        let state = &mut self.remote.sessions[idx].state;
+        state.resync_pending = None;
+        state.resync_awaiting_window = false;
+        self.enter_reconnecting(idx);
     }
 
     /// 저장된 원격 행을 형상을 남긴 끊긴 행으로 둔다. 연결이 남아 있으면 먼저 놓는다.

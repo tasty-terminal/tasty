@@ -189,11 +189,12 @@ impl App {
         if let Some(row) = existing
             && self.row_is_connected(row)
         {
-            // 형상이 남은 행은 그 행의 재연결 경로로 붙인다. 팝업이 연 연결은 쓰지 않는다.
+            // 형상이 남은 행은 그 행의 재연결 경로로 붙인다. 팝업이 연 연결은 쓰지 않고, 목록을 준 상대만 넘긴다.
+            let instance = self.remote.browser_instance(id).map(str::to_owned);
             self.remote.cancel_browser(id);
             self.state.remote_browsers.remove(&id);
             self.remote.user_disconnected.remove(&row);
-            self.connect_saved_row(row, true);
+            self.connect_browsed_row(row, instance);
             self.focus_mirror_workspace(row);
             return Ok(());
         }
@@ -421,6 +422,26 @@ impl App {
             tutorial: None,
         };
         self.state.remote_browsers.insert(id, target);
+    }
+
+    /// 시험용: 프로필 `profile`의 목록을 `instance`에서 받은 조회 `id`에서 `workspace`를 고른다.
+    pub(crate) fn pick_browsed_workspace_for_test(
+        &mut self,
+        id: u64,
+        engine: crate::runtime::engine::engine_session::EngineId,
+        profile: &str,
+        instance: Option<&str>,
+        workspace: u32,
+    ) -> Result<(), String> {
+        self.remote.list_browser_for_test(id, profile, instance);
+        let target = BrowserTarget {
+            engine,
+            view: std::sync::Weak::new(),
+            profile: profile.into(),
+            tutorial: None,
+        };
+        self.state.remote_browsers.insert(id, target);
+        self.connect_browser(id, engine, workspace, None)
     }
 
     /// 시험용: 조회 `id`가 `message`로 끝난 것처럼 결과를 넘긴다.

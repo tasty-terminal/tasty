@@ -236,10 +236,16 @@ fn remote_connect_joins_an_attempt_in_progress() {
         ROW,
         &crate::app::attach::auto_attach::test_rig::binding(),
         &anyhow::anyhow!("workspace attach rejected: already_attached"),
-        crate::app::attach::auto_attach::FailureOrigin::Message,
+        crate::app::attach::auto_attach::FailureOrigin::Occupied {
+            holder: Some(9),
+            server: None,
+        },
     );
     app.advance_row_waits();
     let ended = crate::request_runs::lookup(run, None).unwrap();
     assert_eq!(ended["state"], "failed", "{ended}");
-    assert!(ended.to_string().contains("occupied"), "{ended}");
+    assert!(
+        ended.to_string().contains("another client holds"),
+        "{ended}"
+    );
 }

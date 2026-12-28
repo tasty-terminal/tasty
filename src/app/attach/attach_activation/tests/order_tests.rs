@@ -56,7 +56,10 @@ fn a_busy_tick_before_the_descriptor_does_not_overtake_it() {
         id,
         &mut session.borrow_mut(),
         Target::Workspace(workspace),
-        client,
+        super::Requester {
+            client,
+            options: Default::default(),
+        },
         &hub,
     );
     assert_eq!(pending.len(), 1, "attach waits for activation");
@@ -137,7 +140,10 @@ fn attaching_to_a_mirror_workspace_or_its_surface_is_refused() {
             id,
             &mut session.borrow_mut(),
             target,
-            client,
+            super::Requester {
+                client,
+                options: Default::default(),
+            },
             &hub,
         );
         assert!(pending.is_empty(), "a mirror target never waits");

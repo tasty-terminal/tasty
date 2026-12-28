@@ -124,7 +124,7 @@ impl App {
         let mut unknown_close: Vec<u32> = Vec::new();
         let mut reconnecting: Vec<usize> = Vec::new();
         let mut resyncing: Vec<usize> = Vec::new();
-        let mut stopped: Vec<(usize, bool)> = Vec::new();
+        let mut stopped: Vec<(usize, bool, Option<String>)> = Vec::new();
         for idx in 0..self.remote.sessions.len() {
             let (local_ws, phase, saved_row) = {
                 let sess = &self.remote.sessions[idx];
@@ -180,6 +180,12 @@ impl App {
             // 같은 묶음에 손실 통지와 EOF가 올 수 있어 이벤트 적용 뒤 재attach 여부를 확인한다.
             let sess = &mut self.remote.sessions[idx];
             let events_deferred = sess.transport.output.has_pending();
+            // 멈춤을 적용하면 그 기록이 사라지므로 이어질 연결의 기대 인스턴스를 먼저 읽는다.
+            let expect = sess
+                .state
+                .stop_after_events
+                .as_ref()
+                .and_then(|stop| stop.expect_instance.clone());
             let (disposition, unknown) = route_session_end(sess, phase, events_deferred, blocked);
             if unknown {
                 unknown_close.push(sess.state.local_workspace);
@@ -187,9 +193,11 @@ impl App {
             match disposition {
                 DisconnectDisposition::Resync => resyncing.push(idx),
                 DisconnectDisposition::Reconnect => reconnecting.push(idx),
-                DisconnectDisposition::Stop if saved_row.is_some() => stopped.push((idx, false)),
+                DisconnectDisposition::Stop if saved_row.is_some() => {
+                    stopped.push((idx, false, None))
+                }
                 DisconnectDisposition::StopThenConnect if saved_row.is_some() => {
-                    stopped.push((idx, true))
+                    stopped.push((idx, true, expect))
                 }
                 DisconnectDisposition::Stop | DisconnectDisposition::StopThenConnect => {
                     dead.push(idx)
@@ -222,15 +230,18 @@ impl App {
         for &idx in &reconnecting {
             self.reconnect_ended_session(idx);
         }
-        let restart: Vec<u32> = stopped
-            .iter()
-            .filter_map(|&(idx, connect_after)| self.stop_saved_row(idx, connect_after))
+        let restart: Vec<(u32, Option<String>)> = stopped
+            .into_iter()
+            .filter_map(|(idx, connect_after, expect)| {
+                self.stop_saved_row(idx, connect_after)
+                    .map(|row| (row, expect))
+            })
             .collect();
         self.fail_copies_of_ending_sessions(&[dead.as_slice(), &closed].concat());
         self.end_sessions(&dead, &closed);
         // 멈춤 뒤에 미룬 명시 연결을 지금 시작한다. 세션 인덱스가 바뀐 뒤라 행으로 찾는다.
-        for row in restart {
-            self.connect_after_stop(row);
+        for (row, expect) in restart {
+            self.connect_after_stop(row, expect);
         }
     }
 }

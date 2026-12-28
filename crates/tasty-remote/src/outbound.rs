@@ -50,6 +50,33 @@ pub struct Remote {
     /// 표지를 쓸 때와 기동 때 걸고, 대상의 마지막 행을 없애면 지운다. 저장하지 않는다.
     pub held:
         std::collections::HashMap<tasty_attach_client::TargetKey, std::collections::HashSet<u32>>,
+    /// `held` 가운데 강제 끊김이 아니라 점유 거절로 건 대상. 막힌 이유를 말할 때만 읽는다.
+    pub occupied_targets: std::collections::HashSet<tasty_attach_client::TargetKey>,
+    /// 로컬 mirror workspace마다 서버가 점유자로 알고 있을 수 있는 이쪽의 마지막 연결. 다음 요청의 `resume`과,
+    /// 점유 거절이 자기 연결의 정리 지연인지 가리는 데 쓴다. 저장된 원격 행의 것은 앱이 연결 대상마다 저장한다.
+    pub last_links: std::collections::HashMap<u32, tasty_ipc::remote_link::ResumeClaim>,
+    /// 이 실행에서 `last_links`에 기억한 적이 있는 모든 연결의 client 번호와 서버 인스턴스. `last_links`에서 지우거나
+    /// 새 연결로 덮은 뒤에도 남겨, 그 연결을 점유자로 든 거절을 남의 점유로 읽지 않게 한다. 저장하지 않는다.
+    pub own_links: std::collections::HashSet<(u32, u128)>,
+    /// 기동 때 읽은 저장된 직전 연결. 행이 등록되는 때가 저마다 달라, 앱이 행의 연결을 시작할 때 `last_links`가
+    /// 없는 행에 채운다. 그 대상에 새 연결이 설치되거나 마지막 행이 없어지면 지운다.
+    pub restored_links: std::collections::HashMap<
+        tasty_attach_client::TargetKey,
+        tasty_ipc::remote_link::ResumeClaim,
+    >,
+    /// 같은 대상의 다른 행이 더 새 연결을 설치해 `last_links` 항목을 지워야 하지만, 이미 도착한 실패를 설치 단계가
+    /// 그 항목으로 분류할 때까지 미룬 행.
+    pub superseded_rows: std::collections::HashSet<u32>,
+    /// 늦은 결과를 받기로 하고 버린 연결 시도(재연결 시간 만료, 같은 대상의 더 새 연결). worker가 이미 읽은 거절이
+    /// 뒤늦게 오면 `late_refusals`로, 만료된 시도가 연 링크는 `late_links`로 옮긴다.
+    pub(crate) expired_connections: std::collections::HashMap<
+        super::pending_connection::ConnectionTicket,
+        super::pending_connection::ExpiredConnection,
+    >,
+    /// 버린 시도가 뒤늦게 돌려준, 자동 연결을 막는 거절. 앱이 꺼내 적용한다.
+    pub(crate) late_refusals: Vec<super::pending_connection::LateRefusal>,
+    /// 재연결 시간이 지나 버린 시도가 뒤늦게 돌려준 링크. 앱이 꺼내 직전 연결로 남긴다.
+    pub(crate) late_links: Vec<super::pending_connection::LateLink>,
     next_attempt_id: u64,
     pub tx: std::sync::mpsc::Sender<AutoAttachOutcome>,
     pub rx: std::sync::mpsc::Receiver<AutoAttachOutcome>,
@@ -82,6 +109,14 @@ impl Remote {
             user_disconnected: Default::default(),
             force_detached: Default::default(),
             held: Default::default(),
+            occupied_targets: Default::default(),
+            last_links: Default::default(),
+            own_links: Default::default(),
+            restored_links: Default::default(),
+            superseded_rows: Default::default(),
+            expired_connections: Default::default(),
+            late_refusals: Vec::new(),
+            late_links: Vec::new(),
             refusals: Default::default(),
             next_attempt_id: 1,
             tx,
@@ -357,6 +392,10 @@ impl Remote {
             }
         }
         self.attempt_threads = running;
+    }
+    /// 결과를 보낼 수 있는 연결 worker가 남지 않았는지. 마지막 [`Self::reap_attempts`]가 본 값이다.
+    pub(crate) fn attempts_idle(&self) -> bool {
+        self.attempt_threads.is_empty()
     }
     pub fn track_workers(&mut self, receipt: crate::transport::RetirementReceipt) {
         self.retirement_failed |= self.retirements.iter().any(|receipt| receipt.failed());

@@ -23,6 +23,10 @@ pub(crate) struct RuntimeRegistries {
     pub(crate) remote_force_detached: Arc<
         crate::core::shared_list::SharedList<crate::core::remote_force_detached::ForceDetachedRows>,
     >,
+    /// 저장된 원격 행의 직전 연결. 다시 시작한 뒤의 첫 연결이 잇는다.
+    #[cfg(feature = "gui")]
+    pub(crate) remote_last_links:
+        Arc<crate::core::shared_list::SharedList<crate::core::remote_last_links::LastLinks>>,
 }
 impl RuntimeRegistries {
     pub(crate) fn new(user_config: Option<&Path>) -> Self {
@@ -56,6 +60,8 @@ impl RuntimeRegistries {
             port_favorites: Arc::new(crate::core::shared_list::SharedList::load()),
             #[cfg(feature = "gui")]
             remote_force_detached: Arc::new(crate::core::shared_list::SharedList::load()),
+            #[cfg(feature = "gui")]
+            remote_last_links: Arc::new(crate::core::shared_list::SharedList::load()),
         }
     }
 }

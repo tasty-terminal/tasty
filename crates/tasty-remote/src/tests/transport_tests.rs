@@ -99,12 +99,21 @@ pub(crate) fn serve_attach<T: Send + 'static>(
     read_timeout: Duration,
     serve: impl FnOnce(TestPeer) -> T + Send + 'static,
 ) -> (AttachEndpoint, std::thread::JoinHandle<T>) {
+    serve_attach_as("fake-remote-tasty", read_timeout, serve)
+}
+
+/// [`serve_attach`]와 같되 시험 끝의 인스턴스 ID 가 `instance` 다.
+fn serve_attach_as<T: Send + 'static>(
+    instance: &str,
+    read_timeout: Duration,
+    serve: impl FnOnce(TestPeer) -> T + Send + 'static,
+) -> (AttachEndpoint, std::thread::JoinHandle<T>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let token = tasty_ipc::connection_record::ConnectionToken::issue().unwrap();
     let config = AcceptConfig::new(
         test_device_key(),
-        "fake-remote-tasty",
+        instance,
         Some(token.clone()),
         Arc::new(AttachAll),
     )
@@ -138,6 +147,34 @@ pub(crate) fn serve_attach<T: Send + 'static>(
         })
     });
     (AttachEndpoint::with_token(port, token), handle)
+}
+
+/// 인스턴스 ID 가 `instance` 인 상대에게서 번호를 받은 뒤, 닫개를 등록하기 전에 `retire` 가 시도를 취소했을 때의
+/// 실패와 받은 번호.
+pub(crate) fn retired_after_the_ack(
+    instance: &str,
+    token: &super::super::outbound::AttemptToken,
+    retire: impl FnOnce(),
+) -> (anyhow::Error, u32) {
+    let timeout = Duration::from_secs(30);
+    let (mut endpoint, peer) = serve_attach_as(instance, timeout, |peer| peer);
+    let connection = endpoint.connection(token.link_cancel()).unwrap();
+    let (conn, client_id) = StreamConnection::open_on(
+        connection,
+        &remote_link::dial_config(test_device_key(), timeout),
+        AttachTarget::Workspace(3),
+        &Default::default(),
+        token.link_cancel(),
+    )
+    .unwrap();
+    let peer = peer.join().unwrap();
+    retire();
+    assert!(!token.is_active(), "the attempt was not retired");
+    let error = receive_open_link(conn, client_id, "retired after the ack test", token)
+        .map(drop)
+        .expect_err("the retired attempt ends before the first answer");
+    drop(peer);
+    (error, client_id)
 }
 
 #[test]
@@ -278,6 +315,7 @@ fn html_transport_is_declared_only_to_servers_advertising_it_and_never_as_viewer
         let handshake = attach_handshake(
             &mut endpoint,
             1,
+            &Default::default(),
             "HTML compatibility test",
             &token,
             stream::DEFAULT_LINK_READ_TIMEOUT,
@@ -305,6 +343,7 @@ fn the_heartbeat_timeout_is_the_link_read_timeout_after_the_handshake() {
     let handshake = attach_handshake(
         &mut endpoint,
         1,
+        &Default::default(),
         "heartbeat setting test",
         &token,
         configured,
@@ -343,6 +382,7 @@ fn an_attach_to_another_instance_than_the_listed_one_is_refused() {
         let result = attach_handshake(
             &mut endpoint,
             1,
+            &Default::default(),
             "target change test",
             &token,
             Duration::from_secs(30),
@@ -359,6 +399,46 @@ fn an_attach_to_another_instance_than_the_listed_one_is_refused() {
         }
         remote.cancel_attempt(&token);
         drop(peer.join().unwrap());
+    }
+}
+
+/// 조회 때 본 인스턴스 ID는 handshake 의 선택 항목으로 함께 가서 서버도 대조할 수 있다. 다른 항목은 그대로다.
+/// ID 형식이 아니거나 없으면 싣지 않는다.
+#[test]
+fn the_listed_instance_travels_with_the_attach_request() {
+    for (listed, sent) in [
+        (Some("0000000000000000000000000000000a"), Some(0xa)),
+        (Some("another-remote-tasty"), None),
+        (None, None),
+    ] {
+        let (endpoint, peer) = serve_attach(Duration::from_secs(30), |peer| {
+            remote_link::AttachOptions::read(peer._link.ext())
+        });
+        let mut endpoint = endpoint.expecting_instance(listed.map(str::to_owned));
+        let mut remote = super::super::outbound::Remote::new();
+        let token = remote.begin_attempt(None, None).unwrap();
+        let options = remote_link::AttachOptions {
+            yields: true,
+            ..Default::default()
+        };
+        let result = attach_handshake(
+            &mut endpoint,
+            1,
+            &options,
+            "listed instance test",
+            &token,
+            Duration::from_secs(30),
+        );
+        assert!(result.is_err(), "the peer closes without an answer");
+        assert_eq!(
+            peer.join().unwrap(),
+            remote_link::AttachOptions {
+                expect_instance: sent,
+                ..options
+            },
+            "{listed:?}"
+        );
+        remote.cancel_attempt(&token);
     }
 }
 
@@ -388,6 +468,7 @@ fn a_resolved_profile_keeps_the_instance_seen_when_listing() {
     let Err(error) = attach_handshake(
         &mut endpoint,
         1,
+        &Default::default(),
         "profile target change test",
         &token,
         Duration::from_secs(30),
@@ -905,6 +986,7 @@ fn the_endpoint_lives_as_long_as_the_connection_and_is_released_off_the_caller_t
         token.clone(),
         AttachEndpoint::reuse(watched, port),
         3,
+        &Default::default(),
         Arc::new(|| {}),
         |_| None,
         Duration::from_secs(30),

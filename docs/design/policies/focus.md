@@ -243,7 +243,7 @@ Core의 결과 ID를 App의 공통 구조 adapter가 받아 navigation을 보정
 
 상세 조건과 한계는 [파일 열기 가이드](../../features/file-handler/index.md), 결정 이유는 [파일 핸들러 (File handler)](../../features/file-handler/index.md)에 있다.
 
-workspace.close는 마지막 workspace, mirror workspace, hard 점유 surface가 포함된 workspace를 거절한다.
+workspace.close는 마지막 workspace, mirror workspace, hard 점유 surface가 포함된 workspace를 거절한다. 그 점유의 레이아웃 공유가 켜져 있으면 점유 때문에 거절하지 않는다.
 호출자 자신을 포함한 대상도 자기 닫기 보호를 따른다. mirror는 attach 해제로 정리한다.
 GUI 사용자가 mirror 카드에서 닫기를 고르면 서버 workspace 닫기로 forward하고, 연결 끊기는 로컬 mirror만 정리한다([원격 attach](../../features/remote-attach/index.md#mirror-닫기와-연결-끊기)).
 GUI 창 종료는 window.close를 사용하되 headless에는 이 API가 없어 마지막 workspace를 닫을 수 없다.
@@ -332,13 +332,13 @@ Tasty에는 포커스를 주는 IPC 메서드가 없다.
 
 ## hard 점유 대상의 닫기 보호
 
-hard 점유 대상은 원격 사용자가 사용 중이므로 로컬 사용자와 에이전트의 닫기 요청을 모두 거절한다. 닫은 항목 복원은 같은 명령으로 새 세션을 만들 뿐 기존 PTY 작업을 되살리지 못한다. 로컬 사용자는 점유 표시의 강제 끊기로, 에이전트는 `tasty remote detach`(IPC `attach.force_detach*`)로 점유를 회수한 뒤 닫을 수 있다([Attach 메커니즘](../../dev-guide/attach-behavior.md)).
+hard 점유 대상은 원격 사용자가 사용 중이므로, 그 점유의 레이아웃 공유가 꺼져 있으면 로컬 사용자와 에이전트의 닫기 요청을 모두 거절한다. 닫은 항목 복원은 같은 명령으로 새 세션을 만들 뿐 기존 PTY 작업을 되살리지 못한다. 원본 장비에서 workspace 점유의 레이아웃 공유를 켰거나 [설정으로 허용](../../features/remote-attach/index.md#비-holder-구조-변경-허용)했으면 workspace·pane·tab·surface 닫기를 받는다. workspace 점유에 속하지 않고 단독으로 hard 점유된 surface는 항상 거절한다. 로컬 사용자는 점유 표시의 강제 끊기로, 에이전트는 `tasty remote detach`(IPC `attach.force_detach*`)로 점유를 회수한 뒤 닫을 수 있다([Attach 메커니즘](../../dev-guide/attach-behavior.md)).
 
-닫기 진입점은 `MainViewState::refuse_if_hard_occupied`에 닫을 surface 집합을 넘긴다. workspace·tab·pane은 그 안의 모든 surface, surface 닫기는 해당 하나를 검사한다.
+닫기 진입점은 `MainViewState::refuse_if_hard_occupied`에 닫을 surface 집합을 넘긴다. workspace·tab·pane은 그 안의 모든 surface, surface 닫기는 해당 하나를 검사한다. 판정은 `OccupancyRegistry::blocks_surface_structure`가 한다.
 
 이 검사는 사용자·에이전트의 닫기 요청에만 적용한다. 이미 종료된 셸의 사후 정리를 막으면 화면에 종료된 surface가 남으므로 공용 정리 함수에서는 거절하지 않는다.
 
-IPC에는 토스트 대신 사유를 담은 오류를 반환한다. `surface.close_self`도 예외가 아니다. 해당 메서드는 호출자 대신 params의 ID로 대상을 받으므로 예외를 두면 보호를 우회할 수 있다.
+IPC에는 토스트 대신 사유를 담은 오류를 반환한다. `surface.close_self`도 같은 검사를 받는다. 해당 메서드는 호출자 대신 params의 ID로 대상을 받으므로 예외를 두면 보호를 우회할 수 있다.
 
 ## 재정렬에서도 포커스 대상은 보존된다
 

@@ -120,6 +120,8 @@ struct Ws {
     panes: u32,
     busy: bool,
     attached: bool,
+    /// 점유한 클라이언트가 양보한다. 점유 표지는 그대로이고 고를 수 있다.
+    yields: bool,
     /// 원격 쪽에서도 다른 기계의 mirror인 workspace. 보이지만 고를 수 없다(R-58 체인).
     chain: bool,
 }
@@ -130,6 +132,7 @@ const WORKSPACES: &[Ws] = &[
         panes: 3,
         busy: true,
         attached: false,
+        yields: false,
         chain: false,
     },
     Ws {
@@ -137,6 +140,15 @@ const WORKSPACES: &[Ws] = &[
         panes: 2,
         busy: false,
         attached: true,
+        yields: false,
+        chain: false,
+    },
+    Ws {
+        name: "docs-site",
+        panes: 2,
+        busy: false,
+        attached: true,
+        yields: true,
         chain: false,
     },
     Ws {
@@ -144,6 +156,7 @@ const WORKSPACES: &[Ws] = &[
         panes: 1,
         busy: false,
         attached: false,
+        yields: false,
         chain: false,
     },
     Ws {
@@ -151,6 +164,7 @@ const WORKSPACES: &[Ws] = &[
         panes: 2,
         busy: false,
         attached: false,
+        yields: false,
         chain: true,
     },
 ];
@@ -177,6 +191,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             (
                 "ws row",
                 "StatusDot · name · panes · busy / in-use / mirror",
+            ),
+            (
+                "attached rows",
+                "Tag stays on every attached workspace. Not selectable (name text-muted) unless its \
+                 holder yields; a yielding row keeps the normal name color and its Tag has the \
+                 tooltip remote_attach.in_use_yields",
             ),
             (
                 "mirror (chain)",
@@ -217,7 +237,8 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         "The picker consumes the tasty-attach profiles edited in remote_tool — one store, \
          listed here. A remote workspace already attached elsewhere shows an attached \
-         'in use' Tag and can't be selected (prevents a double-mirror.)",
+         'in use' Tag and can't be selected, unless the attached device chose to yield. Connecting \
+         to that row ends the other device's connection.",
     );
 
     spec::note(

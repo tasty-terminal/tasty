@@ -11,8 +11,8 @@ use tasty_utils::local_path::LocalPathExt as _;
 use std::time::{Duration, Instant};
 
 use attach_common::{
-    AttachStream, open_stream_without_attach, try_open_workspace_attach_stream,
-    wait_for_control_event, write_control_frame,
+    AttachStream, open_stream_without_attach, open_workspace_attach,
+    try_open_workspace_attach_stream, wait_for_control_event, write_control_frame,
 };
 use common::TastyInstance;
 use serde_json::{Value, json};
@@ -379,4 +379,43 @@ fn markdown_target_and_structure_survive_disconnect_and_explicit_release() {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), DOC_BODY);
         stream = next;
     }
+}
+
+/// 레이아웃 변경을 허용한 서버에서는 점유 중에도 로컬 에이전트가 문서를 분할로 연다. holder는 요청하지 않아도
+/// 그 surface를 파일과 함께 받고 본문을 읽을 수 있다. 파일 정보는 생성 뒤의 구조 변경으로 올 수 있다.
+#[test]
+fn a_document_split_on_an_allowed_server_reaches_the_holder_with_its_file() {
+    let server = TastyInstance::spawn_with_config("\n[remote_attach]\nallow_local_layout = true\n");
+    let ws = server.create_workspace("md-allowed-split");
+    let (_owned, file) = write_doc("allowed_split");
+    let mut stream = open_workspace_attach(server.port(), ws.id);
+
+    let created = server.call(
+        "split",
+        json!({"level":"surface","direction":"vertical","target_surface":ws.surface_id,
+            "type":"markdown","file":file.to_string_lossy()}),
+    );
+    let surface_id = created["new_surface_id"].as_u64().expect("new_surface_id");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let entry = loop {
+        assert!(
+            Instant::now() < deadline,
+            "the document never reached the holder with its file"
+        );
+        let delta = wait_for_control_event(&mut stream, "structural_delta");
+        if let Some(entry) =
+            surface_descriptor(&delta, surface_id).filter(|entry| entry["file"].is_string())
+        {
+            break entry;
+        }
+    };
+    assert_eq!(entry["role"], "markdown", "{entry}");
+    assert_eq!(entry["file"], file.to_string_lossy().as_ref());
+
+    write_control_frame(
+        &mut stream,
+        &json!({"event":"markdown_content_request","request_id":1,"surface_id":surface_id}),
+    );
+    let content = wait_for_control_event(&mut stream, "markdown_content_result");
+    assert_eq!(content["source"], DOC_BODY, "{content}");
 }

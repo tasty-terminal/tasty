@@ -91,6 +91,7 @@ impl TcpIpcServer {
         read_timeout: Duration,
         peer: Option<std::net::SocketAddr>,
     ) -> bool {
+        let options = provider.options().clone();
         let (mut link, target, client_id) = provider.into_parts();
         let Some((mut reader, writer)) = link.take_ordered() else {
             tracing::warn!("stream client from {peer:?}: the accepted link has no ordered channel");
@@ -109,7 +110,7 @@ impl TcpIpcServer {
         let server_ending = Arc::new(AtomicBool::new(false));
         let write_handle =
             Self::spawn_stream_write_thread(writer, sink_rx, client_id, server_ending.clone());
-        Self::dispatch_stream_attach(ctx, client_id, target);
+        Self::dispatch_stream_attach(ctx, client_id, target, options);
         let end = StreamReadEnd {
             client_id,
             peer,
@@ -216,11 +217,13 @@ impl TcpIpcServer {
         ctx: &StreamContext,
         client_id: StreamClientId,
         target: AttachTarget,
+        options: remote_link::AttachOptions,
     ) {
         let inbound = match target {
             AttachTarget::Workspace(target_workspace_id) => StreamInbound::AttachWorkspaceRequest {
                 client_id,
                 target_workspace_id,
+                options,
             },
             AttachTarget::Surface(target_surface_id) => StreamInbound::AttachRequest {
                 client_id,

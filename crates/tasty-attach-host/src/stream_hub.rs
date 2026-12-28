@@ -49,6 +49,7 @@ pub enum StreamInbound {
     AttachWorkspaceRequest {
         client_id: StreamClientId,
         target_workspace_id: u32,
+        options: tasty_attach_protocol::AttachOptions,
     },
     /// 연결이 끝났다. 메인 루프가 해당 client의 점유를 해제한다.
     Disconnected { client_id: StreamClientId },
@@ -61,8 +62,8 @@ pub struct PumpOutcome {
     pub disconnected: Vec<StreamClientId>,
     /// `(client_id, target_surface_id)` attach requests.
     pub attach_requests: Vec<(StreamClientId, u32)>,
-    /// `(client_id, target_workspace_id)` workspace attach requests (step 6).
-    pub workspace_attach_requests: Vec<(StreamClientId, u32)>,
+    /// workspace attach requests with the options the client declared in its handshake.
+    pub workspace_attach_requests: Vec<(StreamClientId, u32, tasty_attach_protocol::AttachOptions)>,
     /// Input and receipt boundaries in wire order, including across input kinds.
     pub input_events: Vec<(StreamClientId, InputEvent)>,
     /// 원격 구조 변경 요청. 메인 루프가 holder를 확인하고 도메인 함수를 호출한다.
@@ -901,9 +902,10 @@ impl StreamHub {
                 StreamInbound::AttachWorkspaceRequest {
                     client_id,
                     target_workspace_id,
+                    options,
                 } => out
                     .workspace_attach_requests
-                    .push((client_id, target_workspace_id)),
+                    .push((client_id, target_workspace_id, options)),
                 StreamInbound::Frame { client_id, frame } => {
                     // 같은 Data 태그라도 bulk 연결이면 파일 청크로 분류한다.
                     let bulk_ws = self.bulk_workspace(client_id);
@@ -2054,13 +2056,18 @@ mod tests {
     fn pump_inbound_classifies_workspace_attach_requests() {
         let hub = StreamHub::new();
         let (tx, inbound_rx) = mpsc::channel();
+        let options = tasty_attach_protocol::AttachOptions {
+            yields: true,
+            ..tasty_attach_protocol::AttachOptions::default()
+        };
         tx.send(StreamInbound::AttachWorkspaceRequest {
             client_id: 4,
             target_workspace_id: 8,
+            options: options.clone(),
         })
         .unwrap();
         let out = hub.pump_inbound(&inbound_rx);
-        assert_eq!(out.workspace_attach_requests, vec![(4u32, 8u32)]);
+        assert_eq!(out.workspace_attach_requests, vec![(4u32, 8u32, options)]);
         assert!(out.attach_requests.is_empty());
     }
 

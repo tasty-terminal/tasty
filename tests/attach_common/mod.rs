@@ -19,7 +19,8 @@ use tasty_ipc::connection_record::{
     ConnectionRecord, ConnectionToken, read_record, record_path_for,
 };
 use tasty_ipc::remote_link::{
-    self, AttachTarget, AttemptCancel, ChannelWriter, DialConfig, Link, LinkError, LinkTimeouts,
+    self, AttachOptions, AttachTarget, AttemptCancel, ChannelWriter, DialConfig, Link, LinkError,
+    LinkTimeouts,
 };
 use tasty_ipc::stream::StreamTag;
 
@@ -134,17 +135,29 @@ pub fn dial_with_token(
     token: ConnectionToken,
     target: AttachTarget,
 ) -> Result<AttachStream, LinkError> {
-    dial_as(port, token, target, &dial_config())
+    dial_as(
+        port,
+        token,
+        target,
+        &AttachOptions::default(),
+        &dial_config(),
+    )
 }
 
 fn dial_as(
     port: u16,
     token: ConnectionToken,
     target: AttachTarget,
+    options: &AttachOptions,
     config: &DialConfig,
 ) -> Result<AttachStream, LinkError> {
     let endpoint = remote_link::loopback_endpoint(port, token, remote_link::LOCAL_CONNECT_TIMEOUT);
-    let mut link = remote_link::dial_link(&endpoint, config, target, &AttemptCancel::new())?;
+    let cancel = AttemptCancel::new();
+    let connection = remote_link::Connection {
+        channel: endpoint.connect_more(&cancel)?,
+        endpoint,
+    };
+    let mut link = remote_link::dial_link_on(connection, config, target, options, &cancel)?;
     let (mut reader, writer) = link
         .take_ordered()
         .expect("the attach link has an ordered channel");
@@ -177,7 +190,7 @@ fn dial_as(
 /// 서버 레코드의 토큰으로 링크를 연다. 실패하면 panic 한다.
 fn open(port: u16, target: AttachTarget, config: &DialConfig) -> AttachStream {
     let token = server_record(port).token;
-    dial_as(port, token, target, config)
+    dial_as(port, token, target, &AttachOptions::default(), config)
         .unwrap_or_else(|error| panic!("attach link to port {port} failed: {error}"))
 }
 
@@ -331,6 +344,34 @@ pub fn wait_for_control_event(stream: &mut AttachStream, event: &str) -> Value {
 /// workspace attach 링크를 열고 디스크립터를 읽지 않은 채 돌려준다. 버리면 링크가 닫힌다.
 pub fn open_workspace_attach_no_read(port: u16, workspace_id: u64) -> AttachStream {
     open(port, workspace(workspace_id), &dial_config())
+}
+
+/// 양보 의사나 직전 연결을 밝힌 workspace attach 링크를 열고 첫 Control을 함께 돌려준다.
+pub fn open_workspace_attach_as(
+    port: u16,
+    workspace_id: u64,
+    options: &AttachOptions,
+) -> (AttachStream, Value) {
+    let mut stream = open_workspace_attach_as_no_read(port, workspace_id, options);
+    let first = serde_json::from_slice(&read_control_frame(&mut stream)).unwrap();
+    (stream, first)
+}
+
+/// [`open_workspace_attach_as`]와 같되 handshake만 마치고 서버의 답은 읽지 않는다. 버리면 링크가 닫힌다.
+pub fn open_workspace_attach_as_no_read(
+    port: u16,
+    workspace_id: u64,
+    options: &AttachOptions,
+) -> AttachStream {
+    let token = server_record(port).token;
+    dial_as(
+        port,
+        token,
+        workspace(workspace_id),
+        options,
+        &dial_config(),
+    )
+    .unwrap_or_else(|error| panic!("attach link to port {port} failed: {error}"))
 }
 
 /// 옛 판(handshake v1) client 처럼 지정한 proto의 `stream.open` 한 줄만 보내고 응답은 읽지 않는다.

@@ -68,6 +68,8 @@ pub struct DeferredStop {
     /// 멈춤을 미룬 동안 그 행에 명시적 연결이 왔다. 처리 단계는 멈춤을 적용한 뒤 그 연결을 잇는다.
     /// 이 멈춤의 일부라 멈춤이 끝나거나 새 멈춤으로 바뀌면 함께 사라진다.
     pub connect_after: bool,
+    /// 그 명시적 연결이 고른 대상을 보여 준 원격 인스턴스 ID. 원격 팝업의 선택에만 있고, 의사와 함께 사라진다.
+    pub expect_instance: Option<String>,
 }
 
 impl DeferredStop {
@@ -75,6 +77,7 @@ impl DeferredStop {
         Self {
             epoch,
             connect_after: false,
+            expect_instance: None,
         }
     }
 

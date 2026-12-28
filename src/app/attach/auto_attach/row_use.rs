@@ -165,6 +165,9 @@ fn refusal(row: u32, reason: &str) -> RowRefusal {
         "server_detached" => format!(
             "the remote Tasty force-detached this remote workspace; connect it with remote.connect (tasty remote connect --workspace {row}) or from the remote workspace row"
         ),
+        "occupied" => format!(
+            "another client holds this remote workspace; it does not reconnect by itself. Connect it with remote.connect (tasty remote connect --workspace {row}) or from the remote workspace row"
+        ),
         "not_a_saved_row" => format!("workspace {row} is not a saved remote workspace row"),
         "connect_timeout" => format!(
             "this remote workspace did not connect within {} seconds",
@@ -224,7 +227,7 @@ struct RowFacts {
     /// 이 행의 연결 시도가 진행 중인지.
     active: bool,
     has_window: bool,
-    /// 명시적 연결 전까지 막힌 행이면 그 사유(`user_disconnected`·`server_detached`).
+    /// 명시적 연결 전까지 막힌 행이면 그 사유(`user_disconnected`·`server_detached`·`occupied`).
     blocked: Option<&'static str>,
     /// 이번 실행에서 원격 workspace 가 없다고 확인된 행(`row_closed_elsewhere`).
     closed_elsewhere: bool,
@@ -488,7 +491,7 @@ impl App {
         } else if joining {
             if explicit {
                 // `remote.connect` 는 사용자가 고른 연결이다. 진행 중인 자동 시도에 합류해도 연결 버튼처럼
-                // 표지를 지우고 그 시도를 명시적 출처로 올린다(`connect_saved_row_with_run` 의 합류 분기).
+                // 표지를 지우고 그 시도를 명시적 출처로 올리거나 새 시도로 바꾼다(`connect_saved_row_with_run`).
                 self.connect_saved_row_with_run(row, true, None);
             }
             // 진행 중인 시도의 최종 결과를 이 run에도 남긴다.
@@ -593,7 +596,12 @@ impl App {
         crate::remote::state::RowView {
             user_disconnected: marked && !forced,
             force_detached: forced,
-            held: !marked && self.row_blocked(row),
+            // 이번 실행에서 점유 거절을 받은 행은 그 이유를 보인다.
+            held: !marked
+                && self.row_blocked(row)
+                && !self.remote.refusals.notice(row).is_some_and(|notice| {
+                    notice.kind == tasty_remote::refusal::RowNoticeKind::Occupied
+                }),
             closed_elsewhere: self.row_closed_elsewhere(row),
             trying_since: matches!(name, "connecting" | "reconnecting")
                 .then(std::time::Instant::now),
@@ -601,8 +609,9 @@ impl App {
     }
 
     /// 막힌 행(`row_blocked`)의 거절 사유. 사용자가 직접 끊은 행은 `user_disconnected`, 원격 Tasty 가 끊은
-    /// 행과 그 강제 끊김 표지·보류로 막힌 행은 `server_detached` 다. 막히지 않았으면 None.
-    fn row_block_reason(&self, row: u32) -> Option<&'static str> {
+    /// 행과 그 강제 끊김 표지·보류로 막힌 행은 `server_detached`, 다른 클라이언트의 점유로 거절돼 막힌 행은
+    /// `occupied` 다. 막히지 않았으면 None.
+    pub(super) fn row_block_reason(&self, row: u32) -> Option<&'static str> {
         if !self.row_blocked(row) {
             return None;
         }
@@ -610,8 +619,22 @@ impl App {
             && !self.remote.force_detached.contains(&row);
         Some(if by_user {
             "user_disconnected"
+        } else if !self.remote.force_detached.contains(&row) && self.row_target_occupied(row) {
+            "occupied"
         } else {
             "server_detached"
+        })
+    }
+
+    /// 이 행의 연결 대상을 막은 마지막 이유가 점유 거절인지. 기동 직후 보류를 걸기 전에는 저장 표지를 본다.
+    fn row_target_occupied(&self, row: u32) -> bool {
+        self.saved_row_binding(row).is_some_and(|binding| {
+            self.remote.occupied_targets.contains(&binding)
+                || self
+                    .services
+                    .registries
+                    .remote_force_detached
+                    .read(|marks| marks.occupied.contains(&binding))
         })
     }
 
@@ -876,7 +899,7 @@ mod tests {
             ..facts(None, false)
         };
         assert_eq!(decide(local), RowUse::Pass);
-        for reason in ["user_disconnected", "server_detached"] {
+        for reason in ["user_disconnected", "server_detached", "occupied"] {
             let blocked = RowFacts {
                 blocked: Some(reason),
                 ..facts(Some(SessionState::Disconnected), true)
@@ -891,6 +914,12 @@ mod tests {
         assert!(message.contains("remote Tasty"), "{message}");
         assert!(
             message.contains("tasty remote connect --workspace 9"),
+            "{message}"
+        );
+        let message = refusal(9, "occupied").message;
+        assert!(
+            message.contains("another client")
+                && message.contains("tasty remote connect --workspace 9"),
             "{message}"
         );
         let crowded = RowFacts {

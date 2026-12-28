@@ -342,6 +342,21 @@ impl Remote {
         }
         true
     }
+    /// 시험용: `instance`에서 목록을 받은 조회 `id`를 둔다.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn list_browser_for_test(&mut self, id: BrowserId, profile: &str, instance: Option<&str>) {
+        self.browsers.sessions.insert(
+            id,
+            Session {
+                attempt: None,
+                profile: profile.to_owned(),
+                instance: instance.map(str::to_owned),
+                started: Instant::now(),
+                creating: false,
+                sending: Arc::default(),
+            },
+        );
+    }
     /// 조회에 답한 인스턴스. 이어서 하는 요청은 이 인스턴스에만 간다. 조회가 끝나 세션이 없으면 `None`이다.
     pub fn browser_instance(&self, id: BrowserId) -> Option<&str> {
         self.browsers.sessions.get(&id)?.instance.as_deref()

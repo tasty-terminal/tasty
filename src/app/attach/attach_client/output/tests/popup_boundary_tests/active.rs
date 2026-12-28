@@ -22,6 +22,7 @@ fn prepared(
             port: 0,
             remote_workspace: binding().remote_workspace,
             client_id: 1,
+            server_instance: None,
             name: "mirror".into(),
             tree,
             surfaces,

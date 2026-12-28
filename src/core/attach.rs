@@ -3,7 +3,9 @@ mod soft_workspace;
 use crate::core::child_parent::ParentKey;
 use std::collections::HashMap;
 use tasty_attach_host::attach::OccupancyRegistry as HardGrants;
-pub use tasty_attach_host::attach::{AttachClientId, AttachError, AttachLock, WorkspaceInputGrant};
+pub use tasty_attach_host::attach::{
+    AttachClientId, AttachError, AttachLock, WorkspaceInputGrant, YieldedHolder,
+};
 use tasty_model::{SurfaceId, WorkspaceId};
 /// soft는 표시만 하고 hard는 attach의 입력 제한에 사용한다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,18 +209,50 @@ impl OccupancyRegistry {
         members: &[SurfaceId],
         client_id: AttachClientId,
     ) -> Result<AttachLock, AttachError> {
-        if self
+        self.check_soft_workspace(workspace_id, terminals, members)?;
+        self.hard
+            .acquire_workspace(workspace_id, terminals, members, client_id)
+    }
+
+    /// soft 점유가 하나라도 있으면 양보를 밝힌 holder의 자리도 넘기지 않는다.
+    pub fn take_over_workspace(
+        &mut self,
+        workspace_id: WorkspaceId,
+        terminals: &[SurfaceId],
+        members: &[SurfaceId],
+        client_id: AttachClientId,
+        own_previous: Option<AttachClientId>,
+    ) -> Result<(AttachLock, Option<YieldedHolder>), AttachError> {
+        self.check_soft_workspace(workspace_id, terminals, members)?;
+        self.hard
+            .take_over_workspace(workspace_id, terminals, members, client_id, own_previous)
+    }
+
+    fn check_soft_workspace(
+        &self,
+        workspace_id: WorkspaceId,
+        terminals: &[SurfaceId],
+        members: &[SurfaceId],
+    ) -> Result<(), AttachError> {
+        let marked = self
             .soft_workspace_grants()
             .any(|(id, _, _)| id == workspace_id)
             || members
                 .iter()
                 .chain(terminals)
-                .any(|id| self.soft.contains_key(id) || self.soft_workspaces.contains(*id))
-        {
+                .any(|id| self.soft.contains_key(id) || self.soft_workspaces.contains(*id));
+        if marked {
             return Err(AttachError::SoftOccupied);
         }
-        self.hard
-            .acquire_workspace(workspace_id, terminals, members, client_id)
+        Ok(())
+    }
+
+    pub fn set_workspace_yield(&mut self, workspace: WorkspaceId, sequence: u64, yields: bool) {
+        self.hard.set_workspace_yield(workspace, sequence, yields)
+    }
+
+    pub fn remember_refused_resume(&mut self, client: AttachClientId) {
+        self.hard.remember_refused_resume(client)
     }
 
     pub fn remove_departed_members(
@@ -366,6 +400,28 @@ mod tests {
         assert!(!reg.is_hard_occupied(10));
         assert_eq!(reg.workspace_holder(100), None);
         assert_eq!(reg.occupancy_of(12).unwrap().tier, OccupancyTier::Soft);
+    }
+
+    /// 양보를 밝힌 holder가 있어도 멤버에 soft 점유가 있으면 넘기지 않고 옛 점유도 그대로다.
+    #[test]
+    fn a_soft_marker_blocks_a_takeover_and_keeps_the_yielding_holder() {
+        let mut reg = OccupancyRegistry::new();
+        let grant = reg.acquire_workspace(100, &[10], &[10, 12], 1).unwrap();
+        reg.set_workspace_yield(100, grant.granted_seq, true);
+        // 점유한 뒤 멤버가 아닌 채로 표시된 surface가 workspace에 있는 경우다.
+        reg.acquire_soft(13, 99.into(), None).unwrap();
+        assert_eq!(
+            reg.take_over_workspace(100, &[10], &[10, 12, 13], 2, None),
+            Err(AttachError::SoftOccupied)
+        );
+        assert_eq!(reg.workspace_holder(100), Some(1));
+        assert!(!reg.was_yielded(1));
+        assert!(reg.clear_soft(13));
+        let (_, previous) = reg
+            .take_over_workspace(100, &[10], &[10, 12, 13], 2, None)
+            .unwrap();
+        assert_eq!(previous.map(|previous| previous.holder), Some(1));
+        assert_eq!(reg.workspace_holder(100), Some(2));
     }
 
     #[test]

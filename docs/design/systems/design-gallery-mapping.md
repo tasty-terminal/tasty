@@ -1146,21 +1146,22 @@ General L1 에 5번째 L2 서브탭 "Remote transfer" 추가 — 원격 mirror �
 
 ## Settings › General › Remote attach
 
-General L1 의 6번째 L2 서브탭이다(Remote transfer 다음, macOS 전용 Display·Permissions 앞). `[remote_attach] heartbeat_timeout_secs`(`Disconnect after`)와 `reconnect_timeout_secs`(`Keep reconnecting for`)를 편집하는 행 두 개를 담는다. 디자인: `gallery/parts/overlay-frames.jsx` `SettingsRemoteAttachFrame` + `gallery/parts/settings-attach-section.jsx` `AttachConnectionsSection` + `gallery/overlays-windows/index.jsx` "Settings · General › Remote attach" spec.
+General L1 의 6번째 L2 서브탭이다(Remote transfer 다음, macOS 전용 Display·Permissions 앞). `[remote_attach] heartbeat_timeout_secs`(`Disconnect after`)와 `reconnect_timeout_secs`(`Keep reconnecting for`)를 편집하는 행 두 개와 `yield_first`·`allow_local_layout` 스위치 행 두 개를 담는다. 스위치 행은 아직 디자인 원본에 없다. 디자인: `gallery/parts/overlay-frames.jsx` `SettingsRemoteAttachFrame` + `gallery/parts/settings-attach-section.jsx` `AttachConnectionsSection` + `gallery/overlays-windows/index.jsx` "Settings · General › Remote attach" spec.
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
 | `SettingsRemoteAttachFrame`(콘텐츠 컬럼) | `src/view/settings/ui/tabs/remote_attach.rs::draw_remote_attach_tab` | `components/settings_pages/settings_remote_attach.rs::draw` (`settings` 섹션 `settings-remote-attach` spec) |
 | 헤딩 "Attach connections" | `settings.remote_attach.section`, `font-label` micro uppercase muted, `letter-spacing-caps` | 동(같은 토큰) |
 | 행 + 설명 | `SettingsRow` + `SettingsRow::hint` | 동 |
+| (원본에 없음) 스위치 행 | `SettingsRow` + `Switch`. 양보는 `SettingsRow::hint`, 레이아웃 허용은 경고 글리프인 `SettingsRow::warning_hint` | 동 |
 | `Input block mono`(오른쪽 정렬) + 정적 `font-label` `s` | `number::integer_field`(`NumberSpec::int` 에 각 행의 범위 `HEARTBEAT_TIMEOUT_SECS_RANGE` 10~600 · `RECONNECT_TIMEOUT_SECS_RANGE` 0~3600, `suffix`, `settings.number.unit_s`). 칸과 단위 사이는 `number-field-unit-gap` | `seconds_control`(같은 `Input`·토큰) |
 | 범위 밖 `role="status"` 줄 | 공용 숫자 칸의 기본 danger 문장 `settings.number.range_between`. `range_note` 없음. 칸 아래 `space-xs` | 동 |
 
 **전사 노트**:
 
-- 두 행의 고정 설명은 라벨 뒤 HelpHint 다(`SettingsRow::hint`). 말풍선은 `tooltip-max-width` 에서 줄을 바꾸며, 갤러리는 연 모습을 `help_views` 로 함께 보인다.
+- 네 행의 고정 설명은 라벨 뒤 HelpHint 다(`SettingsRow::hint`, 레이아웃 허용은 `warning_hint`). 말풍선은 `tooltip-max-width` 에서 줄을 바꾸며, 갤러리는 연 모습을 `help_views` 로 함께 보인다.
 - 갤러리는 본체 미의존이라 host 함수를 직접 부르지 않고 같은 위젯·토큰으로 미러한다. 시안처럼 Mocha·Latte 의 평소·`5` 입력·`1000` 입력, ko·ja, 좁은 폭의 쌓인 행을 나란히 둔다. 시안은 쌓인 행을 `stacked` 속성으로 강제하고 칸 폭이 320 이지만, 앱 행은 남은 폭으로 쌓임을 정해 320 에서는 쌓이지 않으므로 갤러리 칸은 280 이다. 시안의 창 틀(`SettingsRemoteFrameShell`)과 L2 목록은 옮기지 않았다.
-- **별도 Theme 필드 없음** — 기존 접근자와 기존 위젯만 쓴다. i18n 6키(`settings.tab.remote_attach` + `settings.remote_attach.{section,heartbeat_timeout,heartbeat_timeout_desc,reconnect_window,reconnect_window_desc}`), 재사용 2키(`settings.number.unit_s`, `settings.number.range_between`).
+- **별도 Theme 필드 없음** — 기존 접근자와 기존 위젯만 쓴다. i18n 10키(`settings.tab.remote_attach` + `settings.remote_attach.{section,heartbeat_timeout,heartbeat_timeout_desc,reconnect_window,reconnect_window_desc,yield_first,yield_first_desc,allow_local_layout,allow_local_layout_notice}`), 재사용 2키(`settings.number.unit_s`, `settings.number.range_between`).
 
 ## 포트 스캐너 (Overlays) — Table 열 정의 공유
 

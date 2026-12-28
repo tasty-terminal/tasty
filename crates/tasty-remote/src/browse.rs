@@ -30,11 +30,21 @@ pub struct RemoteWorkspace {
     pub busy_count: u32,
     /// workspace.overview에서 workspace 점유가 관측됐는지. 단일 surface 점유는 포함하지 않는다.
     pub attached: bool,
+    /// 점유자가 다른 클라이언트의 연결에 자리를 내준다고 밝혔는지. 이전 서버면 거짓이다.
+    pub yields: bool,
     /// 점유중이면 lock holder(원격의 `AttachClientId` = u32; 없으면 None).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub holder: Option<u32>,
     /// 원격 쪽에서도 다른 기계의 mirror인 workspace. mirror를 다시 mirror할 수 없어 attach 대상이 아니다.
     pub mirror: bool,
+}
+
+impl RemoteWorkspace {
+    /// 목록에서 골라 붙을 수 있는지. 점유된 workspace는 점유자가 양보할 때만, 원격에서도 mirror인 것은
+    /// 언제나 고를 수 없다.
+    pub fn is_selectable(&self) -> bool {
+        !self.mirror && (!self.attached || self.yields)
+    }
 }
 
 /// Resolve a saved attach profile for CLI and GUI requests.
@@ -275,6 +285,7 @@ pub fn list_on(client: &tasty_ipc::remote_link::RequestClient) -> Result<Vec<Rem
             pane_count: ws.pane_count.unwrap_or_default(),
             busy_count: ws.busy_count as u32,
             attached: ws.ws_holder.is_some(),
+            yields: ws.ws_yields,
             holder: ws.ws_holder,
             mirror: ws.mirror,
         })

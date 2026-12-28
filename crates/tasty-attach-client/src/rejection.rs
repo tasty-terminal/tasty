@@ -3,6 +3,9 @@ use crate::refusal::RowNoticeKind;
 /// 서버가 workspace attach를 거절했을 때 연결 오류의 머리. 뒤에 서버의 거절 사유가 붙는다.
 pub const ATTACH_REJECTED: &str = "workspace attach rejected: ";
 
+/// 대상을 다른 연결이 점유하고 있어 거절한 사유.
+pub const REJECTED_OCCUPIED: &str = "already_attached";
+
 /// 서버가 다시 mirror할 수 없는 대상(mirror workspace나 그 surface)이라 거절한 사유.
 pub const REJECTED_MIRROR_WORKSPACE: &str = "mirror_workspace";
 
@@ -42,6 +45,36 @@ pub fn is_force_detached_refusal(error: &anyhow::Error) -> bool {
         .any(|cause| cause.is::<ForceDetachedRefusal>())
 }
 
+/// 첫 Control에서 읽은 점유 거절(`already_attached`). 다른 거절과 같은 꼴의 문구를 내지만, 점유 거절로
+/// 다룰지는 문구가 아니라 이 오류가 원인 사슬에 있는지로 정한다([`occupied_refusal`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OccupiedRefusal {
+    /// 점유한 연결의 번호. 서버의 표시 점유처럼 연결이 아니거나 이전 서버면 없다.
+    pub holder: Option<u32>,
+    /// 거절한 서버의 인스턴스. 번호는 이 인스턴스 안에서만 뜻이 있다. 링크를 연 쪽이 채운다.
+    pub server: Option<u128>,
+}
+
+impl std::fmt::Display for OccupiedRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{ATTACH_REJECTED}{REJECTED_OCCUPIED}")?;
+        match self.holder {
+            Some(holder) => write!(f, " (holder {holder})"),
+            None => Ok(()),
+        }
+    }
+}
+
+impl std::error::Error for OccupiedRefusal {}
+
+/// 연결 오류의 원인 사슬에 있는 점유 거절.
+pub fn occupied_refusal(error: &anyhow::Error) -> Option<OccupiedRefusal> {
+    error
+        .chain()
+        .find_map(|cause| cause.downcast_ref::<OccupiedRefusal>())
+        .copied()
+}
+
 /// 연결 오류 문자열에서 서버의 거절 사유를 읽는다. 서버 거절이 아니면 `None`이다.
 pub fn attach_rejection_reason(error: &str) -> Option<&str> {
     let (_, rest) = error.split_once(ATTACH_REJECTED)?;
@@ -50,21 +83,10 @@ pub fn attach_rejection_reason(error: &str) -> Option<&str> {
         .filter(|reason| !reason.is_empty())
 }
 
-/// 서버가 점유 거절과 함께 보낸 클라이언트 번호만 읽는다.
-pub fn rejected_holder(error: &str) -> Option<u32> {
-    error
-        .strip_prefix(ATTACH_REJECTED)?
-        .strip_prefix("already_attached (holder ")?
-        .strip_suffix(')')?
-        .parse()
-        .ok()
-}
-
 /// 연결을 거절한 사유 가운데 다시 시도해도 같은 것(서버의 거절과, 이쪽이 handshake 뒤 판정한 대상 변경).
-/// 그 밖의 실패는 `None`이다.
+/// 점유 거절은 문구로 읽지 않는다([`occupied_refusal`]). 그 밖의 실패는 `None`이다.
 pub fn connect_failure_kind(error: &str) -> Option<RowNoticeKind> {
     match attach_rejection_reason(error)? {
-        "already_attached" => Some(RowNoticeKind::Occupied),
         "workspace_not_found" => Some(RowNoticeKind::RemoteWorkspaceMissing),
         REJECTED_MIRROR_WORKSPACE => Some(RowNoticeKind::MirrorChain),
         REJECTED_INCOMPATIBLE => Some(RowNoticeKind::Incompatible),

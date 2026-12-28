@@ -2,9 +2,11 @@
 //!
 //! 관측은 연결 결과를 거두고, 만료된 재연결 구간을 끝내고, 등록된 연결 시도의 스냅샷을 찍은 뒤 세션
 //! 전송의 확정된 끝을 한 번씩 읽는다. 연결을 준비하는 동안 서버가 점유를 강제로 풀어 보낸 거절도
-//! 준비된 연결의 강제 끊김과 같이 여기서 거둔다. 강제 끊김 표지는 여기서만 쓴다. 그래서 같은 회차의 설치 검사와
-//! 처리는 같은 관측 결과(표지와 고정 사유)를 본다. 관측 뒤에 확정된 끝은 다음 회차의 몫이다. 관측 뒤
-//! 같은 회차에 반납하는 준비된 전송의 끝은 표지 근거로 쓰지 않는다.
+//! 준비된 연결의 강제 끊김과 같이 여기서 거둔다. 강제 끊김 표지는 여기(만료로 버린 시도의 늦은 거절 포함)와,
+//! 버리는 시도의 거절과 강제 끊김을 남기는 재연결 시간의 만료(`end_expired_reconnect_windows`)에서만 쓴다. 만료는 끝낼 행이 있으면 도착한 연결
+//! 결과를 스스로 거두며, 관측의 스냅샷 전이나 회차 밖(재연결 예약·endpoint 결과 소비)에서만 돈다. 그래서 같은
+//! 회차의 설치 검사와 처리는 같은 관측 결과(표지와 고정 사유)를 본다. 관측 뒤에 확정된 끝은 다음 회차의
+//! 몫이다. 관측 뒤 같은 회차에 반납하는 준비된 전송의 끝은 표지 근거로 쓰지 않는다.
 
 use super::pending::PendingMirrorInstall;
 use crate::app::App;
@@ -30,7 +32,7 @@ pub(crate) const FORCE_DETACHED_BEFORE_INSTALL: &str =
 impl App {
     /// 회차의 관측 단계. 결과는 설치 단계(`poll_pending_mirror_installs`)에 넘긴다.
     pub(crate) fn observe_round(&mut self) -> RoundIntake {
-        self.remote.collect_connections();
+        self.collect_connection_results();
         self.end_expired_reconnect_windows();
         let mut tickets = self.state.mirror_attempts.connection_snapshot();
         tickets.retain(|(_, target)| !self.journal.moving_row(target.row));
@@ -68,13 +70,7 @@ impl App {
         let forced_ready: Vec<(ConnectionTicket, PendingMirrorInstall)> = tickets
             .iter()
             .filter(|(ticket, target)| {
-                (self
-                    .remote
-                    .prepared_connection(*ticket)
-                    .is_some_and(|prepared| {
-                        prepared.transport.end.settled() == Some(EndReason::Forced)
-                    })
-                    || self.remote.connection_refused_as_force_detached(*ticket))
+                self.connection_was_force_detached(*ticket)
                     && self.mirror_install_target_is_current(target)
             })
             .cloned()
@@ -97,6 +93,18 @@ impl App {
             tickets,
             ended_before_install,
         }
+    }
+
+    /// 설치 전 연결을 서버가 강제로 끊었는지. 준비된 연결의 전송 끝이 강제 끊김으로 확정됐거나 첫 Control이
+    /// 강제 끊김 거절이었다.
+    pub(in crate::app::attach) fn connection_was_force_detached(
+        &self,
+        ticket: ConnectionTicket,
+    ) -> bool {
+        self.remote
+            .prepared_connection(ticket)
+            .is_some_and(|prepared| prepared.transport.end.settled() == Some(EndReason::Forced))
+            || self.remote.connection_refused_as_force_detached(ticket)
     }
 
     /// 준비된 연결이 설치 전에 강제로 끊겼다. 설치하지 않고 연결을 반납하며, 원 run과 그 행에 합류한

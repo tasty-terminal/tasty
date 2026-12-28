@@ -81,8 +81,12 @@ impl App {
         for (client, op_id, _, _) in outcome.structural_ops {
             tasty_attach_host::model::refuse(&hub, client, op_id, refusal.clone());
         }
-        let surfaces = outcome.attach_requests.into_iter();
-        for (client, _) in surfaces.chain(outcome.workspace_attach_requests) {
+        let surfaces = outcome.attach_requests.into_iter().map(|request| request.0);
+        let workspaces = outcome
+            .workspace_attach_requests
+            .into_iter()
+            .map(|request| request.0);
+        for client in surfaces.chain(workspaces) {
             server::reject_attach(&hub, client, "engine_closed", None);
         }
         for (client, msg) in outcome.list_dir_requests {

@@ -44,7 +44,8 @@ pub(super) fn reconnect_keeps_resolve_notice(kind: &RowNoticeKind) -> bool {
 
 pub(crate) use tasty_remote::transport::connect_failure_kind;
 
-/// 실패의 행 안내 이유. 라이브러리 실패는 그 분류가 든 안내(비호환·이 인스턴스 자신)만, 그 밖의 실패는
+/// 실패의 행 안내 이유. 라이브러리 실패는 그 분류가 든 안내(비호환·이 인스턴스 자신)만, 점유 거절은 그
+/// 타입으로, 그 밖의 실패는
 /// 문구의 서버 거절 사유([`connect_failure_kind`])로 정한다. 없으면 `None`이다.
 pub(crate) fn failure_notice(
     err: &anyhow::Error,
@@ -52,6 +53,9 @@ pub(crate) fn failure_notice(
 ) -> Option<RowNoticeKind> {
     match origin {
         tasty_remote::pending_connection::FailureOrigin::Library { notice, .. } => notice,
+        tasty_remote::pending_connection::FailureOrigin::Occupied { .. } => {
+            Some(RowNoticeKind::Occupied)
+        }
         tasty_remote::pending_connection::FailureOrigin::Message => {
             connect_failure_kind(&err.to_string())
         }
@@ -130,10 +134,24 @@ mod tests {
                 tasty_remote::transport::ATTACH_REJECTED
             )
         };
+        // 점유 거절은 타입으로만 읽는다. 같은 문구를 담은 다른 오류는 점유 안내가 아니다.
+        let occupied = anyhow::Error::new(tasty_remote::transport::OccupiedRefusal {
+            holder: Some(3),
+            server: None,
+        });
+        assert_eq!(occupied.to_string(), rejected("already_attached"));
+        let notice = |error: &anyhow::Error| {
+            failure_notice(
+                error,
+                tasty_remote::pending_connection::FailureOrigin::of(error),
+            )
+        };
+        assert_eq!(notice(&occupied), Some(RowNoticeKind::Occupied));
         assert_eq!(
-            connect_failure_kind(&rejected("already_attached")),
+            notice(&occupied.context("attach handshake")),
             Some(RowNoticeKind::Occupied)
         );
+        assert_eq!(notice(&anyhow::anyhow!(rejected("already_attached"))), None);
         assert_eq!(
             connect_failure_kind(&rejected("workspace_not_found")),
             Some(RowNoticeKind::RemoteWorkspaceMissing)

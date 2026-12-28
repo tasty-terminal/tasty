@@ -118,7 +118,7 @@ PTY·busy·자식 상태는 terminal의 축이다. 다른 kind에는 필수 공�
 |---|---|---|---|---|
 | 없음 | 생성 명령 확정 | leaf 생김, 활성화 `Ready` 또는 `Deferred`, 실행 객체 또는 복원 자리 | 생성 거절(예: 분할 공간 부족)이면 구조 불변 | 탭 하위 레이아웃 변경. 사용자 생성이면 새 surface 선택, 에이전트 생성이면 선택 불변([포커스 정책](../../design/policies/focus.md#에이전트가-만든-탭과-선택)) |
 | 복원 자리 | 부팅 활성화, 화면 표시, `tasty wake` | 목표 kind 실행 객체 | 실패하면 `attempts` 증가. 5회 연속이면 자동 재시도 중지 | 없음 |
-| leaf 있음 | 닫기 확정 | leaf 제거. `cleanup_surface_observations`(`src/runtime/surfaces/surface_cleanup.rs`)가 busy·전경 관측·점유·표시 모드·mirror 관측과 attention을 정리 | hard 점유 대상은 UI 닫기에서 거절한다. IPC 경계는 [포커스 정책](../../design/policies/focus.md#hard-점유-대상의-닫기-보호) | 마지막 surface면 탭, 이어서 pane·workspace 닫기로 올라간다 |
+| leaf 있음 | 닫기 확정 | leaf 제거. `cleanup_surface_observations`(`src/runtime/surfaces/surface_cleanup.rs`)가 busy·전경 관측·점유·표시 모드·mirror 관측과 attention을 정리 | hard 점유 대상(레이아웃 공유가 켜진 점유는 제외)은 UI 닫기에서 거절한다. IPC 경계는 [포커스 정책](../../design/policies/focus.md#hard-점유-대상의-닫기-보호) | 마지막 surface면 탭, 이어서 pane·workspace 닫기로 올라간다 |
 | 실행 객체 있음 | 변환 | kind 변경 | 변환 규칙은 [surface 변환](../../features/convert-surface/index.md) | 없음 |
 | 일반 | 최소화 명령 | 최소화. 로컬 본문 그리기와 로컬 본문 입력만 끊는다 | 없는 surface면 거절, 기록을 남기지 않는다 | 없음 |
 | 최소화 | 일반 명령 | 일반 | 없는 surface면 거절 | 없음 |

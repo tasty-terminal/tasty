@@ -3,8 +3,10 @@
 //! 값 변경은 전송을 수행하지 않는다. App/Remote 실행 경계가 반환된 holder에게 통지한다.
 
 mod publication;
+mod takeover;
 
 pub use publication::WorkspaceInputGrant;
+pub use takeover::YieldedHolder;
 
 use std::collections::HashMap;
 
@@ -36,6 +38,7 @@ pub struct OccupancyRegistry {
     workspace_locks: HashMap<WorkspaceId, AttachLock>,
     shared_structure: HashMap<WorkspaceId, u64>,
     readonly_views: HashMap<SurfaceId, u64>,
+    yields: takeover::Yields,
     /// 비터미널까지 포함한 멤버의 역매핑. holder 조회와 workspace 단위 정리에 사용한다.
     surface_to_workspace: HashMap<SurfaceId, WorkspaceId>,
     next_seq: u64,
@@ -163,6 +166,7 @@ impl OccupancyRegistry {
         for ws in &ws_held {
             self.workspace_locks.remove(ws);
             self.shared_structure.remove(ws);
+            self.yields.forget(*ws);
             self.workspace_publications.remove(ws);
             let members: Vec<SurfaceId> = self
                 .surface_to_workspace
@@ -236,6 +240,7 @@ impl OccupancyRegistry {
     }
 
     /// 모든 멤버의 다른 hard holder를 확인한 뒤 점유를 등록한다.
+    /// 살아 있는 holder가 양보를 밝혔어도 넘기지 않는다. 넘기는 길은 [`Self::take_over_workspace`]뿐이다.
     /// 끊긴 holder 회수는 검사 도중에도 일어날 수 있다. 같은 client의 재호출은 기존 lock을 반환한다.
     /// 비터미널을 포함한 members는 역매핑에, terminals는 surface lock에도 등록한다.
     pub fn acquire_workspace(
@@ -463,6 +468,7 @@ impl OccupancyRegistry {
     pub fn force_detach_workspace(&mut self, workspace_id: WorkspaceId) -> Option<AttachClientId> {
         let lock = self.workspace_locks.remove(&workspace_id)?;
         self.shared_structure.remove(&workspace_id);
+        self.yields.forget(workspace_id);
         self.workspace_publications.remove(&workspace_id);
         self.clear_workspace_members(workspace_id);
         tracing::debug!(

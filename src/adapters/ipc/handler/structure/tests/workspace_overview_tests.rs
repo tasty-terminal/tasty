@@ -132,6 +132,7 @@ fn the_overview_carries_workspaces_surfaces_and_both_kinds_of_occupancy() {
             busy_count: 1,
             mirror: false,
             ws_holder: Some(WS_HOLDER),
+            ws_yields: false,
             surfaces: vec![terminal(11, false, lock(11)), terminal(12, true, lock(12))],
         },
         OverviewWorkspace {
@@ -143,10 +144,32 @@ fn the_overview_carries_workspaces_surfaces_and_both_kinds_of_occupancy() {
             busy_count: 1,
             mirror: false,
             ws_holder: None,
+            ws_yields: false,
             surfaces: vec![terminal(21, false, lock(21)), terminal(22, true, None)],
         },
     ];
     assert_eq!(got.workspaces, expected);
+
+    // 점유자가 양보를 밝히면 그 workspace만 알린다. 조회는 점유를 바꾸지 않는다.
+    let grant = session
+        .live
+        .occupancy
+        .workspaces_snapshot()
+        .into_iter()
+        .find(|(id, _)| *id == 1)
+        .expect("workspace 1 is held")
+        .1;
+    session
+        .live
+        .occupancy
+        .set_workspace_yield(1, grant.granted_seq, true);
+    let yields: Vec<bool> = overview(&mut state, &mut session)
+        .workspaces
+        .iter()
+        .map(|workspace| workspace.ws_yields)
+        .collect();
+    assert_eq!(yields, [true, false]);
+    assert_eq!(session.live.occupancy.workspace_holder(1), Some(WS_HOLDER));
 
     let declared: Vec<String> = super::super::super::host_capabilities()
         .as_array()

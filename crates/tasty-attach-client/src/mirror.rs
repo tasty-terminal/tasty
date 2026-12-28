@@ -1,4 +1,7 @@
-use crate::rejection::{ATTACH_REJECTED, ForceDetachedRefusal, REJECTED_FORCE_DETACHED};
+use crate::rejection::{
+    ATTACH_REJECTED, ForceDetachedRefusal, OccupiedRefusal, REJECTED_FORCE_DETACHED,
+    REJECTED_OCCUPIED,
+};
 use serde_json::Value;
 use std::collections::HashMap;
 
@@ -10,10 +13,12 @@ pub fn parse_attach_descriptor(ctrl: &Value) -> anyhow::Result<(String, Vec<Valu
                 .get("reason")
                 .and_then(|v| v.as_str())
                 .unwrap_or("unknown");
-            if reason == "already_attached"
-                && let Some(id) = ctrl["holder"].as_u64().and_then(|n| u32::try_from(n).ok())
-            {
-                anyhow::bail!("{ATTACH_REJECTED}{reason} (holder {id})");
+            if reason == REJECTED_OCCUPIED {
+                return Err(OccupiedRefusal {
+                    holder: ctrl["holder"].as_u64().and_then(|n| u32::try_from(n).ok()),
+                    server: None,
+                }
+                .into());
             }
             // 강제 해제는 와이어 사유 전체로 판정한다(CLI·서버 writer와 같다). 문구용으로 첫 단어만 남기기 전에 본다.
             if reason == REJECTED_FORCE_DETACHED {
@@ -158,6 +163,35 @@ mod tests {
             )
             .expect_err("not a descriptor");
             assert!(!is_force_detached_refusal(&error), "{other:?}: {error}");
+        }
+    }
+    /// 점유 거절은 와이어 사유로만 판정한다. 다른 필드나 사유에 같은 문구가 섞여도 점유 거절이 아니다.
+    #[test]
+    fn an_occupied_refusal_is_read_from_the_reason_only() {
+        use crate::rejection::occupied_refusal;
+        let read = |ctrl: Value| {
+            let error = parse_attach_descriptor(&ctrl).expect_err("not a descriptor");
+            (occupied_refusal(&error), error.to_string())
+        };
+        let (refusal, text) =
+            read(json!({"event":"attach_error","reason":"already_attached","holder":7}));
+        assert_eq!(refusal.map(|refusal| refusal.holder), Some(Some(7)));
+        assert_eq!(
+            text,
+            "workspace attach rejected: already_attached (holder 7)"
+        );
+        for holder in [Value::Null, json!("7"), json!(-1)] {
+            let (refusal, text) =
+                read(json!({"event":"attach_error","reason":"already_attached","holder":holder}));
+            assert_eq!(refusal.map(|refusal| refusal.holder), Some(None));
+            assert_eq!(text, "workspace attach rejected: already_attached");
+        }
+        for other in [
+            json!({"event":"workspace attach rejected: already_attached (holder 7)"}),
+            json!({"event":"attach_error","reason":"busy already_attached","holder":7}),
+            json!({"event":"attach_error","reason":"already_attached x","holder":7}),
+        ] {
+            assert_eq!(read(other.clone()).0, None, "{other}");
         }
     }
     #[test]

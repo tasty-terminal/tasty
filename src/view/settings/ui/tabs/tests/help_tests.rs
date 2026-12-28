@@ -198,6 +198,14 @@ fn remote_rows_keep_their_descriptions_in_the_help() {
             "settings.remote_attach.reconnect_window",
             "settings.remote_attach.reconnect_window_desc",
         ),
+        (
+            "settings.remote_attach.yield_first",
+            "settings.remote_attach.yield_first_desc",
+        ),
+        (
+            "settings.remote_attach.allow_local_layout",
+            "settings.remote_attach.allow_local_layout_notice",
+        ),
     ]);
     assert_help(&rows, &mut |ui| draw_remote_attach_tab(ui, &mut settings));
 }

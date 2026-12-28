@@ -36,6 +36,9 @@ pub struct OverviewWorkspace {
     /// 워크스페이스를 점유한 attach client. 점유가 없으면 None이다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ws_holder: Option<u32>,
+    /// 점유자가 다른 client의 attach에 자리를 내준다고 밝혔는지. 거짓이면 보내지 않고, 이전 서버는 보내지 않는다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ws_yields: bool,
     /// 워크스페이스의 서피스.
     pub surfaces: Vec<OverviewSurface>,
 }

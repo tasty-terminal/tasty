@@ -31,6 +31,7 @@ fn prepared_with_peer() -> (
         token.clone(),
         endpoint,
         3,
+        &Default::default(),
         Arc::new(|| {}),
         |_| None,
         FIXTURE_READ_TIMEOUT,

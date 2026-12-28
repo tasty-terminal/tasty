@@ -28,7 +28,7 @@
 
 - **L1 탭바** (상단, 7탭, 이 순서): General / Terminal / Appearance / Keybindings / FileHandler(표시 라벨 **Handler**) / Misc / Plugins.
 - **L2 섹션 목록** (좌측): 현재 L1 의 하위 섹션 + **필터 검색**. (L1 전환 시 필터 클리어.) L1 별 L2:
-  - **General**: General / Notifications / Accessibility / Overlay(토스트 표시 시간 `Toast duration`, 1~10s · 0.5s 눈금) / Remote transfer / Remote attach(원격 attach 무응답 끊김 시간 `Disconnect after`, 10~600s · 재연결 시간 창 `Keep reconnecting for`, 0~3600s) / Display(macOS 전용) / Permissions(macOS 전용) / Import / Export(위에 1px separator, 필터 검색 중에는 숨긴다) / Tasty Hub
+  - **General**: General / Notifications / Accessibility / Overlay(토스트 표시 시간 `Toast duration`, 1~10s · 0.5s 눈금) / Remote transfer / Remote attach(원격 attach 무응답 끊김 시간 `Disconnect after`, 10~600s · 재연결 시간 창 `Keep reconnecting for`, 0~3600s · 양보 우선 · 로컬 레이아웃 조작 허용) / Display(macOS 전용) / Permissions(macOS 전용) / Import / Export(위에 1px separator, 필터 검색 중에는 숨긴다) / Tasty Hub
   - **Terminal**: General(터미널 동작 설정) / Input(앱별 Shift+Enter 설정) / Mouse Capture(마우스 캡처 안내 배너 토글 + 캡처 비활성화 블랙리스트 + 배너만 억제하는 블랙리스트) / TUI(OSC 52 클립보드 읽기 허용 토글 + 경고 도움말) / Performance / Frame rate(출력·입력 다시 그리기 공통 안내 줄 + 상한 Select 두 행)
   - **Appearance**: Theme / Colors(프리셋 색 개별 override picker) / General / Display(UI 스케일 전용) / Bars(메인 창 네 변의 바 배치: 바 켬·사이드바 폭·모서리·위젯 목록) / Toolbars(도구 모음 번호마다의 항목과 미리보기) / Tasty(앱 크롬 색상) / Terminal / Explorer(내장 파일 관리자 폰트) / (플러그인 기여 페이지 동적 — 예: HTML)
   - **Keybindings**: General / Workspace / Pane / Tab / Surface / Clipboard / Zoom / Explorer / Scripts / Preset / Plugins / Sub events / Alt key(macOS 전용) / Import / Export — macOS 에서는 Alt key 위, 다른 OS 에서는 Import / Export 위에만 1px separator 가 붙고, 필터 검색 중에는 separator 를 숨긴다

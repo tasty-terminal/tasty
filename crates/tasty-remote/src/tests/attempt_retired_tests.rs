@@ -169,6 +169,7 @@ fn handshake(token: &AttemptToken, port: u16) -> anyhow::Result<()> {
     crate::transport::attach_handshake(
         &mut endpoint,
         3,
+        &Default::default(),
         "retired test",
         token,
         Duration::from_secs(5),

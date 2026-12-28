@@ -1104,8 +1104,7 @@ fn ws_row(
     selected: bool,
     interactive: bool,
 ) -> bool {
-    // 원격 쪽에서도 mirror인 workspace는 다시 mirror할 수 없어 점유된 행처럼 고를 수 없다.
-    let disabled = w.attached || w.mirror;
+    let disabled = !w.is_selectable();
     let sense = if disabled || !interactive {
         egui::Sense::hover()
     } else {
@@ -1120,7 +1119,7 @@ fn ws_row(
         StatusKind::Idle
     };
     dot_slot_status(&mut child, th, kind, busy, selected);
-    // 다른 클라이언트가 쓰는 워크스페이스도 이름은 읽으므로 text-muted다. 상태는 "in use" Tag가 알린다.
+    // 고를 수 없는 워크스페이스도 이름은 읽으므로 text-muted다. 상태는 "in use" Tag가 알린다.
     let name_c = if disabled || !interactive {
         th.text_muted()
     } else {
@@ -1152,13 +1151,16 @@ fn ws_row(
             )
             .on_hover_text(t_fmt("remote.row.reason.chain", &w.name));
         } else if w.attached {
-            tag(
+            let in_use = tag(
                 ui,
                 th,
                 t("remote_attach.in_use"),
                 TagVariant::Attached,
                 false,
             );
+            if w.yields {
+                in_use.on_hover_text(t("remote_attach.in_use_yields"));
+            }
         } else if w.busy_count > 0 {
             ui.label(
                 egui::RichText::new(t("remote_attach.busy"))

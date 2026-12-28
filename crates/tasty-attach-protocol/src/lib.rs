@@ -6,6 +6,7 @@
 //! 데스크톱 의존(tokio·저장소·GUI) 없이 다른 client가 같은 타입을 쓰도록 의존을 serde 수준으로 묶고,
 //! 그 범위는 `crates/tasty-attach-protocol/tests/dependency_closure.rs`가 지킨다.
 
+mod attach_options;
 mod descriptor;
 pub mod favorites;
 mod inherit_cwd;
@@ -22,6 +23,7 @@ pub fn decode_control(payload: &[u8]) -> serde_json::Result<StreamControl> {
 mod request;
 pub use request::AttachRequest;
 
+pub use attach_options::{AttachOptions, ResumeClaim, parse_instance_id};
 pub use descriptor::AttachedWorkspaceDescriptor;
 pub use inherit_cwd::InheritCwd;
 pub use overview::{OverviewSurface, OverviewWorkspace, WorkspaceOverview};
@@ -108,6 +110,11 @@ pub const FORCE_DETACHED_EVENT: &str = "force_detached";
 /// 사용자·에이전트의 강제 끊기가 아니므로 client는 연결 끊김처럼 다시 붙어 보고 그 workspace가
 /// 없다는 것을 확인한다.
 pub const FORCE_DETACH_WORKSPACE_GONE: &str = "workspace_gone";
+
+/// `force_detached` Control의 `reason` 가운데 양보를 밝힌 점유자의 자리를 다른 client가 이어받은 경우.
+/// 끊긴 client는 강제 끊기와 같이 명시적 연결 전까지 다시 붙지 않는다([`ForceDetachNotice::Final`]).
+/// 이 사유를 모르는 이전 client도 같은 결과다.
+pub const FORCE_DETACH_YIELDED: &str = "yielded";
 
 /// 연결을 준비하는 동안(첫 Control을 보내기 전) 점유가 강제로 풀렸을 때 서버가 첫 Control
 /// `attach_error`에 싣는 사유. 연결된 뒤라면 `force_detached` Control로 알렸을 끊김이다. client는

@@ -320,6 +320,7 @@ fn an_attach_sent_after_the_halt_is_refused() {
         StreamInbound::AttachWorkspaceRequest {
             client_id: workspace.0,
             target_workspace_id: target,
+            options: Default::default(),
         },
     );
     round(&mut events, &mut app);
@@ -385,6 +386,7 @@ fn connection_runs(app: &mut App) -> [u64; 3] {
             remote_workspace: None,
             resolve_attempt: None,
             endpoint_port: None,
+            sent_resume: None,
             tutorial: None,
             graph_surface: None,
         }

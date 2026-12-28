@@ -270,13 +270,14 @@ pub enum RemoteCommands {
     },
     /// Connect a saved remote workspace row, including one the user disconnected.
     ///
-    /// Clears the user's disconnect on that row and connects it without moving
-    /// focus. Prints the accepted reply, then waits for the final result and
-    /// prints it as a second line. An already connected row succeeds at once,
-    /// and a row that is connecting joins that attempt. Exits with 1 if the
-    /// result is not a success or does not arrive within 90 seconds. Fails at
-    /// once if the workspace is not a saved remote workspace row, if its remote
-    /// workspace is gone, or if its window is closed.
+    /// Clears the user's disconnect on that row, or the block left when another
+    /// client was using the workspace, and connects it without moving focus.
+    /// Prints the accepted reply, then waits for the final result and prints it
+    /// as a second line. An already connected row succeeds at once, and a row
+    /// that is connecting joins that attempt. Exits with 1 if the result is not
+    /// a success or does not arrive within 90 seconds. Fails at once if the
+    /// workspace is not a saved remote workspace row, if its remote workspace
+    /// is gone, or if its window is closed.
     ///
     /// Output: two JSON objects: the accepted reply, then the final result with
     /// `state`.

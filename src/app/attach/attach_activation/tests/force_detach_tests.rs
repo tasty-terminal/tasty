@@ -56,7 +56,10 @@ fn begin_attach(target: impl FnOnce(u32, u32) -> Target) -> Scene {
         id,
         &mut session.borrow_mut(),
         target(workspace, terminal),
-        client,
+        super::Requester {
+            client,
+            options: Default::default(),
+        },
         &hub,
     );
     assert_eq!(pending.len(), 1, "attach waits for activation");

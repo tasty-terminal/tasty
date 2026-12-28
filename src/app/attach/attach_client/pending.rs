@@ -51,6 +51,9 @@ pub(crate) struct PendingMirrorInstall {
     /// 포트, SSH 경로면 [`tasty_remote::transport::SSH_ENDPOINT_PORT`]다. handshake 자기 거절 기록의
     /// `port`·`via_ssh`를 실제로 간 경로로 남긴다. 큐에 넣기 전에는 None이다.
     pub endpoint_port: Option<u16>,
+    /// 연결을 큐에 넣을 때 서버에 보내기로 정한 직전 연결. 큐에 넣은 뒤에는 바뀌지 않는다. 큐에 넣기 전이거나
+    /// 이을 연결이 없으면 None이다.
+    pub sent_resume: Option<tasty_ipc::remote_link::ResumeClaim>,
     /// A new mirror for a graph retry must contain this terminal before installation.
     pub graph_surface: Option<u32>,
     /// 튜토리얼의 연습 공간이면 그 준비 표. 설치의 성공이나 실패를 그 튜토리얼이 받는다. 튜토리얼이 준비를
@@ -59,6 +62,12 @@ pub(crate) struct PendingMirrorInstall {
 }
 
 impl PendingMirrorInstall {
+    /// 이미 있는 mirror에 다시 붙는 시도면 그 로컬 workspace. 새 mirror를 만드는 시도는 None이다.
+    fn mirror_workspace(&self) -> Option<u32> {
+        self.row
+            .or_else(|| self.reconnect.as_ref().map(|(workspace, _)| *workspace))
+    }
+
     /// 이 시도를 기다리는 요청에 최종 결과를 남긴다. 처음 기록한 결과만 남는다.
     pub(crate) fn finish_run(
         &self,
@@ -213,6 +222,7 @@ impl App {
             resolve_attempt: None,
             graph_surface: None,
             endpoint_port: None,
+            sent_resume: None,
             tutorial: None,
         })
     }
@@ -295,9 +305,9 @@ impl App {
         }
     }
 
-    /// 낡음으로 버린 재동기화 시도의 옛 세션에 그 사실을 남긴다. 처리 단계가 같은 회차의 이벤트를 적용한
+    /// 설치 단계에서 버린 재동기화 시도의 옛 세션에 그 사실을 남긴다. 처리 단계가 같은 회차의 이벤트를 적용한
     /// 뒤 끝낸다. 여기서 바로 끝내면 옛 전송을 놓아 같은 묶음의 닫기 회신을 잃는다.
-    fn note_discarded_resync(&mut self, target: &PendingMirrorInstall) {
+    pub(in crate::app::attach) fn note_discarded_resync(&mut self, target: &PendingMirrorInstall) {
         let Some((workspace, epoch)) = &target.reconnect else {
             return;
         };
@@ -357,7 +367,7 @@ impl App {
 
     fn queue_mirror_connection_with(
         &mut self,
-        target: PendingMirrorInstall,
+        mut target: PendingMirrorInstall,
         port: u16,
         workspace: u32,
         endpoint: Option<tasty_remote::transport::AttachEndpoint>,
@@ -368,6 +378,8 @@ impl App {
             target.cancel_run(TARGET_DISCARDED);
             anyhow::bail!("mirror origin was retired before connection");
         }
+        let options = self.attach_options(&target);
+        target.sent_resume = options.resume;
         queue_on(
             &mut self.state.mirror_attempts,
             &mut self.remote,
@@ -378,11 +390,38 @@ impl App {
                 row: None,
                 binding: None,
                 record,
+                options,
             },
             endpoint,
             self.attach_client_wake.waker(),
             self.services.attach_heartbeat.get(),
         )
+    }
+    /// 서버에 밝힐 양보 의사와 직전 연결. 양보 의사는 연결할 때의 설정값이 그 연결에 남는다. 직전 연결은 이
+    /// mirror가 앞서 붙은 적이 있을 때만 싣는다. 저장된 원격 행은 앱을 다시 시작하기 전의 연결도 잇고, 자기 것이
+    /// 없는 자동 연결은 같은 대상의 직전 연결을 싣는다(`last_link_of_target`). 같은 대상의 다른 행이 더 새 연결을
+    /// 설치했으면 이 행의 자기 기록은 지워져 있어(`note_installed_link`) 그 최신 연결을 싣는다.
+    pub(in crate::app::attach) fn attach_options(
+        &self,
+        target: &PendingMirrorInstall,
+    ) -> tasty_ipc::remote_link::AttachOptions {
+        let resume = target
+            .mirror_workspace()
+            .and_then(|workspace| self.remote.last_links.get(&workspace).copied())
+            .or_else(|| self.last_link_of_target(target))
+            .map(|link| tasty_ipc::remote_link::ResumeClaim {
+                explicit: link.explicit || target.explicit || target.user,
+                ..link
+            });
+        tasty_ipc::remote_link::AttachOptions {
+            yields: self
+                .services
+                .attach_yield_first
+                .load(std::sync::atomic::Ordering::Relaxed),
+            resume,
+            // 끝점이 아는 값이라 handshake가 채운다(`attach_handshake`).
+            expect_instance: None,
+        }
     }
     /// 회차의 설치 단계. 관측 단계가 찍은 시도 목록만 돈다. 결과를 거두는 일과 만료는 관측 단계가 했다.
     pub(crate) fn poll_pending_mirror_installs(
@@ -390,7 +429,10 @@ impl App {
         intake: &super::round_intake::RoundIntake,
     ) {
         for (ticket, target) in intake.tickets.iter().cloned() {
-            if intake.ended_before_install.contains(&ticket) {
+            // 앞서 설치한 다른 행의 연결이 이 시도를 버렸으면 run과 행 상태는 이미 정리됐다.
+            if intake.ended_before_install.contains(&ticket)
+                || !self.state.mirror_attempts.has_connection(ticket)
+            {
                 continue;
             }
             if !self.mirror_install_target_is_current(&target) {
@@ -471,6 +513,7 @@ impl App {
                 );
                 continue;
             }
+            let link = prepared.resume_claim();
             let installed = if let Some((workspace, epoch)) = &target.reconnect {
                 let index = self.remote.sessions.iter().position(|session| {
                     session.state.local_workspace == *workspace
@@ -491,6 +534,7 @@ impl App {
             };
             match installed {
                 Ok(workspace) => {
+                    self.note_installed_link(workspace, link, target.explicit || target.user);
                     target.finish_run(
                         crate::request_runs::RunState::Succeeded,
                         format!("attached as workspace {workspace}"),
@@ -519,6 +563,7 @@ impl App {
                 Err(error) => self.fail_pending_mirror(ticket, &target, error.to_string()),
             }
         }
+        self.forget_superseded_links();
     }
     pub(crate) fn fail_pending_mirror(
         &mut self,
@@ -531,6 +576,12 @@ impl App {
             .or_else(|| self.remote.connection_attempt(ticket));
         // 문구로 평탄화하기 전의 분류. 연결 대기를 지우기 전에 읽는다.
         let origin = self.remote.connection_failure_origin(ticket);
+        if let (Some(workspace), Some(link)) = (
+            target.mirror_workspace(),
+            self.remote.connection_unanswered_link(ticket),
+        ) {
+            self.remember_uninstalled_link(workspace, link, false);
+        }
         self.state
             .mirror_attempts
             .cancel_connection(ticket, &mut self.remote);
@@ -620,7 +671,7 @@ impl App {
 
 /// 사람이 고칠 수 없는 실패는 그 이유 문장으로 바꾼다. 판이 맞지 않는 상대는 행 안내와 같은 비호환
 /// 문장(내부 사유 코드 `incompatible`을 보이지 않는다), 서버의 mirror 체인 거절은 체인 문장, 조회한 상대와
-/// 다른 인스턴스에 닿은 연결은 대상 변경 문장이다.
+/// 다른 인스턴스에 닿은 연결은 대상 변경 문장, 점유 거절은 다른 클라이언트가 붙어 있다는 문장이다.
 /// 라이브러리 실패의 문구에는 상대가 보낸 설명이 들어갈 수 있어 서버 거절 사유로 읽지 않는다
 /// ([`crate::app::attach::auto_attach::FailureOrigin`]). 나머지는 그대로 둔다.
 pub(crate) fn describe_attach_error(
@@ -632,6 +683,12 @@ pub(crate) fn describe_attach_error(
     use crate::app::attach::auto_attach::FailureOrigin;
     use tasty_remote::refusal::RowNoticeKind;
     let reason = match origin {
+        FailureOrigin::Occupied { .. } => {
+            return crate::i18n::t_fmt(
+                "remote.row.reason.occupied",
+                &remote_workspace.map_or_else(|| "?".to_string(), |id| id.to_string()),
+            );
+        }
         FailureOrigin::Library { notice, .. } => (notice == Some(RowNoticeKind::Incompatible))
             .then_some(tasty_remote::transport::REJECTED_INCOMPATIBLE),
         FailureOrigin::Message => tasty_remote::transport::attach_rejection_reason(error),

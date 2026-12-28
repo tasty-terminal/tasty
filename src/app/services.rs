@@ -55,6 +55,8 @@ pub(crate) struct AppServices {
     pub(crate) submissions: Arc<dyn tasty_network_nodes::submit::Submissions>,
     /// 저장된 원격 행의 재연결 시간(초). 설정을 적용할 때 바뀐다.
     pub(crate) reconnect_window_secs: Arc<std::sync::atomic::AtomicU64>,
+    /// 다음 연결이 서버에 밝힐 양보 의사(`remote_attach.yield_first`).
+    pub(crate) attach_yield_first: Arc<std::sync::atomic::AtomicBool>,
     clock: Arc<dyn Clock>,
     clipboard: Arc<dyn ClipboardSystem>,
     /// 결과를 기다리는 OSC 52 읽기 질의. 결과가 오면 질의한 터미널 세대에만 답한다.

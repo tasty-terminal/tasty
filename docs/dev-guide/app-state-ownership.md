@@ -108,7 +108,7 @@ terminal tell·broadcast·respawn 실행 함수는 `EngineMut` 대신 `TerminalI
 
 ## 윈도우가 함께 쓰는 영속 목록
 
-윈도우마다 engine 이 있으므로 engine 에 영속 목록의 사본을 두고 변경마다 사본 전체를 저장하면, 다른 윈도우의 저장이 이 윈도우의 변경을 파일에서 지운다. 파일 하나에 통째로 저장하고 UI 가 그리는 작은 목록은 `src/core/shared_list.rs` 의 `SharedList<T>` 로 프로세스에 원본 하나를 둔다. 대상은 Explorer 즐겨찾기(`explorer-favorites.toml`), 포트 즐겨찾기(`port-favorites.toml`), 강제로 끊긴 저장 원격 행의 연결 대상(`remote-force-detached.toml`)이다. 마지막 것은 engine 사본 없이 App 이 원본을 읽는다.
+윈도우마다 engine 이 있으므로 engine 에 영속 목록의 사본을 두고 변경마다 사본 전체를 저장하면, 다른 윈도우의 저장이 이 윈도우의 변경을 파일에서 지운다. 파일 하나에 통째로 저장하고 UI 가 그리는 작은 목록은 `src/core/shared_list.rs` 의 `SharedList<T>` 로 프로세스에 원본 하나를 둔다. 대상은 Explorer 즐겨찾기(`explorer-favorites.toml`), 포트 즐겨찾기(`port-favorites.toml`), 강제로 끊긴 저장 원격 행의 연결 대상(`remote-force-detached.toml`), 저장 원격 행의 직전 연결(`remote-last-links.toml`)이다. 뒤의 둘은 engine 사본 없이 App 이 원본을 읽는다.
 
 - `RuntimeRegistries` 가 시작할 때 파일을 한 번 읽어 원본을 만들고 모든 engine 이 같은 `Arc` 를 받는다. 실행 중 저장은 시작 때 관측한 원본과 비교하고 외부 편집이 있으면 덮지 않고 실패로 남긴다.
 - engine 은 그리기용 사본 `Replica<T>` 를 가진다. 읽기는 `Deref` 로만 열려 있고, 변경은 `Replica::change` 가 원본을 바꾸고 표시 revision을 올리고 불변 snapshot을 file writer에 접수한다. 원본 잠금 안에서는 접수 순서만 정하며 파일 I/O와 완료 대기는 하지 않는다. 변경 판단(예: 이미 있으면 해제)도 이 closure 안에서 원본 기준으로 한다.

@@ -1,10 +1,21 @@
 use super::*;
 
 impl PreparedConnection {
+    /// 다음 자동 연결이 이을 이 연결의 번호와 서버. 서버 인스턴스를 모르면 이을 수 없어 없다.
+    pub fn resume_claim(&self) -> Option<remote_link::ResumeClaim> {
+        self.server_instance
+            .map(|instance| remote_link::ResumeClaim {
+                client: self.client_id,
+                instance,
+                explicit: false,
+            })
+    }
+
     pub fn connect(
         cancel: super::super::outbound::AttemptToken,
         mut endpoint: AttachEndpoint,
         workspace: u32,
+        options: &remote_link::AttachOptions,
         wake: Arc<dyn Fn() + Send + Sync>,
         decode: fn(&[u8]) -> Option<MirrorEvent>,
         heartbeat_timeout: std::time::Duration,
@@ -12,6 +23,7 @@ impl PreparedConnection {
         let handshake = attach_handshake(
             &mut endpoint,
             workspace,
+            options,
             "remote pending connection",
             &cancel,
             heartbeat_timeout,
@@ -77,6 +89,7 @@ impl PreparedConnection {
         let AttachHandshake {
             conn,
             client_id,
+            server_instance,
             write_half,
             name,
             surfaces,
@@ -158,6 +171,7 @@ impl PreparedConnection {
             port,
             remote_workspace: workspace,
             client_id,
+            server_instance,
             name,
             surfaces,
             tree,

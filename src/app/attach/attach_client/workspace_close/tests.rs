@@ -31,6 +31,7 @@ fn mirror(
         graph_surface: None,
         tutorial: None,
         endpoint_port: None,
+        sent_resume: None,
     }
 }
 

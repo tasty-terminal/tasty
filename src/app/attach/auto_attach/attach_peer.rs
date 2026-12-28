@@ -107,6 +107,14 @@ pub(crate) fn refusing_peer(refusal: serde_json::Value) -> (PeerAddress, Receive
     peer_sending(refusal)
 }
 
+/// [`refusing_peer`] 와 같되 상대의 인스턴스 ID 를 정한다. 점유 거절이 자기 연결의 것인지는 이 값과 함께 정한다.
+pub(crate) fn refusing_peer_as(
+    instance: &'static str,
+    refusal: serde_json::Value,
+) -> (PeerAddress, Receiver<PeerSide>) {
+    peer_sending_as(instance, refusal)
+}
+
 /// 터미널 하나가 있는 workspace 를 보내는 상대.
 pub(crate) fn terminal_peer() -> (PeerAddress, Receiver<PeerSide>) {
     peer_sending(terminal_workspace())
@@ -126,12 +134,19 @@ pub(super) fn terminal_workspace() -> serde_json::Value {
 }
 
 fn peer_sending(first: serde_json::Value) -> (PeerAddress, Receiver<PeerSide>) {
+    peer_sending_as(INSTANCE, first)
+}
+
+fn peer_sending_as(
+    instance: &'static str,
+    first: serde_json::Value,
+) -> (PeerAddress, Receiver<PeerSide>) {
     let dir = tempfile::tempdir().expect("record dir");
     let record = record_path_for(&dir.path().join_local("tasty.port"));
     serve_keeping(
         &record,
         Some(dir),
-        INSTANCE,
+        instance,
         first,
         PeerGates::default(),
         |_| {},

@@ -330,7 +330,10 @@ fn an_attach_is_not_ready_before_the_held_request_ends() {
         held.engine,
         &mut app.engines.session_mut(held.engine).unwrap().borrow_mut(),
         attach_activation::Target::Surface(held.surface),
-        client,
+        crate::app::attach::attach_activation::Requester {
+            client,
+            options: Default::default(),
+        },
         &hub,
     );
     let (engine, surface) = (held.engine, held.surface);

@@ -25,6 +25,8 @@
 - 플러그인이 등록한 계정 관리 페이지를 한 창에서 여는 [계정 창](docs/features/plugin-system/index.md#계정-창)이 생겼다. 도구 모음의 계정 항목이나 명령 `open_accounts`(기본 단축키 없음)로 연다. 도구 모음을 고친 적이 있으면 설정 › 외관 › 도구 모음에서 항목을 더한다.
 - 플러그인 매니페스트의 [`[[contributes.account_pages]]`](docs/dev-guide/plugin-development.md#계정-페이지)로 계정 창에 페이지를 등록할 수 있다. 호스트 API는 1.2가 되었다. Tab은 목록, 페이지, 닫기 버튼 순서로 옮긴다. 이전 SDK로 빌드한 플러그인의 페이지에서는 Tab이 페이지 안에서만 돈다.
 - 플러그인 창의 [Tasty Hub 탭](docs/features/plugin-system/index.md#tasty-hub의-공식-플러그인)에서 공식 플러그인을 찾아 설치·업데이트·제거한다. 설치됨 탭의 `Check for updates`로 새 버전을 확인하고, [첫 실행 마법사](docs/features/settings/index.md#첫-실행-설정)의 플러그인 단계에서도 여럿을 골라 한 번의 승인으로 설치한다.
+- 원격 워크스페이스를 여러 기기에서 번갈아 쓸 수 있다. 설정 › 일반 › Remote attach의 [양보 우선](docs/features/remote-attach/index.md#양보-우선)을 켠 기기는 다른 기기가 같은 워크스페이스에 연결하면 자리를 넘기고, 직접 연결할 때까지 다시 붙지 않는다. 원격 연결 팝업에서 양보하는 기기가 쓰는 워크스페이스도 고를 수 있다. 기본은 꺼짐이다.
+- 원본 기기의 설정 [로컬 레이아웃 조작 허용](docs/features/remote-attach/index.md#서버피점유측-비-holder-구조-변경-차단)을 켜면 연결마다 승인하지 않아도 로컬 사용자와 에이전트가 pane·tab·surface를 만들고 나누고 닫을 수 있다. 기본은 꺼짐이다.
 - `tasty list tree --all`에 열려 있는 [플러그인 창](docs/features/layout-persistence/index.md#전체-레이아웃-조회)도 나온다.
 - 플러그인이 터미널에서 실행한 자기 명령의 처리 도중 그 사용자에게 예/아니오·선택지·자유 입력을 [물을 수 있다](docs/dev-guide/plugin-development.md#cli-사용자에게-묻기). 기본 답 대기 시간은 30초다. 스크립트·에이전트 호출에는 묻지 않는다.
 - 설정 › 일반 › [Tasty Hub](docs/features/settings/index.md#tasty-hub)에서 로그인해 저장 칸 세 개에 설정을 저장하고 다른 기기에서 가져올 수 있다. Hub 암호를 켜면 저장 칸을 모두 암호화하고, 암호를 잊으면 복구 키로 새 암호를 정한다. 로그인 정보와 저장 칸의 키는 OS 키 저장소에 두며 macOS는 새 버전마다 [키체인 접근](docs/installation.md#macos-키체인-접근)을 묻는다.
@@ -39,6 +41,7 @@
 ### Changed
 
 - 설정 창에서 항목 하나의 설명은 라벨 옆 [도움말 아이콘](docs/features/settings/index.md#설명-자리)에 마우스를 올려 읽는다. 전에는 항목 아래에 늘 보이는 글이었다. 웹훅 외부 수신과 OSC 52 읽기 허용은 경고 아이콘이다. 메뉴 전체에 공통인 설명은 항목들 앞에 정보 아이콘과 함께 보이고, 오류·범위·측정값·예시는 전처럼 그 자리에 보인다.
+- 다른 기기가 사용 중이어서 연결이 거절된 원격 워크스페이스는 [직접 연결할 때까지](docs/features/remote-attach/index.md#점유로-거절된-대상) 다시 붙지 않는다. 전에는 행을 다시 고르거나 앱을 다시 시작하면 자동으로 다시 시도했다.
 - Windows와 Linux X11에서 원하는 모니터에 마우스를 옮겨 직접 드래그해 캡처한다. [연속 캡처](docs/features/clipboard/index.md#연속-캡처와-대기열-붙여넣기)도 단건과 같은 영역 선택기를 쓴다. 한 화면을 여러 번 잘라 쓰려면 ‘고정 화면에서 연속 캡처 시작’을 선택한다.
 - (BREAK) `pty.write`·`pty.read`·`pty.wait`·`pty.kill` 응답과 `pty.list` 항목이 PTY ID를 [`pty_id`](docs/features/headless-pty/index.md#인터페이스)로 싣는다. 전에는 `id`였고 `pty.spawn`만 `pty_id`였다. 이 응답이나 `tasty pty` 출력의 `id`를 읽는 스크립트와 플러그인은 필드 이름을 바꿔야 한다. 요청 인자 `id`와 `--id`는 그대로다.
 - 모든 `tasty` 명령의 `--help`가 [출력 형식](docs/dev-guide/cli-structure.md#출력-절)과 ID가 든 필드를 알려 준다. `-h`는 전과 같이 짧다. `tasty debug` 아래 명령과 플러그인이 추가한 명령은 빠진다.

@@ -170,7 +170,10 @@ fn a_waiting_attach_is_cancelled_after_the_session_thread_finds_the_halt() {
         engine,
         &mut session.borrow_mut(),
         crate::app::attach::attach_activation::Target::Workspace(workspace),
-        client,
+        crate::app::attach::attach_activation::Requester {
+            client,
+            options: Default::default(),
+        },
         &hub,
     );
     assert_eq!(app.pending_server_attaches.len(), 1);

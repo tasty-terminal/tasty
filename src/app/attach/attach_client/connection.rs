@@ -121,6 +121,7 @@ impl App {
                 tree,
                 resize_acks,
                 transport,
+                ..
             } = prepared;
             let transport = tasty_remote::client_session::InstallGuard::new(transport);
             let frame_tx = transport.transport().frame_tx.clone();

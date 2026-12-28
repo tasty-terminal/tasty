@@ -189,7 +189,10 @@ fn a_document_change_before_the_descriptor_is_carried_by_it() {
         id,
         &mut session.borrow_mut(),
         Target::Workspace(1),
-        client,
+        super::Requester {
+            client,
+            options: Default::default(),
+        },
         &hub,
     );
     assert_eq!(pending.len(), 1, "attach waits for activation");
@@ -269,7 +272,10 @@ fn an_html_change_before_the_descriptor_arrives_after_the_viewer_declaration() {
         id,
         &mut session.borrow_mut(),
         Target::Workspace(1),
-        client,
+        super::Requester {
+            client,
+            options: Default::default(),
+        },
         &hub,
     );
     assert_eq!(pending.len(), 1, "attach waits for activation");

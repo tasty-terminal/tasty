@@ -508,6 +508,7 @@ fn remote_requests_sent_after_the_halt_are_refused() {
         StreamInbound::AttachWorkspaceRequest {
             client_id: client,
             target_workspace_id: 1,
+            options: Default::default(),
         },
     ] {
         rig.app.stream_inbound_tx.send(message).expect("the host");

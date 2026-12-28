@@ -59,6 +59,7 @@ impl tasty_attach_host::router::HostRouter for HeadlessRouter<'_, '_> {
         &mut self,
         client: u32,
         target: tasty_attach_host::router::Target,
+        options: tasty_ipc::remote_link::AttachOptions,
         hub: &StreamHub,
     ) -> bool {
         let Some(id) = self.state.engine_id else {
@@ -70,7 +71,7 @@ impl tasty_attach_host::router::HostRouter for HeadlessRouter<'_, '_> {
             id,
             self.engine,
             target,
-            client,
+            crate::app::attach::attach_activation::Requester { client, options },
             hub,
         );
         true

@@ -13,7 +13,7 @@ pub(crate) fn timeout(settings: &RemoteAttachSettings) -> Duration {
     Duration::from_secs(settings.heartbeat_timeout_secs)
 }
 
-/// 이후에 맺는 연결의 제한 시간과 재연결 시간을 바꾼다. 이미 열린 소켓의 timeout은 그대로 둔다.
+/// 이후에 맺는 연결의 제한 시간·양보 의사와 재연결 시간을 바꾼다. 이미 열린 소켓의 timeout은 그대로 둔다.
 /// 재연결 시간은 진행 중인 재연결에도 다음 판정부터 적용한다.
 pub(crate) fn apply(core: &crate::app::services::AppServices, settings: &tasty_settings::Settings) {
     core.attach_heartbeat.set(timeout(&settings.remote_attach));
@@ -24,6 +24,10 @@ pub(crate) fn apply(core: &crate::app::services::AppServices, settings: &tasty_s
     };
     core.reconnect_window_secs
         .store(window, std::sync::atomic::Ordering::Relaxed);
+    core.attach_yield_first.store(
+        settings.remote_attach.yield_first,
+        std::sync::atomic::Ordering::Relaxed,
+    );
 }
 
 #[cfg(test)]

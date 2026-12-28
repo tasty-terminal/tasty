@@ -164,7 +164,7 @@ pub(super) fn ws_row(ui: &mut egui::Ui, theme: &Theme, w: &Ws, selected: bool, m
         StatusKind::Idle
     };
     dot_slot_status(&mut child, theme, kind, busy, selected);
-    let name_c = if w.attached || w.chain || muted {
+    let name_c = if (w.attached && !w.yields) || w.chain || muted {
         theme.text_muted()
     } else if selected {
         theme.text_on_active()
@@ -199,7 +199,10 @@ pub(super) fn ws_row(ui: &mut egui::Ui, theme: &Theme, w: &Ws, selected: bool, m
             )
             .on_hover_text(crate::i18n::t_fmt("remote.row.reason.chain", w.name));
         } else if w.attached {
-            tag(ui, theme, "in use", TagVariant::Attached, false);
+            let in_use = tag(ui, theme, "in use", TagVariant::Attached, false);
+            if w.yields {
+                in_use.on_hover_text(crate::i18n::t("remote_attach.in_use_yields"));
+            }
         } else if w.busy {
             ui.label(
                 egui::RichText::new("busy")

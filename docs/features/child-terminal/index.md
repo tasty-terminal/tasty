@@ -122,7 +122,7 @@ release는 자식 관계와 soft 점유만 제거하고 탭은 남긴다. regist
 저장이 끝난 뒤 부모까지 확인하는 `release_soft(child, parent)`로 점유를 해제한다. 따라서 hard
 점유를 해제하지 않는다. 점유가 이미 풀려 있어 해제에 실패하더라도 경고만 기록하고
 관계 제거는 성공한다. kill은 surface를 닫고, 닫힌 surface를 정리하면서 관계와 soft 점유를 제거한다.
-kill도 hard 점유는 해제하지 않는다. child가 원격 attach로 hard 점유되어 있으면 `surface.close`와
+kill도 hard 점유는 해제하지 않는다. child가 원격 attach로 hard 점유되어 있으면(레이아웃 공유가 켜진 점유는 제외) `surface.close`와
 같은 사유로 거절하고 관계·점유·탭을 그대로 둔다. 점유를 강제로 풀면 holder가 workspace 전체에서
 분리되기 때문이다. 예외로 원격 holder가 만든 자식(`attach:o<n>` 부모)을 그 holder의 호출을 처리하는 plugin이
 kill하면 holder가 스스로 닫은 것으로 처리한다(`src/app/journal/commands/close.rs`의 `attach_child_kill`).
@@ -416,7 +416,7 @@ surface 뿐이다. 저장 병합으로 받아 온 다른 윈도우의 항목은 
 
 - Given workspace `<ws>` When `terminal.spawn{parent=P, command}` Then 자식 터미널이 생성·registry 등록되고 `occupancy_of(child)==Soft`·`holder.parent==P`·`attached=false`.
 - Given soft 점유된 child C When `terminal.kill` Then `occupancy_of(C)==None` + surface 닫힘.
-- Given 원격 attach로 hard 점유된 workspace의 child C When `terminal.kill` Then "hard-occupied" 에러 반환 + child 관계·holder 점유·surface 모두 그대로.
+- Given 레이아웃 공유 없이 원격 attach로 hard 점유된 workspace의 child C When `terminal.kill` Then "hard-occupied" 에러 반환 + child 관계·holder 점유·surface 모두 그대로.
 - Given mirror workspace의 surface를 adopt한 child C When `terminal.kill` Then GUI는 `forwarded:true`(`killed_surface_id` 없음), headless는 mirror 사유 오류를 반환하고 child 관계·soft 점유·surface 모두 그대로.
 - Given 죽은 자식이 남은 registry When `terminal.children` Then reconcile 로 목록에서 제거.
 - Given 윈도우 두 개 When 각 윈도우에서 `terminal.adopt` 로 자식을 등록한다 Then 파일에 두 관계가 모두 남는다(`child_terminal.rs` 의 `children_registered_in_two_windows_both_survive_a_restart`).

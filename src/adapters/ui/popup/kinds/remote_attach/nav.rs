@@ -42,12 +42,13 @@ pub(super) fn scroll_to_row(ui: &mut egui::Ui, top: f32, scroll: bool) {
     }
 }
 
-/// 방향키 이동 순서 — 새 행이 1번이고, 이미 attach 됐거나 원격에서도 mirror인(고를 수 없는) 행은 건너뛴다.
+/// 방향키 이동 순서 — 새 행이 1번이고, 고를 수 없는 행(양보하지 않는 점유, 원격에서도
+/// mirror인 workspace)은 건너뛴다.
 fn nav_order(ws: &[RemoteWorkspace]) -> Vec<WsSel> {
     std::iter::once(WsSel::New)
         .chain(
             ws.iter()
-                .filter(|w| !w.attached && !w.mirror)
+                .filter(|w| w.is_selectable())
                 .map(|w| WsSel::Existing(w.id)),
         )
         .collect()
@@ -82,6 +83,7 @@ mod tests {
             pane_count: 1,
             busy_count: 0,
             attached,
+            yields: false,
             holder: None,
             mirror: false,
         }
@@ -101,6 +103,16 @@ mod tests {
             nav_order(&[chain, ws(5, false)]),
             vec![WsSel::New, WsSel::Existing(5)],
             "a remote mirror cannot be mirrored again"
+        );
+        let mut yielding = ws(6, true);
+        yielding.yields = true;
+        let mut yielding_mirror = yielding.clone();
+        yielding_mirror.id = 7;
+        yielding_mirror.mirror = true;
+        assert_eq!(
+            nav_order(&[yielding, yielding_mirror]),
+            vec![WsSel::New, WsSel::Existing(6)],
+            "a yielding holder's row can be chosen, a mirror still cannot"
         );
     }
 

@@ -135,6 +135,9 @@ pub(crate) fn remote_attach(settings: &Settings) -> RemoteAttach {
     let RemoteAttachSettings {
         heartbeat_timeout_secs,
         reconnect_timeout_secs,
+        // 이 기기의 점유를 내줄지, 이 기기의 workspace를 점유 중에 바꿀지는 기기마다 정한다.
+        yield_first: _,
+        allow_local_layout: _,
     } = settings.remote_attach;
     RemoteAttach {
         heartbeat_timeout_secs: to_u32(heartbeat_timeout_secs),
@@ -143,10 +146,8 @@ pub(crate) fn remote_attach(settings: &Settings) -> RemoteAttach {
 }
 
 pub(crate) fn apply_remote_attach(section: RemoteAttach, settings: &mut Settings) {
-    settings.remote_attach = RemoteAttachSettings {
-        heartbeat_timeout_secs: section.heartbeat_timeout_secs.into(),
-        reconnect_timeout_secs: section.reconnect_timeout_secs.into(),
-    };
+    settings.remote_attach.heartbeat_timeout_secs = section.heartbeat_timeout_secs.into();
+    settings.remote_attach.reconnect_timeout_secs = section.reconnect_timeout_secs.into();
 }
 
 pub(crate) fn task_pipeline(settings: &Settings) -> TaskPipeline {

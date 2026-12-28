@@ -283,6 +283,7 @@ impl AppServicesBuilder {
             anomaly_detector: Arc::new(tasty_telemetry::AnomalyDetector::new()),
             attach_heartbeat: Default::default(),
             network,
+            attach_yield_first: Arc::default(),
             reconnect_window_secs: Arc::new(std::sync::atomic::AtomicU64::new(
                 tasty_settings::DEFAULT_RECONNECT_TIMEOUT_SECS,
             )),

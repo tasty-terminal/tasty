@@ -1,6 +1,7 @@
 //! Apply one bounded inbound batch in the same order on every host.
 use crate::stream::{StreamFrame, StreamTag};
 use crate::stream_hub::{PumpOutcome, StreamHub};
+use tasty_attach_protocol::AttachOptions;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
@@ -10,8 +11,14 @@ pub enum Target {
 
 pub trait HostRouter {
     fn mark_disconnected(&mut self, clients: &[u32]);
-    /// False means no local engine owns this target.
-    fn begin(&mut self, client: u32, target: Target, hub: &StreamHub) -> bool;
+    /// False means no local engine owns this target. A surface target always comes with default options.
+    fn begin(
+        &mut self,
+        client: u32,
+        target: Target,
+        options: AttachOptions,
+        hub: &StreamHub,
+    ) -> bool;
     fn input(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub);
     fn forward(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub);
     fn mesh(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub);
@@ -34,12 +41,17 @@ pub fn apply(router: &mut impl HostRouter, hub: &StreamHub, outcome: &mut PumpOu
     // needs its mapping unless a new client actually took over.
     router.mark_disconnected(&outcome.disconnected);
     for (client, surface) in outcome.attach_requests.drain(..) {
-        if !router.begin(client, Target::Surface(surface), hub) {
+        if !router.begin(
+            client,
+            Target::Surface(surface),
+            AttachOptions::default(),
+            hub,
+        ) {
             reject_attach(hub, client, "not_found", None);
         }
     }
-    for (client, workspace) in outcome.workspace_attach_requests.drain(..) {
-        if !router.begin(client, Target::Workspace(workspace), hub) {
+    for (client, workspace, options) in outcome.workspace_attach_requests.drain(..) {
+        if !router.begin(client, Target::Workspace(workspace), options, hub) {
             reject_attach(hub, client, "workspace_not_found", None);
         }
     }
@@ -64,7 +76,8 @@ mod tests {
             assert_eq!(clients, &[3]);
             self.0.push("mark");
         }
-        fn begin(&mut self, _: u32, target: Target, _: &StreamHub) -> bool {
+        fn begin(&mut self, _: u32, target: Target, options: AttachOptions, _: &StreamHub) -> bool {
+            assert_eq!(options.yields, matches!(target, Target::Workspace(_)));
             self.0.push(match target {
                 Target::Surface(_) => "surface",
                 Target::Workspace(_) => "workspace",
@@ -96,7 +109,14 @@ mod tests {
         let mut batch = PumpOutcome::default();
         batch.disconnected.push(3);
         batch.attach_requests.push((4, 5));
-        batch.workspace_attach_requests.push((6, 7));
+        batch.workspace_attach_requests.push((
+            6,
+            7,
+            AttachOptions {
+                yields: true,
+                ..AttachOptions::default()
+            },
+        ));
         apply(&mut router, &StreamHub::new(), &mut batch);
         assert_eq!(
             router.0,

@@ -1,5 +1,7 @@
 //! 셸 종료로 바뀐 구조가 attach holder에 전달되고, 이미 사라진 surface의 요청은 IPC와 같은 이유로 거절되는지 확인한다.
 //! holder가 아닌 로컬 IPC가 점유된 workspace에 탭을 끼워 넣거나 닫는 우회 경로도 거절되는지 확인한다.
+//! 양보를 밝힌 점유만 다른 client에게 넘어가고 끊긴 쪽이 새 점유를 되찾거나 바꾸지 못하는지, 서버가 허용하면 점유
+//! 중에도 로컬 IPC가 레이아웃을 바꿀 수 있는지 확인한다.
 //! 각 실행은 빌드한 GUI 또는 헤드리스 서버 경로 하나를 검증한다(docs/dev-guide/attach-behavior.md).
 
 // 이유: 시험의 정리용 결과 무시는 제품 코드의 오류 처리 목록과 구분한다.
@@ -10,10 +12,12 @@ use crate::{attach_common, common};
 use std::time::{Duration, Instant};
 
 use attach_common::{
-    FRAME_READ_TIMEOUT, TAG_CONTROL, open_workspace_attach, read_frame, read_frame_result,
-    write_control_frame, write_workspace_input,
+    AttachStream, FRAME_READ_TIMEOUT, TAG_CONTROL, open_workspace_attach, open_workspace_attach_as,
+    read_frame, read_frame_result, wait_for_control_event, write_control_frame,
+    write_workspace_input,
 };
 use serde_json::{Value, json};
+use tasty_ipc::remote_link::{AttachOptions, ResumeClaim, parse_instance_id};
 
 fn split_and_read_new_surface(stream: &mut attach_common::AttachStream, anchor: u64) -> u64 {
     write_control_frame(
@@ -457,4 +461,268 @@ fn local_structure_sharing_is_bound_to_the_live_grant() {
     assert!(close().get("error").is_some());
     assert_eq!(share(sequence, true)["result"]["shared"], true);
     assert_eq!(close()["result"]["closed"], true);
+}
+
+fn yielding() -> AttachOptions {
+    AttachOptions {
+        yields: true,
+        ..AttachOptions::default()
+    }
+}
+
+/// `previous`를 잇는 자동 재연결. 양보 의사도 함께 밝힌다.
+fn resuming(server: &common::TastyInstance, previous: u32) -> AttachOptions {
+    let info = server.call("system.info", json!({}));
+    AttachOptions {
+        yields: true,
+        resume: Some(ResumeClaim {
+            client: previous,
+            instance: parse_instance_id(info["instance_id"].as_str().expect("instance_id"))
+                .expect("a hex instance id"),
+            explicit: false,
+        }),
+        ..AttachOptions::default()
+    }
+}
+
+fn attach_as(
+    server: &common::TastyInstance,
+    workspace: u64,
+    options: &AttachOptions,
+) -> AttachStream {
+    let (stream, first) = open_workspace_attach_as(server.port(), workspace, options);
+    assert_eq!(first["event"], "attached_workspace", "{first}");
+    stream
+}
+
+fn holder(server: &common::TastyInstance, workspace: u64) -> Option<u64> {
+    server.call("attach.list", json!({}))["workspaces"]
+        .as_array()
+        .expect("workspaces")
+        .iter()
+        .find(|row| row["workspace_id"] == workspace)
+        .and_then(|row| row["holder"].as_u64())
+}
+
+/// 양보를 밝힌 점유자는 통지를 받고 끊기고, 요청자가 그 요청으로 점유한다. 목록 조회와 붙을 수 없는 요청은
+/// 점유를 풀지 않는다. 옛 연결이 늦게 보낸 구조 변경과 연결 종료는 새 점유를 바꾸지 않는다.
+#[test]
+fn a_yielding_holder_hands_the_workspace_to_the_next_client() {
+    let server = common::shared();
+    let ws = server.create_workspace("yield-takeover");
+    let mut first = attach_as(server, ws.id, &yielding());
+    let held = Some(u64::from(first.client_id()));
+
+    let overview = server.call("workspace.overview", json!({}));
+    let row = overview["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["id"] == ws.id)
+        .unwrap();
+    assert_eq!(row["ws_yields"], true, "{row}");
+    let (_missing, refused) = open_workspace_attach_as(server.port(), 4_000_000, &yielding());
+    assert_eq!(refused["reason"], "workspace_not_found");
+    assert_eq!(holder(server, ws.id), held);
+
+    let mut second = attach_as(server, ws.id, &AttachOptions::default());
+    let held = Some(u64::from(second.client_id()));
+    assert_eq!(holder(server, ws.id), held);
+    let notice = wait_for_control_event(&mut first, "force_detached");
+    assert_eq!(notice["reason"], "yielded");
+    drop(first);
+    assert!(
+        structural_delta_until(&mut second, Instant::now() + Duration::from_secs(1)).is_none(),
+        "the old link changes nothing"
+    );
+    assert_eq!(holder(server, ws.id), held);
+    // 새 점유자는 구조 변경과 입력을 그대로 할 수 있다. 양보를 밝히지 않았으므로 자리를 지킨다.
+    let split = split_and_read_new_surface(&mut second, ws.surface_id);
+    assert_ne!(split, ws.surface_id);
+    let (_third, refused) = open_workspace_attach_as(server.port(), ws.id, &yielding());
+    assert_eq!(refused["reason"], "already_attached");
+    assert_eq!(refused["holder"], second.client_id());
+}
+
+/// 통지를 읽지 않고 끊긴 쪽이 장애로 알고 다시 붙어도, 양쪽이 모두 양보해도 자리를 되찾지 못한다. 상대가
+/// 자리를 비운 뒤의 같은 재연결도 거절한다.
+#[test]
+fn a_client_that_missed_the_yield_notice_cannot_take_the_workspace_back() {
+    let server = common::shared();
+    let ws = server.create_workspace("yield-lost-notice");
+    let first = attach_as(server, ws.id, &yielding());
+    let resume = resuming(server, first.client_id());
+    let second = attach_as(server, ws.id, &yielding());
+    drop(first);
+
+    let (_again, refused) = open_workspace_attach_as(server.port(), ws.id, &resume);
+    assert_eq!(refused["event"], "attach_error", "{refused}");
+    assert_eq!(refused["reason"], "force_detached");
+    assert_eq!(
+        holder(server, ws.id),
+        Some(u64::from(second.client_id())),
+        "one handover only"
+    );
+    drop(second);
+    assert!(
+        tasty_utils::test_wait::holds_by(Instant::now() + STRUCTURAL_WAIT, || {
+            holder(server, ws.id).is_none()
+        }),
+        "the second client left"
+    );
+    let (_again, refused) = open_workspace_attach_as(server.port(), ws.id, &resume);
+    assert_eq!(refused["reason"], "force_detached");
+    assert_eq!(holder(server, ws.id), None);
+}
+
+/// 자리를 넘긴 연결이 아직 열려 있어도, 다른 연결로 온 요청이 그 번호를 이으면 거절하고 새 점유자를 그대로
+/// 둔다. 같은 대상의 다른 저장 행이 앞 행의 직전 연결을 싣는 요청이다.
+#[test]
+fn another_link_resuming_a_yielded_one_cannot_take_the_workspace_back() {
+    let server = common::shared();
+    let ws = server.create_workspace("yield-other-link");
+    let first = attach_as(server, ws.id, &yielding());
+    let resume = resuming(server, first.client_id());
+    let second = attach_as(server, ws.id, &yielding());
+    let held = Some(u64::from(second.client_id()));
+
+    let (other, refused) = open_workspace_attach_as(server.port(), ws.id, &resume);
+    assert_ne!(other.client_id(), first.client_id());
+    assert_eq!(refused["event"], "attach_error", "{refused}");
+    assert_eq!(refused["reason"], "force_detached");
+    assert_eq!(holder(server, ws.id), held, "one handover only");
+}
+
+/// 통지를 놓친 쪽의 재시도 링크가 ACK만 받고 답을 읽기 전에 끊겨도, 그 링크의 번호를 잇는 다음 재시도는 자리를
+/// 되찾지 못한다. 서버가 끊김과 점유 요청 가운데 무엇을 먼저 처리하는지는 여기서 정할 수 없고 결과는 어느 쪽이든
+/// 같아야 한다. 등록이 먼저 풀린 순서는 `attach_activation`의 `takeover_tests`가 고정한다.
+#[test]
+fn a_retry_that_dropped_before_its_answer_cannot_be_resumed_into_the_workspace() {
+    let server = common::shared();
+    let ws = server.create_workspace("yield-dropped-retry");
+    let first = attach_as(server, ws.id, &yielding());
+    let mut resume = resuming(server, first.client_id());
+    let second = attach_as(server, ws.id, &yielding());
+    let held = Some(u64::from(second.client_id()));
+    drop(first);
+
+    for _ in 0..5 {
+        let retry = attach_common::open_workspace_attach_as_no_read(server.port(), ws.id, &resume);
+        let dropped = retry.client_id();
+        drop(retry);
+        resume = resuming(server, dropped);
+    }
+    let (_again, refused) = open_workspace_attach_as(server.port(), ws.id, &resume);
+    assert_eq!(refused["event"], "attach_error", "{refused}");
+    assert_eq!(refused["reason"], "force_detached");
+    assert_eq!(holder(server, ws.id), held, "one handover only");
+}
+
+/// 재시도가 점유를 얻었지만 client가 답을 읽지 않고 그 연결을 버렸고, 그 점유를 양보로 넘겨받은 상대도 양보를 켰을
+/// 때, 버린 연결의 번호를 잇는 자동 요청은 새 점유자를 끊지 못한다. 재연결 시간이 지나 버린 시도의 번호를 싣는 요청이다.
+#[test]
+fn an_abandoned_retry_that_yielded_cannot_be_resumed_into_the_workspace() {
+    let server = common::shared();
+    let ws = server.create_workspace("yield-abandoned-retry");
+    let first = attach_as(server, ws.id, &yielding());
+    let resume = resuming(server, first.client_id());
+    drop(first);
+    // 앞 점유가 남아 있으면 재시도가 자기 직전 연결의 점유로 거절된다.
+    assert!(
+        tasty_utils::test_wait::holds_by(Instant::now() + STRUCTURAL_WAIT, || {
+            holder(server, ws.id).is_none()
+        }),
+        "the first link was released"
+    );
+    let retry = attach_common::open_workspace_attach_as_no_read(server.port(), ws.id, &resume);
+    let abandoned = retry.client_id();
+    assert!(
+        tasty_utils::test_wait::holds_by(Instant::now() + STRUCTURAL_WAIT, || {
+            holder(server, ws.id) == Some(u64::from(abandoned))
+        }),
+        "the retry took the workspace"
+    );
+    let second = attach_as(server, ws.id, &yielding());
+    let held = Some(u64::from(second.client_id()));
+    drop(retry);
+
+    let (_again, refused) =
+        open_workspace_attach_as(server.port(), ws.id, &resuming(server, abandoned));
+    assert_eq!(refused["event"], "attach_error", "{refused}");
+    assert_eq!(refused["reason"], "force_detached");
+    assert_eq!(holder(server, ws.id), held, "one handover only");
+}
+
+/// 원본 서버가 허용하면 연결마다 승인하지 않아도 로컬 IPC가 점유된 workspace의 레이아웃을 바꾸고 holder가 그
+/// 결과를 받는다. 터미널 입력은 여전히 holder만 한다. 공유를 멈추면 그 점유 동안 막히고 새 점유는 설정값으로
+/// 다시 시작한다. markdown 분할은 번들이 필요해 `attach_markdown_content_loopback`이 확인한다.
+#[test]
+fn an_allowed_server_lets_local_agents_change_a_held_layout() {
+    let server =
+        common::TastyInstance::spawn_with_config("\n[remote_attach]\nallow_local_layout = true\n");
+    let ws = server.create_workspace("allowed-layout");
+    let mut stream = open_workspace_attach(server.port(), ws.id);
+    let pane = server.first_pane_id_in_workspace(ws.id);
+
+    let split = |level: &str| {
+        server.call_raw(
+            "split",
+            json!({"level":level,"direction":"vertical","target_surface":ws.surface_id}),
+        )
+    };
+    let created = split("surface");
+    let split_surface = created["result"]["new_surface_id"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("the split is allowed: {created}"));
+    let delta = next_structural(&mut stream, "structural_delta");
+    assert!(surface_ids(&delta).contains(&split_surface), "{delta}");
+    let tab = server.call("tab.create", json!({"pane_id": pane}));
+    let tab_surface = tab["surface_id"].as_u64().expect("surface_id");
+    let delta = next_structural(&mut stream, "structural_delta");
+    assert!(surface_ids(&delta).contains(&tab_surface), "{delta}");
+    assert_eq!(tab["active_tab"], 0, "the viewed tab stays: {tab}");
+
+    let refused = server.call_raw(
+        "surface.send",
+        json!({"surface_id": ws.surface_id, "text": "echo no"}),
+    );
+    assert!(
+        refused.get("error").is_some(),
+        "input stays with the holder"
+    );
+    for surface in [tab_surface, split_surface] {
+        let closed = server.call_raw("surface.close", json!({"surface_id": surface}));
+        assert!(closed.get("error").is_none(), "{closed}");
+        let delta = next_structural(&mut stream, "structural_delta");
+        assert!(!surface_ids(&delta).contains(&surface), "{delta}");
+    }
+
+    let grant = server.call("attach.list", json!({}))["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["workspace_id"] == ws.id)
+        .unwrap()["granted_seq"]
+        .clone();
+    server.call(
+        "attach.workspace_control",
+        json!({"workspace_id":ws.id,"granted_seq":grant,"shared":false}),
+    );
+    assert!(
+        split("pane").get("error").is_some(),
+        "stopped for this occupancy"
+    );
+    drop(stream);
+    assert!(
+        tasty_utils::test_wait::holds_by(Instant::now() + STRUCTURAL_WAIT, || {
+            holder(&server, ws.id).is_none()
+        }),
+        "the holder left"
+    );
+    let _stream = open_workspace_attach(server.port(), ws.id);
+    let created = split("pane");
+    assert!(
+        created.get("error").is_none(),
+        "a new occupancy starts from the setting: {created}"
+    );
 }

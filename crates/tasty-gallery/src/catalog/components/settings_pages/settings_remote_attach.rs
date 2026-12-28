@@ -1,15 +1,15 @@
 //! 설정 › 일반 › 원격 attach 탭의 예제. 실제 설정 저장은 하지 않는다.
 //!
-//! 시안 `SettingsRemoteAttachFrame`의 콘텐츠 컬럼이다. 헤딩과 숫자 행 둘(끊기 전 대기 시간, 재연결 시도
-//! 시간)을 평소 값과 범위 밖 입력으로 Mocha·Latte에 나란히 보이고 ko·ja, 좁은 폭의 쌓인 행을 함께 둔다.
-//! 범위 밖 입력은 첫 행에만 넣고 둘째 행은 기본값 300을 보인다.
+//! 시안 `SettingsRemoteAttachFrame`의 콘텐츠 컬럼이다. 헤딩, 숫자 행 둘(끊기 전 대기 시간, 재연결 시도
+//! 시간), 스위치 행 둘(양보 우선, 로컬 레이아웃 조작 허용)을 평소 값과 범위 밖 입력으로 Mocha·Latte에 나란히 보이고 ko·ja, 좁은 폭의 쌓인 행을 함께 둔다.
+//! 범위 밖 입력은 첫 행에만 넣고 나머지 행은 기본값(300, 꺼짐)을 보인다.
 
 use std::cell::RefCell;
 
 use tasty_settings::{HEARTBEAT_TIMEOUT_SECS_RANGE, RECONNECT_TIMEOUT_SECS_RANGE};
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{Input, SettingsRow, settings_label_column};
+use tasty_ui_widgets::{Input, SettingsRow, settings_label_column, switch};
 
 use super::help_views::{HelpView, help_views};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -108,11 +108,24 @@ const SPECIMENS: [Specimen; 12] = [
     ),
 ];
 
+/// 전시 칸 하나의 네 행 값.
+struct Values {
+    heartbeat: String,
+    reconnect: String,
+    yield_first: bool,
+    local_layout: bool,
+}
+
 thread_local! {
-    static BUFS: RefCell<Vec<(String, String)>> = RefCell::new(
+    static BUFS: RefCell<Vec<Values>> = RefCell::new(
         SPECIMENS
             .iter()
-            .map(|s| (s.typed.to_owned(), "300".to_owned()))
+            .map(|s| Values {
+                heartbeat: s.typed.to_owned(),
+                reconnect: "300".to_owned(),
+                yield_first: false,
+                local_layout: false,
+            })
             .collect(),
     );
 }
@@ -123,7 +136,7 @@ pub fn entry() -> crate::catalog::Spec {
         "settings-remote-attach",
         "General › Remote attach",
         Some(
-            "Attach connections · two integer rows (10–600 and 0–3600, mono s) · range line only when out of range",
+            "Attach connections · two integer rows (10–600 and 0–3600, mono s) · two switch rows (yield, local layout) · range line only when out of range",
         ),
         draw,
     )
@@ -166,6 +179,19 @@ fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     "settings.remote_attach.reconnect_window_desc",
                 )
                 .tall(),
+                HelpView::of(
+                    lang,
+                    "settings.remote_attach.yield_first",
+                    "settings.remote_attach.yield_first_desc",
+                )
+                .tall(),
+                HelpView::of(
+                    lang,
+                    "settings.remote_attach.allow_local_layout",
+                    "settings.remote_attach.allow_local_layout_notice",
+                )
+                .warning()
+                .tall(),
             ]
         })
         .collect();
@@ -185,7 +211,7 @@ fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "rows",
-                "two · Disconnect after, then Keep reconnecting for · SettingsRow + shared integer field",
+                "four · Disconnect after, Keep reconnecting for (shared integer field), Yield to other devices, Allow layout changes while attached (switch) · SettingsRow",
             ),
             (
                 "field",
@@ -200,8 +226,16 @@ fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "only when out of range (danger) · no range_note · space-xs under the field",
             ),
             (
+                "switches",
+                "both default off, independent · the first applies where this device connects, the second where it owns the workspace",
+            ),
+            (
                 "description",
                 "HelpHint after the label · bubble wraps at tooltip-max-width 240 · states when a saved value applies and the default",
+            ),
+            (
+                "local layout row",
+                "HelpHint warning tone · alertTriangle, same size · turning it on brings a risk",
             ),
         ],
         &[
@@ -216,6 +250,11 @@ fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "range line",
                 theme.accent_danger_raised().to_egui(),
             ),
+            TokenChip::new(
+                "help-hint-warning-color",
+                "local layout glyph",
+                theme.help_hint_warning_color().to_egui(),
+            ),
         ],
     );
 
@@ -228,7 +267,7 @@ fn draw(ui: &mut egui::Ui, theme: &Theme) {
 }
 
 /// 한 칸의 설정 본문. 본체 `draw_remote_attach_tab`과 같은 위젯과 토큰을 쓴다.
-fn frame(ui: &mut egui::Ui, th: &Theme, s: &Specimen, bufs: &mut (String, String)) {
+fn frame(ui: &mut egui::Ui, th: &Theme, s: &Specimen, values: &mut Values) {
     let copy = |key: &'static str| match s.lang {
         "en" => crate::i18n::t(key),
         code => crate::i18n::t_lang(code, key),
@@ -252,7 +291,12 @@ fn frame(ui: &mut egui::Ui, th: &Theme, s: &Specimen, bufs: &mut (String, String
                 .hint(copy("settings.remote_attach.heartbeat_timeout_desc"));
             let reconnect = SettingsRow::new(copy("settings.remote_attach.reconnect_window"))
                 .hint(copy("settings.remote_attach.reconnect_window_desc"));
-            let col = settings_label_column(ui, th, [&row, &reconnect]);
+            let yield_first = SettingsRow::new(copy("settings.remote_attach.yield_first"))
+                .hint(copy("settings.remote_attach.yield_first_desc"));
+            let local_layout = SettingsRow::new(copy("settings.remote_attach.allow_local_layout"))
+                .warning_hint(copy("settings.remote_attach.allow_local_layout_notice"));
+            let col =
+                settings_label_column(ui, th, [&row, &reconnect, &yield_first, &local_layout]);
             let unit = copy("settings.number.unit_s");
             let range = copy("settings.number.range_between");
             row.show(ui, th, col, |ui| {
@@ -262,7 +306,7 @@ fn frame(ui: &mut egui::Ui, th: &Theme, s: &Specimen, bufs: &mut (String, String
                     unit,
                     range,
                     HEARTBEAT_TIMEOUT_SECS_RANGE,
-                    &mut bufs.0,
+                    &mut values.heartbeat,
                 );
             });
             reconnect.show(ui, th, col, |ui| {
@@ -272,8 +316,14 @@ fn frame(ui: &mut egui::Ui, th: &Theme, s: &Specimen, bufs: &mut (String, String
                     unit,
                     range,
                     RECONNECT_TIMEOUT_SECS_RANGE,
-                    &mut bufs.1,
+                    &mut values.reconnect,
                 );
+            });
+            yield_first.show(ui, th, col, |ui| {
+                switch(ui, th, &mut values.yield_first, None, true);
+            });
+            local_layout.show(ui, th, col, |ui| {
+                switch(ui, th, &mut values.local_layout, None, true);
             });
         });
     });

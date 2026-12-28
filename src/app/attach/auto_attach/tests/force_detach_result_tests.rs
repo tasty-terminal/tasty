@@ -300,6 +300,7 @@ pub(super) fn first_connect_target(app: &App, explicit: bool) -> PendingMirrorIn
         graph_surface: None,
         tutorial: None,
         endpoint_port: None,
+        sent_resume: None,
     }
 }
 

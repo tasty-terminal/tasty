@@ -3,12 +3,41 @@ use crate::app::journal::{ActivationOutcome, ActivationReceipt, JournalApplicati
 use crate::runtime::engine::engine_access::EngineMut;
 use crate::runtime::engine::engine_session::{EngineId, EngineSession};
 pub(crate) use tasty_attach_host::router::Target;
+use tasty_ipc::remote_link::AttachOptions;
 use tasty_ipc::stream_hub::StreamHub;
 struct Leaf {
     id: u32,
     activation: Option<u64>,
     receipt: Option<ActivationReceipt>,
     physical: Option<tasty_terminal::ResourceGeneration>,
+}
+/// attach를 요청한 연결. surface 요청의 `options`는 기본값이고 쓰지 않는다.
+pub(crate) struct Requester {
+    pub client: u32,
+    pub options: AttachOptions,
+}
+impl Requester {
+    /// 이 서버가 발급한 직전 연결 번호. 다른 인스턴스(재시작 전 서버)의 번호는 같은 값이어도 남의 것이다.
+    fn own_previous(&self) -> Option<u32> {
+        let claim = self.options.resume?;
+        is_this_server(claim.instance).then_some(claim.client)
+    }
+    /// 요청자가 고른 대상이 다른 서버 인스턴스의 것인지. 기대하는 인스턴스를 밝히지 않은 요청은 아니다.
+    fn expects_another_server(&self) -> bool {
+        self.options
+            .expect_instance
+            .is_some_and(|expected| !is_this_server(expected))
+    }
+    /// 자리를 넘기고 끊긴 연결이 통지를 놓쳐 스스로 다시 붙는 요청인지.
+    fn resumes_a_yielded_link(&self, engine: &EngineMut<'_>) -> bool {
+        self.options.resume.is_some_and(|claim| !claim.explicit)
+            && self
+                .own_previous()
+                .is_some_and(|client| engine.live.occupancy.was_yielded(client))
+    }
+}
+fn is_this_server(instance: u128) -> bool {
+    tasty_ipc::remote_link::parse_instance_id(tasty_ipc::instance::instance_id()) == Some(instance)
 }
 pub(crate) struct PendingAttach {
     cancelled: bool,
@@ -92,9 +121,16 @@ pub(crate) fn begin(
     id: EngineId,
     engine: &mut EngineMut<'_>,
     target: Target,
-    client: u32,
+    requester: Requester,
     hub: &StreamHub,
 ) {
+    let client = requester.client;
+    // 답을 보내지 못하고 끝나는 요청도 남긴다. 답을 받지 못한 client의 다음 재시도는 이 연결의 번호를 잇는다.
+    let refused_resume =
+        matches!(target, Target::Workspace(_)) && requester.resumes_a_yielded_link(engine);
+    if refused_resume {
+        engine.live.occupancy.remember_refused_resume(client);
+    }
     let Some(binding) = hub.client_binding(client) else {
         return;
     };
@@ -126,6 +162,11 @@ pub(crate) fn begin(
     }
     if targets_mirror(engine, target) {
         crate::remote::server::reject_attach(hub, client, MIRROR_TARGET_REASON, None);
+        return;
+    }
+    // 요청자도 링크를 연 뒤 상대를 대조하지만, 그때는 이미 양보 점유자를 끊었을 수 있다.
+    if matches!(target, Target::Workspace(_)) && requester.expects_another_server() {
+        crate::remote::server::reject_attach(hub, client, "target_changed", None);
         return;
     }
     let (members, terminals) = match target {
@@ -175,10 +216,22 @@ pub(crate) fn begin(
     }
     let lock = match target {
         Target::Surface(surface) => engine.live.occupancy.acquire(surface, client),
-        Target::Workspace(workspace) => engine
-            .live
-            .occupancy
-            .acquire_workspace(workspace, &terminals, &members, client),
+        Target::Workspace(_) if refused_resume => {
+            crate::remote::server::reject_attach(
+                hub,
+                client,
+                tasty_ipc::stream::ATTACH_REJECTED_FORCE_DETACHED,
+                None,
+            );
+            return;
+        }
+        Target::Workspace(workspace) => engine.acquire_or_take_over_workspace(
+            workspace,
+            &terminals,
+            &members,
+            client,
+            requester.own_previous(),
+        ),
     };
     let grant = match lock {
         Ok(lock) => lock.granted_seq,
@@ -199,6 +252,12 @@ pub(crate) fn begin(
         .live
         .occupancy
         .set_attachment_ready(client, grant, false);
+    if let Target::Workspace(workspace) = target {
+        engine
+            .live
+            .occupancy
+            .set_workspace_yield(workspace, grant, requester.options.yields);
+    }
     let leaves = terminals
         .into_iter()
         .map(|surface| Leaf {
@@ -343,6 +402,15 @@ pub(crate) fn poll(
             .live
             .occupancy
             .set_attachment_ready(request.client, request.grant, true);
+        // 허용 설정은 새 점유의 처음 값이다. 그 뒤 설정이나 공유 버튼이 바꾼 값은 서로 덮지 않는다.
+        if let Target::Workspace(workspace) = request.target
+            && session.runtime.settings.remote_attach.allow_local_layout
+        {
+            session
+                .live
+                .occupancy
+                .set_shared_structure(workspace, request.grant, true);
+        }
         match request.target {
             Target::Surface(surface) => {
                 session
@@ -403,3 +471,6 @@ mod force_detach_tests;
 #[cfg(test)]
 #[path = "attach_activation/tests/order_tests.rs"]
 mod order_tests;
+#[cfg(test)]
+#[path = "attach_activation/tests/takeover_tests.rs"]
+mod takeover_tests;

@@ -10,6 +10,14 @@ workspace 제공자가 ACK 뒤 첫 Control로 `attached_workspace`를 보낸다.
 
 점유를 잡은 뒤 첫 Control을 보내기 전에 점유가 강제로 풀리면 제공자는 `force_detached` 대신 사유 `force_detached`를 실은 `attach_error`를 보낸다. 그 사이에 점유한 workspace를 잃어 제공자가 점유를 정리한 경우(`detach_missing_workspace`)의 사유는 `workspace_not_found`다. 준비 회차가 점유는 그대로인데 workspace가 없다는 것을 먼저 발견해도 같은 사유로 거절한다. workspace는 있지만 구성원이 바뀌었으면 `target_changed`다. 제공자는 사유 `force_detached`의 거절을 `force_detached`처럼 연결을 끝내는 프레임으로 쓴다. client는 사유 `force_detached`의 거절을 연결된 뒤 받은 `force_detached`와 같이 다루어 다시 붙지 않는다. 이 사유를 모르는 client는 일반 거절로 다룬다. 이전 제공자는 이때 첫 Control로 `force_detached`를 보낸다. client는 그것도 같은 거절로 읽고, 사유가 `workspace_gone`이면 `workspace_not_found` 거절로 읽는다.
 
+workspace attach를 여는 handshake의 `ext`에는 세 필드를 실을 수 있다(`crates/tasty-attach-protocol/src/attach_options.rs`). 서버는 모르는 `ext` 필드를 무시하고, 형식이 틀린 값은 없는 것으로 읽는다.
+
+- `yield: true`: 다른 client의 유효한 workspace attach가 오면 자리를 내준다. 서버는 이 연결에 사유 `yielded`의 `force_detached`를 보내고 새 요청에 점유를 준다. 없으면 새 요청을 `already_attached`로 거절한다.
+- `resume: {client, instance, explicit?}`: 이 client의 직전 연결 번호와 그때 서버의 `instance_id`(32자리 16진수). 서버의 현재 인스턴스와 다르면 쓰지 않는다. 자동 재연결이 양보로 끊긴 번호를 이으면 사유 `force_detached`의 `attach_error`로 거절한다. 그렇게 거절한 연결의 번호를 잇는 자동 재연결도 같이 거절한다. `explicit: true`는 사용자가 직접 요청한 연결이라 이 거절을 하지 않는다.
+- `expect_instance`: 대상을 고를 때 본 서버의 `instance_id`(32자리 16진수). 받은 서버의 인스턴스와 다르면 점유를 잡거나 넘기기 전에 사유 `target_changed`의 `attach_error`로 거절한다. 이 필드를 모르는 이전 서버를 위해 client도 링크를 연 뒤 상대의 인스턴스를 대조한다.
+
+`already_attached` 거절의 `holder`는 점유한 연결의 번호다. client는 이 번호와 handshake에서 받은 서버 인스턴스를 함께 비교해 자기 직전 연결인지 정한다.
+
 이 순서는 client가 첫 descriptor를 받은 뒤에 말을 시작한다는 전제에서 성립한다. client는 확장 선언(`agent_hello`, `graph_hop_hello`, HTML viewer 지원을 알리는 `html_capabilities` 등)과 조회를 descriptor 뒤에 보낸다. 먼저 보내면 그 응답이나, 그 선언으로 열린 사건(이전 연결에서 시작한 호출의 `agent_call_result`, 그래프 조회 등)이 descriptor보다 앞설 수 있다.
 
 수신자는 descriptor의 원격 ID를 기준으로 트리와 surface 역할을 연결한다. 초기 mux 스냅샷을 먼저 적용하고 이후 출력을 더한다. 트리 변경은 구조 요청에 대한 결과와 실제 구조 변경을 구분한다. `force_detached`를 받으면 해당 연결의 점유를 종료한다. 기존 연결의 요청 결과를 다음 연결로 옮기지 않는다.

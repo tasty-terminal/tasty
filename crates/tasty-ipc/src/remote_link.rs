@@ -39,6 +39,7 @@ pub const BULK_OUTSIDE_PARENT: &str = "bulk_outside_parent";
 /// 받는 쪽 도메인 거절 코드: 요청 채널을 받지 않는다. 값은 다른 client가 의존하는 계약이라
 /// `tasty-attach-protocol`이 정한다.
 pub use tasty_attach_protocol::REQUEST_UNSUPPORTED;
+pub use tasty_attach_protocol::{AttachOptions, ResumeClaim, parse_instance_id};
 
 /// 요청 채널을 받는다는 handshake capability 이름(`tasty-network/docs/design/handshake.md` "capability").
 /// 받는 쪽이 challenge에 싣는다. 거는 쪽은 상대의 caps에서 이 이름을 보고 요청 채널을 연다.
@@ -140,6 +141,17 @@ impl AttachTarget {
             Self::Workspace(id) => Some(serde_json::json!({ "target_workspace": id }).to_string()),
             Self::None => None,
         }
+    }
+
+    /// 대상과 선택 항목을 함께 실은 `ext` JSON. 선택 항목은 workspace attach에만 싣는다.
+    pub fn ext_with(self, options: &AttachOptions) -> Option<String> {
+        let Self::Workspace(id) = self else {
+            return self.ext();
+        };
+        let mut ext = serde_json::Map::new();
+        ext.insert("target_workspace".into(), id.into());
+        options.write_into(&mut ext);
+        Some(serde_json::Value::Object(ext).to_string())
     }
 
     /// 받은 `ext`를 읽는다. 대상 키가 둘 이상이면 값과 상관없이 [`CONFLICTING_TARGETS`]로, 읽히지 않는
@@ -510,18 +522,21 @@ pub fn dial_link(
         },
         config,
         target,
+        &AttachOptions::default(),
         cancel,
     )
 }
 
-/// 이미 연 첫 채널(`SshTransport::connect_with`의 결과 등)로 attach 링크를 연다.
+/// 이미 연 첫 채널(`SshTransport::connect_with`의 결과 등)로 attach 링크를 연다. `options`는 workspace
+/// attach의 양보 의사와 직전 연결이다.
 pub fn dial_link_on(
     connection: Connection,
     config: &DialConfig,
     target: AttachTarget,
+    options: &AttachOptions,
     cancel: &AttemptCancel,
 ) -> Result<Link, LinkError> {
-    let ext = target.ext();
+    let ext = target.ext_with(options);
     Ok(dial_handshake(
         connection,
         config,
@@ -537,6 +552,7 @@ pub struct ProviderLink {
     link: Link,
     target: AttachTarget,
     client: u32,
+    options: AttachOptions,
 }
 
 impl ProviderLink {
@@ -553,6 +569,7 @@ impl ProviderLink {
         Some(Self {
             target: AttachTarget::parse(link.ext()).ok()?,
             client: link.client_id()?,
+            options: AttachOptions::read(link.ext()),
             link,
         })
     }
@@ -576,7 +593,13 @@ impl ProviderLink {
             link,
             target,
             client: hub.alloc_id(),
+            options: AttachOptions::default(),
         })
+    }
+
+    /// 거는 쪽이 밝힌 선택 항목. 이쪽이 제안한 링크는 기본값이다.
+    pub fn options(&self) -> &AttachOptions {
+        &self.options
     }
 
     pub fn into_parts(self) -> (Link, AttachTarget, u32) {

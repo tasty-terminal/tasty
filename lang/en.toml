@@ -289,6 +289,10 @@ heartbeat_timeout = "Disconnect after"
 heartbeat_timeout_desc = "How long an attach connection can receive nothing from the other side before it disconnects. Saved values apply to new connections, no restart needed. Open connections don't change. The other Tasty uses its own value and may disconnect first. Default 30."
 reconnect_window = "Keep reconnecting for"
 reconnect_window_desc = "How long to keep trying to reconnect, counted from when Tasty finds the connection dropped, for example because Disconnect after ran out, the other side closed the connection, or a read or write failed. 0 disables automatic reconnecting. This automatic retry does not apply to connections you end yourself or that the other Tasty force-detached. Default 300."
+yield_first = "Yield to other devices"
+yield_first_desc = "Applies on this device when it is attached to a remote workspace, from the next connection. If another device attaches to the same workspace, this connection ends without asking and that device takes over. This device then stays disconnected until you connect it yourself. When off, the other device is refused. Default off."
+allow_local_layout = "Allow layout changes while attached"
+allow_local_layout_notice = "Applies on this device, which owns the workspaces, from the next time a remote device attaches. When on, people and agents here can create, split, move, and close panes, tabs, and surfaces while a remote device is attached, without approving each connection. A change here can close or move what the remote user is working on. Terminal input stays with the remote device. Default off."
 
 [settings.file_handler]
 coming_soon = "This sub-tab will be available in a future update."
@@ -3071,6 +3075,7 @@ owner_not_found = "Couldn't load the list because the window that requested it w
 cant_connect = "Can't connect"
 no_workspaces_line = "{name} is reachable but has no workspaces yet."
 in_use = "in use"
+in_use_yields = "The attached device yields. Connecting ends its connection."
 inactive = "inactive"
 busy = "busy"
 retry = "Retry"
@@ -4165,7 +4170,7 @@ help = "Local id of the mirror workspace (the `[mirror]` entry in `tasty list wo
 
 [cli.help._root.remote.connect]
 about = "Connect a saved remote workspace row, including one the user disconnected"
-long = "Connect a saved remote workspace row, including one the user disconnected.\n\nClears the user's disconnect on that row and connects it without moving focus. Prints the accepted reply, then waits for the final result and prints it as a second line. An already connected row succeeds at once, and a row that is connecting joins that attempt. Exits with 1 if the result is not a success or does not arrive within 90 seconds. Fails at once if the workspace is not a saved remote workspace row, if its remote workspace is gone, or if its window is closed.\n\nOutput: two JSON objects: the accepted reply, then the final result with `state`."
+long = "Connect a saved remote workspace row, including one the user disconnected.\n\nClears the user's disconnect on that row, or the block left when another client was using the workspace, and connects it without moving focus. Prints the accepted reply, then waits for the final result and prints it as a second line. An already connected row succeeds at once, and a row that is connecting joins that attempt. Exits with 1 if the result is not a success or does not arrive within 90 seconds. Fails at once if the workspace is not a saved remote workspace row, if its remote workspace is gone, or if its window is closed.\n\nOutput: two JSON objects: the accepted reply, then the final result with `state`."
 
 [cli.help._root.remote.connect.arg.workspace]
 help = "Local id of the saved remote workspace row (its entry in `tasty list workspaces`), not the remote id"
@@ -8966,7 +8971,7 @@ caption = "Calls within the window that count as a burst. Default 1000."
 chain = "Workspace {} is a mirror from another machine. A mirror cannot be mirrored again."
 profile_missing = "Profile {} no longer exists. It may have been renamed or deleted."
 workspace_missing = "Workspace {} no longer exists on the remote Tasty."
-occupied = "Another client holds workspace {}. It cannot be taken over from here."
+occupied = "Another client holds workspace {}. Tasty won't retry by itself. Connect again when it is free."
 endpoint = "Could not prepare the local tunnel endpoint for profile {}."
 self = "Profile {} points at this Tasty, so it was not connected."
 target_changed = "Profile {} now points at a different Tasty than when the list was opened, so it was not connected. Reopen the list and choose again."

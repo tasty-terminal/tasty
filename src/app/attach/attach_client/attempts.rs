@@ -134,6 +134,9 @@ impl MirrorAttempts {
         self.finish_connection(ticket);
         remote.cancel_connection(ticket);
     }
+    pub(crate) fn has_connection(&self, ticket: ConnectionTicket) -> bool {
+        self.connections.contains_key(&ticket)
+    }
     pub(crate) fn connection_snapshot(&self) -> Vec<(ConnectionTicket, PendingMirrorInstall)> {
         self.connections
             .iter()
@@ -163,6 +166,26 @@ impl MirrorAttempts {
                 target.user_connect = true;
             }
         }
+    }
+    /// 직전 연결을 명시적 출처 없이 싣고 이미 큐에 든 이 행의 연결. 나중에 명시적 출처로 올려도 서버는 자동
+    /// 요청으로 받는다.
+    pub(crate) fn automatic_resumes(&self, row: u32) -> impl Iterator<Item = ConnectionTicket> {
+        self.connections
+            .iter()
+            .filter(move |(_, target)| {
+                target.row == Some(row) && target.sent_resume.is_some_and(|link| !link.explicit)
+            })
+            .map(|(ticket, _)| *ticket)
+    }
+    /// 이 행의 시도가 가진 run을 결과 없이 모두 꺼낸다. 그 뒤 시도를 취소해도 run은 끝나지 않는다.
+    pub(crate) fn take_row_runs(&mut self, row: u32) -> Vec<u64> {
+        self.endpoints
+            .values_mut()
+            .chain(self.connections.values_mut())
+            .filter(|target| target.row == Some(row))
+            .filter_map(|target| target.run.take())
+            .map(|run| run.take())
+            .collect()
     }
     /// 행의 진행 중 시도. 활성 endpoint 해석과 연결 대기만 본다.
     pub(crate) fn row_attempts(&self, row: u32) -> impl Iterator<Item = &PendingMirrorInstall> {
@@ -204,8 +227,37 @@ mod tests {
             resolve_attempt: None,
             graph_surface: None,
             endpoint_port: None,
+            sent_resume: None,
             tutorial: None,
         }
+    }
+
+    #[test]
+    fn only_a_queued_connection_with_an_automatic_resume_is_reported() {
+        use tasty_ipc::remote_link::ResumeClaim;
+        let (_, engine) = crate::state::tests::test_state();
+        let mut remote = Remote::new();
+        let mut pending = MirrorAttempts::default();
+        let link = |explicit| ResumeClaim {
+            client: 42,
+            instance: 0xa,
+            explicit,
+        };
+        let sent = |row, sent_resume| PendingMirrorInstall {
+            sent_resume,
+            ..target(engine.id, Some(row))
+        };
+        let token = remote.begin_attempt(Some(10), None).unwrap();
+        pending.register_endpoint(token, sent(10, None));
+        pending.register_connection(ConnectionTicket(1), sent(10, None));
+        pending.register_connection(ConnectionTicket(2), sent(10, Some(link(true))));
+        pending.register_connection(ConnectionTicket(3), sent(11, Some(link(false))));
+        assert_eq!(pending.automatic_resumes(10).count(), 0);
+        pending.register_connection(ConnectionTicket(4), sent(10, Some(link(false))));
+        assert_eq!(
+            pending.automatic_resumes(10).collect::<Vec<_>>(),
+            [ConnectionTicket(4)]
+        );
     }
 
     #[test]
@@ -276,6 +328,7 @@ mod tests {
                     row: None,
                     binding: None,
                     record: None,
+                    options: Default::default(),
                 },
                 None,
                 wake.clone(),

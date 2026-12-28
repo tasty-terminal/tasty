@@ -149,6 +149,7 @@ fn a_workspace_attach_registers_and_asks_the_main_loop_after_the_ack() {
         StreamInbound::AttachWorkspaceRequest {
             client_id: asked,
             target_workspace_id: 7,
+            ..
         } => assert_eq!(asked, client_id),
         _ => panic!("the main loop was not asked to attach workspace 7"),
     }
@@ -626,6 +627,7 @@ fn reverse_workspace_round(interrupt: bool) {
     let StreamInbound::AttachWorkspaceRequest {
         client_id,
         target_workspace_id,
+        ..
     } = provider.inbound.recv_timeout(WAIT).unwrap()
     else {
         panic!("missing attach")

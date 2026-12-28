@@ -1945,7 +1945,7 @@ impl App {
     fn attach_on_owning_engine(
         &mut self,
         target: crate::app::attach::attach_activation::Target,
-        client: u32,
+        requester: crate::app::attach::attach_activation::Requester,
         hub: &tasty_ipc::stream_hub::StreamHub,
     ) -> bool {
         use tasty_attach_host::model::HostModel;
@@ -1963,7 +1963,7 @@ impl App {
             id,
             &mut session.borrow_mut(),
             target,
-            client,
+            requester,
             hub,
         );
         true
@@ -2561,9 +2561,11 @@ impl tasty_attach_host::router::HostRouter for App {
         &mut self,
         client: u32,
         target: tasty_attach_host::router::Target,
+        options: tasty_ipc::remote_link::AttachOptions,
         hub: &StreamHub,
     ) -> bool {
-        self.attach_on_owning_engine(target, client, hub)
+        let requester = crate::app::attach::attach_activation::Requester { client, options };
+        self.attach_on_owning_engine(target, requester, hub)
     }
     fn input(&mut self, outcome: &mut PumpOutcome, hub: &StreamHub) {
         self.apply_input_events_batch(outcome.input_events.drain(..), hub);

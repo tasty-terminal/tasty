@@ -44,6 +44,14 @@ const KEPT: &[(&str, &str)] = &[
         "security choice of this device",
     ),
     ("general.explorer_view_mode", "last state, not a choice"),
+    (
+        "remote_attach.yield_first",
+        "occupancy choice of this device",
+    ),
+    (
+        "remote_attach.allow_local_layout",
+        "occupancy choice of this device",
+    ),
     ("terminal_input.initialized_defaults", "install history"),
     (
         "appearance.default_font.custom_font_path",

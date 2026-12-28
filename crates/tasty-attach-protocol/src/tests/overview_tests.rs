@@ -54,6 +54,7 @@ fn an_overview_built_in_code_has_the_wire_keys() {
             busy_count: 1,
             mirror: false,
             ws_holder: Some(7),
+            ws_yields: false,
             surfaces: vec![OverviewSurface {
                 id: 10,
                 kind: "terminal".to_string(),
@@ -72,4 +73,14 @@ fn an_overview_built_in_code_has_the_wire_keys() {
         .unwrap()
         .truncate(1);
     assert_eq!(serde_json::to_value(&overview).unwrap(), expected);
+
+    // 양보하는 점유만 키를 싣는다. 이전 서버의 응답에는 키가 없고 양보하지 않는 것으로 읽는다.
+    let mut yielding = overview.clone();
+    yielding.workspaces[0].ws_yields = true;
+    expected["workspaces"][0]["ws_yields"] = true.into();
+    assert_eq!(serde_json::to_value(&yielding).unwrap(), expected);
+    let read: WorkspaceOverview = serde_json::from_value(expected).unwrap();
+    assert!(read.workspaces[0].ws_yields);
+    let old: WorkspaceOverview = serde_json::from_value(example()).unwrap();
+    assert!(old.workspaces.iter().all(|workspace| !workspace.ws_yields));
 }

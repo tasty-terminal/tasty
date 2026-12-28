@@ -57,7 +57,7 @@ fn hold_output(app: &mut App, event: MirrorEvent) {
     assert!(app.remote.sessions[index].transport.output.push(event));
 }
 
-fn release_output(app: &mut App) {
+pub(super) fn release_output(app: &mut App) {
     let index = row_index(app);
     app.remote.sessions[index].transport.output.drain();
     assert!(!app.remote.sessions[index].transport.output.has_pending());
@@ -143,7 +143,7 @@ fn expire_the_slot(app: &mut App) {
 
 /// 같은 대상의 행 B 표지로 막힌 연결된 행 A 가 손실 재동기화를 시작한 뒤 옛 전송이 Lost 로 끝났고, 출력에
 /// `event` 가 남아 처리 단계가 막힌 Resync 를 지금 전송의 멈춤으로 미룬 상태.
-fn blocked_resync_deferred(
+pub(super) fn blocked_resync_deferred(
     event_loop: &winit::event_loop::EventLoop<crate::AppEvent>,
     event: MirrorEvent,
     close: WorkspaceClose,
@@ -174,7 +174,7 @@ fn blocked_resync_deferred(
     app
 }
 
-fn held() -> MirrorEvent {
+pub(super) fn held() -> MirrorEvent {
     MirrorEvent::StructuralSucceeded(99, None, Default::default(), false)
 }
 

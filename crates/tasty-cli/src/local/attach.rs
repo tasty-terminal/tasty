@@ -104,7 +104,10 @@ pub(crate) fn open_link(
     point
         .connection(&cancel)
         .map_err(anyhow::Error::from)
-        .and_then(|connection| StreamConnection::open_on(connection, &config, target, &cancel))
+        .and_then(|connection| {
+            let options = remote_link::AttachOptions::default();
+            StreamConnection::open_on(connection, &config, target, &options, &cancel)
+        })
         .map_err(|error| {
             match (
                 point.port,

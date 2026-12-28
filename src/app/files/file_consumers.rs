@@ -39,7 +39,8 @@ pub(crate) fn attach(registries: &RuntimeRegistries, queue: Handle<FileExecutor>
     #[cfg(feature = "gui")]
     {
         registries.port_favorites.install_sink(sink.clone());
-        registries.remote_force_detached.install_sink(sink);
+        registries.remote_force_detached.install_sink(sink.clone());
+        registries.remote_last_links.install_sink(sink);
     }
 }
 
@@ -62,6 +63,10 @@ pub(crate) fn poll(registries: &RuntimeRegistries) {
         report(
             "remote-force-detached.toml",
             registries.remote_force_detached.poll(),
+        );
+        report(
+            "remote-last-links.toml",
+            registries.remote_last_links.poll(),
         );
     }
 }
@@ -94,6 +99,7 @@ pub(crate) fn before_shutdown(registries: &RuntimeRegistries) {
         registries
             .remote_force_detached
             .retry_latest_before_shutdown();
+        registries.remote_last_links.retry_latest_before_shutdown();
     }
 }
 
@@ -124,6 +130,10 @@ pub(crate) fn after_shutdown(registries: &RuntimeRegistries) {
         report_shutdown(
             "remote-force-detached.toml",
             registries.remote_force_detached.finish_shutdown(),
+        );
+        report_shutdown(
+            "remote-last-links.toml",
+            registries.remote_last_links.finish_shutdown(),
         );
     }
 }

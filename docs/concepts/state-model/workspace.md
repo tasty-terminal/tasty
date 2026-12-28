@@ -41,7 +41,7 @@ Workspace는 구조 트리의 최상위 객체다. 구조 외에 로컬·mirror 
 
 workspace soft 점유는 현재 하위 화면에 같은 점유 표시를 적용한다. 로컬 쓰기나 렌더를 막지 않는다. 같은 주체의 재요청은 멱등이며 다른 주체가 중복 점유하거나 하위에 점유가 있을 때 상위 점유를 새로 획득할 수 없다.
 
-workspace hard 점유(`acquire_workspace`)는 workspace lock을 기록하고, 그 workspace의 터미널에는 같은 holder의 surface lock을, 나머지 멤버에는 소속 매핑을 등록한다. 그래서 터미널은 입력이 막히고(`is_hard_occupied`), 비터미널 멤버는 입력 판정에서는 점유가 아니지만 렌더에서 내용이 가려진다(`is_content_hidden`). 강제 해제(`force_detach_workspace`)와 연결 종료는 workspace lock과 멤버의 lock·매핑을 함께 지운다. 서버 로컬의 비-holder가 점유 workspace의 구조를 바꾸는 IPC는 거절한다. 원본 장비에서 레이아웃 공유를 켜면 그 점유 동안에는 양쪽이 구조를 바꿀 수 있다([원격 attach](../../features/remote-attach/index.md#서버피점유측-비-holder-구조-변경-차단)).
+workspace hard 점유(`acquire_workspace`)는 workspace lock을 기록하고, 그 workspace의 터미널에는 같은 holder의 surface lock을, 나머지 멤버에는 소속 매핑을 등록한다. 그래서 터미널은 입력이 막히고(`is_hard_occupied`), 비터미널 멤버는 입력 판정에서는 점유가 아니지만 렌더에서 내용이 가려진다(`is_content_hidden`). 강제 해제(`force_detach_workspace`)와 연결 종료는 workspace lock과 멤버의 lock·매핑을 함께 지운다. 서버 로컬의 비-holder가 점유 workspace의 구조를 바꾸는 IPC는 거절한다. 원본 장비에서 레이아웃 공유를 켜거나 설정 `allow_local_layout`이 켜져 있으면 그 점유 동안에는 양쪽이 구조를 바꿀 수 있다([원격 attach](../../features/remote-attach/index.md#서버피점유측-비-holder-구조-변경-차단)).
 
 ### busy와 attention 집계
 
@@ -56,14 +56,14 @@ workspace hard 점유(`acquire_workspace`)는 workspace lock을 기록하고, �
 | — | 사용자 생성 | 새 workspace가 생기고 선택된다 | — | — |
 | — | 에이전트 `workspace.create` | 새 workspace, 선택 불변 | 지정 surface를 가진 창이 없으면 거절 | — |
 | workspace 둘 이상 | 사용자 전환 | 그 View의 선택 변경 | — | 다른 View 불변. 새로 보이는 복원 자리는 활성화된다 |
-| 로컬 workspace | IPC `workspace.close` | workspace와 모든 하위 객체 제거 | 마지막 workspace, mirror, hard 점유 surface 포함, 호출자 자기 surface 포함이면 거절(`src/app/journal/commands/close.rs`) | 선택이었으면 생존 workspace로 보정 |
-| 로컬 workspace | GUI 사용자 닫기(`intent.close`) | workspace와 모든 하위 객체 제거. 마지막 workspace도 닫는다 | mirror, hard 점유 surface 포함이면 거절. 마지막 workspace는 거절하지 않는다 | 선택이었으면 생존 workspace로 보정. engine에 workspace가 남지 않으면 그 View가 `close_requested`를 세워 창 닫기로 이어진다([window](window.md#전이)) |
+| 로컬 workspace | IPC `workspace.close` | workspace와 모든 하위 객체 제거 | 마지막 workspace, mirror, hard 점유 surface 포함(레이아웃 공유가 켜진 점유는 제외), 호출자 자기 surface 포함이면 거절(`src/app/journal/commands/close.rs`) | 선택이었으면 생존 workspace로 보정 |
+| 로컬 workspace | GUI 사용자 닫기(`intent.close`) | workspace와 모든 하위 객체 제거. 마지막 workspace도 닫는다 | mirror, hard 점유 surface 포함(레이아웃 공유가 켜진 점유는 제외)이면 거절. 마지막 workspace는 거절하지 않는다 | 선택이었으면 생존 workspace로 보정. engine에 workspace가 남지 않으면 그 View가 `close_requested`를 세워 창 닫기로 이어진다([window](window.md#전이)) |
 | mirror | 서버 닫기(아래 목록의 경우) | 서버 성공 회신 뒤 mirror·세션 정리 | 재연결 중·미지원·이미 닫기 대기 중이면 보내지 않는다(`src/app/attach/attach_client/workspace_close.rs`). 서버 거절이면 mirror 유지 | 저장 행이면 행도 지운다 |
 | mirror, 닫기 회신 대기 | 회신 전 연결 종료 | 결과 불명 안내. 기존 단절 처리를 따른다 | 성공으로 단정하지 않는다 | — |
 | mirror | 연결 끊기(`remote.disconnect`) | mirror 정리. 서버 workspace와 프로세스는 남는다 | 이미 끊긴 저장 행은 바꾸지 않고 `already_disconnected`로 답한다 | 저장 행은 `disconnected`로 남는다 |
 | 저장된 원격 행, 연결됨 | 네트워크 단절 | `reconnecting`. 형상 유지 | 시간 창이 지나거나 다른 client가 점유하면 `disconnected` | — |
 | 에이전트 mirror, 연결됨 | 단절 | mirror 정리 | — | 마지막 workspace였으면 기본 터미널 workspace를 만든다 |
-| 로컬 workspace | 원격 client의 hard 점유 | workspace lock, 터미널 surface lock | 살아 있는 다른 holder가 있으면 거절 | 서버 로컬의 구조 변경 IPC 거절 |
+| 로컬 workspace | 원격 client의 hard 점유 | workspace lock, 터미널 surface lock | 살아 있는 다른 holder가 있으면 거절. holder가 양보를 밝혔으면 그 점유를 풀고 넘긴다 | 서버 로컬의 구조 변경 IPC 거절. 레이아웃 공유를 켰거나 새 점유에 `allow_local_layout`이 적용됐으면 그 점유 동안 허용 |
 | hard 점유 | 연결 종료, 강제 해제 | 점유 없음 | GUI 확인 팝업과 IPC `attach.force_detach_workspace`가 같은 엔진 경로를 쓴다 | 멤버 lock 해제 |
 | — | 앱 재시작 | 로컬 workspace는 journal에서, 저장된 원격 행은 형상 없는 행으로 돌아온다 | — | 에이전트 mirror는 돌아오지 않는다 |
 
@@ -87,7 +87,7 @@ mirror는 무조건 닫기 거절 대상이 아니다. 로컬 닫기 명령은 m
 | 로컬 workspace + `remote_state` 값 | N/A | `null`이다 |
 | 저장된 원격 행 + 형상 없음 | 가능 | 재시작 뒤 연결 전, 첫 연결 실패 |
 | `reconnecting` + 형상 유지 | 가능 | 재연결 중에도 mirror를 걷어내지 않는다 |
-| 두 holder의 workspace hard 점유 | 불가 | `acquire_workspace`가 거절한다 |
+| 두 holder의 workspace hard 점유 | 불가 | `acquire_workspace`가 거절하거나, 양보한 holder의 점유를 풀고 넘긴다 |
 | 정상 표시 중인 View + workspace 0개 | 불가 | IPC는 마지막 workspace 닫기를 거절하고, mirror 정리로 비면 기본 workspace를 만든다. GUI 사용자가 마지막 workspace를 닫으면 engine이 잠깐 비지만 그 View는 `close_requested`로 닫히는 중이며 정상 표시 상태가 아니다 |
 | headless + 선택 | N/A | 로컬 View가 없다 |
 
@@ -96,7 +96,7 @@ mirror는 무조건 닫기 거절 대상이 아니다. 로컬 닫기 명령은 m
 - **두 MainView의 workspace 목록**: 창 1은 W1, 창 2는 W2를 선택했다. 합산 목록에서는 W1과 W2의 `active`가 모두 true다. OS 포커스가 창 1에 있어도 W2의 `active`는 그대로다.
 - **비활성 workspace의 집계**: 창 1이 W1을 보는 동안 W2에 busy surface 둘과 `NeedsInput` attention 하나가 있다. 집계 시점까지 attention 해제와 busy 갱신이 없으면 사이드바의 W2 행은 busy 2와 `NeedsInput` 배지 1을 보인다. `workspace.list`의 W2는 `busy_count: 2`, `active: false`다. attention 개수는 이 응답에 없다.
 - **연결 단절**: 저장된 원격 행 R과 에이전트 mirror M이 같은 서버에 붙어 있다가 네트워크가 끊긴다. R은 형상을 남긴 채 `reconnecting`이 되고, 재연결 시간 창이 지나면 `disconnected`로 남는다. M은 정리돼 사라진다. 서버의 두 workspace와 프로세스는 둘 다 남는다.
-- **hard 점유 로컬 workspace 닫기**: 원격 client가 로컬 workspace L의 터미널을 hard 점유한 동안 로컬 사용자나 에이전트가 L을 닫으면 거절된다. 로컬 사용자나 에이전트는 강제 끊기(GUI, `tasty remote detach`)로 점유를 회수한 뒤 닫을 수 있다.
+- **hard 점유 로컬 workspace 닫기**: 원격 client가 로컬 workspace L의 터미널을 hard 점유한 동안 로컬 사용자나 에이전트가 L을 닫으면 거절된다. 그 점유의 레이아웃 공유가 켜져 있으면 닫힌다. 로컬 사용자나 에이전트는 강제 끊기(GUI, `tasty remote detach`)로 점유를 회수한 뒤 닫을 수 있다.
 - **mirror 서버 닫기**: 연결이 살아 있고 서버가 닫기를 지원하면 요청을 보내고 성공 회신 뒤 정리한다. 재연결 중이면 보내지 않고 안내한다. 서버가 지원하지 않으면 보내지 않는다. 같은 mirror의 닫기가 회신을 기다리면 두 번째는 보내지 않는다. 회신 전에 연결이 끊기면 결과 불명 안내를 띄우고 닫혔다고 단정하지 않는다.
 
 ## 관련
