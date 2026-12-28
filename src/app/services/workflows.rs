@@ -1,6 +1,7 @@
 //! workflow 엔진과 task 러너를 잇고, 켜고 끄는 순서를 지킨다.
 
 pub(crate) mod entrusted;
+pub(crate) mod orphans;
 pub(crate) mod records;
 pub(crate) mod restart;
 pub(crate) mod submission;
@@ -15,7 +16,7 @@ use tasty_network_nodes::WorkflowReports;
 use tasty_task_runtime::task_runs::{Admission, TaskRunDesk};
 use tasty_task_runtime::{RunnerStopObservation, TaskService};
 use tasty_utils::poison::recover_mutex;
-use tasty_workflow::{Error, RunState};
+use tasty_workflow::{CancelCause, Error, Refusal, RunState};
 use tasty_workflow_runtime::{Done, WorkflowService, read};
 
 use crate::adapters::workflow_reports::ReportUp;
@@ -226,6 +227,18 @@ impl Workflows {
             if let Err(error) = desk.end_hold(&holder) {
                 tracing::warn!(%holder, %error, "held pool elements were not returned");
             }
+        }
+    }
+
+    /// 실행을 멈춘 것으로 취소한다. 취소가 저장된 뒤에 돌아온다. 이미 끝났으면 할 일이 없다. 메인 루프에서 부르지 않는다.
+    fn stop_run(&self, run_id: &str) -> Result<(), Error> {
+        let run = run_id.to_string();
+        match wait_engine(|done| self.engine.cancel_run(run, CancelCause::Stopped, done)) {
+            Err(Error::Refused {
+                reason: Refusal::SlotState,
+                ..
+            }) => Ok(()),
+            answer => answer,
         }
     }
 

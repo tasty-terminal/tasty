@@ -282,6 +282,10 @@ mod local_run_tests;
 #[cfg(test)]
 mod left_network_tests;
 
+#[path = "agent/tests/orphaned_run_tests.rs"]
+#[cfg(test)]
+mod orphaned_run_tests;
+
 #[path = "agent/tests/host_scope_ipc_tests.rs"]
 #[cfg(test)]
 mod host_scope_ipc_tests;

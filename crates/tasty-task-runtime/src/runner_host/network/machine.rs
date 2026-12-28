@@ -206,7 +206,7 @@ pub(super) fn cancel_run(node: &Node, at: &Placed) -> Result<(), Failure> {
     node.network.nodes.cancel(&node.device_id, &at.key)
 }
 
-/// 그 머신이 끝난 실행의 프로세스까지 정리했는가. 실행이 끝난 것을 조회로 확인한 뒤에만 부른다.
+/// 그 머신에서 이 키의 실행이 모두 끝나고 그 프로세스까지 정리됐는가. 그 가운데 하나가 끝난 것을 확인한 뒤에만 부른다.
 pub(super) fn settled(node: &Node, at: &Placed) -> Result<bool, Failure> {
     node.network.nodes.settled(&node.device_id, &at.key)
 }

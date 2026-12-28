@@ -894,7 +894,7 @@ tasty agent budget-set --limit build_run=2                           # 이름 �
 ```sh
 tasty agent workflow-list                          # 호스트의 workflow 실행 전체
 tasty agent workflow-get --id <실행 id>             # job 표와 자리 표
-tasty agent workflow-cancel --id <실행 id>          # 실행을 취소한다
+tasty agent workflow-cancel <실행 id>               # 실행 전체를 취소한다
 tasty agent task-create --name build --command '{"kind":"run","command":["make"]}'  # task 하나짜리 실행
 ```
 

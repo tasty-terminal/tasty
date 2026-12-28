@@ -35,7 +35,7 @@ pub enum Refusal {
     JobNotOpen,
     /// 결과를 굳힌 job 의 자리다.
     JobResultFrozen,
-    /// 그 상태의 자리에는 할 수 없는 명령이다. 다시 돌릴 자리의 뒤 자리가 아직 돌고 있을 때도 이것이다.
+    /// 그 상태의 자리나 실행에는 할 수 없는 명령이다. 다시 돌릴 자리의 뒤 자리가 아직 돌고 있을 때도 이것이다.
     SlotState,
     /// 대신할 자리가 이미 돌았거나 돌고 있다.
     FallbackRan,
@@ -45,7 +45,7 @@ pub enum Refusal {
     ChildRunOpen,
     /// 실행이 아직 끝나지 않았다.
     RunOpen,
-    /// 다른 실행이 부른 하위 실행이다. 부른 실행과 함께만 지운다.
+    /// 다른 실행이 부른 하위 실행이다. 부른 실행과 함께만 지우고, 부른 자리로만 취소한다.
     ChildRun,
     /// 자리의 task 실행 기록이 지워져 새 회차를 열 수 없다.
     TaskRunGone,

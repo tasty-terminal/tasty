@@ -90,6 +90,139 @@ fn a_cancelled_call_keeps_why_and_its_child_runs_do_not() {
     }
 }
 
+/// 결과만 받는 자리와 그것을 기다리는 자리만 남은 실행도 실행 전체의 취소로 닫힌다.
+#[test]
+fn a_run_left_with_only_given_tasks_is_closed_by_cancelling_the_run() {
+    let mut w = World::new();
+    let given = json!({"id": "merged", "given": {"output": {"type": "json"}}});
+    let definition = one_job(vec![plain("branch"), given, after("release", &["merged"])]);
+    let prepared = Prepared::entrusted(&definition, &Value::Null, &w.tasks).expect("entrusted");
+    let started = w.engine().start(prepared, StartOptions::default());
+    let run = started.expect("start").run_id;
+    w.done(&run, "branch", json!({}));
+    assert_eq!(refusal(w.cancel(&run, "merged")), Refusal::SlotState);
+    assert_eq!(w.view(&run).run.state, RunState::Open);
+
+    let report = w.engine().cancel_run(&run, CancelCause::Requested);
+    assert_eq!(
+        report.expect("cancel").finished_runs,
+        std::slice::from_ref(&run)
+    );
+    let view = w.view(&run);
+    assert_eq!(view.run.state, RunState::Finished);
+    assert_eq!(view.slots["branch"].state, SlotState::Succeeded);
+    assert_eq!(view.slots["merged"].state, SlotState::Pending);
+    let release = &view.slots["release"];
+    assert_eq!(release.state, SlotState::Cancelled);
+    assert_eq!(release.cancel_cause, Some(CancelCause::Requested));
+    let again = w.engine().cancel_run(&run, CancelCause::Requested);
+    assert_eq!(refusal(again), Refusal::SlotState);
+    let missing = w.engine().cancel_run("w-0", CancelCause::Requested);
+    assert_eq!(missing, Err(Error::RunNotFound("w-0".into())));
+}
+
+/// 도는 task 실행에는 취소가 전해지고, 기다리던 job 과 앞이 실패해도 여는 job 도 돌지 않고 닫힌다.
+#[test]
+fn cancelling_a_run_stops_what_runs_and_opens_nothing_more() {
+    let mut w = World::new();
+    let run = w.submit(json!({"contract_version": 2, "jobs": [
+        {"id": "one", "graph": {"tasks": [plain("a"), after("b", &["a"])]}},
+        {"id": "two", "needs": ["one"], "graph": {"tasks": [plain("c")]}},
+        {"id": "three", "needs": ["one"], "start_when": "all_finished",
+         "graph": {"tasks": [plain("d")]}}]}));
+    w.tasks.slow_cancel.set(true);
+    let cancelled = w.engine().cancel_run(&run, CancelCause::Stopped);
+    assert_eq!(cancelled.expect("cancel").errors, []);
+    assert_eq!(*w.tasks.cancels.borrow(), ["r-0"]);
+    assert_eq!(w.state(&run, "a"), SlotState::Requested);
+    assert_eq!(w.view(&run).run.state, RunState::Open);
+    assert_eq!(refusal(w.retry(&run, "b")), Refusal::SlotState);
+
+    w.tasks.end("r-0", TaskRunState::Cancelled, None);
+    w.notify("r-0");
+    let view = w.view(&run);
+    assert_eq!(view.run.state, RunState::Finished);
+    let ends = ["a", "b", "c", "d"].map(|id| (view.slots[id].state, view.slots[id].cancel_cause));
+    let stopped = (SlotState::Cancelled, Some(CancelCause::Stopped));
+    let skipped = (SlotState::Skipped, None);
+    assert_eq!(ends, [stopped, stopped, skipped, stopped]);
+    assert_eq!(w.tasks.runs.borrow().len(), 1);
+}
+
+/// 맡긴 묶음이 자리마다의 보고 없이 취소로 끝나도, 안의 자리는 실행을 취소한 까닭을 지닌다.
+#[test]
+fn a_cancelled_run_keeps_why_in_a_group_that_ended_without_its_reports() {
+    let mut w = World::with_a_machine();
+    let mut b = after("b", &["a"]);
+    b["same_machine_as"] = json!("a");
+    let run = w.graph(vec![plain("a"), b]);
+    assert!(w.view(&run).bundles["a"].is_out());
+    w.tasks.far_down.set(true);
+    let cancelled = w.engine().cancel_run(&run, CancelCause::Requested);
+    assert_eq!(cancelled.expect("cancel").errors, []);
+    let view = w.view(&run);
+    assert_eq!(view.run.state, RunState::Finished);
+    for id in ["a", "b"] {
+        let slot = &view.slots[id];
+        assert_eq!(slot.state, SlotState::Cancelled, "{id}");
+        // 가짜 머신은 stopped 로 취소한다. requested 는 여기서 적은 것이다.
+        assert_eq!(slot.cancel_cause, Some(CancelCause::Requested), "{id}");
+        let report = SlotReport::of(slot);
+        assert_eq!(report.cancel_cause, Some(CancelCause::Requested), "{id}");
+    }
+}
+
+/// 취소한 뒤 맡은 쪽이 새 회차를 열었어도 까닭은 남는다.
+#[test]
+fn a_cancelled_run_keeps_why_when_its_group_starts_over() {
+    let mut w = World::with_a_machine();
+    let mut b = after("b", &["a"]);
+    b["same_machine_as"] = json!("a");
+    let run = w.graph(vec![plain("a"), b]);
+    let task_run = w.view(&run).bundles["a"].task_run.clone().expect("sent");
+    w.tasks.far_down.set(true);
+    w.tasks.slow_cancel.set(true);
+    let cancelled = w.engine().cancel_run(&run, CancelCause::Requested);
+    assert_eq!(cancelled.expect("cancel").errors, []);
+    let round = w.view(&run).bundles["a"].round;
+    w.tasks.place_again(&task_run);
+    w.notify(&task_run);
+    let view = w.view(&run);
+    assert_eq!(view.bundles["a"].round, round + 1);
+    let why = ["a", "b"].map(|id| view.slots[id].cancel_cause);
+    assert_eq!(why, [Some(CancelCause::Requested); 2]);
+}
+
+/// 취소를 전하지 못해도 실행은 취소한 것으로 남고, 다시 맞춰 볼 때 전한다.
+#[test]
+fn a_cancelled_run_is_told_to_stop_again_until_it_is_heard() {
+    let mut w = World::new();
+    let run = w.graph(vec![plain("a"), after("b", &["a"])]);
+    w.tasks.down.set(true);
+    let cancelled = w.engine().cancel_run(&run, CancelCause::Requested);
+    assert!(!cancelled.expect("stored").errors.is_empty());
+    assert_eq!(w.state(&run, "a"), SlotState::Requested);
+    w.tasks.down.set(false);
+    w.reconcile();
+    assert_eq!(w.state(&run, "a"), SlotState::Cancelled);
+    assert_eq!(w.view(&run).run.state, RunState::Finished);
+}
+
+/// 하위 실행은 부른 자리로만 취소한다. 부른 실행을 취소하면 함께 닫힌다.
+#[test]
+fn a_child_run_is_cancelled_only_with_the_run_that_called_it() {
+    let mut w = World::new();
+    let (run, children) = with_children(&mut w);
+    let alone = w.engine().cancel_run(&children[0], CancelCause::Requested);
+    assert_eq!(refusal(alone), Refusal::ChildRun);
+    assert_eq!(w.view(&children[0]).run.state, RunState::Open);
+    let whole = w.engine().cancel_run(&run, CancelCause::Requested);
+    whole.expect("cancel");
+    for id in children.iter().chain([&run]) {
+        assert_eq!(w.view(id).run.state, RunState::Finished, "{id}");
+    }
+}
+
 /// 까닭은 취소를 전하기 전에 적고, 뒤의 명령이 바꾸고, 취소가 닿기 전에 스스로 끝난 자리에서는 지운다.
 #[test]
 fn the_cause_is_kept_only_when_the_slot_ends_as_cancelled() {

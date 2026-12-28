@@ -198,6 +198,35 @@ fn a_cancel_that_stops_the_run_says_so() {
     assert_eq!(slot["cancel_cause"], "stopped", "{slot}");
 }
 
+/// 자리를 적지 않은 취소는 실행 전체를 끝낸다. 재시도는 자리를 적어야 한다.
+#[test]
+fn a_cancel_without_a_slot_ends_the_whole_run() {
+    let mut host = Host::new();
+    let run_id = submit(&mut host, two_jobs());
+    host.requested(&run_id, "review");
+    let whole = json!({ "run_id": run_id });
+    let wrong = json!({"run_id": run_id, "slot": 1});
+    assert_eq!(host.refused("agent.workflow_cancel", wrong).0, -32602);
+    assert_eq!(
+        host.refused("agent.workflow_retry", whole.clone()).0,
+        -32602
+    );
+    assert_eq!(host.slot(&run_id, "review").state, SlotState::Requested);
+
+    assert_eq!(host.ok("agent.workflow_cancel", whole.clone()), whole);
+    let run = host.finished(&run_id);
+    assert_eq!(run.jobs[0].slots[0].state, SlotState::Cancelled);
+    let cause = run.jobs[0].slots[0].cancel_cause;
+    assert_eq!(cause, Some(CancelCause::Requested));
+    assert_ne!(run.jobs[1].slots[0].state, SlotState::Requested);
+    let (code, data) = host.refused("agent.workflow_cancel", whole);
+    assert_eq!((code, &data["reason"]), (-32023, &json!("slot_state")));
+    assert_eq!(data["run_id"], json!(run_id));
+    let null = json!({"run_id": "absent", "slot": null});
+    let (code, data) = host.refused("agent.workflow_cancel", null);
+    assert_eq!((code, &data["reason"]), (-32023, &json!("run_not_found")));
+}
+
 /// 성공한 실행을 재시도하면 자리가 새 실행을 요청하고, 실패한 실행을 재시도하면 같은 실행에 새 회차를 연다.
 #[test]
 fn a_task_retry_answers_with_the_task_run_the_slot_has_now() {

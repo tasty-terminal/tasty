@@ -2,7 +2,8 @@
 //! 뒤로는 네트워크에서 벗어 멈춰야 하는 것이 생기기를 기다린다. 벗지 않은 네트워크에서 맡은 실행은 이어진다. 멈춘 실행의 정리까지 확인하면
 //! 네트워크에 알린다. 부르는 순서는 `tasty_network_runtime`의 `verdicts`에 있다.
 //!
-//! 마스터가 다른 머신에서 멈춘 것을 확인하지 못한 채 새로 시작한 실행에는 여기서 멈추라고 계속 알린다.
+//! 마스터가 다른 머신에서 멈춘 것을 확인하지 못한 채 새로 시작한 실행에는 여기서 멈추라고 계속 알린다. 마스터가 자기에게
+//! 맡긴 실행 가운데 맡긴 task 가 사라진 것도 같은 스레드가 닫는다([`super::orphans`]).
 //!
 //! 멈출 것을 찾아 취소할 때까지 러너를 띄우지 않는다. 앞 프로세스가 남긴 것을 읽는 일이라 부팅을 막지 않고
 //! 전용 스레드가 한다. 해석하지 못하는 실행 기록은 다시 읽어도 같으므로 그 실행만 확인할 수 없는 것으로 다루고
@@ -19,6 +20,7 @@ use tasty_workflow::Error;
 
 use super::Workflows;
 use super::entrusted::{End, Entrusted};
+use super::orphans::{self, Orphans};
 use crate::app::services::AppServices;
 
 const HOLD_AT_MOST: Duration = Duration::from_secs(30);
@@ -104,17 +106,28 @@ impl Stopper {
         true
     }
 
-    /// 마스터이면 다른 머신에 남은 실행에 멈추라고 되풀이해 알리는 스레드를 띄운다. 답을 기다리는 일이라 따로 한다.
+    /// 마스터이면 다른 머신에 남은 실행에 멈추라고 되풀이해 알리고, 이 머신에 남은 조각을 닫는 스레드를 띄운다. 답을
+    /// 기다리는 일이라 따로 한다.
     fn resend_stops_later(&self) {
         let (tasks, own) = (self.tasks.clone(), self.own.clone());
+        let left = Orphans::new(own.clone(), tasks.clone(), self.network.clone());
         let spawned = std::thread::Builder::new()
             .name("network-resend".into())
             .spawn(move || {
                 let mut next = Instant::now() + RESEND_EVERY;
+                let mut sweep = Instant::now() + orphans::FIRST_AFTER;
                 while !own.stopping.load(Ordering::Acquire) {
                     if Instant::now() >= next {
                         tasks.resend_network_stops();
                         next = Instant::now() + RESEND_EVERY;
+                    }
+                    if Instant::now() >= sweep {
+                        let now = tasty_utils::time::unix_millis(tasty_utils::time::now_system());
+                        // 시계를 읽지 못하면 얼마나 된 실행인지 몰라 다음에 본다.
+                        if let Some(now) = now.ok().and_then(|now| u64::try_from(now).ok()) {
+                            left.close(now);
+                        }
+                        sweep = Instant::now() + orphans::EVERY;
                     }
                     tasty_utils::time::sleep(WAIT_AT_MOST);
                 }
@@ -208,7 +221,11 @@ impl Stopper {
 
     /// 실행 하나를 취소하고 어디까지 멈췄는지 본다.
     fn stopped(&self, key: &str, durable: bool) -> Result<End, Error> {
-        self.runs.cancel(key)?;
+        match self.runs.cancel(key) {
+            // 읽은 실행은 취소했다. 그것이 정리될 때까지는 아래의 `end_of`가 열린 것으로 답한다.
+            Err(Error::Unreadable(_)) => {}
+            cancelled => cancelled?,
+        }
         // 임시 저장소에 실행이 없는 것은 앞 프로세스가 돌리던 것이라 멈췄는지 알 수 없다.
         if !durable && self.runs.run_of(key)?.is_none() {
             return Ok(End::Unknown);

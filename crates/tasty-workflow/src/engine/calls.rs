@@ -234,14 +234,19 @@ impl Batch<'_> {
             if !self.has_run(&child)? {
                 continue;
             }
-            let view = self.view_mut(&child)?;
-            if view.run.state == RunState::Finished {
+            if self.view(&child)?.run.state == RunState::Finished {
                 continue;
             }
-            view.run.cancelled = true;
-            self.close_slots(&child)?;
-            self.steps.push(Step::Judge(child));
+            self.close_run(&child)?;
         }
+        Ok(())
+    }
+
+    /// 끝나지 않은 실행을 취소한 것으로 적고 닫는다.
+    pub(super) fn close_run(&mut self, run_id: &str) -> Result<()> {
+        self.view_mut(run_id)?.run.cancelled = true;
+        self.close_slots(run_id)?;
+        self.steps.push(Step::Judge(run_id.to_string()));
         Ok(())
     }
 

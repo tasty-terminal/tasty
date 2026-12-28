@@ -188,7 +188,8 @@ fn text(params: &Value, key: &str, id: &Value) -> Result<String, JsonRpcResponse
     })
 }
 
-/// 자리 하나를 가리키는 명령. `{run_id, slot}` 을 받고 그대로 돌려준다. 재시도는 앞 자리 id 마다 그 출력 대신 읽을 값을
+/// 취소와 재시도. `{run_id, slot}` 을 받고 그대로 돌려준다. 취소는 `slot` 이 없으면 실행 전체를 취소하고 `{run_id}` 를
+/// 돌려준다. 재시도는 앞 자리 id 마다 그 출력 대신 읽을 값을
 /// `outputs` 로 더 받는다. 취소는 맡긴 쪽이 실행을 멈추느라 보낸 것이면 `cause: "stopped"` 를 더 받는다.
 pub fn handle_workflow_slot(
     core: &AppServices,
@@ -197,11 +198,19 @@ pub fn handle_workflow_slot(
     request: &JsonRpcRequest,
 ) -> JsonRpcResponse {
     let params = &request.params;
-    let (run_id, slot) = match (text(params, "run_id", &id), text(params, "slot", &id)) {
-        (Ok(run_id), Ok(slot)) => (run_id, slot),
-        (Err(e), _) | (_, Err(e)) => return e,
-    };
     let retry = request.method == "agent.workflow_retry";
+    let run_id = match text(params, "run_id", &id) {
+        Ok(run_id) => run_id,
+        Err(e) => return e,
+    };
+    let slot = match params.get("slot") {
+        None | Some(Value::Null) if !retry => None,
+        Some(Value::String(slot)) => Some(slot.clone()),
+        None | Some(Value::Null) => {
+            return JsonRpcResponse::invalid_params(id, "Missing required 'slot'");
+        }
+        Some(_) => return JsonRpcResponse::invalid_params(id, "'slot' must be a string"),
+    };
     let outputs = match params.get("outputs").filter(|_| retry) {
         None => Map::new(),
         Some(Value::Object(outputs)) => outputs.clone(),
@@ -217,19 +226,20 @@ pub fn handle_workflow_slot(
     reply_engine(
         core,
         id,
-        move |done| {
-            if retry {
-                engine.retry_slot(run, at, outputs, done);
-            } else {
-                engine.cancel_slot(run, at, cause, done);
-            }
+        move |done| match at {
+            Some(at) if retry => engine.retry_slot(run, at, outputs, done),
+            Some(at) => engine.cancel_slot(run, at, cause, done),
+            None => engine.cancel_run(run, cause, done),
         },
         move |core, id, result| match result {
             Ok(()) => {
-                let reply = json!({"run_id": run_id, "slot": slot});
+                let mut reply = json!({ "run_id": run_id });
+                if let Some(slot) = slot {
+                    reply["slot"] = json!(slot);
+                }
                 mark_durability(core, JsonRpcResponse::success(id, reply))
             }
-            Err(error) => refused_at(core, id, error, &run_id, Some(&slot)),
+            Err(error) => refused_at(core, id, error, &run_id, slot.as_deref()),
         },
     )
 }

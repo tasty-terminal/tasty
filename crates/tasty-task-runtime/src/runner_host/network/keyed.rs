@@ -451,7 +451,7 @@ impl Pilot<'_> {
             };
         }
         let again = self.waiting.stopped.replace(true);
-        if !stopping && again && matches!(settled(node, at), Ok(true)) {
+        if !stopping && again && withdraw::tidied(node, at) == Step::Over {
             return Err(self.unconfirmed(
                 awaited,
                 UnconfirmedCause::Stopped,

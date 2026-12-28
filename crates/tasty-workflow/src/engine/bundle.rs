@@ -259,12 +259,22 @@ impl Batch<'_> {
         Ok(())
     }
 
+    /// 자리의 기록을 처음으로 되돌린다. 취소한 실행의 자리는 다음 판정이 취소로 닫으므로 취소한 까닭을 남긴다.
+    fn back_to_pending(&mut self, run_id: &str, slot: &str) -> Result<()> {
+        let cancelled = self.view(run_id)?.run.cancelled;
+        let rec = self.slot_mut(run_id, slot)?;
+        let cause = rec.cancel_cause.filter(|_| cancelled);
+        *rec = SlotRecord::pending(run_id, slot);
+        rec.cancel_cause = cause;
+        Ok(())
+    }
+
     /// 어느 머신도 맡기 전에 거둔 묶음을 맡기기 전으로 되돌린다. 안의 자리는 돈 적이 없다. 남은 자리가 열릴 수 있으면
     /// 새 요청으로 맡긴다.
     fn withdrawn_bundle(&mut self, run_id: &str, id: &str) -> Result<()> {
         let (plan, rec) = self.bundle(run_id, id)?;
         for slot in plan.slots.iter().filter(|s| !rec.ended.contains(*s)) {
-            *self.slot_mut(run_id, slot)? = SlotRecord::pending(run_id, slot);
+            self.back_to_pending(run_id, slot)?;
         }
         if let Some(task_run) = &rec.task_run {
             self.forget_index(task_run);
@@ -322,7 +332,7 @@ impl Batch<'_> {
         } else if seen.state.is_terminal() {
             // 남은 자리는 여기서 판정한다.
             for slot in left {
-                *self.slot_mut(run_id, slot)? = SlotRecord::pending(run_id, slot);
+                self.back_to_pending(run_id, slot)?;
             }
             rec.error = left_over(&seen);
             rec.state = BundleState::Over;
@@ -362,7 +372,7 @@ impl Batch<'_> {
         let again: Vec<&String> = again.collect();
         self.keep_sent(run_id, &again)?;
         for slot in again {
-            *self.slot_mut(run_id, slot)? = SlotRecord::pending(run_id, slot);
+            self.back_to_pending(run_id, slot)?;
         }
         rec.round += 1;
         rec.filled.clear();

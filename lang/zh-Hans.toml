@@ -7685,13 +7685,13 @@ help = "来自 `workflow-list` 的运行 ID"
 help = "只报告将删除的内容，不删除任何东西"
 
 [cli.help._root.agent.workflow-cancel]
-about = "取消工作流运行中的一个任务。运行按其定义继续"
+about = "取消整个工作流运行，或其中的一个任务。指定任务 ID 时只取消该任务，运行按其定义继续"
 
 [cli.help._root.agent.workflow-cancel.arg.run_id]
 help = "来自 `workflow-list` 的运行 ID"
 
 [cli.help._root.agent.workflow-cancel.arg.slot]
-help = "该任务在运行中的 ID，由 `workflow-get` 列出"
+help = "该任务在运行中的 ID，由 `workflow-get` 列出。省略时取消整个运行"
 
 [cli.help._root.agent.workflow-retry]
 about = "从选定的任务开始重试工作流运行：该任务及其之后的所有任务重新运行，之前的任务保持不变。后续任务仍在运行时会被拒绝"

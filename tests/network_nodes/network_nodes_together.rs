@@ -377,6 +377,42 @@ fn one_of_the_tasks_placed_together_is_cancelled_alone() {
     );
 }
 
+/// 안의 자리가 실패하면, 밖의 자리가 아직 돌아도 맡은 머신의 실행은 끝난다. 실행 전체를 취소하면 다른 머신에서 돌던
+/// 밖의 자리도 멈춘다.
+#[test]
+fn a_failed_group_ends_before_the_task_outside_and_the_whole_run_is_cancelled() {
+    let net = net();
+    let steps = Steps::new();
+    let mut fails = steps.step("a", &[], json!({"labels": [LEAF_ONLY]}));
+    fails["task"]["command"]["command"] = json!(["false"]);
+    let run = submit(
+        &net,
+        &graph(&[
+            fails,
+            steps.step("x", &[], json!({"labels": [HUB_ONLY]})),
+            steps.step("b", &["a", "x"], json!({"same_machine_as": "a"})),
+        ]),
+    );
+    reaches(&net.master, &run, "a=failed x=requested b=skipped");
+    let state = |host: &Restartable, run: &str| {
+        let shown = host.call("agent.workflow_get", json!({"run_id": run}));
+        shown["workflow"]["state"].clone()
+    };
+    let there = runs(&net.leaf)[0].0.clone();
+    assert_eq!(state(&net.leaf, &there), "finished");
+    eventually("the task outside runs", || steps.beat("x") > 0);
+    steps.stays_running("x");
+    assert_eq!(state(&net.master, &run), "open");
+
+    let whole = json!({ "run_id": run });
+    let cancelled = net.master.call("agent.workflow_cancel", whole.clone());
+    assert_eq!(cancelled, whole);
+    steps.stops("x");
+    reaches(&net.master, &run, "a=failed x=cancelled b=skipped");
+    assert_eq!(state(&net.master, &run), "finished");
+    assert_eq!(steps.order(), "x");
+}
+
 /// 한 번에 올릴 수 없는 출력들 가운데 밖에서 읽는 것이 남는다.
 #[test]
 fn the_output_read_elsewhere_arrives_before_the_ones_nobody_reads() {

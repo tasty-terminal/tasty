@@ -267,13 +267,14 @@ pub enum AgentCommands {
         #[arg(long, default_value_t = false)]
         dry_run: bool,
     },
-    /// Cancel one task of a workflow run. The run goes on as its definition
-    /// says.
+    /// Cancel a workflow run, or one task of it. With a task id only that task
+    /// is cancelled and the run goes on as its definition says.
     WorkflowCancel {
         /// Run id from `workflow-list`.
         run_id: String,
-        /// Id of the task in the run, as `workflow-get` lists it.
-        slot: String,
+        /// Id of the task in the run, as `workflow-get` lists it. Omitted = the
+        /// whole run is cancelled.
+        slot: Option<String>,
     },
     /// Retry a workflow run from one task: that task and every task after it
     /// run again, and earlier tasks stay as they are. Refused while a later

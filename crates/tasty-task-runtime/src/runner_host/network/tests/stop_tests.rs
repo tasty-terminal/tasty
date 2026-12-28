@@ -318,7 +318,8 @@ fn a_stop_that_was_not_confirmed_is_told_again_until_the_run_is_gone() {
     assert_eq!(told(running(), false), (calls(&[read, "cancel id-a k"]), 1));
     assert_eq!(told(Err(no_answer()), false), (calls(&[read]), 1));
     let over = stopped();
-    assert_eq!(told(over, true), (calls(&[read, "settled id-a k"]), 1));
+    let remains = calls(&[read, "settled id-a k", "cancel id-a k"]);
+    assert_eq!(told(over, true), (remains, 1));
     let over = stopped();
     assert_eq!(
         told(over, false),

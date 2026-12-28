@@ -7585,13 +7585,13 @@ help = "Run id from `workflow-list`"
 help = "Report what would be deleted. Nothing is deleted"
 
 [cli.help._root.agent.workflow-cancel]
-about = "Cancel one task of a workflow run. The run goes on as its definition says"
+about = "Cancel a workflow run, or one task of it. With a task id only that task is cancelled and the run goes on as its definition says"
 
 [cli.help._root.agent.workflow-cancel.arg.run_id]
 help = "Run id from `workflow-list`"
 
 [cli.help._root.agent.workflow-cancel.arg.slot]
-help = "Id of the task in the run, as `workflow-get` lists it"
+help = "Id of the task in the run, as `workflow-get` lists it. Omitted = the whole run is cancelled"
 
 [cli.help._root.agent.workflow-retry]
 about = "Retry a workflow run from one task: that task and every task after it run again, and earlier tasks stay as they are. Refused while a later task is still running"

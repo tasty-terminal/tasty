@@ -28,6 +28,7 @@
 - 마스터가 소속은 있지만 [지금 닿지 않는 노드](docs/features/network-nodes/index.md#닿지-않는-노드)를 알린다. `tasty tool network show`의 노드마다 `reach`(닿는지, 마지막으로 성공한 시각, 처음 실패한 시각과 까닭)가 붙고, 노드가 답하지 않게 될 때와 다시 답할 때 알림이 한 번씩 나온다.
 - markdown 문서를 우클릭해 [새 윈도우로 열기](docs/surfaces/markdown/index.md#문서-우클릭)(명령 `open_in_new_window`)를 고르면 같은 문서가 새 윈도우에서 열린다. 파일로 연 로컬 문서에서만 동작한다.
 - 취소한 workflow 자리에 [취소한 까닭](docs/design/systems/workflow.md#같은-머신-연결) `cancel_cause`(`requested`·`stopped`)가 남는다. `agent.workflow_get`이 보이고, `agent.workflow_cancel`은 맡긴 머신이 실행을 멈출 때 쓰는 `cause: "stopped"`를 받는다.
+- `tasty agent workflow-cancel <실행 id>`가 자리를 적지 않으면 [실행 전체를 취소한다](docs/design/systems/workflow.md#취소). `agent.workflow_cancel`의 `slot`도 생략할 수 있다.
 
 ### Changed
 
@@ -51,6 +52,7 @@
 - 터미널에서 `(https://example.org/a(b))`처럼 괄호로 감싼 주소만 선택해 복사하면 바깥 괄호를 빼고 주소 안의 괄호는 유지한다.
 - 원격 워크스페이스에서도 스크린샷을 내 컴퓨터의 클립보드에 이미지와 경로로 복사한다. 연속 캡처는 로컬 대기열에 보관한다. 원격 터미널에 붙여넣을 때만 이미지를 전송한다. [스크린샷을 클립보드로](docs/features/remote-screenshot-clipboard/index.md)
 
+- 여러 자리를 한 머신에 맡긴 workflow에서 한 자리가 실패하면 그 머신의 실행이 [밖의 결과를 기다리며](docs/design/systems/workflow.md#같은-머신-연결) 끝나지 않던 문제를 고쳤다. 맡긴 task가 사라진 실행도 마스터가 닫는다.
 - macOS에서 메모리가 가장 부족할 때 [메모리 압박 보류](docs/dev-guide/agent-runner.md#장비-예산)가 풀려 예산을 정한 장비가 새 작업을 시작하던 문제를 고쳤다. 이제 macOS 커널의 메모리 압박 수준으로 판정한다.
 - Tasty를 다시 켠 직후 복원된 터미널에서 실행된 `tasty` 명령이 이전 포트로 연결하다 실패해 에이전트 세션이 복원되지 않던 문제를 고쳤다. 명령은 Tasty가 요청을 받을 수 있을 때까지 [최대 10초 기다린다](docs/features/remote-attach/index.md#남은-포트-파일).
 - 원격 워크스페이스에서 탭 순서를 바꿀 때, 서버에서 앞의 탭이 먼저 닫혔으면 [고른 탭이 아닌 다른 탭이 옮겨지던](docs/features/remote-attach/index.md) 문제를 고쳤다. 서버와 클라이언트가 모두 새 버전이어야 한다.

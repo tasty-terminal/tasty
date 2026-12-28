@@ -13,8 +13,8 @@ use super::*;
 pub(super) struct Programs {
     /// `(노드, 메서드, 멱등 키)`.
     asked: Mutex<Vec<(String, String, Option<String>)>>,
-    /// `(노드, 멱등 키)`마다의 workflow id.
-    taken: Mutex<BTreeMap<(String, String), String>>,
+    /// `(노드, 멱등 키)`마다의 workflow id. 제출은 하나만 남긴다.
+    taken: Mutex<BTreeMap<(String, String), Vec<String>>>,
     /// 자리가 없는 노드.
     full: Mutex<Vec<String>>,
     /// 앞의 러너가 아직 멈추는 중인 노드.
@@ -25,6 +25,14 @@ pub(super) struct Programs {
     fills: Mutex<Vec<Value>>,
     /// 받은 취소의 인자.
     cancels: Mutex<Vec<Value>>,
+    /// 끝나지 않은 실행. 취소를 받으면 끝난다.
+    open: Mutex<Vec<String>>,
+    /// 조회에 읽지 못한 기록으로 나오는 실행.
+    unreadable: Mutex<Vec<String>>,
+    /// 조회에는 나오지만 취소가 닿기 전에 지워진 실행.
+    gone: Mutex<Vec<String>>,
+    /// 취소를 받지 못하는 실행.
+    stuck: Mutex<Vec<String>>,
 }
 
 impl Programs {
@@ -52,6 +60,7 @@ impl Programs {
         let run = || {
             let known = lock(&self.taken)
                 .values()
+                .flatten()
                 .any(|run| params["run_id"] == **run);
             known.then_some(())
         };
@@ -64,13 +73,14 @@ impl Programs {
                 }
                 let id = format!("{node}-1");
                 let key = key.or(below).expect("a key");
-                lock(&self.taken).insert(of(key), id.clone());
+                lock(&self.taken).insert(of(key), vec![id.clone()]);
                 json!({ "run_id": id })
             }
             "agent.workflow_list" => {
                 let key = params["request_key"].as_str().expect("request_key");
-                let found = lock(&self.taken).get(&of(key)).cloned();
-                json!({"workflows": found.iter().map(|id| json!({ "run_id": id })).collect::<Vec<_>>()})
+                let found = lock(&self.taken).get(&of(key)).cloned().unwrap_or_default();
+                json!({"workflows": found.iter().map(|id| json!({ "run_id": id })).collect::<Vec<_>>(),
+                    "unreadable": *lock(&self.unreadable)})
             }
             "agent.workflow_get" if run().is_some() && params["report"] == true => {
                 json!({"report": {"key": "k", "state": "finished", "ended": true,
@@ -87,16 +97,44 @@ impl Programs {
                     json!({"code": code, "message": "no", "data": {"reason": "run_not_found"}}),
                 );
             }
+            "agent.workflow_delete"
+                if lock(&self.open).iter().any(|id| params["run_id"] == **id) =>
+            {
+                return Err(json!({"code": -32023, "message": "it has not finished",
+                    "data": {"reason": "run_open"}}));
+            }
+            "agent.workflow_delete"
+                if params["run_id"] == "ended" || self.was_cancelled(params) =>
+            {
+                json!({ "deleted": [params["run_id"]] })
+            }
             "agent.workflow_delete" if run().is_some() => {
                 return Err(json!({"code": -32602, "message": "its processes are still ending"}));
             }
-            "agent.workflow_cancel" if run().is_some() && params["slot"] == "task" => {
-                lock(&self.cancels).push(params.clone());
-                json!({})
+            "agent.workflow_cancel"
+                if lock(&self.gone).iter().any(|id| params["run_id"] == **id) =>
+            {
+                return Err(json!({"code": -32023, "message": "no such run",
+                    "data": {"reason": "run_not_found"}}));
             }
-            "agent.workflow_cancel" if run().is_some() && params["slot"] == "ended" => {
+            "agent.workflow_cancel"
+                if lock(&self.stuck).iter().any(|id| params["run_id"] == **id) =>
+            {
+                return Err(json!({"code": -32000, "message": "busy"}));
+            }
+            "agent.workflow_cancel"
+                if run().is_some()
+                    && (params["slot"] == "ended" || params["run_id"] == "ended") =>
+            {
                 return Err(json!({"code": -32023, "message": "it ended",
                     "data": {"reason": "slot_state"}}));
+            }
+            "agent.workflow_cancel"
+                if run().is_some() && (params["slot"] == "task" || params["slot"].is_null()) =>
+            {
+                lock(&self.cancels).push(params.clone());
+                lock(&self.open).retain(|id| params["run_id"] != **id);
+                json!({})
             }
             "agent.workflow_fill" if run().is_some() => {
                 lock(&self.fills).push(params.clone());
@@ -109,6 +147,12 @@ impl Programs {
             "system.info" => json!({"instance_id": format!("on-{node}"), "network_labels": []}),
             _ => return Err(json!({"code": -32602, "message": format!("no {method} here")})),
         })
+    }
+
+    /// 그 실행의 취소를 받았는가.
+    fn was_cancelled(&self, params: &Value) -> bool {
+        let cancels = lock(&self.cancels);
+        cancels.iter().any(|c| c["run_id"] == params["run_id"])
     }
 
     pub(super) fn asked(&self, node: &str, method: &str) -> Vec<Option<String>> {
@@ -268,13 +312,103 @@ fn a_workflow_reaches_the_leaf_below_a_hub_by_its_key_alone() {
     assert_eq!(master.settled(node, "k"), Ok(false));
     assert_eq!(master.cancel(node, "k"), Ok(()));
     assert_eq!(programs.asked("l", "agent.workflow_cancel").len(), 1);
-    let stopped = json!({"run_id": "l-1", "slot": "task", "cause": "stopped"});
+    let stopped = json!({"run_id": "l-1", "cause": "stopped"});
     assert_eq!(*lock(&programs.cancels), [stopped]);
     // 이미 제출된 키는 차지하지 못한다.
     assert_eq!(master.hold_key(node, "k"), Ok(false));
     assert_eq!(master.hold_key(node, "other"), Ok(true));
     // 허브는 넘기기만 했다.
     assert_eq!(programs.asked("h", "agent.workflow_submit").len(), 0);
+}
+
+/// 같은 키의 실행이 여럿이면 모두 멈춘다. 이미 끝난 것은 거절이 아니다.
+#[test]
+fn a_cancel_by_key_stops_every_run_of_the_key() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    assert_eq!(master.cancel("l", "k"), Ok(()));
+    let of = ("l".to_string(), "k".to_string());
+    let same_key = ["ended", "l-1", "l-2"].map(str::to_string).to_vec();
+    lock(&programs.taken).insert(of, same_key);
+    assert_eq!(master.cancel("l", "k"), Ok(()));
+    let stopped = |id: &str| json!({"run_id": id, "cause": "stopped"});
+    assert_eq!(*lock(&programs.cancels), [stopped("l-1"), stopped("l-2")]);
+}
+
+/// 나중 실행이 끝났어도 같은 키의 앞선 실행이 열려 있으면 정리된 것이 아니다. 취소하면 끝난 실행은 그대로 두고
+/// 열린 것만 멈춘다.
+#[test]
+fn a_key_is_settled_only_when_every_run_of_it_is() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    let of = ("l".to_string(), "k".to_string());
+    let same_key = ["l-1", "ended"].map(str::to_string).to_vec();
+    lock(&programs.taken).insert(of, same_key);
+    lock(&programs.open).push("l-1".into());
+    assert_eq!(master.settled("l", "k"), Ok(false));
+    assert_eq!(master.cancel("l", "k"), Ok(()));
+    let stopped = json!({"run_id": "l-1", "cause": "stopped"});
+    assert_eq!(*lock(&programs.cancels), [stopped]);
+    assert_eq!(master.settled("l", "k"), Ok(true));
+}
+
+/// 같은 키의 것일 수 있는 기록을 읽지 못하면, 읽은 실행은 멈추되 모두 멈췄다거나 정리됐다고 하지 않는다.
+#[test]
+fn a_record_that_cannot_be_read_keeps_the_key_from_being_settled() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    let of = ("l".to_string(), "k".to_string());
+    lock(&programs.taken).insert(of, vec!["l-1".into()]);
+    lock(&programs.open).push("l-1".into());
+    lock(&programs.unreadable).push("l-0".into());
+    // 열린 것이 있으면 정리되지 않은 것이 분명하다.
+    assert_eq!(master.settled("l", "k"), Ok(false));
+    let unread =
+        |failure: &Failure| matches!(failure, Failure::NoAnswer(why) if why.contains("l-0"));
+    let cancelled = master.cancel("l", "k");
+    assert!(cancelled.as_ref().is_err_and(unread), "{cancelled:?}");
+    let stopped = json!({"run_id": "l-1", "cause": "stopped"});
+    assert_eq!(*lock(&programs.cancels), [stopped]);
+    let settled = master.settled("l", "k");
+    assert!(settled.as_ref().is_err_and(unread), "{settled:?}");
+}
+
+/// 조회한 뒤 지워진 실행은 멈춘 것으로 센다. 나머지를 멈추지 못한 까닭은 가려지지 않는다.
+#[test]
+fn a_run_deleted_after_it_was_listed_does_not_hide_what_was_not_stopped() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    lock(&programs.gone).push("gone".into());
+    lock(&programs.stuck).push("stuck".into());
+    let list = |runs: &[&str]| {
+        let of = ("l".to_string(), "k".to_string());
+        let runs = runs.iter().map(|id| (*id).to_string()).collect();
+        lock(&programs.taken).insert(of, runs);
+        lock(&programs.cancels).clear();
+    };
+    let stopped = [json!({"run_id": "l-1", "cause": "stopped"})];
+
+    list(&["gone", "l-1"]);
+    assert_eq!(master.cancel("l", "k"), Ok(()));
+    assert_eq!(*lock(&programs.cancels), stopped);
+
+    list(&["gone", "stuck", "l-1"]);
+    let failed = master.cancel("l", "k");
+    let busy = |failure: &Failure| matches!(failure, Failure::Answered { code: -32000, .. });
+    assert!(failed.as_ref().is_err_and(busy), "{failed:?}");
+    assert_eq!(*lock(&programs.cancels), stopped);
+
+    list(&["gone", "l-1"]);
+    lock(&programs.unreadable).push("l-0".into());
+    let failed = master.cancel("l", "k");
+    let unread =
+        |failure: &Failure| matches!(failure, Failure::NoAnswer(why) if why.contains("l-0"));
+    assert!(failed.as_ref().is_err_and(unread), "{failed:?}");
+    assert_eq!(*lock(&programs.cancels), stopped);
 }
 
 #[test]

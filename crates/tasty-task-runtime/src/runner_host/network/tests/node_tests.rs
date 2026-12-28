@@ -1,7 +1,7 @@
 //! 마스터가 네트워크의 머신에 맡기는 길의 기록과 판단.
 
-use tasty_network_nodes::Report;
 use tasty_network_nodes::placement::{Failure, Found, Submitted};
+use tasty_network_nodes::{Progress, Report, WorkflowResults};
 
 use super::fake::*;
 use super::*;
@@ -589,6 +589,49 @@ fn a_withdrawal_sends_one_cancel_and_waits_for_the_result() {
     );
     assert_eq!(withdrawn(&network), withdraw::Step::Over);
     assert_eq!(network.calls(), ["settled id-a k"]);
+}
+
+/// 결과를 보고한 실행과 같은 키의 다른 실행이 열려 있으면 취소를 보내 닫는다. 이미 온 결과는 바뀌지 않는다. 결과가
+/// 회수 전에 왔든 기다리는 사이에 왔든 같다.
+#[test]
+fn a_withdrawal_closes_another_run_of_a_key_that_already_reported() {
+    let before = FakeNetwork {
+        ended: Mutex::new(Some(succeeded())),
+        ..Default::default()
+    };
+    let meanwhile = FakeNetwork {
+        coming: Mutex::new(Some(succeeded())),
+        // 첫 취소는 거절돼 남은 실행이 열린 채로다.
+        cancels: answers(vec![Err(answered(-32023, None))]),
+        ..Default::default()
+    };
+    let close = ["settled id-a k", "cancel id-a k"];
+    for (network, first) in [
+        (before, vec![]),
+        (meanwhile, vec!["cancel id-a k", "wait k"]),
+    ] {
+        network.open_beside.store(true, Ordering::Relaxed);
+        let network = expecting(network);
+        assert_eq!(withdrawn(&network), withdraw::Step::Ending);
+        assert_eq!(network.calls(), [first, close.to_vec()].concat());
+        assert_eq!(withdrawn(&network), withdraw::Step::Over);
+        assert_eq!(network.calls(), ["settled id-a k"]);
+        assert_eq!(network.progress("k"), Ok(Progress::Ended(succeeded())));
+    }
+}
+
+/// 남은 실행의 취소를 전하지 못했으면 끝난 것으로 보지 않고 다시 보낸다.
+#[test]
+fn another_open_run_is_told_to_stop_again_when_the_cancel_did_not_arrive() {
+    let network = expecting(FakeNetwork {
+        ended: Mutex::new(Some(succeeded())),
+        open_beside: true.into(),
+        cancels: answers(vec![Err(no_answer())]),
+        ..Default::default()
+    });
+    assert!(matches!(withdrawn(&network), withdraw::Step::Unknown(_)));
+    assert_eq!(withdrawn(&network), withdraw::Step::Ending);
+    assert_eq!(withdrawn(&network), withdraw::Step::Over);
 }
 
 mod runner {

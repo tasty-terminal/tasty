@@ -1,4 +1,4 @@
-//! 자리 하나를 가리키는 명령 — 취소와 재시도.
+//! 자리 하나를 가리키는 명령(취소와 재시도)과 실행 전체의 취소.
 
 use serde_json::{Map, Value};
 
@@ -11,7 +11,7 @@ use crate::error::{Error, Refusal, Result, STAGE_ROUTE};
 use crate::graph::{JobGraph, Judge, Readiness};
 use crate::plan::{Slot, Work};
 use crate::record::{
-    BundleState, CancelCause, JobState, RunView, SkipReason, SlotRecord, SlotState,
+    BundleState, CancelCause, JobState, RunState, RunView, SkipReason, SlotRecord, SlotState,
 };
 
 fn refuse<T>(reason: Refusal, detail: String) -> Result<T> {
@@ -119,6 +119,49 @@ impl Engine<'_> {
         }
         self.follow(todo, &mut report);
         Ok(Cancel::Done(report))
+    }
+
+    /// 실행 전체를 취소한다. 아직 열리지 않은 job 의 자리와 결과만 받는 자리를 기다리는 자리도 닫는다. 결과만 받는
+    /// 자리는 그대로 두며, 그것이 실행의 끝을 막지 않는다. 도는 task 실행과 다른 머신에 맡긴 묶음에는 취소를 전하고,
+    /// 전하지 못한 것은 보고에 적고 다시 맞춰 볼 때 다시 전한다. `cause` 는 끝나지 않은 자리마다 남는다.
+    ///
+    /// 끝난 실행과, 다른 실행이 부른 하위 실행은 거절한다.
+    pub fn cancel_run(&mut self, run_id: &str, cause: CancelCause) -> Result<Report> {
+        let view = self.existing(run_id)?;
+        if view.run.state == RunState::Finished {
+            return refuse(
+                Refusal::SlotState,
+                format!("workflow run {run_id} has already finished"),
+            );
+        }
+        if let Some(parent) = &view.run.parent {
+            return refuse(
+                Refusal::ChildRun,
+                format!(
+                    "workflow run {run_id} was called by task {} of workflow run {}; cancel that \
+                     task instead",
+                    parent.slot_id, parent.run_id
+                ),
+            );
+        }
+        let own = view.run.jobs.iter().flat_map(|job| &job.slots);
+        let open: Vec<&String> = own
+            .filter(|slot| !slot.is_given())
+            .map(|slot| &slot.id)
+            .filter(|id| {
+                let rec = view.slots.get(*id);
+                rec.is_some_and(|rec| !rec.state.is_terminal())
+            })
+            .collect();
+        let (mut report, mut todo) = (Report::default(), Todo::default());
+        self.write(&mut report, &mut todo, |batch| {
+            for slot_id in open {
+                batch.slot_mut(run_id, slot_id)?.cancel_cause = Some(cause);
+            }
+            batch.close_run(run_id)
+        })?;
+        self.follow(todo, &mut report);
+        Ok(report)
     }
 
     /// 끝났거나 결과를 알 수 없는 자리부터 다시 돌린다. 그 뒤의 자리는 모두 열기 전으로 되돌리고 앞 자리는 그대로

@@ -1,7 +1,7 @@
 //! 네트워크로 맡은 실행을 요청 키로 찾아 멈춘다. 네트워크에서 벗은 뒤의 멈춤([`super::restart`])이 쓴다.
 
-use tasty_workflow::{CancelCause, Error, Refusal, RunState, SlotState};
-use tasty_workflow_runtime::view::SlotView;
+use tasty_workflow::{Error, Refusal, RunState, SlotState};
+use tasty_workflow_runtime::view::{SlotView, WorkflowRun};
 use tasty_workflow_runtime::{RunChange, read};
 
 use super::{Workflows, wait_engine};
@@ -36,6 +36,17 @@ impl Entrusted {
             .map_err(|error| Error::Store(error.to_string()))?
     }
 
+    /// 요청 키의 읽은 실행 전부. 읽지 못한 기록도 그 키의 실행일 수 있으면 [`Error::Unreadable`]을 함께 준다.
+    fn runs_of(&self, key: &str) -> Result<(Vec<WorkflowRun>, Option<Error>), Error> {
+        let key = key.to_string();
+        let found = self
+            .own
+            .memory
+            .run_blocking(0, move |mem| read::by_request_key(&*mem, &key))
+            .map_err(|error| Error::Store(error.to_string()))??;
+        Ok(found.known())
+    }
+
     /// 그 실행의 자리. 실행이 없으면 비어 있다.
     fn slots(&self, run_id: &str) -> Result<Vec<SlotView>, Error> {
         let id = run_id.to_string();
@@ -48,46 +59,39 @@ impl Entrusted {
         Ok(slots.collect())
     }
 
-    /// 그 키의 실행에서 끝나지 않은 자리를 모두 취소한다. 취소가 저장된 뒤에 돌아온다. 아직 열리지 않은 job의
-    /// 자리는 거절되므로 실행이 끝날 때까지 되풀이해 부른다.
+    /// 그 키의 열린 실행을 모두 취소한다. 취소가 저장된 뒤에 돌아온다. 읽지 못한 기록이 그 키의 실행일 수 있으면
+    /// 읽은 것을 취소한 뒤 [`Error::Unreadable`]이다.
     pub(crate) fn cancel(&self, key: &str) -> Result<(), Error> {
-        let Some(run) = self.run_of(key)?.filter(|run| run.state == RunState::Open) else {
-            return Ok(());
-        };
-        let slots = self.slots(&run.run_id)?;
-        for slot in slots.into_iter().filter(|s| !s.state.is_terminal()) {
-            let engine = &self.own.engine;
-            let run_id = run.run_id.clone();
-            let cancelled = wait_engine(|done| {
-                engine.cancel_slot(run_id, slot.id.clone(), CancelCause::Stopped, done)
-            });
-            match cancelled {
-                // 앞 자리의 취소로 이미 끝났거나 아직 열리지 않았다.
-                Ok(())
-                | Err(Error::Refused {
-                    reason: Refusal::SlotState,
-                    ..
-                }) => {}
-                Err(error) => return Err(error),
-            }
+        let (runs, unread) = self.runs_of(key)?;
+        for run in runs.into_iter().filter(|run| run.state == RunState::Open) {
+            self.own.stop_run(&run.run_id)?;
         }
-        Ok(())
+        unread.map_or(Ok(()), Err)
     }
 
-    /// 그 키의 실행이 어디까지 멈췄는가. 하위 실행까지 본다. 실행이 없으면 멈춘 것이다.
+    /// 그 키의 실행이 어디까지 멈췄는가. 하위 실행까지 본다. 실행이 여럿이면 끝나지 않은 것, 모르는 것의 순서로 앞선
+    /// 것을 따른다. 실행이 없으면 멈춘 것이다. 끝나지 않은 것이 없어도 읽지 못한 기록이 그 키의 실행일 수 있으면
+    /// [`Error::Unreadable`]이다.
     pub(crate) fn end_of(&self, key: &str) -> Result<End, Error> {
-        let Some(run) = self.run_of(key)? else {
-            return Ok(End::Settled);
-        };
-        if self
-            .slots(&run.run_id)?
-            .iter()
-            .any(|slot| slot.state == SlotState::Unknown)
-        {
+        let (runs, unread) = self.runs_of(key)?;
+        let mut end = End::Settled;
+        for run in runs {
+            match self.end_of_run(run.run_id)? {
+                End::Open => return Ok(End::Open),
+                End::Unknown => end = End::Unknown,
+                End::Settled => {}
+            }
+        }
+        unread.map_or(Ok(end), Err)
+    }
+
+    fn end_of_run(&self, run_id: String) -> Result<End, Error> {
+        let slots = self.slots(&run_id)?;
+        if slots.iter().any(|slot| slot.state == SlotState::Unknown) {
             return Ok(End::Unknown);
         }
         let engine = &self.own.engine;
-        let found = match wait_engine(|done| engine.delete_run(run.run_id, true, done)) {
+        let found = match wait_engine(|done| engine.delete_run(run_id, true, done)) {
             Ok(found) => found,
             Err(Error::Refused {
                 reason: Refusal::RunOpen,

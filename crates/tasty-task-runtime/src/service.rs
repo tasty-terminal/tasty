@@ -420,6 +420,12 @@ impl TaskService {
         }
     }
 
+    /// 네트워크로 맡긴 실행의 요청 키를 이 호스트의 task 실행이 아직 기다리는가. 저장소를 기다린다.
+    pub fn placed_key(&self, key: &str) -> tasty_agent::Result<crate::PlacedKey> {
+        let key = key.to_string();
+        self.with_memory(move |mem| crate::runner_host::network::placed_key(&*mem, &key))
+    }
+
     /// 이미 실행 중이면 false다. 작업 취소나 OS 자식 종료와는 별개의 계약이다.
     pub fn runner_start(&self, scope: &TaskScope, workspace_id: u32) -> bool {
         let host = self.runner_registry.host();

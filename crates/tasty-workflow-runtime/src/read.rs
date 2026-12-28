@@ -18,6 +18,14 @@ pub struct Listing {
     pub unreadable: Vec<String>,
 }
 
+impl Listing {
+    /// 요청 키로 찾은 실행과, 읽지 못한 기록이 있으면 그 오류. 오류가 있으면 읽은 실행이 그 키의 전부라고 할 수 없다.
+    pub fn known(self) -> (Vec<WorkflowRun>, Option<Error>) {
+        let unread = (!self.unreadable.is_empty()).then(|| may_hold_the_key(&self.unreadable));
+        (self.runs, unread)
+    }
+}
+
 /// task 실행이 들어 있는 자리.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SlotAddress {

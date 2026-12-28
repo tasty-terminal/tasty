@@ -83,10 +83,13 @@ pub(super) fn agent_command_to_method_params(
                 "dry_run": *dry_run,
             }),
         ),
-        WorkflowCancel { run_id, slot } => (
-            "agent.workflow_cancel",
-            serde_json::json!({ "run_id": run_id, "slot": slot }),
-        ),
+        WorkflowCancel { run_id, slot } => {
+            let mut p = serde_json::json!({ "run_id": run_id });
+            if let Some(slot) = slot {
+                p["slot"] = serde_json::json!(slot);
+            }
+            ("agent.workflow_cancel", p)
+        }
         WorkflowRetry {
             run_id,
             slot,

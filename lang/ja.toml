@@ -7481,13 +7481,13 @@ help = "`workflow-list` が出した実行 id"
 help = "削除対象を報告するだけ。何も削除しない"
 
 [cli.help._root.agent.workflow-cancel]
-about = "ワークフロー実行のタスクを 1 つキャンセルします。実行は定義のとおりに続きます"
+about = "ワークフロー実行の全体、またはそのタスクを 1 つキャンセルします。タスクの id を指定するとそのタスクだけをキャンセルし、実行は定義のとおりに続きます"
 
 [cli.help._root.agent.workflow-cancel.arg.run_id]
 help = "`workflow-list` が出した実行 id"
 
 [cli.help._root.agent.workflow-cancel.arg.slot]
-help = "実行の中でのそのタスクの id。`workflow-get` が一覧する"
+help = "実行の中でのそのタスクの id。`workflow-get` が一覧する。省略すると実行全体をキャンセルする"
 
 [cli.help._root.agent.workflow-retry]
 about = "ワークフロー実行を選んだタスクからやり直します。そのタスクと後続のタスクをすべてやり直し、前のタスクはそのまま残します。後続のタスクがまだ実行中なら拒否します"

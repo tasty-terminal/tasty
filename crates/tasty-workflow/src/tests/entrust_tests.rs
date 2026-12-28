@@ -638,24 +638,23 @@ fn a_retry_runs_every_task_placed_together_again() {
     assert_eq!(refusal(frozen), Refusal::JobResultFrozen);
 }
 
+/// `a` 와 `c` 가 한 머신에서 돌고, `c` 는 밖의 `b` 도 기다린다.
+fn around_b(c: Value) -> Vec<Value> {
+    let mut wiring = json!({"depends_on": ["a", "b"], "same_machine_as": "a"});
+    for (field, value) in c.as_object().expect("fields") {
+        wiring[field] = value.clone();
+    }
+    let alone = |id: &str| step(id, json!({}));
+    vec![alone("a"), alone("b"), alone("x"), step("c", wiring)]
+}
+
 #[test]
 fn a_retry_waits_for_the_tasks_still_running_together() {
     let mut w = World::with_a_machine();
-    let mut slots = beside();
-    slots.push(step(
-        "c",
-        json!({"same_machine_as": "b", "depends_on": ["b"]}),
+    let run = w.graph(around_b(
+        json!({"on_failure": {"kind": "continue_downstream"}}),
     ));
-    slots[1]["depends_on"] = json!([]);
-    slots[1]["same_machine_as"] = Value::Null;
-    slots[1]
-        .as_object_mut()
-        .expect("slot")
-        .remove("same_machine_as");
-    slots[3]["depends_on"] = json!(["a", "b"]);
-    slots[3]["same_machine_as"] = json!("a");
-    let run = w.graph(slots);
-    // `a` 와 `c` 가 한 머신이다. `a` 가 실패해도 `c` 는 `b` 를 기다린다.
+    // `a` 가 실패해도 여는 `c` 는 `b` 를 기다린다.
     far_fail(&mut w, &run, "a");
     hear(&mut w, &run);
     assert_eq!(
@@ -666,9 +665,11 @@ fn a_retry_waits_for_the_tasks_still_running_together() {
     assert_eq!(refusal(early), Refusal::BundleOpen);
     w.done(&run, "b", json!(true));
     hear(&mut w, &run);
+    far_done(&mut w, &run, "c", json!(true));
+    hear(&mut w, &run);
     assert_eq!(
         states(&mut w, &run),
-        "a=failed b=succeeded x=requested c=skipped"
+        "a=failed b=succeeded x=requested c=succeeded"
     );
     w.retry(&run, "a").expect("retry");
     assert_eq!(
@@ -677,6 +678,35 @@ fn a_retry_waits_for_the_tasks_still_running_together() {
     );
     // 이미 끝난 밖의 자리는 요청에 함께 갔다.
     assert_eq!(bundle(&mut w, &run).filled.len(), 1);
+}
+
+/// 안의 자리가 실패해 밖의 결과를 기다리지 않고 끝난 묶음은, 밖의 자리가 아직 돌아도 다시 돌릴 수 있다. 다시 도는
+/// 묶음은 그 결과를 받는다.
+#[test]
+fn a_group_that_ended_before_the_task_outside_runs_again_and_gets_its_outcome() {
+    let mut w = World::with_a_machine();
+    let run = w.graph(around_b(json!({})));
+    far_fail(&mut w, &run, "a");
+    hear(&mut w, &run);
+    assert_eq!(
+        states(&mut w, &run),
+        "a=failed b=requested x=requested c=skipped"
+    );
+    w.retry(&run, "a").expect("retry");
+    far_done(&mut w, &run, "a", json!(true));
+    hear(&mut w, &run);
+    assert_eq!(
+        states(&mut w, &run),
+        "a=succeeded b=requested x=requested c=pending"
+    );
+    w.done(&run, "b", json!(true));
+    hear(&mut w, &run);
+    far_done(&mut w, &run, "c", json!(true));
+    hear(&mut w, &run);
+    assert_eq!(
+        states(&mut w, &run),
+        "a=succeeded b=succeeded x=requested c=succeeded"
+    );
 }
 
 /// 밖의 대신할 자리가 이미 돌았으면 그 결과가 남는다.

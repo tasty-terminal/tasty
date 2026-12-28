@@ -303,6 +303,13 @@ impl WorkflowService {
         });
     }
 
+    /// 실행 전체를 취소한다([`Engine::cancel_run`]). 취소가 저장되고 한 번 전한 뒤에 답한다.
+    pub fn cancel_run(&self, run_id: String, cause: CancelCause, done: Done<()>) {
+        self.push(move |worker| {
+            done(worker.reported(|engine| engine.cancel_run(&run_id, cause)));
+        });
+    }
+
     /// 자리와 그 뒤의 자리를 다시 돌린다. `outputs` 는 앞 자리의 출력 대신 읽을 값이다([`Engine::retry_slot`]).
     pub fn retry_slot(
         &self,

@@ -1145,6 +1145,42 @@ fn ticket_key(attempt: &str) -> String {
     format!("placed:{attempt}:{:032x}", rand::random::<u128>())
 }
 
+/// [`ticket_key`] 로 만든 키에서, 맡긴 task 실행의 id. 다시 고르며 뒤에 붙인 것([`Pilot::next_key`])이 있어도 읽는다.
+fn task_run_of(key: &str) -> Option<&str> {
+    let (id, rest) = key.strip_prefix("placed:")?.split_once('#')?;
+    let (round, random) = rest.split_once(':')?;
+    let round_reads = round.parse::<u32>().is_ok();
+    (!id.is_empty() && round_reads && !random.is_empty()).then_some(id)
+}
+
+/// 네트워크로 맡긴 실행의 요청 키를 이 저장소의 task 실행이 기다리는가.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlacedKey {
+    /// 저장된 handle 이 그 키의 결과를 기다린다. 멈추는 중인 것도 든다.
+    Awaited,
+    /// 기다리는 task 실행이 없다. 기록이 지워졌거나, 그 회차가 끝났거나, 새 회차가 다른 키로 맡겼다.
+    Abandoned,
+    /// 이 호스트가 만드는 모양의 키가 아니라 알 수 없다.
+    Foreign,
+}
+
+/// 제출은 키를 handle 에 저장한 뒤에만 나가므로, 그 키의 실행을 본 뒤에 부르면 아직 저장되지 않은 것과 섞이지 않는다.
+pub(crate) fn placed_key(
+    mem: &dyn tasty_memory::MemoryStorage,
+    key: &str,
+) -> tasty_agent::Result<PlacedKey> {
+    let Some(id) = task_run_of(key) else {
+        return Ok(PlacedKey::Foreign);
+    };
+    let handle = super::store_keys::read_handle(mem, 0, id)?;
+    let awaited = handle.is_some_and(|handle| Stand::recorded(&handle).awaited_key() == Some(key));
+    Ok(if awaited {
+        PlacedKey::Awaited
+    } else {
+        PlacedKey::Abandoned
+    })
+}
+
 /// 저장된 handle 이 `of` 와 같은 회차의 것일 때만 맡긴 곳을 적는다. 재시도한 새 회차의 기록을 덮지 않는다.
 fn write_place(
     ctx: &RunnerContext,

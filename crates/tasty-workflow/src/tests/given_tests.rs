@@ -268,20 +268,25 @@ fn a_fallback_stands_on_either_side_of_the_edge() {
     same_as_whole(slots, &["a", "b"]);
 }
 
-#[test]
-fn records_mix_tasks_of_both_sides() {
+/// 논리값을 내는 자리들을 `records_of` 로 읽는 입력.
+fn records() -> Value {
     let record = json!({"type": "object", "fields": {
         "task_id": {"type": "string"},
         "state": {"type": "enum", "values": ["succeeded", "failed", "cancelled", "skipped"]},
         "has_output": {"type": "boolean"},
         "output": {"type": "boolean", "optional": true},
         "attempt_id": {"type": "string", "optional": true}}});
+    json!({"type": "list", "items": record})
+}
+
+#[test]
+fn records_mix_tasks_of_both_sides() {
     let slots = vec![
         step("a", json!({})),
         step("x", json!({"depends_on": ["a"]})),
         reader(
             "b",
-            json!({"type": "list", "items": record}),
+            records(),
             json!({"records_of": ["a", "x"]}),
             json!({"same_machine_as": "a"}),
         ),
@@ -460,6 +465,213 @@ fn a_run_stops_when_every_task_of_its_own_is_cancelled() {
     let view = w.view(&run);
     assert_eq!(view.run.state, RunState::Finished);
     assert_eq!(view.slots["x"].state, SlotState::Pending);
+}
+
+/// 밖의 `merged` 를 사이에 두고 `branch` 의 값을 읽는 `release`.
+fn around_a_merge(branch: Value, release: Value) -> Vec<Value> {
+    let merged = json!({"id": "merged", "given": {"output": {"type": "json"}}});
+    vec![branch, merged, release]
+}
+
+/// 앞 자리가 실패해 결과와 상관없이 건너뛸 자리는 밖의 결과를 기다리지 않는다. 채워 줄 쪽이 없어도 실행이 끝난다.
+#[test]
+fn a_run_whose_own_task_failed_ends_without_the_outcome_it_waited_for() {
+    let mut w = World::new();
+    let from = json!({"from_task": "branch"});
+    let release = reader(
+        "release",
+        boolean(),
+        from,
+        json!({"depends_on": ["merged"]}),
+    );
+    let slots = around_a_merge(step("branch", json!({})), release);
+    let run = entrust(&mut w, &one_job(slots), &Value::Null);
+    assert_eq!(w.state(&run, "release"), SlotState::Pending);
+    let report = w.fail(&run, "branch");
+    assert_eq!(report.finished_runs, std::slice::from_ref(&run));
+    let view = w.view(&run);
+    assert_eq!(view.run.state, RunState::Finished);
+    assert_eq!(view.jobs["main"].state, JobState::Failed);
+    assert_eq!(view.slots["merged"].state, SlotState::Pending);
+    let release = &view.slots["release"];
+    assert_eq!(release.state, SlotState::Skipped);
+    let why = SkipReason::UpstreamUnavailable {
+        source: "branch".into(),
+        source_state: "failed".into(),
+    };
+    assert_eq!(release.skip, Some(why));
+    // 원래 실행이 살아 있어 뒤늦게 채워도 바뀌지 않는다.
+    let late = json!({"merged": {"state": "succeeded", "output": {"value": 1}}});
+    assert_eq!(w.engine().fill(&run, &late), Ok(Report::default()));
+}
+
+/// 앞 자리가 모두 끝나지 않았는데 안의 자리가 그 가운데 있으면 아직 정하지 않는다.
+#[test]
+fn a_task_still_running_inside_is_waited_for() {
+    let mut w = World::new();
+    let release = after("release", &["branch", "merged", "other"]);
+    let mut slots = around_a_merge(plain("branch"), release);
+    slots.push(plain("other"));
+    let run = entrust(&mut w, &one_job(slots), &Value::Null);
+    w.fail(&run, "branch");
+    assert_eq!(w.state(&run, "release"), SlotState::Pending);
+    w.done(&run, "other", json!({}));
+    assert_eq!(w.state(&run, "release"), SlotState::Skipped);
+    assert_eq!(w.view(&run).run.state, RunState::Finished);
+}
+
+/// 건너뛰면 풀로 돌아갈 요소는 밖의 작업이 아직 쓰고 있을 수 있다. 그 자리가 직접 받든 뒤의 자리가 받든 기다린다.
+#[test]
+fn a_skip_that_returns_an_element_waits_for_the_outcome() {
+    let element = json!({"input_schema":
+        object(json!({"tree": {"type": "pool_element", "pool": "trees"}}))});
+    let wired = |id: &str, binding: Value, needs: &[&str]| {
+        let wiring = json!({"depends_on": needs, "bindings": {"tree": binding}});
+        slot(id, element.clone(), wiring)
+    };
+    let handed = json!({"from_task": "branch", "read": "element", "pointer": "/tree"});
+    let direct = vec![wired("release", handed.clone(), &["merged", "check"])];
+    let later = vec![
+        after("release", &["merged", "check"]),
+        wired("last", handed, &["release"]),
+    ];
+    for releases in [direct, later] {
+        let mut w = World::new();
+        let branch = wired("branch", json!({"take": "trees"}), &[]);
+        let merged = json!({"id": "merged", "given": {"output": {"type": "json"}}});
+        let mut slots = vec![branch, merged, plain("check")];
+        slots.extend(releases);
+        let run = entrust(&mut w, &one_job(slots), &Value::Null);
+        // 요소를 쥐게 될 자리가 도는 동안에도 기다린다.
+        w.fail(&run, "check");
+        assert_eq!(w.state(&run, "release"), SlotState::Pending);
+        w.done(&run, "branch", json!({}));
+        assert_eq!(w.state(&run, "release"), SlotState::Pending);
+        assert_eq!(w.slot(&run, "branch").elements, ["tree"]);
+        assert!(w.tasks.releases.borrow().is_empty());
+        let ended = json!({"merged": {"state": "failed"}});
+        w.engine().fill(&run, &ended).expect("fill");
+        assert_eq!(w.state(&run, "release"), SlotState::Skipped);
+        assert_eq!(w.tasks.releases.borrow().len(), 1);
+        assert_eq!(w.view(&run).run.state, RunState::Finished);
+    }
+}
+
+/// 선택되지 않은 것으로 끝날 수 있는 자리, 앞 자리가 실패해도 여는 자리, 그런 자리를 뒤에 둔 자리는 기다린다.
+#[test]
+fn a_skip_that_is_not_settled_or_opens_another_task_waits_for_the_outcome() {
+    let given = |selects: Value| json!({"id": "merged", "given": {"output": {"type": "json"}, "selects": selects}});
+    let both = ["branch", "merged"];
+    let anyway = json!({"on_failure": {"kind": "continue_downstream"}, "depends_on": both});
+    let clean = json!({"on_failure": {"kind": "continue_downstream"}, "depends_on": ["release"]});
+    let cases = [
+        vec![given(json!([])), slot("release", json!({}), anyway)],
+        vec![given(json!(["release"])), after("release", &["branch"])],
+        vec![
+            given(json!([])),
+            after("release", &both),
+            slot("clean", json!({}), clean),
+        ],
+    ];
+    for case in cases {
+        let mut w = World::new();
+        let slots = [vec![plain("branch")], case].concat();
+        let run = entrust(&mut w, &one_job(slots), &Value::Null);
+        w.fail(&run, "branch");
+        assert_eq!(w.state(&run, "release"), SlotState::Pending);
+        assert_eq!(w.view(&run).run.state, RunState::Open);
+    }
+}
+
+/// 앞 자리의 성공이 없어도 되는 연결이 있어도, 성공해야 하는 앞 자리가 건너뛰면 열리지 않으므로 기다리지 않는다.
+#[test]
+fn a_task_that_reads_records_but_needs_the_skipped_task_does_not_hold_the_run_open() {
+    let binding = json!({"records_of": ["branch"]});
+    let needs = |on: &str| json!({"depends_on": [on]});
+    let chains = [
+        vec![reader(
+            "verify",
+            records(),
+            binding.clone(),
+            needs("release"),
+        )],
+        // 사이에 다른 자리가 있어도 같다.
+        vec![
+            after("middle", &["release"]),
+            reader("verify", records(), binding, needs("middle")),
+        ],
+    ];
+    for chain in chains {
+        let mut w = World::new();
+        let release = after("release", &["branch", "merged"]);
+        let slots = [around_a_merge(step("branch", json!({})), release), chain].concat();
+        let run = entrust(&mut w, &one_job(slots), &Value::Null);
+        w.fail(&run, "branch");
+        let view = w.view(&run);
+        assert_eq!(view.slots["release"].state, SlotState::Skipped);
+        assert_eq!(view.slots["verify"].state, SlotState::Skipped);
+        assert_eq!(view.slots["merged"].state, SlotState::Pending);
+        assert_eq!(view.jobs["main"].state, JobState::Failed);
+        assert_eq!(view.run.state, RunState::Finished);
+    }
+}
+
+/// 그런 연결로만 이어진 뒤의 자리는 앞 자리를 건너뛰면 열리므로 밖의 결과를 기다린다.
+#[test]
+fn a_task_that_only_reads_records_or_one_of_waits_for_the_outcome() {
+    let all = json!({"records_of": ["release"]});
+    let either = json!({"one_of": [{"from_task": "release"}, {"from_task": "other"}]});
+    for (schema, binding) in [(records(), all), (boolean(), either)] {
+        let mut w = World::new();
+        let release = step("release", json!({"depends_on": ["branch", "merged"]}));
+        let mut slots = around_a_merge(plain("branch"), release);
+        slots.push(step("other", json!({})));
+        slots.push(reader("verify", schema, binding, json!({})));
+        let run = entrust(&mut w, &one_job(slots), &Value::Null);
+        w.done(&run, "other", json!(true));
+        w.fail(&run, "branch");
+        assert_eq!(w.state(&run, "release"), SlotState::Pending);
+        assert_eq!(w.view(&run).run.state, RunState::Open);
+        let ended = json!({"merged": {"state": "failed"}});
+        w.engine().fill(&run, &ended).expect("fill");
+        assert_eq!(w.state(&run, "release"), SlotState::Skipped);
+        assert_eq!(w.state(&run, "verify"), SlotState::Requested);
+    }
+}
+
+/// 그런 뒤의 자리도 이미 끝났으면 다시 열리지 않으므로 기다리지 않는다. 취소와 실패의 순서는 상관없다.
+#[test]
+fn a_later_task_that_already_ended_does_not_hold_the_run_open() {
+    for cancelled_first in [true, false] {
+        let mut w = World::new();
+        let from = json!({"from_task": "branch"});
+        let wiring = json!({"depends_on": ["merged"]});
+        let release = reader("release", boolean(), from, wiring);
+        let mut slots = around_a_merge(step("branch", json!({})), release);
+        let all = json!({"records_of": ["release"]});
+        slots.push(reader("verify", records(), all, json!({})));
+        let run = entrust(&mut w, &one_job(slots), &Value::Null);
+        if cancelled_first {
+            w.cancel(&run, "verify").expect("cancel");
+            w.fail(&run, "branch");
+        } else {
+            w.fail(&run, "branch");
+            assert_eq!(w.state(&run, "release"), SlotState::Pending);
+            assert_eq!(w.view(&run).run.state, RunState::Open);
+            w.cancel(&run, "verify").expect("cancel");
+        }
+        let view = w.view(&run);
+        assert_eq!(view.slots["verify"].state, SlotState::Cancelled);
+        assert_eq!(view.slots["release"].state, SlotState::Skipped);
+        let why = SkipReason::UpstreamUnavailable {
+            source: "branch".into(),
+            source_state: "failed".into(),
+        };
+        assert_eq!(view.slots["release"].skip, Some(why));
+        assert_eq!(view.slots["merged"].state, SlotState::Pending);
+        assert!(view.jobs["main"].state.is_terminal());
+        assert_eq!(view.run.state, RunState::Finished);
+    }
 }
 
 #[test]

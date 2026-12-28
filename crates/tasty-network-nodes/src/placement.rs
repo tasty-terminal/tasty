@@ -96,7 +96,8 @@ pub trait WorkflowNodes: Send + Sync {
     /// 그 키의 workflow를, 그 머신이 위로 올릴 때와 같은 모양으로 읽는다. 없으면 `None`이다.
     fn read_report(&self, node: &str, key: &str) -> Result<Option<Report>, Failure>;
 
-    /// 취소를 시작한다. 이미 끝났으면 오류일 수 있다. 끝났는지는 [`Self::read`]로 본다.
+    /// 그 키의 workflow 전부의 취소를 시작한다. 이미 끝났어도 된다. 끝났는지는 [`Self::read`]로 본다.
+    /// 그 키의 것일 수 있는 기록을 읽지 못했으면 나머지를 취소하고 오류다.
     fn cancel(&self, node: &str, key: &str) -> Result<(), Failure>;
 
     /// 그 workflow의 실행 입력에 아직 없던 값을 더 채운다. 같은 값을 다시 채워도 된다.
@@ -105,7 +106,8 @@ pub trait WorkflowNodes: Send + Sync {
     /// 자리 하나의 취소를 시작한다. 끝났는지는 [`Self::read`]로 본다.
     fn cancel_slot(&self, node: &str, key: &str, slot: &str) -> Result<(), Failure>;
 
-    /// 끝난 workflow의 프로세스까지 정리했는가. 그 키의 workflow가 없으면 참이다.
+    /// 그 키의 workflow가 모두 끝나고 그 프로세스까지 정리했는가. 아직 열린 것이 있으면 거짓이고, 하나도 없으면 참이다.
+    /// 열린 것이 없어도 그 키의 것일 수 있는 기록을 읽지 못했으면 오류다.
     fn settled(&self, node: &str, key: &str) -> Result<bool, Failure>;
 
     /// 아직 닿지 않은 제출이 뒤늦게 실행되지 않도록 키를 먼저 차지한다. 그 머신이 이 키의 제출을 이미 알면

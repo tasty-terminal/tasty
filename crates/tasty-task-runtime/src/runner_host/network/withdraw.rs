@@ -273,7 +273,8 @@ fn listed_run(node: &Node, sent: &Target) -> Result<Option<Placed>, Failure> {
 }
 
 /// 맡긴 실행을 끝낸다. 취소를 한 번 보내고 [`RETRY_EVERY`] 동안 결과가 올라오기를 기다린다.
-/// 결과가 왔다는 것은 실행이 끝났다는 뜻일 뿐이라 그 프로세스까지 정리됐는지는 따로 묻는다. 결과를 기다리는
+/// 결과가 왔다는 것은 실행이 끝났다는 뜻일 뿐이라, 그 프로세스와 같은 키의 다른 실행까지 정리됐는지는 따로
+/// 확인한다([`tidied`]). 결과를 기다리는
 /// 키가 아니면(이미 놓은 뒤 꺼진 경우) 상태를 물어 정한다.
 pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> bool) -> Step {
     let results = &node.network.results;
@@ -356,11 +357,16 @@ pub(crate) fn resend_stops(network: &Network) {
     }
 }
 
-/// 끝난 실행의 프로세스까지 정리됐는가.
-fn tidied(node: &Node, at: &Placed) -> Step {
-    match settled(node, at) {
-        Ok(true) => Step::Over,
-        Ok(false) => Step::Ending,
+/// 끝난 실행의 프로세스까지 정리됐는가. 끝난 것은 그 키의 실행 하나이고, 같은 키의 다른 실행이 열려 있을 수 있다.
+/// 정리되지 않았으면 취소를 보내 그것도 닫는다. 이미 끝난 실행은 취소를 받지 않으므로 그 결과는 그대로다.
+pub(super) fn tidied(node: &Node, at: &Placed) -> Step {
+    let left = match settled(node, at) {
+        Ok(true) => return Step::Over,
+        Ok(false) => cancel_run(node, at),
+        Err(error) => Err(error),
+    };
+    match left {
+        Ok(()) => Step::Ending,
         Err(error) => Step::Unknown(error.to_string()),
     }
 }

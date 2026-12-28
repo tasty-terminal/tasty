@@ -49,6 +49,8 @@ pub(super) struct FakeNetwork {
     /// `done` 이 실패할 횟수.
     pub(super) keeps: Mutex<u32>,
     pub(super) unsettled: bool,
+    /// 같은 키의 다른 실행이 열려 있다. 취소를 받으면 닫힌다.
+    pub(super) open_beside: AtomicBool,
     pub(super) on_the_way: Answers<bool>,
     pub(super) calls: Mutex<Vec<String>>,
     /// 요청을 받을 때마다 그 요청으로 부른다.
@@ -128,7 +130,9 @@ impl WorkflowNodes for FakeNetwork {
 
     fn cancel(&self, node: &str, key: &str) -> Result<(), Failure> {
         self.heard(format!("cancel {node} {key}"));
-        next_or(&self.cancels, ())
+        next_or(&self.cancels, ())?;
+        self.open_beside.store(false, Ordering::Relaxed);
+        Ok(())
     }
 
     fn fill(&self, node: &str, key: &str, _: &Value) -> Result<(), Failure> {
@@ -147,7 +151,7 @@ impl WorkflowNodes for FakeNetwork {
 
     fn settled(&self, node: &str, key: &str) -> Result<bool, Failure> {
         self.heard(format!("settled {node} {key}"));
-        Ok(!self.unsettled)
+        Ok(!self.unsettled && !self.open_beside.load(Ordering::Relaxed))
     }
 
     fn hold_key(&self, node: &str, key: &str) -> Result<bool, Failure> {

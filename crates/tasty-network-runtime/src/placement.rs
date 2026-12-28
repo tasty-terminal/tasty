@@ -304,6 +304,12 @@ impl NetworkNodes {
 
     /// 그 키로 접수한 workflow의 id. 없으면 읽지 못한 기록이 있는지를 함께 준다.
     fn listed(&self, node: &str, key: &str) -> Result<Result<String, Option<String>>, Failure> {
+        let (runs, unread) = self.all_listed(node, key)?;
+        Ok(runs.into_iter().next().ok_or(unread))
+    }
+
+    /// 그 키로 접수한 workflow의 id 전부와, 읽지 못한 기록이 있으면 그 설명.
+    fn all_listed(&self, node: &str, key: &str) -> Result<(Vec<String>, Option<String>), Failure> {
         let method = "agent.workflow_list";
         let list = self.ask(
             node,
@@ -315,17 +321,26 @@ impl NetworkNodes {
         let runs = list["workflows"]
             .as_array()
             .ok_or_else(|| unexpected(method))?;
-        match runs.first() {
-            Some(run) => run["run_id"]
-                .as_str()
-                .map(|id| Ok(id.to_string()))
-                .ok_or_else(|| unexpected(method)),
-            None => Ok(Err(list["unreadable"]
-                .as_array()
-                .and_then(|records| records.first())
-                .map(|record| {
-                    format!("a workflow record on the machine cannot be read: {record}")
-                }))),
+        let ids: Option<Vec<String>> = runs
+            .iter()
+            .map(|run| run["run_id"].as_str().map(str::to_string))
+            .collect();
+        let unread = list["unreadable"]
+            .as_array()
+            .and_then(|records| records.first())
+            .map(|record| format!("a workflow record on the machine cannot be read: {record}"));
+        Ok((ids.ok_or_else(|| unexpected(method))?, unread))
+    }
+
+    /// 취소를 보낸다. 가리킨 자리나 실행이 이미 끝났으면 취소한 것으로 본다.
+    fn send_cancel(&self, node: &str, params: Value) -> Result<(), Failure> {
+        match self.ask(node, "agent.workflow_cancel", params, None, REQUEST_WAIT) {
+            Err(Failure::Answered {
+                code: WORKFLOW_REFUSED,
+                data: Some(data),
+                ..
+            }) if data["reason"] == "slot_state" => Ok(()),
+            answer => answer.map(drop),
         }
     }
 
@@ -348,6 +363,29 @@ impl NetworkNodes {
         let params = json!({"run_id": run, "dry_run": true});
         self.ask(node, "agent.workflow_delete", params, key, REQUEST_WAIT)
             .map(drop)
+    }
+
+    /// 조회에 나온 실행 하나가 끝나고 그 프로세스까지 정리됐는가. 그 사이 지워졌으면 참이다.
+    fn run_settled(&self, node: &str, run: &str) -> Result<bool, Failure> {
+        match self.preview_delete(node, run, None) {
+            Ok(()) => Ok(true),
+            // 방금 찾은 실행이므로 인자 오류는 정리 중이라는 거절이다.
+            Err(Failure::Answered {
+                code: INVALID_PARAMS,
+                ..
+            }) => Ok(false),
+            Err(Failure::Answered {
+                code: WORKFLOW_REFUSED,
+                data: Some(data),
+                ..
+            }) if data["reason"] == "run_not_found" => Ok(true),
+            Err(Failure::Answered {
+                code: WORKFLOW_REFUSED,
+                data: Some(data),
+                ..
+            }) if data["reason"] == "run_open" => Ok(false),
+            Err(failure) => Err(failure),
+        }
     }
 
     /// 마스터이면 이 머신을 머신 목록에 한 번 올린다. 표지가 있으면 다시 올리지 않는다. 그래서 사용자가
@@ -436,16 +474,7 @@ impl WorkflowNodes for NetworkNodes {
         let id = self
             .known(node, key)?
             .ok_or_else(|| Failure::NotSent(NO_RUN.into()))?;
-        let params = json!({ "run_id": id, "slot": slot });
-        match self.ask(node, "agent.workflow_cancel", params, None, REQUEST_WAIT) {
-            // 이미 끝난 자리다.
-            Err(Failure::Answered {
-                code: WORKFLOW_REFUSED,
-                data: Some(data),
-                ..
-            }) if data["reason"] == "slot_state" => Ok(()),
-            answer => answer.map(drop),
-        }
+        self.send_cancel(node, json!({ "run_id": id, "slot": slot }))
     }
 
     fn possible(&self, needs: &Needs) -> Result<(), String> {
@@ -591,50 +620,46 @@ impl WorkflowNodes for NetworkNodes {
     }
 
     fn cancel(&self, node: &str, key: &str) -> Result<(), Failure> {
-        let Some(id) = self.known(node, key)? else {
-            return Ok(());
-        };
-        let view = self.view(node, &id)?;
-        let slots = view["workflow"]["jobs"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|job| job["slots"].as_array())
-            .flatten();
-        let (mut taken, mut refused) = (false, None);
-        for slot in slots {
+        let (runs, unread) = self.all_listed(node, key)?;
+        // 같은 키의 실행이 여럿일 수 있다. 하나가 거절돼도 나머지는 멈춘다.
+        let mut failed = None;
+        for id in runs {
             // 이렇게 취소된 자리가 있는 실행은 결과를 내지 않고 새로 맡긴다.
-            let params = json!({ "run_id": id, "slot": slot["id"], "cause": "stopped" });
-            match self.ask(node, "agent.workflow_cancel", params, None, REQUEST_WAIT) {
-                Ok(_) => taken = true,
-                Err(failure) => refused = Some(failure),
+            let params = json!({ "run_id": id, "cause": "stopped" });
+            match self.send_cancel(node, params) {
+                // 목록을 읽은 뒤 지워진 실행에는 멈출 것이 없다. [`Self::run_settled`]도 정리된 것으로 센다.
+                Err(Failure::Answered {
+                    code: WORKFLOW_REFUSED,
+                    data: Some(data),
+                    ..
+                }) if data["reason"] == "run_not_found" => {}
+                Err(failure) => {
+                    failed.get_or_insert(failure);
+                }
+                Ok(()) => {}
             }
         }
-        // 이미 끝난 자리의 취소는 거절된다. 하나라도 받았으면 나머지는 끝난 것이거나 다음에 다시 보낸다.
-        match refused {
-            Some(failure) if !taken => Err(failure),
-            _ => Ok(()),
-        }
+        // 읽지 못한 기록도 이 키의 실행일 수 있다. 그것은 멈추지 못했다.
+        failed.or(unread.map(Failure::NoAnswer)).map_or(Ok(()), Err)
     }
 
     fn settled(&self, node: &str, key: &str) -> Result<bool, Failure> {
-        let Some(id) = self.known(node, key)? else {
-            return Ok(true);
-        };
-        match self.preview_delete(node, &id, None) {
-            Ok(()) => Ok(true),
-            // 방금 찾은 실행이므로 인자 오류는 정리 중이라는 거절이다.
-            Err(Failure::Answered {
-                code: INVALID_PARAMS,
-                ..
-            }) => Ok(false),
-            Err(Failure::Answered {
-                code: WORKFLOW_REFUSED,
-                data: Some(data),
-                ..
-            }) if data["reason"] == "run_not_found" => Ok(true),
-            Err(failure) => Err(failure),
+        let (runs, unread) = self.all_listed(node, key)?;
+        // 같은 키의 실행이 여럿일 수 있다. 하나를 확인하지 못해도 나머지에 남은 것이 있으면 정리되지 않은 것이다.
+        let mut failed = None;
+        for id in runs {
+            match self.run_settled(node, &id) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(failure) => {
+                    failed.get_or_insert(failure);
+                }
+            }
         }
+        // 읽지 못한 기록도 이 키의 실행일 수 있다. 그것이 정리됐는지는 모른다.
+        failed
+            .or(unread.map(Failure::NoAnswer))
+            .map_or(Ok(true), Err)
     }
 
     fn hold_key(&self, node: &str, key: &str) -> Result<bool, Failure> {

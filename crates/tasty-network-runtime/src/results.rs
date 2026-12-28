@@ -117,6 +117,17 @@ impl NetworkNodes {
         Ok(taking)
     }
 
+    /// 다른 마스터가 요청 키 `key`로 맡긴 것인가. 그 마스터가 아직 기다리는지는 이 머신이 알지 못한다.
+    pub fn entrusted_by_another(&self, key: &str) -> Result<bool, String> {
+        let master = self
+            .seen(|view| Ok(view.outbox.clone()?.entrusted.get(key).cloned()))
+            .map_err(text)?;
+        let Some(master) = master else {
+            return Ok(false);
+        };
+        Ok(master != self.device_id().map_err(text)?)
+    }
+
     fn drop_entrusted(&self, key: &str) -> Result<(), String> {
         self.with_outbox(|outbox| ((), outbox.entrusted.remove(key).is_some()))
             .map_err(text)

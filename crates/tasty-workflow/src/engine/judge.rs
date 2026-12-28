@@ -9,7 +9,7 @@ use super::ask::Ask;
 use super::batch::{Batch, Step};
 use crate::binding::InputBinding;
 use crate::classify::job_state;
-use crate::definition::StartWhen;
+use crate::definition::{OnFailure, StartWhen};
 use crate::element;
 use crate::error::{Failure, Result, STAGE_ROUTE};
 use crate::graph::{JobGraph, Judge, Readiness};
@@ -69,6 +69,45 @@ fn waits_for_input(view: &RunView, slot: &Slot) -> bool {
     })
 }
 
+/// 건너뛰기로 정해졌어도 결과만 받는 자리가 끝나기를 기다려야 하는가. 결과를 줄 밖의 작업이 아직 도는 중일 수
+/// 있으므로, 먼저 건너뛰어 다음 가운데 하나라도 일어날 수 있으면 기다린다.
+///
+/// - 그 뒤의 자리가 열린다. 앞 자리가 성공하지 못해도 여는 자리와, 앞 자리의 성공이 없어도 되는 연결이 있는 자리다.
+///   그런 연결이 있어도 성공해야 하는 앞 자리가 함께 건너뛰거나 이미 성공하지 못했으면 열리지 않는다.
+/// - 요소가 풀로 돌아간다. 그 자리나 뒤의 자리가 넘겨받을 요소를 앞 자리가 쥐고 있거나 쥐게 될 수 있을 때다.
+///
+/// 이미 끝난 뒤의 자리는 보지 않는다. 다시 열리지 않고, 받지 않게 된 요소는 [`unclaimed`]가 건너뛰는 것과 상관없이
+/// 돌려보낸다.
+fn skip_must_wait(job: &Job, judge: &Judge<'_>, slot_id: &str) -> bool {
+    let first = BTreeSet::from([slot_id.to_string()]);
+    let after = judge.graph.following(&first);
+    let skipped = |id: &str| id == slot_id || after.contains(id);
+    let ended = |id: &str| judge.slots.get(id).is_some_and(|r| r.state.is_terminal());
+    let never_opens = judge.skipped_with(slot_id);
+    let may_open = |slot: &Slot| {
+        let loose = |b: &InputBinding| {
+            matches!(
+                b,
+                InputBinding::OneOf { .. } | InputBinding::RecordsOf { .. }
+            )
+        };
+        !never_opens.contains(&slot.id)
+            && (slot.on_failure == OnFailure::ContinueDownstream
+                || slot.bindings.values().any(loose))
+    };
+    let may_hold = |from: &str, field: &String| {
+        judge.slots.get(from).is_some_and(|r| {
+            !r.state.is_terminal()
+                || (r.state == SlotState::Succeeded && r.elements.contains(field))
+        })
+    };
+    let mut open = job.slots.iter().filter(|s| skipped(&s.id) && !ended(&s.id));
+    open.any(|slot| {
+        let mut received = slot.bindings.values().filter_map(element::handover);
+        may_open(slot) || received.any(|(from, field)| !skipped(from) && may_hold(from, &field))
+    })
+}
+
 fn next_of(view: &RunView, job: &Job) -> Vec<(String, Next)> {
     let graph = JobGraph::new(job.slots.iter());
     let judge = Judge {
@@ -95,7 +134,13 @@ fn next_of(view: &RunView, job: &Job) -> Vec<(String, Next)> {
             let next = if view.run.cancelled {
                 Next::Cancel
             } else {
-                match judge.readiness(&s.id)? {
+                // 결과만 받는 자리는 채워 줄 쪽이 사라지면 끝나지 않는다. 결과와 상관없이 건너뛸 자리는 기다리지 않는다.
+                let ready = judge.readiness(&s.id).or_else(|| {
+                    let reason = judge.settled_skip(&s.id)?;
+                    let wait = skip_must_wait(job, &judge, &s.id);
+                    (!wait).then_some(Readiness::Skip(reason))
+                });
+                match ready? {
                     Readiness::Skip(reason) => Next::Skip(reason),
                     Readiness::Open => match over {
                         Some(over) => over.error.clone().map_or(Next::Cancel, Next::Fail),
@@ -233,7 +278,8 @@ impl Batch<'_> {
                 }
                 let view = self.view(run_id)?;
                 let job = &view.run.jobs[index];
-                // 결과만 받는 자리가 필요하면 그 뒤의 자리가 아직 기다리고 있다.
+                // 결과만 받는 자리는 세지 않는다. 그 결과가 필요한 자리는 아직 기다리고 있고, 필요 없게 된 자리는 이미
+                // 건너뛰었다.
                 let done = job
                     .slots
                     .iter()

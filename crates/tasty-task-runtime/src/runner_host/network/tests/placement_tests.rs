@@ -888,6 +888,40 @@ mod held {
         assert_eq!(f.stand(&exec), Stand::Maybe(Target { resend, ..sent() }));
     }
 
+    /// 키를 적은 handle 이 그 키를 기다릴 때만 기다리는 것이다. 다시 고르며 덧붙인 키도 같은 task 실행의 것이다.
+    #[test]
+    fn a_placed_key_is_awaited_only_while_the_handle_of_its_task_names_it() {
+        let first = ticket_key("tr-placed#1");
+        let again = format!("{first}:1700000000000");
+        for key in [&first, &again] {
+            assert_eq!(task_run_of(key), Some("tr-placed"));
+        }
+        let sent = Target {
+            key: again.clone(),
+            ..sent()
+        };
+        for state in ["placing", "unreachable"] {
+            let f = Placing::new(Some(sent.status(state)));
+            let read = |key: &str| f.ctx.with_store(|mem| placed_key(&*mem, key)).unwrap();
+            assert_eq!(read(&again), PlacedKey::Awaited);
+            assert_eq!(read(&first), PlacedKey::Abandoned);
+            assert_eq!(read("placed:tr-gone#1:ab"), PlacedKey::Abandoned);
+        }
+        // 아직 아무 데도 보내지 않은 회차는 어느 키도 기다리지 않는다.
+        let f = Placing::new(None);
+        let read = |key: &str| f.ctx.with_store(|mem| placed_key(&*mem, key)).unwrap();
+        assert_eq!(read(&first), PlacedKey::Abandoned);
+        for foreign in [
+            "k",
+            "placed:k",
+            "placed:#1:ab",
+            "placed:tr#x:ab",
+            "placed:tr#1:",
+        ] {
+            assert_eq!(read(foreign), PlacedKey::Foreign, "{foreign}");
+        }
+    }
+
     /// 같은 task 의 새 회차가 handle 을 바꿔 썼으면 옛 회차의 답을 적지 않는다.
     #[test]
     fn a_refusal_is_not_written_over_the_handle_of_a_later_attempt() {

@@ -90,7 +90,7 @@ fn open_run(host: &mut Host, key: &str) -> String {
 }
 
 /// 그 실행의 기록을 해석할 수 없게 만든다. 요청 키는 읽힌다.
-fn damage(host: &Host, run_id: &str, key: &str) {
+pub(super) fn damage(host: &Host, run_id: &str, key: &str) {
     let mut memory = host.memory.lock().expect("memory");
     let all = memory.list(&Scope::Global, &ListOpts::default());
     let mut names = all.expect("list").into_iter().map(|entry| entry.key);

@@ -242,6 +242,76 @@ impl Judge<'_> {
         }
     }
 
+    /// 결과만 받는 자리([`crate::Given`])를 기다리는 중이지만, 그 결과가 무엇이든 건너뛸 자리면 그 까닭. 성공해야 하는
+    /// 앞 자리가 이미 성공하지 못했고, 아직 끝나지 않은 앞 자리가 모두 결과만 받는 자리일 때다. [`Self::open_ended`] 인
+    /// 자리는 정하지 않는다.
+    pub fn settled_skip(&self, id: &str) -> Option<SkipReason> {
+        let slot = self.graph.slots.get(id)?;
+        if self.open_ended(slot) {
+            return None;
+        }
+        let given = |id: &str| self.graph.slots.get(id).is_some_and(|s| s.is_given());
+        for source in self.graph.sources(id) {
+            if self.edge(source)? == Edge::Pending && !given(source) {
+                return None;
+            }
+        }
+        for dep in &slot.depends_on {
+            // 실패한 자리를 대신할 자리가 안에서 아직 돌 수 있다.
+            let covering = self.lost(dep).is_some() && self.covered(dep).is_none();
+            if covering && !self.graph.fallback_of(dep).is_some_and(given) {
+                return None;
+            }
+        }
+        self.required(slot).find_map(|source| self.lost(source))
+    }
+
+    /// `id` 를 건너뛰면 결과와 상관없이 열리지 않는 자리 전부. `id` 도 든다. 성공해야 하는 앞 자리가 이 가운데 있거나
+    /// 이미 성공하지 못한 자리다. [`Self::open_ended`] 인 자리는 넣지 않는다.
+    pub fn skipped_with(&self, id: &str) -> BTreeSet<String> {
+        let mut out = BTreeSet::from([id.to_string()]);
+        loop {
+            let before = out.len();
+            for (id, slot) in &self.graph.slots {
+                let gone = |source: &str| out.contains(source) || self.lost(source).is_some();
+                if !self.open_ended(slot) && self.required(slot).any(gone) {
+                    out.insert(id.to_string());
+                }
+            }
+            if out.len() == before {
+                return out;
+            }
+        }
+    }
+
+    /// 성공해야 하는 앞 자리가 성공하지 못한 것만으로 건너뛴다고 정할 수 없는 자리인가. 앞 자리가 실패해도 여는 자리와,
+    /// 선택되지 않은 것으로 끝날 수도 있는 자리(전이 대상, 대신할 자리)다.
+    fn open_ended(&self, slot: &Slot) -> bool {
+        slot.on_failure == OnFailure::ContinueDownstream
+            || !self.graph.controls_of(&slot.id).is_empty()
+            || !self.graph.mains_of(&slot.id).is_empty()
+    }
+
+    /// 성공하지 못하면 이 자리를 열 수 없는 앞 자리. 대신할 자리가 성공했거나 아직 성공할 수 있는 앞 자리는 뺀다.
+    fn required<'s>(&'s self, slot: &'s Slot) -> impl Iterator<Item = &'s str> {
+        let ordered = slot.depends_on.iter().map(String::as_str);
+        let read = slot.bindings.values().filter_map(|binding| match binding {
+            InputBinding::FromTask { source, .. } => Some(source.from_task.as_str()),
+            _ => None,
+        });
+        ordered
+            .filter(|dep| self.covered(dep) == Some(false))
+            .chain(read)
+    }
+
+    /// 성공하지 못하고 끝난 자리면 그 까닭.
+    fn lost(&self, id: &str) -> Option<SkipReason> {
+        match self.edge(id)? {
+            Edge::Unavailable(reason) => Some(reason),
+            Edge::Pending | Edge::Available | Edge::NotSelected => None,
+        }
+    }
+
     fn path_readiness(&self, slot: &Slot) -> Option<Result<(), SkipReason>> {
         if let Some(reason) = self.standby(&slot.id)? {
             return Some(Err(reason));

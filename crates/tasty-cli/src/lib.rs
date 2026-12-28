@@ -1008,7 +1008,7 @@ mod workspace_category_tests {
     }
 
     #[test]
-    fn one_task_of_a_run_is_cancelled_or_retried_by_its_place() {
+    fn a_run_or_one_task_of_it_is_cancelled_and_only_a_task_is_retried() {
         for (command, method) in [
             ("workflow-cancel", "agent.workflow_cancel"),
             ("workflow-retry", "agent.workflow_retry"),
@@ -1019,8 +1019,11 @@ mod workspace_category_tests {
                 r.params,
                 serde_json::json!({"run_id": "r1", "slot": "build"})
             );
-            assert!(Cli::try_parse_from(["tasty", "agent", command, "r1"]).is_err());
         }
+        let whole = req(&["tasty", "agent", "workflow-cancel", "r1"]);
+        assert_eq!(whole.method, "agent.workflow_cancel");
+        assert_eq!(whole.params, serde_json::json!({"run_id": "r1"}));
+        assert!(Cli::try_parse_from(["tasty", "agent", "workflow-retry", "r1"]).is_err());
     }
 
     #[test]
