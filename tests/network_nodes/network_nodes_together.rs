@@ -572,10 +572,12 @@ fn the_tasks_of_a_machine_that_left_run_again_on_another() {
     assert_eq!(unconfirmed(&net.master, &placed(&net, &run)).len(), 1);
 }
 
-/// 꺼진 마스터를 켜고, 벗은 허브를 빼고 leaf에 직접 연결한다.
-fn reconnects_to_the_leaf(net: &mut Net) {
-    boot(&mut net.master);
+/// 허브가 벗고 꺼진다. 켜져 있으면 쥔 결과를 옛 상위에 올린다. 꺼진 마스터를 켜고, 허브를 빼고 leaf에 직접 연결한다.
+fn loses_the_hub(net: &mut Net) {
     let hub_id = device_id(&net.hub);
+    net.hub.call("network.membership_leave", json!({}));
+    net.hub.quit();
+    boot(&mut net.master);
     net.master
         .call("network.exclude_add", json!({"device_id": hub_id}));
     register(
@@ -588,7 +590,7 @@ fn reconnects_to_the_leaf(net: &mut Net) {
     assert_eq!(configure(&net.master, json!({}))["state"], "completed");
 }
 
-/// 끝난 결과를 쥔 허브가 벗어 결과가 오지 않으면, 맡은 머신에 물어 자리마다의 상태까지 받는다.
+/// 끝난 결과를 쥔 허브가 벗고 꺼져 결과가 오지 않으면, 맡은 머신에 물어 자리마다의 상태까지 받는다.
 #[test]
 fn a_result_lost_on_the_way_is_read_with_the_state_of_each_task() {
     let mut net = net();
@@ -607,8 +609,7 @@ fn a_result_lost_on_the_way_is_read_with_the_state_of_each_task() {
     steps.go("b");
     steps.go("c");
     net.result_reaches_the_hub();
-    net.hub.call("network.membership_leave", json!({}));
-    reconnects_to_the_leaf(&mut net);
+    loses_the_hub(&mut net);
     reaches(&net.master, &run, "a=succeeded b=succeeded c=succeeded");
     // `b`의 출력은 밖의 `c`가 읽는다.
     assert_eq!(steps.input("c"), json!({"b": {"by": "b"}}));
@@ -617,10 +618,11 @@ fn a_result_lost_on_the_way_is_read_with_the_state_of_each_task() {
         unconfirmed(&net.master, &placed(&net, &run)),
         Vec::<Value>::new()
     );
+    boot(&mut net.hub);
     assert!(left(&net.hub) > 0, "the hub still holds the result");
 }
 
-/// 사용자가 하나를 취소한 실행의 결과를 쥔 허브가 마스터가 꺼진 동안 벗으면, 마스터는 결과를 맡은 머신에서 읽는다.
+/// 사용자가 하나를 취소한 실행의 결과를 쥔 허브가 마스터가 꺼진 동안 벗고 꺼지면, 마스터는 결과를 맡은 머신에서 읽는다.
 /// 멈춘 실행으로 보지 않으므로 아무것도 다시 돌지 않는다.
 #[test]
 fn a_cancelled_task_does_not_run_again_after_the_result_got_lost() {
@@ -646,8 +648,7 @@ fn a_cancelled_task_does_not_run_again_after_the_result_got_lost() {
     net.master.crash();
     steps.go("c");
     net.result_reaches_the_hub();
-    net.hub.call("network.membership_leave", json!({}));
-    reconnects_to_the_leaf(&mut net);
+    loses_the_hub(&mut net);
     reaches(&net.master, &run, "a=succeeded b=cancelled c=succeeded");
     assert_eq!(slots(&net.master, &run)[1]["cancel_cause"], "requested");
     let mut ran = steps.started();
@@ -658,6 +659,7 @@ fn a_cancelled_task_does_not_run_again_after_the_result_got_lost() {
         unconfirmed(&net.master, &placed(&net, &run)),
         Vec::<Value>::new()
     );
+    boot(&mut net.hub);
     assert!(left(&net.hub) > 0, "the hub still holds the result");
 }
 

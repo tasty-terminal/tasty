@@ -391,7 +391,7 @@ pub trait WorkflowResults: Send + Sync {
     fn must_stop(&self, key: &str, cause: StopCause) -> Result<(), String>;
 
     /// 이 마스터가 `node`를 해제하려 하고 아직 해제를 보내 보지 않았는가. 참인 동안에는 취소를 보내지 않는다. 해제를 받은 노드가 맡은 것을
-    /// 스스로 멈추고 멈춤 확인을 보낸다. 취소가 먼저 닿아 끝난 실행의 멈춤 확인은 오지 않는다. 기다리지 않는다.
+    /// 스스로 멈추고 멈춤 확인을 보낸다. 취소가 먼저 닿아 끝난 실행은, 그 끝난 보고를 상위가 이미 가져갔으면 멈춤 확인이 오지 않는다. 기다리지 않는다.
     fn is_leaving(&self, node: &str) -> bool;
 
     /// 기다리는 `key`의 회차를 멈추는 까닭. 멈춘 뒤에도 [`Self::done`]을 부를 때까지 남는다. 기다리지 않는다.

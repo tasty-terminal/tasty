@@ -94,7 +94,7 @@ impl NetworkNodes {
     }
 
     /// 주기 통신 하나의 답. `sender`는 handshake가 확인한 보낸 쪽의 기기 ID다. 소속 정보의 상위가
-    /// 당길 때만 `ack`를 듣고 항목을 싣는다.
+    /// 당길 때만 `ack`를 듣고 항목을 싣는다. 벗은 노드는 벗을 때의 상위에 끝난 결과만 싣는다.
     pub fn answer_pull(&self, sender: &str, params: Value) -> Result<Value, Value> {
         let request: PullRequest = serde_json::from_value(params).map_err(
             |error| json!({ "code": -32602, "message": format!("Invalid pull request: {error}") }),
@@ -102,7 +102,7 @@ impl NetworkNodes {
         let membership = self.read_membership().map_err(|refusal| refusal.error())?;
         let role = self.settings().role.as_str();
         let now = now_ms();
-        // 당긴 쪽의 네트워크에서 소속을 벗었으면 그 까닭을 답하고 항목을 싣지 않는다.
+        // 당긴 쪽의 네트워크에서 소속을 벗었으면 그 까닭을 답한다.
         let notice = self
             .notice_for(&request.master, membership.as_ref())
             .map_err(|refusal| refusal.error())?;

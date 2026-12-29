@@ -1,17 +1,21 @@
 //! 멈춰야 하는 회차. 소속을 벗은 노드는 그 네트워크에서 맡은 workflow를 멈추고, 마스터는 멈췄다는 확인을 받은
 //! 뒤에 새 회차를 맡긴다.
 //!
-//! - 벗은 노드: 맡은 키를 "새로 시작한다" 판정([`crate::verdicts`])으로 옮긴다([`Outbox::leave`]). 멈추고 정리하기
-//!   전에 꺼졌으면 다시 켜진 뒤 마저 한다. 멈춤 확인은 옛 상위의 주기 통신에 대한
+//! - 벗은 노드: 맡은 키를 "새로 시작한다" 판정([`crate::verdicts`])으로 옮긴다([`Outbox::leave`]). 벗기 전에
+//!   멈춰서 끝난 것도 옮긴다. 스스로 끝난 것은 옮기지 않고 결과 항목으로 알린다. 멈추고 정리하기 전에 꺼졌으면 다시 켜진 뒤 마저 한다. 멈춤 확인은 옛 상위의 주기 통신에 대한
 //!   답([`crate::upward::Status::stopped`])에 싣는다.
 //! - 소속이 남은 허브: 아래에서 받은 확인을 항목([`STOPPED_KIND`])으로 올린다.
 //! - 마스터: 멈춰야 하는 회차에 까닭을 적어 두고([`Inbox::must_stop`]) 확인을 기다린다. 확인을 받지 못한 채 더
 //!   기다리지 않기로 했으면 그 키를 [`Inbox::stops`]에 남겨 멈추라고 계속 알린다.
 
+use std::collections::btree_map::Entry;
+
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
+use crate::results::{Report, WORKFLOW_KIND};
 use crate::upward::{Inbox, Outbox, PushError};
+use crate::verdicts::Verdict;
 
 /// 아래 노드의 멈춤 확인을 싣는 항목의 종류.
 pub const STOPPED_KIND: &str = "run_stopped";
@@ -38,15 +42,39 @@ pub enum StopCause {
 }
 
 impl Outbox {
-    /// `master`의 네트워크에서 벗었다. 그 마스터가 맡긴 workflow를 멈춰야 하는 것으로 옮긴다. 바뀐 것이 있으면
-    /// 참이다.
-    pub fn leave(&mut self, master: &str) -> bool {
+    /// `me`인 이 노드가 `master`의 네트워크에서 벗었다. 그 마스터가 맡긴 workflow를 멈춰야 하는 것으로 옮긴다.
+    /// 끝난 보고가 목록에 남은 것 가운데 멈춰서 끝난 것도 옮긴다. 마스터는 그 보고를 결과로 치지 않아 멈춤 확인이
+    /// 따로 있어야 한다. 바뀐 것이 있으면 참이다.
+    pub fn leave(&mut self, me: &str, master: &str) -> bool {
         let of_it = |(key, own): (&String, &String)| (own == master).then(|| key.clone());
         let keys: Vec<String> = self.entrusted.iter().filter_map(of_it).collect();
         for key in &keys {
             self.start_over(key);
         }
-        !keys.is_empty()
+        let mut changed = !keys.is_empty();
+        for key in self.stopped_ends(me, master) {
+            if let Entry::Vacant(free) = self.verdicts.entry(key) {
+                let master = master.to_string();
+                free.insert(Verdict { master, seq: None });
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    /// 목록에 남은, 이 노드가 `master`에게 올릴 끝난 보고 가운데 멈춰서 끝난 것의 키.
+    fn stopped_ends(&self, me: &str, master: &str) -> Vec<String> {
+        let items = self.items.iter().map(|item| &item.carried);
+        items
+            .filter(|item| {
+                item.kind == WORKFLOW_KIND
+                    && item.origin == me
+                    && item.master.as_deref() == Some(master)
+            })
+            .filter_map(|item| serde_json::from_value::<Report>(item.body.clone()).ok())
+            .filter(Report::was_stopped)
+            .map(|report| report.key)
+            .collect()
     }
 
     /// `master`가 맡긴 workflow 가운데 멈춘 것을 아직 확인하지 않은 것이 있는가.

@@ -40,6 +40,7 @@ fn pull(ack: u64) -> PullRequest {
         ack,
         replies: Vec::new(),
         status_only: false,
+        left_results: false,
     }
 }
 
@@ -130,6 +131,7 @@ fn only_the_parent_of_the_own_network_gets_items_and_is_heard() {
             ack: 1,
             replies: Vec::new(),
             status_only: false,
+            left_results: false,
         };
         let (response, changed) = answer(
             &mut leaf,
@@ -548,4 +550,196 @@ fn a_pull_for_the_status_alone_carries_nothing_and_leaves_the_items_free() {
     assert_eq!((told.items, told.next, changed), (Vec::new(), 9, false));
     assert_eq!(leaf, before);
     assert_eq!(pulled(&mut leaf, "h", 0, 2).items.len(), 1);
+}
+
+/// `m`의 네트워크를 벗은 노드에 `sender`가 결과를 달라고 당긴다. 벗을 때의 상위는 `h`다.
+fn pulled_after_leaving(
+    outbox: &mut Outbox,
+    sender: &str,
+    request: &PullRequest,
+) -> (PullResponse, bool) {
+    pulled_with_stops(outbox, sender, request, &[])
+}
+
+/// [`pulled_after_leaving`]과 같고, 답에 멈춤 확인 `stopped`가 실린다.
+fn pulled_with_stops(
+    outbox: &mut Outbox,
+    sender: &str,
+    request: &PullRequest,
+    stopped: &[StoppedRun],
+) -> (PullResponse, bool) {
+    let notice = Notice {
+        departed: Some(Departure::Released),
+        left_parent: Some("h".into()),
+        stopped: stopped.to_vec(),
+        ..Notice::default()
+    };
+    answer(outbox, None, "leaf", notice, sender, request, 1)
+}
+
+fn asking_for_results(ack: u64) -> PullRequest {
+    PullRequest {
+        status_only: true,
+        left_results: true,
+        ..pull(ack)
+    }
+}
+
+/// `master`가 맡긴 `key`의 상태를 담는다. `state`는 자릿수를 채우는 데도 쓴다.
+fn reported(outbox: &mut Outbox, master: &str, key: &str, state: &str, ended: bool) {
+    outbox.entrusted.insert(key.into(), master.into());
+    let report = Report {
+        key: key.into(),
+        state: state.into(),
+        ended,
+        ..Report::default()
+    };
+    let kept = outbox.report("l", report, &BTreeSet::new());
+    assert_eq!(kept, Ok(true));
+}
+
+/// 순번 1은 어느 마스터에나 가는 항목, 2는 `m`의 끝나지 않은 상태, 3은 `m`의 결과, 4는 `n`의 결과다.
+fn left_with_a_result() -> Outbox {
+    let mut leaf = leaf_with("l", 1);
+    reported(&mut leaf, "m", "open", "running", false);
+    reported(&mut leaf, "m", "done", "finished", true);
+    reported(&mut leaf, "n", "other", "finished", true);
+    leaf
+}
+
+#[test]
+fn a_node_that_left_gives_the_results_to_the_node_that_was_above_until_the_ack() {
+    let mut leaf = left_with_a_result();
+    let (response, changed) = pulled_after_leaving(&mut leaf, "h", &asking_for_results(0));
+    assert_eq!(keys(&response.items), [("l".to_string(), 3)]);
+    assert!(changed && !response.took_replies);
+    assert_eq!(response.status.departed, Some(Departure::Released));
+    assert_eq!(leaf.items.len(), 4);
+
+    let ack = asking_for_results(response.next);
+    let (after, changed) = pulled_after_leaving(&mut leaf, "h", &ack);
+    assert_eq!((after.items.len(), after.next), (0, response.next));
+    assert!(changed);
+    let mut left: Vec<u64> = leaf.items.iter().map(|item| item.carried.seq).collect();
+    left.sort_unstable();
+    assert_eq!(left, [1, 2, 4]);
+    assert!(leaf.items.iter().all(|item| item.sent.is_none()));
+}
+
+#[test]
+fn a_node_that_left_gives_the_results_to_no_other_and_only_when_asked() {
+    let mut leaf = left_with_a_result();
+    let before = leaf.clone();
+    let of_other = PullRequest {
+        master: "x".into(),
+        ..asking_for_results(9)
+    };
+    for (sender, request) in [
+        ("x", asking_for_results(9)),
+        ("h", pull(9)),
+        ("h", of_other),
+    ] {
+        let (response, changed) = pulled_after_leaving(&mut leaf, sender, &request);
+        assert_eq!(
+            (response.items.len(), response.next, changed),
+            (0, 9, false)
+        );
+        assert_eq!(leaf, before, "{sender}");
+    }
+    // 아직 소속이 있는 노드는 상태만 답한다. 그 항목은 다음 상위가 가져간다.
+    let own = member("h");
+    let request = asking_for_results(9);
+    let notice = Notice::default();
+    let (response, changed) = answer(&mut leaf, Some(&own), "leaf", notice, "h", &request, 1);
+    assert_eq!(
+        (response.items.len(), response.next, changed),
+        (0, 9, false)
+    );
+    assert_eq!(leaf, before);
+}
+
+/// 소속이 있을 때 실어 보냈지만 확인받지 못한 항목은 결과보다 앞에 있다. 결과의 확인이 그것을 지우면 안 된다.
+#[test]
+fn the_ack_of_a_result_does_not_remove_what_was_carried_before_it() {
+    let mut leaf = left_with_a_result();
+    assert_eq!(pulled(&mut leaf, "h", 0, 1).items.len(), 3);
+    let (response, _) = pulled_after_leaving(&mut leaf, "h", &asking_for_results(0));
+    assert_eq!(keys(&response.items), [("l".to_string(), 3)]);
+    pulled_after_leaving(&mut leaf, "h", &asking_for_results(response.next));
+    let mut left: Vec<u64> = leaf.items.iter().map(|item| item.carried.seq).collect();
+    left.sort_unstable();
+    assert_eq!(left, [1, 2, 4]);
+}
+
+#[test]
+fn results_above_one_frame_go_over_several_answers() {
+    let mut leaf = Outbox::default();
+    let big = "x".repeat(600 * 1024);
+    for key in ["a", "b"] {
+        reported(&mut leaf, "m", key, &big, true);
+    }
+    let (first, _) = pulled_after_leaving(&mut leaf, "h", &asking_for_results(0));
+    assert_eq!(keys(&first.items), [("l".to_string(), 1)]);
+    let (second, _) = pulled_after_leaving(&mut leaf, "h", &asking_for_results(first.next));
+    assert_eq!(keys(&second.items), [("l".to_string(), 2)]);
+    pulled_after_leaving(&mut leaf, "h", &asking_for_results(second.next));
+    assert!(leaf.items.is_empty());
+}
+
+/// `status`가 프레임에 남긴 8 KiB를 넘는 멈춤 확인.
+fn many_stops() -> Vec<StoppedRun> {
+    let stops: Vec<StoppedRun> = (0..200)
+        .map(|n| StoppedRun {
+            device_id: format!("{n:064}"),
+            key: format!("workflow-{n}"),
+        })
+        .collect();
+    let bytes = serde_json::to_vec(&stops).expect("json").len() as u64;
+    assert!(bytes > FRAME_BYTES - PAGE_BYTES, "{bytes}");
+    stops
+}
+
+#[test]
+fn many_stops_take_their_room_from_the_results_and_the_answer_stays_in_one_frame() {
+    let stops = many_stops();
+    let mut leaf = Outbox::default();
+    // 둘이면 PAGE_BYTES에는 들지만 멈춤 확인과 함께는 프레임을 넘는다.
+    let half = "x".repeat(usize::try_from(PAGE_BYTES / 2).expect("fits") - 1024);
+    for key in ["a", "b", "c"] {
+        reported(&mut leaf, "m", key, &half, true);
+    }
+    let two: u64 = leaf.items[..2].iter().map(|i| i.carried.bytes() + 1).sum();
+    assert!(two <= PAGE_BYTES, "{two}");
+
+    let (mut ack, mut seqs, mut pulls) = (0, Vec::new(), 0);
+    while !leaf.items.is_empty() {
+        let request = asking_for_results(ack);
+        let (response, _) = pulled_with_stops(&mut leaf, "h", &request, &stops);
+        let bytes = serde_json::to_vec(&response).expect("json").len() as u64;
+        assert!(bytes <= FRAME_BYTES, "{bytes}");
+        assert_eq!(response.status.stopped, stops);
+        seqs.extend(response.items.iter().map(|item| item.seq));
+        ack = response.next;
+        pulls += 1;
+        assert!(pulls < 10);
+    }
+    assert_eq!(seqs, [1, 2, 3]);
+}
+
+#[test]
+fn a_result_that_does_not_fit_beside_many_stops_waits_and_the_stops_still_go() {
+    let stops = many_stops();
+    let mut leaf = Outbox::default();
+    let large = "x".repeat(usize::try_from(REPORT_BYTES).expect("fits") - 1024);
+    reported(&mut leaf, "m", "a", &large, true);
+    let before = leaf.clone();
+    let request = asking_for_results(0);
+    let (response, changed) = pulled_with_stops(&mut leaf, "h", &request, &stops);
+    assert!(response.items.is_empty() && !changed);
+    assert_eq!(response.next, request.ack);
+    assert_eq!(response.status.stopped, stops);
+    assert_eq!(leaf, before);
+    // 멈춤 확인이 제 몫 안이면 같은 결과가 혼자 실린다.
+    let (alone, _) = pulled_after_leaving(&mut leaf, "h", &request);
+    assert_eq!(keys(&alone.items), [("l".to_string(), 1)]);
 }

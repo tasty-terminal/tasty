@@ -22,6 +22,7 @@ fn pull(below: &mut Outbox, parent: &str, ack: u64, replies: Vec<Reply>) -> Pull
         ack,
         replies,
         status_only: false,
+        left_results: false,
     };
     let own = member(parent);
     answer(
@@ -173,6 +174,7 @@ fn a_machine_that_does_not_listen_leaves_the_reply_with_the_sender() {
         ack: 0,
         replies: vec![reply],
         status_only: false,
+        left_results: false,
     };
     let own = member("h");
     let (response, changed) = answer(
@@ -213,6 +215,7 @@ fn large_and_small_replies_go_over_several_pulls_in_order_while_items_keep_comin
             ack: master.cursor("l"),
             replies: sent.clone(),
             status_only: false,
+            left_results: false,
         };
         let bytes = serde_json::to_vec(&request).expect("json").len() as u64;
         assert!(bytes < FRAME_BYTES, "{bytes}");

@@ -78,19 +78,20 @@ fn a_hub_that_leaves_passes_on_the_stop_of_the_leaf_below_it() {
     runs_again_on_the_master(&net, &work, &placed);
 }
 
-/// 끝난 결과가 허브에만 있을 때 그 허브가 벗어도, 다시 돌리지 않고 맡은 머신에서 읽는다.
+/// 끝난 결과가 허브에만 있을 때 그 허브가 벗고 꺼져도, 다시 돌리지 않고 맡은 머신에서 읽는다.
 #[test]
-fn a_result_left_on_a_hub_that_leaves_is_not_run_again() {
+fn a_result_left_on_a_hub_that_leaves_and_goes_off_is_not_run_again() {
     let mut net = Net::new();
     let work = Work::new();
     let placed = place_watched(&net, &work);
     net.master.crash();
     work.release();
     net.result_reaches_the_hub();
+    let hub_id = device_id(&net.hub);
     net.hub.call("network.membership_leave", json!({}));
+    net.hub.quit();
     boot(&mut net.master);
     // 허브는 돌아오지 않고, leaf는 마스터에 바로 이어진다.
-    let hub_id = device_id(&net.hub);
     net.master
         .call("network.exclude_add", json!({"device_id": hub_id}));
     register(
@@ -101,10 +102,56 @@ fn a_result_left_on_a_hub_that_leaves_is_not_run_again() {
     );
     start_runner(&net.master);
     assert_eq!(configure(&net.master, json!({}))["state"], "completed");
-    succeeded(&net.master, &placed);
-    assert_eq!(unconfirmed(&net.master, &placed), Vec::<Value>::new());
+    net.ran_once(&placed, &work);
+}
+
+/// "위로 올릴 목록"에 끝난 결과가 있다.
+fn holds_a_result(host: &Restartable) -> bool {
+    let pending = host.call("network.pending", json!({}));
+    let mut items = pending["items"].as_array().expect("items").iter();
+    items.any(|item| item["body"]["ended"] == true)
+}
+
+/// 끝난 결과가 허브에만 있을 때 그 허브가 벗으면, 허브가 통지 기간 동안 그 결과를 마스터에 올린다.
+#[test]
+fn a_hub_that_leaves_hands_over_the_result_it_holds() {
+    let mut net = Net::new();
+    let work = Work::new();
+    let placed = place_watched(&net, &work);
+    net.master.crash();
+    work.release();
+    net.result_reaches_the_hub();
+    net.hub.call("network.membership_leave", json!({}));
+    boot(&mut net.master);
+    start_runner(&net.master);
+    net.ran_once(&placed, &work);
+    // 마스터가 꺼진 동안 허브로 올라온 끝나지 않은 상태 항목은 옛 상위에 싣지 않으므로 남는다.
+    eventually("the hub hands the result over", || {
+        !holds_a_result(&net.hub)
+    });
+}
+
+/// 실행이 스스로 끝난 직후, 마스터가 결과를 당기기 전에 그 머신을 제외한다. 결과가 올라오므로 다시 돌지 않는다.
+#[test]
+fn a_result_that_was_not_pulled_before_the_exclusion_is_not_run_again() {
+    // 끝난 뒤 제외할 틈이 있게 당기는 간격을 넓힌다.
+    let master = started_master_with("poll_interval_ms = 8000\n");
+    let leaf = Restartable::start_restoring("");
+    leaf.call("network.labels_set", json!({"labels": [LEAF_ONLY]}));
+    leaf.call("agent.budget_set", json!({"cpu": "2"}));
+    register(&master, leaf.ipc_port(), &leaf.record(), "leaf-direct");
+    assert_eq!(configure(&master, json!({}))["state"], "completed");
+    let leaf_id = device_id(&leaf);
+    let work = Work::new();
+    let placed = place(&master, &work, &[LEAF_ONLY]);
+    master.call("network.labels_set", json!({"labels": [LEAF_ONLY]}));
+    work.release();
+    eventually("the leaf holds the result", || holds_a_result(&leaf));
+    master.call("network.exclude_add", json!({"device_id": leaf_id}));
+    assert_eq!(configure(&master, json!({}))["state"], "completed");
+    succeeded(&master, &placed);
+    assert_eq!(unconfirmed(&master, &placed), Vec::<Value>::new());
     assert_eq!(work.runs(), 1);
-    assert!(left(&net.hub) > 0, "the hub still holds the result");
 }
 
 /// leaf가 그 방법으로 네트워크에서 벗는다. 답을 받으면 바로 돌아온다.

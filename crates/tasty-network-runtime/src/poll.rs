@@ -19,12 +19,12 @@ use tasty_network_nodes::upward::{
 };
 use tasty_settings::NetworkRole;
 
-use crate::NetworkNodes;
 use crate::below::Channel;
 use crate::changes::Fact;
 use crate::service::{Inner, lock};
 use crate::stops::Lingering;
 use crate::store::now_ms;
+use crate::{NetworkNodes, Refusal};
 
 /// 주기 통신 하나의 답을 기다리는 시간.
 pub(crate) const PULL_TIMEOUT: Duration = Duration::from_secs(10);
@@ -499,20 +499,78 @@ impl NetworkNodes {
         None
     }
 
-    /// 흐름에서 빠진 하위를 한 번 당긴다. 상태만 달라고 해 항목과 `ack`와 답을 주고받지 않는다. 해제가 닿지
-    /// 않아 아직 옛 소속인 하위의 항목은 다음 상위가 가져간다.
+    /// 하위 `below`의 응답에 실린 항목을 저장한다. 저장을 마친 뒤에만 그 응답의 `next`가 다음 `ack`가 된다. 실린
+    /// 것이 없고 `next`가 보낸 `ack` 그대로면 항목으로는 저장할 것이 없다. 하위가 저장했다고 답한 답(`replies`)은
+    /// 지운다.
+    fn keep_pulled(
+        &self,
+        as_master: bool,
+        below: &str,
+        request: &PullRequest,
+        response: &PullResponse,
+    ) -> Result<(), Refusal> {
+        let moved = !response.items.is_empty() || response.next != request.ack;
+        let delivered = response.took_replies;
+        if as_master {
+            self.with_inbox(|inbox| {
+                if moved {
+                    inbox.take(below, response);
+                }
+                if delivered {
+                    inbox.replies.delivered(below, &request.replies);
+                }
+                ((), moved || delivered)
+            })?;
+        } else {
+            self.with_outbox(|outbox| {
+                if moved {
+                    outbox.take(below, response);
+                }
+                if delivered {
+                    outbox.replies.delivered(below, &request.replies);
+                }
+                ((), moved || delivered)
+            })?;
+        }
+        if as_master && moved {
+            self.handle_changes();
+            self.handle_submissions();
+        }
+        Ok(())
+    }
+
+    /// 흐름에서 빠진 하위를 한 번 당긴다. 상태와, 그 하위가 벗었으면 끝난 결과만 달라고 한다. 해제가 닿지 않아 아직
+    /// 옛 소속인 하위의 항목은 다음 상위가 가져간다.
     fn pull_behind(&self, behind: &Lingering, below: &str, channel: &mut Option<Box<dyn Channel>>) {
         self.open_channel(below, channel);
+        if channel.is_none() {
+            return;
+        }
+        // 그 하위를 당기던 때 마스터였으면 받은 항목 목록에 둔다. 지금 역할은 그 뒤에 바뀌었을 수 있다.
+        let as_master = self.device_id().is_ok_and(|me| me == behind.master);
+        let cursor = if as_master {
+            self.with_inbox(|inbox| (inbox.cursor(below), false))
+        } else {
+            self.with_outbox(|outbox| (outbox.cursor(below), false))
+        };
+        let ack = match cursor {
+            Ok(ack) => ack,
+            Err(refusal) => return self.pull_failed(below, refusal.message),
+        };
         let request = PullRequest {
             master: behind.master.clone(),
             config_id: behind.config_id.clone(),
-            ack: 0,
+            ack,
             replies: Vec::new(),
             status_only: true,
+            left_results: true,
         };
         let Some(response) = self.call_pull(below, channel, &request) else {
             return;
         };
+        if let Err(refusal) = self.keep_pulled(as_master, below, &request, &response) {
+            return self.pull_failed(below, refusal.message);
+        }
         self.hear_stops(&behind.master, below, &response.status);
         if response.status.seen_from(&behind.master) == Seen::Member
             && let Some(config_id) = &response.status.config_id
@@ -550,41 +608,13 @@ impl NetworkNodes {
             ack,
             replies,
             status_only: false,
+            left_results: true,
         };
         let Some(response) = self.call_pull(below, channel, &request) else {
             return;
         };
-        // 저장을 마친 뒤에만 이 응답의 `next`가 다음 `ack`가 된다. 실린 것이 없고 `next`가 그대로면
-        // 저장할 것이 없다.
-        let moved = !response.items.is_empty() || response.next != ack;
-        let delivered = response.took_replies;
-        let kept = if plan.as_master {
-            self.with_inbox(|inbox| {
-                if moved {
-                    inbox.take(below, &response);
-                }
-                if delivered {
-                    inbox.replies.delivered(below, &request.replies);
-                }
-                ((), moved || delivered)
-            })
-        } else {
-            self.with_outbox(|outbox| {
-                if moved {
-                    outbox.take(below, &response);
-                }
-                if delivered {
-                    outbox.replies.delivered(below, &request.replies);
-                }
-                ((), moved || delivered)
-            })
-        };
-        if let Err(refusal) = kept {
+        if let Err(refusal) = self.keep_pulled(plan.as_master, below, &request, &response) {
             return failed(refusal.message);
-        }
-        if plan.as_master && moved {
-            self.handle_changes();
-            self.handle_submissions();
         }
         self.judge(plan, below, &response.status);
         self.hear_stops(&plan.master, below, &response.status);
@@ -651,6 +681,8 @@ fn manage(inner: &Weak<Inner>) {
 fn pull_loop(inner: &Weak<Inner>, below: &str) {
     let mut channel: Option<Box<dyn Channel>> = None;
     while let Some(service) = alive(inner) {
+        #[cfg(test)]
+        crate::seam::reach(&service, "pulling");
         let plan = lock(&service.inner.upward.plan).clone();
         match plan.filter(|plan| plan.below.iter().any(|id| id == below)) {
             Some(plan) => service.pull_once(&plan, below, &mut channel),

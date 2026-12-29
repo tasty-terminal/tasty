@@ -37,6 +37,7 @@ fn pull(outbox: &mut Outbox, ack: u64, now_ms: u64) -> Vec<Carried> {
         ack,
         replies: Vec::new(),
         status_only: false,
+        left_results: false,
     };
     let notice = Default::default();
     let pulled = answer(outbox, Some(&own), "leaf", notice, "m", &request, now_ms);

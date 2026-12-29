@@ -1057,5 +1057,8 @@ mod verdicts;
 #[path = "sim_stops_tests.rs"]
 mod stops;
 
+#[path = "sim_left_results_tests.rs"]
+mod left_results;
+
 #[path = "sim_handed_tests.rs"]
 mod handed;

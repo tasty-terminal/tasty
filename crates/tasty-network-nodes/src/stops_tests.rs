@@ -63,8 +63,8 @@ fn leaving_moves_what_that_network_entrusted_to_the_runs_to_stop() {
     for (key, master) in [("a", "m"), ("b", "m"), ("other", "n")] {
         leaf.entrusted.insert(key.into(), master.into());
     }
-    assert!(leaf.leave("m"));
-    assert!(!leaf.leave("m"));
+    assert!(leaf.leave("l", "m"));
+    assert!(!leaf.leave("l", "m"));
     assert_eq!(leaf.stopping(), ["a", "b"]);
     assert_eq!(leaf.entrusted.keys().collect::<Vec<_>>(), ["other"]);
     assert!(leaf.is_stopping("m") && !leaf.is_stopping("n"));
@@ -76,6 +76,38 @@ fn leaving_moves_what_that_network_entrusted_to_the_runs_to_stop() {
     assert!(leaf.is_stopping("m"));
     assert!(leaf.stopped("l", "b"));
     assert!(!leaf.is_stopping("m"));
+}
+
+/// 벗기 전에 끝난 것 가운데 멈춰서 끝난 것만 멈춤 확인으로 알린다. 스스로 끝난 것은 결과 항목으로 간다.
+#[test]
+fn leaving_moves_an_ended_run_only_when_it_was_stopped() {
+    let mut leaf = Outbox::default();
+    for (key, master, cause) in [
+        ("stopped", "m", Some("stopped")),
+        ("done", "m", Some("requested")),
+        ("other", "n", Some("stopped")),
+    ] {
+        leaf.entrusted.insert(key.into(), master.into());
+        let kept = leaf.report("l", cancelled(key, cause), &Default::default());
+        assert_eq!(kept, Ok(true));
+    }
+    // 하위에서 받은 것은 그 하위가 스스로 알린다.
+    let mut below = Outbox::default();
+    below.entrusted.insert("below".into(), "m".into());
+    let kept = below.report(
+        "b",
+        cancelled("below", Some("stopped")),
+        &Default::default(),
+    );
+    assert_eq!(kept, Ok(true));
+    leaf.add(below.items[0].carried.clone());
+
+    assert!(leaf.leave("l", "m"));
+    assert_eq!(leaf.stopping(), ["stopped"]);
+    assert!(leaf.stopped("l", "stopped"));
+    // 이미 확인한 것은 다시 멈추지 않는다.
+    assert!(!leaf.leave("l", "m"));
+    assert_eq!(leaf.stopped_runs("l", "m"), [run("l", "stopped")]);
 }
 
 #[test]

@@ -113,8 +113,9 @@ impl NetworkNodes {
         }
     }
 
-    /// 마스터가 해제할 그 기기에 해제를 아직 보내 보지 않았는가. 해제보다 취소가 먼저 닿아 실행이 끝나면 그 노드에는
-    /// 벗을 때 멈출 것이 남지 않아 멈춤 확인을 보내지 않는다. 마스터는 해제한 노드에 물을 길도 없다.
+    /// 마스터가 해제할 그 기기에 해제를 아직 보내 보지 않았는가. 해제를 받은 노드는 맡은 것을 스스로 멈추고 알린다.
+    /// 해제보다 취소가 먼저 닿아 실행이 끝나면, 그 끝난 보고를 상위가 이미 가져간 노드는 벗을 때 알릴 것이 남지 않아
+    /// 멈춤 확인을 보내지 않는다. 마스터는 해제한 노드에 물을 길도 없다.
     pub(crate) fn is_releasing(&self, device_id: &str) -> bool {
         lock(&self.inner.stops.releasing).contains(device_id)
     }
@@ -152,10 +153,11 @@ impl NetworkNodes {
         if unmoved.is_empty() {
             return Ok(());
         }
+        let me = self.device_id()?;
         self.with_outbox(|outbox| {
             let mut changed = false;
             for master in unmoved.iter() {
-                changed |= outbox.leave(master);
+                changed |= outbox.leave(&me, master);
             }
             ((), changed)
         })?;

@@ -285,7 +285,7 @@ pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> b
         Ok(Progress::Stopping { give_up: true }) => return Step::GivenUp,
         Ok(Progress::Open(_) | Progress::Stopping { .. } | Progress::NotExpected) | Err(_) => {}
     }
-    // 해제를 받은 머신이 스스로 멈추고 알린다. 취소가 해제보다 먼저 닿으면 그 알림이 오지 않는다.
+    // 해제를 받은 머신이 스스로 멈추고 알린다. 취소가 해제보다 먼저 닿으면 그 알림이 오지 않을 수 있다.
     if results.is_leaving(&at.device_id) {
         return Step::Ending;
     }

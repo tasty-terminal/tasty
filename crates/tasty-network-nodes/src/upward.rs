@@ -25,6 +25,9 @@ pub const PULL_METHOD: &str = "network.pull";
 pub const FRAME_BYTES: u64 = 1024 * 1024;
 /// 응답 하나에 싣는 항목 전체의 크기 상한. 프레임에서 `status`와 봉투의 자리를 뺀 값이다.
 pub const PAGE_BYTES: u64 = FRAME_BYTES - 8 * 1024;
+/// 프레임에서 [`PAGE_BYTES`]를 뺀 자리 가운데 `status`의 몫. 남긴 1 KiB는 봉투의 자리다. 봉투는 [`PullResponse`]의
+/// 나머지 칸 이름과 `next`, 그것을 싸는 요청 채널의 응답이고 합쳐 수백 바이트를 넘지 않는다.
+const STATUS_BYTES: u64 = FRAME_BYTES - PAGE_BYTES - 1024;
 /// 항목 하나의 크기 상한. 어느 노드의 목록에서도 응답 하나에 혼자 실린다(자리 번호는 노드마다 달라
 /// 자릿수가 늘 수 있어 그만큼을 남긴다).
 pub const ITEM_BYTES: u64 = PAGE_BYTES - 64;
@@ -46,6 +49,10 @@ pub struct PullRequest {
     /// 상태만 듣는다. 항목과 `ack`와 답을 주고받지 않는다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub status_only: bool,
+    /// 답하는 노드가 이 마스터의 네트워크를 벗었으면, 벗을 때의 상위에게는 그 마스터가 맡긴 workflow의 끝난 결과를
+    /// 싣고 `ack`를 들으라고 한다. 벗지 않은 노드의 답은 바꾸지 않는다. `status_only`여도 듣는다.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub left_results: bool,
 }
 
 /// 주기 통신의 응답.
@@ -145,6 +152,9 @@ impl Status {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Notice {
     pub departed: Option<Departure>,
+    /// 당긴 쪽의 네트워크에서 벗을 때의 상위. 싣지 않고, 끝난 결과를 가져갈 쪽인지 가리는 데 쓴다. 벗은 까닭을
+    /// 기억하지 않는 노드는 모른다.
+    pub left_parent: Option<String>,
     pub undelivered: Vec<String>,
     pub settling: Vec<String>,
     pub silent: Vec<String>,
@@ -177,6 +187,13 @@ impl Carried {
     /// 마스터가 `master`인 네트워크에서 실을 항목인가.
     fn goes_to(&self, master: &str) -> bool {
         self.master.as_deref().is_none_or(|own| own == master)
+    }
+
+    /// `master`가 맡긴 workflow의 끝난 결과인가.
+    fn is_result_for(&self, master: &str) -> bool {
+        self.kind == WORKFLOW_KIND
+            && self.master.as_deref() == Some(master)
+            && self.body["ended"] == true
     }
 
     fn bytes(&self) -> u64 {
@@ -416,10 +433,35 @@ impl Outbox {
         max_bytes: u64,
         now_ms: u64,
     ) -> (Vec<Carried>, u64) {
+        self.page_of(master, ack, max_bytes, now_ms, |item| item.goes_to(master))
+    }
+
+    /// 벗은 네트워크의 마스터가 맡긴 workflow의 끝난 결과만 [`Self::page`]처럼 싣는다. 나머지는 남긴다.
+    fn page_of_results(
+        &mut self,
+        master: &str,
+        ack: u64,
+        max_bytes: u64,
+        now_ms: u64,
+    ) -> (Vec<Carried>, u64) {
+        self.page_of(master, ack, max_bytes, now_ms, |item| {
+            item.is_result_for(master)
+        })
+    }
+
+    /// `goes`가 고른 항목만 싣는다.
+    fn page_of(
+        &mut self,
+        master: &str,
+        ack: u64,
+        max_bytes: u64,
+        now_ms: u64,
+        goes: impl Fn(&Carried) -> bool,
+    ) -> (Vec<Carried>, u64) {
         let mut used = 0u64;
         let mut carried = Vec::new();
         for item in &mut self.items {
-            if !item.carried.goes_to(master) {
+            if !goes(&item.carried) {
                 continue;
             }
             let mut sending = item.carried.clone();
@@ -444,22 +486,22 @@ impl Outbox {
         }
         let next = carried.last().map_or(ack, |last| last.slot);
         if !carried.is_empty() {
-            self.move_behind(master, next);
+            self.move_behind(next, goes);
         }
         (carried, next)
     }
 
-    /// `next`까지 실으면서 건너뛴 항목이 있으면 남긴 항목을 순서대로 목록의 끝으로 옮겨 새 자리 번호를 매긴다.
-    /// 앞 네트워크에서 실어 보냈지만 확인받지 못한 항목은 실어 보낸 기록이 있어, 번호가 그대로면 뒤 항목의
-    /// `ack`에 함께 지워진다.
-    fn move_behind(&mut self, master: &str, next: u64) {
-        let skipped = |item: &Item| !item.carried.goes_to(master) && item.carried.slot < next;
+    /// `next`까지 실으면서 건너뛴 항목이 있으면, `goes`가 고르지 않아 남긴 항목을 순서대로 목록의 끝으로 옮겨 새 자리
+    /// 번호를 매긴다. 건너뛴 항목도 전에 실어 보냈지만 확인받지 못한 것일 수 있다. 그러면 실어 보낸 기록이 있어,
+    /// 번호가 그대로면 뒤 항목의 `ack`에 함께 지워진다.
+    fn move_behind(&mut self, next: u64, goes: impl Fn(&Carried) -> bool) {
+        let skipped = |item: &Item| !goes(&item.carried) && item.carried.slot < next;
         if !self.items.iter().any(skipped) {
             return;
         }
         let (stay, mut moved): (Vec<Item>, Vec<Item>) = std::mem::take(&mut self.items)
             .into_iter()
-            .partition(|item| item.carried.goes_to(master));
+            .partition(|item| goes(&item.carried));
         for item in &mut moved {
             self.last_slot += 1;
             item.carried.slot = self.last_slot;
@@ -486,10 +528,20 @@ impl Outbox {
     }
 }
 
+/// 벗은 노드의 답에서 `status`와 함께 실을 항목의 크기 상한. 그 `status`에는 회차마다 하나씩 느는 멈춤 확인이 실려
+/// 제 몫([`STATUS_BYTES`])을 넘을 수 있다. 줄이지 않으면 응답이 프레임을 넘고, 다음 당기기도 같은 `ack`로 같은 쪽을
+/// 받아 멈춤 확인까지 닿지 않는다. 넘은 만큼 항목의 자리를 줄인다.
+fn room_beside(status: &Status) -> u64 {
+    let bytes = serde_json::to_vec(status).map_or(u64::MAX, |bytes| bytes.len() as u64);
+    PAGE_BYTES.saturating_sub(bytes.saturating_sub(STATUS_BYTES))
+}
+
 /// `sender`가 보낸 주기 통신에 답한다. 소속 정보에 적힌 상위가 자기 네트워크의 마스터 이름으로 당길
 /// 때만 `ack`와 답을 듣고 항목을 싣는다. 다른 머신에는 `status`만 답한다. 당긴 쪽의 네트워크에서 소속을 벗은
 /// 까닭이 `notice`에 있거나 상태만 달라는 요청이면 항목을 싣지 않는다. 실은 항목에는 받을 마스터가 적히므로, 받지
-/// 않을 쪽에 실으면 다음 네트워크로 가지 못한다. 둘째 값은 목록이 바뀌었는지다.
+/// 않을 쪽에 실으면 다음 네트워크로 가지 못한다. 다만 벗을 때의 상위가 `left_results`로 당기면 그 마스터가 맡긴
+/// workflow의 끝난 결과는 싣고 `ack`를 듣는다. 그 결과는 다른 네트워크로 갈 수 없고, 마스터가 받지 못하면 끝난
+/// 것을 다시 돌린다. 둘째 값은 목록이 바뀌었는지다.
 pub fn answer(
     outbox: &mut Outbox,
     membership: Option<&Membership>,
@@ -512,6 +564,19 @@ pub fn answer(
         stopped: notice.stopped,
         local_runs: outbox.running_here().count(),
     };
+    if departed.is_some() && request.left_results && notice.left_parent.as_deref() == Some(sender) {
+        let removed = outbox.ack(request.ack);
+        let room = room_beside(&status);
+        let (items, next) = outbox.page_of_results(&request.master, request.ack, room, now_ms);
+        let changed = removed || !items.is_empty();
+        let response = PullResponse {
+            status,
+            items,
+            next,
+            took_replies: false,
+        };
+        return (response, changed);
+    }
     if departed.is_some()
         || request.status_only
         || !membership.is_some_and(|own| own.from_parent(&request.master, sender))

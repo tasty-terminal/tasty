@@ -1,5 +1,6 @@
 //! 소속 벗기. 그 머신에서 명령으로 벗을 때와 자기 마스터를 거부 목록에 넣었을 때다. 벗은 뒤 이탈 통지
-//! 기간 동안에는 벗은 네트워크의 마스터와 까닭을 기억해, 그 네트워크의 주기 통신에 까닭과 멈춤 확인을 답한다.
+//! 기간 동안에는 벗은 네트워크의 마스터와 까닭을 기억해, 그 네트워크의 주기 통신에 까닭과 멈춤 확인을 답하고 옛
+//! 상위에는 끝난 결과도 싣는다.
 //! 기간은 맡은 workflow를 모두 멈추고 아래에 해제를 전파하고 아래 노드도 멈춘 때부터 센다.
 
 use std::collections::BTreeSet;
@@ -21,6 +22,8 @@ use crate::{NetworkNodes, Refusal};
 pub(crate) struct Departed {
     /// 벗은 네트워크의 마스터.
     master: String,
+    /// 벗을 때의 상위. 끝난 결과를 이 노드에만 싣는다. 다시 시작했으면 없다.
+    parent: Option<String>,
     cause: Option<Departure>,
     /// 아래에 해제를 전파하는 중이다.
     propagating: bool,
@@ -36,6 +39,7 @@ impl Departed {
     fn from(master: &str, cause: Option<Departure>) -> Self {
         Self {
             master: master.to_string(),
+            parent: None,
             cause,
             propagating: false,
             until: None,
@@ -160,6 +164,7 @@ impl NetworkNodes {
         }
         self.publish(|view| view.membership = Ok(None));
         self.remember_departure(Departed {
+            parent: Some(left.parent.clone()),
             propagating: true,
             ..Departed::from(&left.master, Some(cause))
         });
@@ -268,7 +273,7 @@ impl NetworkNodes {
                 .collect();
             let mut changed = false;
             for master in &masters {
-                changed |= outbox.leave(master);
+                changed |= outbox.leave(&me, master);
             }
             (masters, changed)
         })?;
@@ -367,6 +372,7 @@ impl NetworkNodes {
                 let stopped = outbox.stopped_runs(&me, master);
                 ((outbox.is_stopping(master), stopped), false)
             })?;
+            notice.left_parent = kept.parent;
             notice.undelivered.extend(kept.undelivered);
             notice.settling = self.settling_behind(master);
             if kept.propagating || stopping || self.has_left_runs(master) {

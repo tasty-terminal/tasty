@@ -107,7 +107,12 @@ pub fn restart_master(master: &mut Restartable) {
 }
 
 pub fn started_master() -> Restartable {
-    let master = Restartable::start_restoring(MASTER);
+    started_master_with("")
+}
+
+/// `network`는 `[network]` 절에 더 넣을 줄이다.
+pub fn started_master_with(network: &str) -> Restartable {
+    let master = Restartable::start_restoring(&format!("{MASTER}{network}"));
     master.call("agent.budget_set", json!({"cpu": "2"}));
     start_runner(&master);
     eventually("the master lists itself", || {

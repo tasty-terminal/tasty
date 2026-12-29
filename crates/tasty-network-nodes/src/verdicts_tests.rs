@@ -35,6 +35,7 @@ fn pull(leaf: &mut Outbox, parent: &str, ack: u64, replies: Vec<Reply>) -> PullR
         ack,
         replies,
         status_only: false,
+        left_results: false,
     };
     answer(
         leaf,
