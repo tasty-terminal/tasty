@@ -129,8 +129,9 @@ fn an_unreadable_slot_file_reports_an_error_and_starts_fresh() {
 fn missing_scrollback_restores_the_layout_with_a_warning() {
     let mut session = new_session();
     let home = tasty_utils::path::tasty_home().unwrap();
+    let file = home.join_local("layouts/01.json");
     std::fs::create_dir(home.join_local("layouts")).unwrap();
-    std::fs::write(home.join_local("layouts/01.json"), layout(Some("gone"))).unwrap();
+    std::fs::write(&file, layout(Some("gone"))).unwrap();
 
     let mut journal = open(&mut session);
     assert_eq!(names(&session), vec!["legacy".to_owned()]);
@@ -140,5 +141,12 @@ fn missing_scrollback_restores_the_layout_with_a_warning() {
         notices[0].level,
         crate::notification::NotificationLevel::Warning
     );
-    assert!(notices[0].body.contains('1'), "{}", notices[0].body);
+    assert_eq!(
+        notices[0].body,
+        crate::i18n::t_count(
+            "recovery.missing_scrollback_body",
+            1,
+            &["1", &file.display().to_string()],
+        )
+    );
 }

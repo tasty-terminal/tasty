@@ -62,6 +62,7 @@
 - GPU가 없는 환경에서 GUI 빌드가 종료하지 않고 [창 없이 실행을 계속한다](docs/installation.md#gpu-요구사항). GPU 오류로 닫힌 주인 없는 플러그인 창의 `window.closed` 사유는 `crash`다.
 - 활성 탭 표시가 밑줄일 때 탭과 페인의 [이동 대기 점선](docs/features/surface-move/index.md#이동-대기-표시)이 활성 탭의 표시줄 아래에서 시작한다. 전에는 점선이 표시줄을 가로질렀다.
 - `port-favorites.toml` 항목의 `addr`를 생략할 수 있다. 생략하면 [번호만 지정한 즐겨찾기](docs/features/listening-ports/index.md#즐겨찾기-favorites)가 되어 어느 로컬 주소든 그 포트가 LISTEN이면 열림으로 본다. 기존 파일은 그대로 읽힌다. 화면에서 번호로 등록하는 방법은 아직 없다.
+- 플러그인이 CLI 하위 명령 이름으로 `help`를 선언하면 [그 하위 명령은 등록하지 않고 경고를 낸다](docs/dev-guide/plugin-development.md#cli--ipc-namespace). `help`는 호스트가 예약한 이름이다. 나머지 하위 명령은 그대로 쓸 수 있다.
 
 ### Fixed
 

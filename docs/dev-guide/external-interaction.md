@@ -149,7 +149,8 @@ notify 로그에 `[queue] ` 표지로 시작하는 줄을 쓴다. 받는 surface
   읽지 않으므로, 다른 Tasty의 터미널에서 띄운 호스트도 바깥 인스턴스의 로그에 쓰지 않는다
   (`tasty-utils::notify::append_notice_under`).
 - 본문은 호스트 언어의 `notify.queue_waiting` 번역으로 만든다. 영어는
-  `surface <받는 surface>: <대기 수> queued message(s), latest from surface <보낸 surface>. Read with: tasty read queue --surface <받는 surface>`다.
+  `surface <받는 surface>: <대기 수> queued messages, latest from surface <보낸 surface>. Read with: tasty read queue --surface <받는 surface>`이고,
+  대기 수가 1이면 `queued message`로 나온다.
   메시지 내용은 넣지 않는다. 받는 쪽은 `tasty read queue`로 읽어야 큐가 빈다.
 - 큐가 비어 있다가 메시지가 들어오면 바로 한 줄을 쓴다. 안 읽은 메시지가 남아 있으면 그 surface에
   마지막 큐 줄을 쓴 뒤 60초가 지난 다음 메시지에서만 다시 쓴다. 소비 읽기(`--peek` 없는

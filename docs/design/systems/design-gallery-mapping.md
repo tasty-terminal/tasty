@@ -1368,7 +1368,7 @@ C 프레임보더) 중 **A 배지**를 쓴다. 본체와 갤러리의 다른 예
 | ghost Cancel(footer) | `footer_buttons` + `Button::Ghost` | `footer_buttons` + `Button::Ghost` |
 | `TransferErrorFrame`(container) | `draw_transfer_error` (PopupDef draw_fn) | `error_card` |
 | 헤더(warn glyph + "Transfer failed") | `header_band`(ALERT_TRIANGLE·accent-danger) | `header_band` |
-| prose(`<b>name</b> could not be received.`) | `horizontal_wrapped` mono bold + 산문 | 동 |
+| prose(`<b>name</b> could not be transferred.`) | `horizontal_wrapped` mono bold + 산문 | 동 |
 | reason well(command-well: bg-app+separator, mono danger) | `reason_well` | `reason_well` |
 | Dismiss / (mid-transfer)Retry (danger-fill 금지) | `footer_buttons`(Secondary/Ghost) | 동 |
 | 배율 비교 Stage(ui_scale 0.85 · 1 · 1.2) + inset Meta | 해당 없음(본체는 현재 배율 하나로 그린다) | `draw` 두 번째 stage·meta |

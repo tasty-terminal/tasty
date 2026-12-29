@@ -4,7 +4,9 @@ use tasty_i18n::t;
 
 pub(crate) fn localize(mut cmd: Command) -> Command {
     if tasty_i18n::current_language() == "en" {
-        return cmd;
+        // clap adds the help commands while building, so build before renaming them.
+        cmd.build();
+        return describe_help_commands(cmd);
     }
     // Build first so clap's generated help/version arguments can be translated too.
     cmd.build();
@@ -53,6 +55,25 @@ pub(crate) fn localize(mut cmd: Command) -> Command {
                 localize_command_aliases(sub)
             };
             localize(sub)
+        });
+    }
+    cmd
+}
+
+/// 영어 도움말은 clap의 틀을 그대로 쓰고, 생성된 `help` 명령의 설명만 카탈로그 값으로 바꾼다.
+fn describe_help_commands(mut cmd: Command) -> Command {
+    let names: Vec<_> = cmd
+        .get_subcommands()
+        .map(|s| s.get_name().to_owned())
+        .collect();
+    for name in names {
+        cmd = cmd.mut_subcommand(&name, |sub| {
+            let sub = if name == "help" {
+                sub.about(t("cli.help_frame.help_command").to_owned())
+            } else {
+                sub
+            };
+            describe_help_commands(sub)
         });
     }
     cmd

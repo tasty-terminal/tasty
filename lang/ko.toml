@@ -2313,7 +2313,7 @@ anomaly_window = "{0}초 판정 창"
 anomaly_rss_samples = "연속 증가 샘플 {0}개"
 cap_title = "'{0}' 비용 상한 도달"
 cap_approval_title = "'{0}' 비용 상한 도달 — 승인 필요"
-cap_approval_hint = "승인 후 `tasty telemetry cap reset --id {0}` 명령으로 상한의 발동 상태를 해제하세요."
+cap_approval_hint = "승인 후 `tasty telemetry cap reset --id {0}` 명령으로 상한의 발동 상태를 초기화하세요."
 
 [db_error]
 title = "데이터베이스 초기화 오류"
@@ -2581,7 +2581,7 @@ stop = "다운로드 중지"
 [transfer.error]
 title = "전송 실패"
 # 파일명 뒤에 이어 붙이는 문장이다.
-body_suffix = " 파일을 받지 못했습니다."
+body_suffix = " 파일 전송에 실패했습니다."
 dismiss = "닫기"
 retry = "재시도"
 # 다운로드 후 실행의 실패 제목이다.

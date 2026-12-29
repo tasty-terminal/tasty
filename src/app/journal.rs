@@ -542,8 +542,9 @@ impl JournalApplication {
             BindingIssue::MissingScrollback { count, path } => notices::RecoveryNotice::warning(
                 Some(engine),
                 crate::i18n::t("recovery.missing_scrollback_title").to_owned(),
-                crate::i18n::t_args(
+                crate::i18n::t_count(
                     "recovery.missing_scrollback_body",
+                    *count as u64,
                     &[&count.to_string(), path],
                 ),
             ),

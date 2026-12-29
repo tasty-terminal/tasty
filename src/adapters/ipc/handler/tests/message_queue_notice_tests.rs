@@ -67,6 +67,14 @@ fn queue_arrivals_write_edge_and_repeat_lines_without_the_content() {
         )
     };
 
+    let text = |pending: u64| {
+        crate::i18n::t_count(
+            "notify.queue_waiting",
+            pending,
+            &[&to.to_string(), &pending.to_string(), "900"],
+        )
+    };
+
     // 빈 큐에 첫 메시지: 바로 한 줄, 내용은 없다. 응답 스키마는 그대로다.
     let resp = send(&mut core, &mut engine, "secret-x");
     let result = resp.result.expect("success");
@@ -80,6 +88,7 @@ fn queue_arrivals_write_edge_and_repeat_lines_without_the_content() {
     assert!(got[0].1.starts_with("[queue] "), "{got:?}");
     assert!(!got[0].1.contains("secret-x"), "{got:?}");
     assert!(got[0].1.contains("900"), "{got:?}");
+    assert!(got[0].1.contains(&text(1)), "{got:?}");
 
     // 간격 안의 추가 메시지: 줄 없음.
     clock.advance(QUEUE_NOTICE_REPEAT - Duration::from_secs(1));
@@ -92,6 +101,7 @@ fn queue_arrivals_write_edge_and_repeat_lines_without_the_content() {
     let got = take(&lines);
     assert_eq!(got.len(), 1, "{got:?}");
     assert!(got[0].1.contains(" 3 "), "{got:?}");
+    assert!(got[0].1.contains(&text(3)), "{got:?}");
 
     // peek은 상태를 지우지 않는다.
     super::message::handle_message_read(

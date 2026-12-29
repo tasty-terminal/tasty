@@ -128,8 +128,8 @@ pub fn build_augmented_cli(entries: &[PluginCliEntry]) -> Command {
 
 /// 정적 명령과 alias를 clap 트리에서 읽는다.
 pub(super) fn host_command_names(cmd: &Command) -> HashSet<String> {
-    // clap이 build 때 만드는 help 하위 명령의 이름도 예약돼 있다. en 트리는 아직 build 전이라
-    // 목록에 없으므로 항상 넣어 모든 언어에서 같은 경고·거부 경로를 타게 한다.
+    // clap이 build 때 만드는 help 하위 명령의 이름도 예약돼 있다. 번역 전 트리(`Cli::command`)는 아직
+    // build 전이라 목록에 없으므로 항상 넣어 같은 경고·거부 경로를 타게 한다.
     let mut names = HashSet::from(["help".to_string()]);
     for sub in cmd.get_subcommands() {
         names.insert(sub.get_name().to_string());
@@ -146,6 +146,9 @@ fn leak_static(s: &str) -> &'static str {
     Box::leak(s.to_string().into_boxed_str())
 }
 
+/// clap이 하위 명령이 있는 명령마다 build 때 만드는 이름. 플러그인 선언이 같은 이름을 쓰면 중복이 된다.
+const GENERATED_HELP: &str = "help";
+
 fn build_cli_subcommand(decl: &CliCommandDecl) -> Command {
     // arg_required_else_help: subcommand 누락 시 에러 메시지 대신 풀 도움말을 출력 —
     // 호스트의 derive 기반 CLI(tasty claude 등)와 동일한 UX.
@@ -156,6 +159,16 @@ fn build_cli_subcommand(decl: &CliCommandDecl) -> Command {
         top = top.about(leak_static(desc));
     }
     for sub in &decl.subcommands {
+        if sub.name == GENERATED_HELP {
+            crate::out::errln!(
+                "{}",
+                tasty_i18n::t_fmt(
+                    "cli.plugin_cli.name_shadows_host_command",
+                    &format!("{} {GENERATED_HELP}", decl.name)
+                )
+            );
+            continue;
+        }
         let mut sc = Command::new(leak_static(&sub.name));
         if let Some(desc) = sub.description.as_deref().filter(|s| !s.is_empty()) {
             sc = sc.about(leak_static(desc));
@@ -168,7 +181,7 @@ fn build_cli_subcommand(decl: &CliCommandDecl) -> Command {
     let internal: Vec<String> = decl
         .subcommands
         .iter()
-        .filter(|s| s.internal)
+        .filter(|s| s.internal && s.name != GENERATED_HELP)
         .map(|s| s.name.clone())
         .collect();
     crate::help_groups::apply_plugin_internal(crate::help_i18n::localize_frame(top), &internal)

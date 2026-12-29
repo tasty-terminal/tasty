@@ -82,6 +82,51 @@ fn english_count_uses_the_variant_for_one() {
     assert_eq!(tr.get_count("x.count", 3, &["3"]), "3 items");
 }
 
+/// 수가 1이면 단수 문장, 2이면 복수 문장이다. 앱의 전역 언어와 관계없이 내장 영어 표로 본다.
+#[test]
+fn english_app_notices_agree_with_their_count() {
+    let tr = Translations::from_strings(Translations::english_base(), "en", None);
+    let scrollback = |n: u64| {
+        tr.get_count(
+            "recovery.missing_scrollback_body",
+            n,
+            &[&n.to_string(), "/l/01.json"],
+        )
+    };
+    assert_eq!(
+        scrollback(1),
+        "1 terminal from /l/01.json was restored without its earlier contents because the saved contents file was missing or unreadable."
+    );
+    assert_eq!(
+        scrollback(2),
+        "2 terminals from /l/01.json were restored without their earlier contents because the saved contents file was missing or unreadable."
+    );
+    let queue = |n: u64| tr.get_count("notify.queue_waiting", n, &["7", &n.to_string(), "9"]);
+    assert_eq!(
+        queue(1),
+        "surface 7: 1 queued message, latest from surface 9. Read with: tasty read queue --surface 7"
+    );
+    assert_eq!(
+        queue(2),
+        "surface 7: 2 queued messages, latest from surface 9. Read with: tasty read queue --surface 7"
+    );
+    let refused = |n: u64| {
+        tr.get_count(
+            "hook_notice.shell_not_queued",
+            n,
+            &["echo hi", &n.to_string()],
+        )
+    };
+    assert_eq!(
+        refused(1),
+        "'echo hi' did not run because 1 hook command was already waiting to start."
+    );
+    assert_eq!(
+        refused(2),
+        "'echo hi' did not run because 2 hook commands were already waiting to start."
+    );
+}
+
 #[test]
 fn a_plugin_catalog_drops_the_english_variant_under_another_language() {
     let dir = tempfile::tempdir().unwrap();

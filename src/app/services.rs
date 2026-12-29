@@ -518,8 +518,9 @@ impl AppServices {
         let id = engine.send_message(from, to, content);
         // 받는 surface의 notify 로그에 알린다. 메시지 내용은 넣지 않는다(받는 쪽이 read queue로 소비한다).
         if let Some(pending) = engine.queue_notice_due(to, self.clock.now_instant()) {
-            let line = crate::i18n::t_args(
+            let line = crate::i18n::t_count(
                 "notify.queue_waiting",
+                pending as u64,
                 &[&to.to_string(), &pending.to_string(), &from.to_string()],
             );
             self.queue_notices.submit(to, line);

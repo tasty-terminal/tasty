@@ -2313,7 +2313,7 @@ anomaly_window = "{0} 秒の判定ウィンドウ"
 anomaly_rss_samples = "連続増加サンプル {0} 個"
 cap_title = "'{0}' のコスト上限に到達"
 cap_approval_title = "'{0}' のコスト上限に到達 — 承認が必要"
-cap_approval_hint = "承認後、`tasty telemetry cap reset --id {0}` で上限の発動状態を解除してください。"
+cap_approval_hint = "承認後、`tasty telemetry cap reset --id {0}` で上限の発動状態をリセットしてください。"
 
 [db_error]
 title = "データベース初期化エラー"
@@ -2581,7 +2581,7 @@ stop = "ダウンロードを停止"
 [transfer.error]
 title = "転送に失敗しました"
 # 파일명 뒤에 이어 붙이는 문장이다.
-body_suffix = " を受信できませんでした。"
+body_suffix = " を転送できませんでした。"
 dismiss = "閉じる"
 retry = "再試行"
 # 다운로드 후 실행의 실패 제목이다.

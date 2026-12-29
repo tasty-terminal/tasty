@@ -2317,7 +2317,7 @@ memory_fallback_body = "无法打开 memory.db（{}）。Tasty 使用临时内�
 [telemetry_notice]
 anomaly_title = "异常检测：{0}（{1}）"
 anomaly_window = "{0} 秒统计时段"
-anomaly_rss_samples = "连续 {0} 次采样增长"
+anomaly_rss_samples = "连续 {0} 次采样的数值逐次升高"
 cap_title = "已达到“{0}”费用上限"
 cap_approval_title = "已达到“{0}”费用上限，需要批准"
 cap_approval_hint = "批准后，请运行 `tasty telemetry cap reset --id {0}` 重置上限的触发状态。"
@@ -2588,7 +2588,7 @@ stop = "停止下载"
 [transfer.error]
 title = "传输失败"
 # 파일명 뒤에 이어 붙이는 문장이다.
-body_suffix = " 接收失败。"
+body_suffix = " 传输失败。"
 dismiss = "关闭"
 retry = "重试"
 # 다운로드 후 실행의 실패 제목이다.
@@ -9224,9 +9224,9 @@ title = "调用激增"
 caption = "汇总同一智能体在所有 Surface 上对同一方法的调用。调用次数持续达到或超过阈值时仅提醒一次。"
 
 [settings.anomaly.rss_surge_samples]
-label = "连续增长采样数："
+label = "数值连续升高的采样次数："
 unit = "次采样"
-caption = "连续多少次采样增长才判定为内存增长。默认值为 5。"
+caption = "设置连续采样次数。若这些采样值逐次升高，则判定为内存增长。默认值为 5。"
 
 [settings.anomaly.rss_surge_min_mib]
 label = "最小 RSS："

@@ -288,6 +288,7 @@ done
   - namespace 요청 기한(150초) 안에 답한다. 넘기면 호출자는 `-32004` 만료 오류를 받고, 연달아 만료되면 plugin이 재시작된다([무응답과 늦은 응답](#무응답과-늦은-응답)).
 - CLI top-level 이름과 alias 충돌은 실제 clap 명령 집합으로 등록 때 검사한다.
   충돌한 CLI 이름만 건너뛰고 warning을 남긴다. 플러그인 전체를 거절하지 않는다.
+  하위 명령 이름 `help`는 호스트가 예약하므로 등록하지 않고 같은 warning을 남긴다.
 - `[[contributes.cli]]`의 선택 필드 `help_group`은 루트 도움말에서 이 명령을 표시할 그룹이다.
   `basic`·`agents`·`background`·`automation`·`files`·`settings` 중 하나이며, 생략하거나 모르는 값이면
   "플러그인 명령" 그룹에 표시한다. 하위 명령의 선택 필드 `internal = true`는 훅·도우미가 호출하는

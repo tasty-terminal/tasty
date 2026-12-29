@@ -435,9 +435,8 @@ fn no_host_command_name_can_be_shadowed_by_a_plugin() {
             .get_subcommands()
             .filter(|c| c.get_name() == name)
             .count();
-        // help는 clap이 build 때 만드는 예약 이름이라 build 전 트리에는 아직 없다.
-        let expected = usize::from(name != "help");
-        assert_eq!(hits, expected, "'{name}' 이 중복 등록됐다");
+        // help는 clap이 build 때 만든다. 번역 단계가 트리를 미리 build하므로 언어와 관계없이 하나 있다.
+        assert_eq!(hits, 1, "'{name}' 이 중복 등록됐다");
         augmented.debug_assert();
     }
 }
@@ -459,6 +458,34 @@ fn a_plugin_name_that_does_not_collide_is_still_registered() {
             .count(),
         1
     );
+}
+
+/// 플러그인이 선언한 `help` 하위 명령은 건너뛰고 clap이 만든 `help`만 남긴다.
+#[test]
+fn a_plugin_help_subcommand_is_skipped_and_the_others_stay() {
+    for internal in [false, true] {
+        let mut entry = sample_entry();
+        let mut help = new_subcommand("help", "codex.help", "spawn_args");
+        help.description = Some("plugin help".into());
+        help.internal = internal;
+        entry.cli.subcommands = vec![
+            help,
+            new_subcommand("broadcast", "codex.broadcast", "broadcast_args"),
+        ];
+        let augmented = build_augmented_cli(&[entry]);
+        augmented.clone().debug_assert();
+        let top = augmented.find_subcommand("codex").unwrap();
+        let helps: Vec<_> = top
+            .get_subcommands()
+            .filter(|c| c.get_name() == "help")
+            .collect();
+        assert_eq!(helps.len(), 1);
+        assert_eq!(
+            helps[0].get_about().unwrap().to_string(),
+            tasty_i18n::t("cli.help_frame.help_command")
+        );
+        assert!(top.find_subcommand("broadcast").is_some());
+    }
 }
 
 #[test]

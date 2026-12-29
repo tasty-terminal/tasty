@@ -80,10 +80,10 @@ fn shell_not_queued_notice(
 ) -> SystemNotice {
     use super::shell_pool::{ShellNotQueued, WAITING_LIMIT};
     let body = match reason {
-        ShellNotQueued::Full => crate::i18n::t_fmt2(
+        ShellNotQueued::Full => crate::i18n::t_count(
             "hook_notice.shell_not_queued",
-            command,
-            &WAITING_LIMIT.to_string(),
+            WAITING_LIMIT as u64,
+            &[command, &WAITING_LIMIT.to_string()],
         ),
         ShellNotQueued::WorkerUnavailable(e) => {
             crate::i18n::t_fmt2("hook_notice.spawn_failed", command, e)
@@ -166,10 +166,10 @@ mod tests {
     #[test]
     fn a_refused_shell_job_is_an_error_from_its_origin() {
         use crate::hook_runtime::shell_pool::{ShellNotQueued, WAITING_LIMIT};
-        let expected = crate::i18n::t_fmt2(
+        let expected = crate::i18n::t_count(
             "hook_notice.shell_not_queued",
-            "echo hi",
-            &WAITING_LIMIT.to_string(),
+            WAITING_LIMIT as u64,
+            &["echo hi", &WAITING_LIMIT.to_string()],
         );
         let surface = shell_not_queued_notice(
             AutoOrigin::SurfaceHook { surface_id: 9 },

@@ -215,7 +215,7 @@ fn english_notices_read_as_whole_sentences() {
     assert_eq!(
         body,
         "agent=probe-agent metric=input_tokens value=120.5 ≥ threshold=100 (window=Hour, cap=cap_probe). \
-         After approving, run `tasty telemetry cap reset --id cap_probe` to clear the cap's triggered state."
+         After approving, run `tasty telemetry cap reset --id cap_probe` to reset the cap's triggered state."
     );
 }
 

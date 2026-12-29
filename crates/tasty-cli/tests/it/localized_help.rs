@@ -34,7 +34,7 @@ prefix = "fixture"
 name = "fixture"
 description = "legacy top"
 description_i18n_key = "fixture.top"
-subcommands = [{name="show", ipc_method="fixture.show", args="show", description="legacy sub", description_i18n_key="fixture.sub"}]
+subcommands = [{name="show", ipc_method="fixture.show", args="show", description="legacy sub", description_i18n_key="fixture.sub"}, {name="help", ipc_method="fixture.help", args="show", description="legacy help"}]
 [contributes.cli.arg_groups.show]
 flags = [
  {name="translated", type="string", flag="--translated", help="legacy arg", help_i18n_key="fixture.arg"},
@@ -83,17 +83,18 @@ flags = [
         let output = child
             .args([
                 "--exact",
-                "host_and_plugin_help_use_the_selected_catalog",
+                "localized_help::host_and_plugin_help_use_the_selected_catalog",
                 "--nocapture",
             ])
             .env("CLI_HELP_TEST_LOCALE", requested)
             .env("TASTY_HOME", home)
             .output()
             .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        // `--exact`에 맞는 시험이 없으면 자식은 아무것도 돌리지 않고 성공으로 끝난다.
         assert!(
-            output.status.success(),
-            "{locale}\n{}\n{}",
-            String::from_utf8_lossy(&output.stdout),
+            output.status.success() && stdout.contains("1 passed"),
+            "{locale}\n{stdout}\n{}",
             String::from_utf8_lossy(&output.stderr)
         );
     }
@@ -119,6 +120,21 @@ fn assert_generated_help(cmd: clap::Command, args: &[&str]) {
         for english in ["Usage:", "Commands:", "Print this message"] {
             assert!(!text.contains(english), "{args:?}: {text}");
         }
+    }
+}
+
+/// 픽스처가 선언한 `help`는 등록하지 않고 clap이 만든 `help`만 보인다.
+fn assert_help_flags_exit_normally(cmd: &clap::Command) {
+    for args in [&["tasty", "--help"][..], &["tasty", "fixture", "--help"]] {
+        let error = cmd.clone().try_get_matches_from(args).unwrap_err();
+        assert_eq!(
+            error.kind(),
+            clap::error::ErrorKind::DisplayHelp,
+            "{args:?}"
+        );
+        assert_eq!(error.exit_code(), 0, "{args:?}");
+        let text = error.to_string();
+        assert!(!text.contains("legacy help"), "{args:?}: {text}");
     }
 }
 
@@ -218,6 +234,7 @@ fn assert_child_side(locale: &str) {
             .unwrap();
         assert!(block.contains("7"), "{block}");
     }
+    assert_help_flags_exit_normally(&cmd);
     assert_generated_help(cmd.clone(), &["tasty", "help", "help"]);
     assert_generated_help(cmd.clone(), &["tasty", "fixture", "help", "help"]);
     assert_annotation_matrix();
@@ -237,12 +254,14 @@ fn assert_child_side(locale: &str) {
     );
 }
 
-/// 목적별 그룹은 루트·agent의 명령 목록만 바꾼다. 다른 명령과 옵션 절은 clap 기본 출력과 같다.
+/// 목적별 그룹은 루트·agent의 명령 목록만 바꾼다. 다른 명령과 옵션 절은 `help` 명령의 설명을 빼고
+/// clap 기본 출력과 같다.
 fn assert_english_matches_clap() {
     use clap::CommandFactory;
     let mut localized = tasty_cli::localized_command();
     let mut raw = tasty_cli::Cli::command();
-    // 목적별 그룹은 루트·agent의 명령 목록만 바꾼다. 다른 명령은 clap 기본 출력과 같다.
+    // The localized tree is already built, which puts the full command path in each usage line.
+    raw.build();
     for path in [
         &["new"][..],
         &["surface", "completion"],
@@ -258,9 +277,24 @@ fn assert_english_matches_clap() {
         }
         assert_eq!(
             l.render_long_help().to_string(),
-            r.render_long_help().to_string(),
+            r.render_long_help().to_string().replace(
+                "Print this message or the help of the given subcommand(s)",
+                tasty_i18n::t("cli.help_frame.help_command")
+            ),
             "{path:?}"
         );
+    }
+    for args in [&["tasty", "new", "--help"][..], &["tasty", "help", "help"]] {
+        let error = tasty_cli::localized_command()
+            .try_get_matches_from(args)
+            .unwrap_err();
+        assert_eq!(error.kind(), clap::error::ErrorKind::DisplayHelp);
+        let text = error.to_string();
+        assert!(
+            text.contains(tasty_i18n::t("cli.help_frame.help_command")),
+            "{args:?}: {text}"
+        );
+        assert!(!text.contains("(s)"), "{args:?}: {text}");
     }
     let options = |text: String| text.split("Options:").nth(1).map(str::to_string);
     assert_eq!(
