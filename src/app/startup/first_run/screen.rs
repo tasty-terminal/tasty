@@ -3,9 +3,13 @@ mod draw;
 #[cfg(test)]
 #[path = "screen/tests/install_progress_tests.rs"]
 mod install_progress_tests;
+mod plugins;
+#[cfg(test)]
+#[path = "screen/tests/plugins_step_tests.rs"]
+mod plugins_step_tests;
 
 use super::{
-    bundle::Bundle,
+    bundle::{Bundle, Received},
     wizard::{
         CommitError, CommitOutcome, CommitTicket, ExternalEffect, SettingsOwnerPort, SetupStep,
         SetupWizard, WizardOrigin, WizardSaveResult, copy_theme,
@@ -13,21 +17,22 @@ use super::{
 };
 use crate::{
     app::{
-        plugins::plugin_glue::os_approval,
         services::AppServices,
         settings::settings_change::{self, SettingsOutcome, SettingsPoll, SettingsWait},
     },
     settings::Settings,
     view::hub_themes::{Finished, HubThemes, apply_wizard_theme},
 };
+use std::collections::BTreeMap;
 use std::ops::ControlFlow;
-use std::sync::mpsc::{self, Receiver, TryRecvError};
-use tasty_host_plugin::install_approval::{ApprovalReply, AuthResult, Request};
+use std::sync::mpsc::{Receiver, TryRecvError};
 use tasty_i18n::{t, t_fmt};
 use tasty_settings::AppearanceSettings;
 use tasty_ui_widgets::SetupAction;
 
-type JobResult = Result<(Bundle, Option<ExternalEffect>), String>;
+/// 작업이 돌려주는 것. 설치하지 못했으면 Tasty Hub에서 받아 둔 것도 돌려준다.
+type JobOutput = (Bundle, Option<ExternalEffect>, BTreeMap<String, Received>);
+type JobResult = Result<JobOutput, String>;
 
 /// 작업 스레드가 보내는 소식. 인증이 거절되면 `Approved` 없이 끝난다.
 enum JobEvent {
@@ -68,6 +73,8 @@ pub(crate) struct Screen {
     error: Option<String>,
     bundle: Option<Bundle>,
     loading: Option<(PluginJob, Receiver<JobEvent>)>,
+    /// 6단계가 보이는 Tasty Hub의 공식 플러그인.
+    official: plugins::HubStep,
     cli: Option<command_line::Plan>,
 }
 
@@ -131,6 +138,7 @@ impl Screen {
             error: None,
             bundle: None,
             loading: None,
+            official: plugins::HubStep::new(plugins::default_hub()),
             cli: None,
         }
     }
@@ -158,8 +166,9 @@ impl Screen {
         self.wizard.is_pending() || self.loading.is_some()
     }
     /// 입력 없이도 바뀌는 진행 상태. 앞뒤로 다르면 화면을 다시 그린다.
-    pub fn progress(&self) -> (bool, Option<PluginJob>) {
-        (self.busy(), self.loading.as_ref().map(|(job, _)| *job))
+    pub fn progress(&self) -> (bool, Option<PluginJob>, u32) {
+        let job = self.loading.as_ref().map(|(job, _)| *job);
+        (self.busy(), job, self.official.revision)
     }
     pub fn cancel(&mut self) {
         let out = self.wizard.cancel();
@@ -169,65 +178,6 @@ impl Screen {
             tasty_i18n::preview_language(self.original_language);
         }
     }
-    fn start_job(&mut self, wake: std::sync::Arc<dyn Fn() + Send + Sync>, install: bool) {
-        self.start_job_with(wake, install, os_approval::authorize_if_required);
-        // 개발 빌드는 인증을 기다리지 않으므로 처음부터 설치 중으로 보인다.
-        if !os_approval::required()
-            && let Some((job @ PluginJob::Authorize, _)) = &mut self.loading
-        {
-            *job = PluginJob::Install;
-        }
-    }
-    fn start_job_with(
-        &mut self,
-        wake: std::sync::Arc<dyn Fn() + Send + Sync>,
-        install: bool,
-        authorize: impl FnOnce(Request) -> ApprovalReply + Send + 'static,
-    ) {
-        let Some(home) = tasty_utils::path::tasty_home() else {
-            self.error = Some("plugin home unavailable".into());
-            return;
-        };
-        let root = tasty_host_plugin::bundle_root();
-        let bundle = if install { self.bundle.take() } else { None };
-
-        let job = if bundle.is_some() {
-            PluginJob::Authorize
-        } else {
-            PluginJob::Scan
-        };
-        let (tx, rx) = mpsc::sync_channel(2);
-        let started = std::thread::Builder::new()
-            .name("setup-plugins".into())
-            .spawn(move || {
-                let result = (|| -> anyhow::Result<_> {
-                    match bundle {
-                        Some(mut bundle) => {
-                            let effect = bundle.apply(|request| {
-                                let reply = authorize(request.clone());
-                                if request.inspect(&reply) == Some(&AuthResult::Approved)
-                                    && tx.send(JobEvent::Approved).is_ok()
-                                {
-                                    wake();
-                                }
-                                reply
-                            })?;
-                            Ok((bundle, effect))
-                        }
-                        None => Ok((Bundle::scan(home, root)?, None)),
-                    }
-                })()
-                .map_err(|e| e.to_string());
-                if tx.send(JobEvent::Finished(Box::new(result))).is_ok() {
-                    wake();
-                }
-            });
-        match started {
-            Ok(_) => self.loading = Some((job, rx)),
-            Err(e) => self.error = Some(e.to_string()),
-        }
-    }
-
     pub fn drive(&mut self, services: &mut AppServices) -> Option<Box<Settings>> {
         let wake = services.reply_wake();
         self.advance(Some(services), wake)
@@ -334,6 +284,7 @@ impl Screen {
         mut services: Option<&mut AppServices>,
         wake: std::sync::Arc<dyn Fn() + Send + Sync>,
     ) -> Option<Box<Settings>> {
+        self.poll_plugins(&wake);
         if let Some((job, rx)) = &mut self.loading {
             let result = loop {
                 match rx.try_recv() {
@@ -343,19 +294,11 @@ impl Screen {
                     Err(TryRecvError::Disconnected) => break Err("plugin worker stopped".into()),
                 }
             };
+            let job = *job;
             self.loading = None;
+            let moved = self.official.moved.take();
             match result {
-                Ok((bundle, effect)) => {
-                    self.bundle = Some(bundle);
-                    if let Some(effect) = effect {
-                        self.wizard.record_effect(effect);
-                        if self.bundle.as_ref().is_some_and(|b| !b.pages.is_empty()) {
-                            self.reviewing = Some(0);
-                        } else {
-                            self.wizard.next();
-                        }
-                    }
-                }
+                Ok(output) => self.finish_job(job, output, moved),
                 Err(error) => self.error = Some(error),
             }
         }
@@ -389,6 +332,16 @@ impl Screen {
             return None;
         }
         match action {
+            SetupAction::Skip
+            | SetupAction::Retry
+            | SetupAction::Next
+            | SetupAction::WarningCancel
+            | SetupAction::WarningGo
+                if self.on_plugins() =>
+            {
+                self.plugins_action(action, wake);
+                return None;
+            }
             SetupAction::Back => {
                 if self.wizard.step() == SetupStep::Done {
                     self.reviewing = self
@@ -400,18 +353,6 @@ impl Screen {
             }
             SetupAction::Skip => self.wizard.skip(),
             SetupAction::Next => match self.wizard.step() {
-                SetupStep::Plugins
-                    if self
-                        .bundle
-                        .as_ref()
-                        .is_none_or(|b| !b.step.pending_ids().is_empty()) =>
-                {
-                    self.start_job(wake, self.bundle.is_some());
-                    return None;
-                }
-                SetupStep::Plugins if self.bundle.as_ref().is_some_and(|b| !b.pages.is_empty()) => {
-                    self.reviewing = Some(0);
-                }
                 // 끝나야 파일이 남는지 안다.
                 SetupStep::Done if self.removes_picked_theme() => self.finish_waits = true,
                 SetupStep::Done => {
@@ -449,7 +390,7 @@ impl Screen {
             _ => {}
         }
         match self.wizard.step() {
-            SetupStep::Plugins if self.bundle.is_none() => self.start_job(wake, false),
+            SetupStep::Plugins => self.enter_plugins(wake),
             SetupStep::CliPath => {
                 self.cli = Some(command_line::Plan::detect(
                     &self.wizard.preview().general.shell,

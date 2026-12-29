@@ -6,6 +6,7 @@ mod attention;
 #[cfg(test)]
 #[path = "plugins_window/tests/geometry_tests.rs"]
 mod geometry_tests;
+pub mod hub;
 mod installed;
 mod reserved;
 
@@ -21,7 +22,7 @@ use crate::catalog::spec::{self, StageVariant, TokenChip};
 /// 확인한 매니페스트를 보이는 Add 예제 창의 높이. 예제 무대 전용 값이다.
 const ADD_VERIFIED_STAGE_H: LogicalPx = LogicalPx(760.0);
 
-/// 세그먼트 탭 셋 — 본체 `PluginsUiState.tab`. 세 탭은 서로 다른 본문을 그린다.
+/// 세그먼트 탭 넷 — 본체 `PluginsUiState.tab`. 네 탭은 서로 다른 본문을 그린다.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Tab {
     /// Installed 는 상세가 세 갈래다 — 무선택 / 선택 / uninstall 확인.
@@ -29,6 +30,8 @@ enum Tab {
     /// Attention 은 대상이 0 이면 본문이 통째로 안내로 바뀌고 세그먼트 배지도 사라진다.
     /// `selected` 는 상세에 펼칠 `attention::ENTRIES` 의 위치다.
     Attention { empty: bool, selected: usize },
+    /// Tasty Hub 의 공식 플러그인. 목록이 없는 한 열이다.
+    Hub(hub::Sample),
     /// `Add plugin` 은 확인 단계마다 본문과 액션 바가 달라 어느 쪽을 그릴지 함께 든다.
     Add(add::Stage),
 }
@@ -53,7 +56,7 @@ impl ListWidths {
     fn for_tab(self, tab: Tab) -> LogicalPx {
         match tab {
             Tab::Attention { .. } => self.attention,
-            Tab::Installed { .. } | Tab::Add(_) => self.installed,
+            Tab::Installed { .. } | Tab::Hub(_) | Tab::Add(_) => self.installed,
         }
     }
 }
@@ -63,7 +66,9 @@ impl ListWidths {
 fn stage_size(theme: &Theme, tab: Tab) -> egui::Vec2 {
     let h = match tab {
         // Attention 액션 바는 Installed 처럼 열 바닥에 붙으므로 사유 detail 이 바 위에 다 들 높이가 필요하다.
-        Tab::Installed { .. } | Tab::Attention { empty: false, .. } => theme.measure_xl,
+        Tab::Installed { .. } | Tab::Attention { empty: false, .. } | Tab::Hub(_) => {
+            theme.measure_xl
+        }
         // 경로 선택 블록 아래 매니페스트 카드와 신뢰 상자, fingerprint 줄까지 담아야 액션 바가
         // 무대 안에 든다.
         Tab::Add(add::Stage::Verified) => ADD_VERIFIED_STAGE_H.scaled(theme.ui_zoom),
@@ -109,6 +114,12 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab, os_close
             selected: matches!(tab, Tab::Attention { .. }),
         },
         PluginsHeaderTab {
+            label: "Tasty Hub",
+            count: None,
+            danger: false,
+            selected: matches!(tab, Tab::Hub(_)),
+        },
+        PluginsHeaderTab {
             label: "Add plugin",
             count: None,
             danger: false,
@@ -141,7 +152,7 @@ fn header(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, tab: Tab, os_close
             },
         )
         .inner;
-    // 탭 사이가 링 폭보다 넓어 링은 mantle 위에만 놓인다. 세 탭을 모두 그린 뒤 얹는다.
+    // 탭 사이가 링 폭보다 넓어 링은 mantle 위에만 놓인다. 네 탭을 모두 그린 뒤 얹는다.
     if let Some(super::super::chrome::window_tab_focus::FocusLook::PluginTab(i)) =
         super::super::chrome::window_tab_focus::look()
         && let Some(tab_rect) = out.tab_rects.get(i)
@@ -213,6 +224,7 @@ fn window_with(ui: &mut egui::Ui, theme: &Theme, tab: Tab, widths: ListWidths, o
             }
             divider(ui, l.max.x);
         }
+        Tab::Hub(sample) => hub::pane(ui, theme, body, sample),
         Tab::Add(stage) => add::form_pane(ui, theme, body, stage),
     }
 }
@@ -258,6 +270,7 @@ pub fn draw_header_close(ui: &mut egui::Ui, theme: &Theme) {
                     selected: attention::SELECTED,
                 },
             ),
+            ("Tasty Hub", Tab::Hub(hub::LIST)),
             ("Add plugin", Tab::Add(add::Stage::Untouched)),
         ] {
             spec::cluster(ui, theme, &format!("{title} — {name}"), |ui| {
@@ -286,7 +299,7 @@ pub fn draw_header_close(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "without the filter",
-                "Attention and Add plugin end at the tabs; nothing takes the button's place",
+                "Attention, Tasty Hub and Add plugin end at the tabs; nothing takes the button's place",
             ),
             (
                 "change while open",

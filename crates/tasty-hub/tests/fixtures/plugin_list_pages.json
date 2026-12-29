@@ -1,0 +1,138 @@
+[
+  {
+    "items": [
+      {
+        "kind": "plugin",
+        "id": "8g60sw64n0",
+        "pluginId": "com.tasty.agent-stream",
+        "name": "Agent Stream",
+        "summary": "Tails AI agent session transcripts and normalizes them into structured stream events",
+        "owner": {
+          "id": "00000000-0000-0000-0000-000000000000",
+          "displayName": "author"
+        },
+        "latestVersion": {
+          "version": "0.2.26",
+          "createdAt": "2026-12-17T11:02:53.916817Z"
+        },
+        "certified": true,
+        "warningLevel": null,
+        "languageCode": null,
+        "publishedAt": "2026-12-17T11:02:53.917213Z",
+        "updatedAt": "2026-12-17T11:02:53.917211Z",
+        "viewCount": 0,
+        "downloadCount": 4,
+        "hidden": null
+      },
+      {
+        "kind": "plugin",
+        "id": "c7qcf3tybs",
+        "pluginId": "com.tasty.claude",
+        "name": "Claude Code",
+        "summary": "Claude Code CLI integration for Tasty",
+        "owner": {
+          "id": "00000000-0000-0000-0000-000000000000",
+          "displayName": "author"
+        },
+        "latestVersion": {
+          "version": "0.3.73",
+          "createdAt": "2026-12-17T11:02:53.82066Z"
+        },
+        "certified": true,
+        "warningLevel": null,
+        "languageCode": null,
+        "publishedAt": "2026-12-17T11:02:53.821073Z",
+        "updatedAt": "2026-12-17T11:02:53.821072Z",
+        "viewCount": 0,
+        "downloadCount": 0,
+        "hidden": null
+      }
+    ],
+    "page": 1,
+    "limit": 2,
+    "total": 5
+  },
+  {
+    "items": [
+      {
+        "kind": "plugin",
+        "id": "c7qcf3tyb0",
+        "pluginId": "com.tasty.explorer",
+        "name": "Explorer",
+        "summary": "File manager surface",
+        "owner": {
+          "id": "00000000-0000-0000-0000-000000000000",
+          "displayName": "author"
+        },
+        "latestVersion": {
+          "version": "0.1.0",
+          "createdAt": "2026-12-17T11:02:53.82066Z"
+        },
+        "certified": true,
+        "warningLevel": null,
+        "languageCode": null,
+        "publishedAt": "2026-12-17T11:02:53.821073Z",
+        "updatedAt": "2026-12-17T11:02:53.821072Z",
+        "viewCount": 0,
+        "downloadCount": 0,
+        "hidden": null
+      },
+      {
+        "kind": "plugin",
+        "id": "c7qcf3tyb1",
+        "pluginId": "com.tasty.git-viewer",
+        "name": "Git viewer",
+        "summary": "Worktrees and diffs",
+        "owner": {
+          "id": "00000000-0000-0000-0000-000000000000",
+          "displayName": "author"
+        },
+        "latestVersion": {
+          "version": "0.1.1",
+          "createdAt": "2026-12-17T11:02:53.82066Z"
+        },
+        "certified": true,
+        "warningLevel": null,
+        "languageCode": null,
+        "publishedAt": "2026-12-17T11:02:53.821073Z",
+        "updatedAt": "2026-12-17T11:02:53.821072Z",
+        "viewCount": 0,
+        "downloadCount": 0,
+        "hidden": null
+      }
+    ],
+    "page": 2,
+    "limit": 2,
+    "total": 5
+  },
+  {
+    "items": [
+      {
+        "kind": "plugin",
+        "id": "c7qcf3tyb2",
+        "pluginId": "com.tasty.markdown",
+        "name": "Markdown viewer",
+        "summary": "Markdown surface",
+        "owner": {
+          "id": "00000000-0000-0000-0000-000000000000",
+          "displayName": "author"
+        },
+        "latestVersion": {
+          "version": "0.1.2",
+          "createdAt": "2026-12-17T11:02:53.82066Z"
+        },
+        "certified": true,
+        "warningLevel": null,
+        "languageCode": null,
+        "publishedAt": "2026-12-17T11:02:53.821073Z",
+        "updatedAt": "2026-12-17T11:02:53.821072Z",
+        "viewCount": 0,
+        "downloadCount": 0,
+        "hidden": null
+      }
+    ],
+    "page": 3,
+    "limit": 2,
+    "total": 5
+  }
+]

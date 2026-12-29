@@ -1,17 +1,20 @@
 //! 설치된 플러그인의 목록·상세·제거 확인 예제.
 //! 본체 상세는 스크롤하지만 갤러리는 전체 내용을 비교할 수 있게 예제 높이를 늘린다.
 
+use super::hub;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::tokens::{PLUGIN_LIST_ROW_HEIGHT, STRUCT_GAP_2};
 use tasty_ui_widgets::{
-    PluginAvatarSize, PluginDetailBarView, PluginIdentityView, PluginInstallPathsView,
-    PluginKeycapStyle, PluginMetaView, PluginUninstallConfirmView, TagVariant, margin_sym,
-    paint_plugin_avatar, plugin_command_row, plugin_detail_bar, plugin_detail_bar_height,
+    PluginAvatarSize, PluginDetailBarUpdate, PluginDetailBarView, PluginIdentityView,
+    PluginInstallPathsView, PluginKeycapStyle, PluginMetaView, PluginStatus,
+    PluginUninstallConfirmView, StatusTone, TagVariant, VersionWarningView, margin_sym,
+    paint_plugin_avatar, plugin_command_row, plugin_detail_bar, plugin_detail_bar_view_height,
     plugin_detail_description, plugin_detail_identity, plugin_detail_section,
     plugin_detail_section_gap, plugin_install_paths, plugin_uninstall_confirm_bar,
-    plugin_uninstall_confirm_bar_height, tag_mono,
+    plugin_uninstall_confirm_bar_height, plugin_version_warning_bar,
+    plugin_version_warning_bar_height, tag_mono,
 };
 
 /// 상세 컬럼이 그릴 것 — 본체는 선택 상태와 uninstall 확인 상태로 갈린다.
@@ -23,7 +26,33 @@ pub(super) enum Detail {
     Selected(usize),
     /// `Uninstall` 을 누른 뒤 — 액션 바 자리가 질문 · 안내 · Cancel · Uninstall 로 바뀐다.
     ConfirmUninstall(usize),
+    /// Tasty Hub 에서 새 버전을 확인한 뒤.
+    Update(Update),
 }
+
+/// 업데이트 확인과, 새 버전이 있는 [`UPDATED`] 행의 업데이트.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Update {
+    pub(super) check: hub::Check,
+    /// 앞선 확인이 새 버전을 찾았다.
+    pub(super) found: bool,
+    pub(super) selected: usize,
+    pub(super) job: UpdateJob,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum UpdateJob {
+    None,
+    Downloading,
+    Waiting,
+    Installing,
+    Warning,
+    Failed,
+}
+
+/// 새 버전이 있는 행과 그 버전.
+const UPDATED: usize = 2;
+const NEW_VERSION: &str = "0.10.0";
 
 impl Detail {
     /// 목록에서 강조할 행. 빈 상태에는 강조가 없다.
@@ -31,6 +60,19 @@ impl Detail {
         match self {
             Detail::None => None,
             Detail::Selected(i) | Detail::ConfirmUninstall(i) => Some(i),
+            Detail::Update(update) => Some(update.selected),
+        }
+    }
+
+    /// 이 행에 새 버전이 있는지.
+    fn updates(self, row: usize) -> bool {
+        matches!(self, Detail::Update(update) if update.found && row == UPDATED)
+    }
+
+    fn check(self) -> hub::Check {
+        match self {
+            Detail::Update(update) => update.check,
+            _ => hub::Check::Rest,
         }
     }
 }
@@ -159,7 +201,9 @@ pub(super) fn list_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, deta
         );
 
         let mut sub = format!("v{}", row.version);
-        if !row.enabled {
+        if detail.updates(i) {
+            sub = format!("v{} \u{2192} {NEW_VERSION}", row.version);
+        } else if !row.enabled {
             sub.push_str("  ·  Disabled");
         } else if row.running {
             sub.push_str("  ·  Running");
@@ -177,7 +221,20 @@ pub(super) fn list_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, deta
             .to_egui(),
         );
 
-        if row.health_error && row.enabled {
+        if detail.updates(i) {
+            p.text(
+                egui::pos2(r.max.x - pad.x, r.center().y),
+                egui::Align2::RIGHT_CENTER,
+                crate::i18n::t("hub.plugins.update_tag"),
+                egui::FontId::proportional(theme.font_size_micro.value()),
+                if on_row {
+                    theme.text_on_active()
+                } else {
+                    theme.accent_info_raised()
+                }
+                .to_egui(),
+            );
+        } else if row.health_error && row.enabled {
             p.circle_filled(
                 egui::pos2(r.max.x - theme.spacing_md.value(), r.center().y),
                 theme.status_dot_size.value() * 0.5,
@@ -187,6 +244,14 @@ pub(super) fn list_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, deta
         // 본체 목록과 같은 행 사이 간격이다.
         y += row_h + theme.plugins_list_row_gap().value();
     }
+    // 업데이트 확인은 스크롤하는 목록 아래에 남는다.
+    hub::strip(
+        ui,
+        theme,
+        crate::i18n::current_language(),
+        detail.check(),
+        rect,
+    );
 }
 
 fn caption(ui: &mut egui::Ui, theme: &Theme, text: &str) {
@@ -217,19 +282,50 @@ fn health_box(ui: &mut egui::Ui, theme: &Theme) {
         });
 }
 
-/// 하단 액션 바 — 본체와 같은 공용 위젯. 스위치·Configure·Uninstall.
-fn action_bar(ui: &mut egui::Ui, theme: &Theme, row: &Row) {
-    plugin_detail_bar(
-        ui,
-        theme,
-        &PluginDetailBarView {
-            enabled: row.enabled,
-            enabled_label: crate::i18n::t("plugins.enabled"),
-            disabled_label: crate::i18n::t("plugins.disabled"),
-            configure: crate::i18n::t("plugins.configure"),
-            uninstall: crate::i18n::t("plugins.uninstall"),
-        },
-    );
+/// 하단 액션 바의 내용 — 본체와 같은 공용 위젯. 스위치·Configure·Uninstall 과, 새 버전이 있으면 Update.
+/// `failed`는 되지 않은 업데이트의 줄이다.
+fn bar_view<'a>(detail: Detail, row: &Row, failed: &'a str) -> PluginDetailBarView<'a> {
+    let t = crate::i18n::t;
+    let mut view = PluginDetailBarView {
+        enabled: row.enabled,
+        enabled_label: t("plugins.enabled"),
+        disabled_label: t("plugins.disabled"),
+        configure: t("plugins.configure"),
+        uninstall: t("plugins.uninstall"),
+        ..Default::default()
+    };
+    let Detail::Update(update) = detail else {
+        return view;
+    };
+    if !detail.updates(update.selected) {
+        return view;
+    }
+    view.status = match update.job {
+        UpdateJob::None | UpdateJob::Warning => None,
+        UpdateJob::Downloading => Some(PluginStatus::Progress(t("hub.plugins.downloading"))),
+        UpdateJob::Waiting => Some(PluginStatus::Waiting {
+            text: t("plugin_auth.waiting"),
+            note: t("plugin_auth.waiting_note"),
+        }),
+        UpdateJob::Installing => Some(PluginStatus::Working(t("plugin_auth.installing"))),
+        UpdateJob::Failed => Some(PluginStatus::Line {
+            tone: StatusTone::Danger,
+            text: failed,
+        }),
+    };
+    let failed = update.job == UpdateJob::Failed;
+    let runs = view.status.is_some() && !failed;
+    view.update = Some(PluginDetailBarUpdate {
+        label: t(if failed {
+            "hub.plugins.try_again"
+        } else {
+            "hub.plugins.update"
+        }),
+        enabled: !runs,
+    });
+    view.configure_off = runs;
+    view.uninstall_off = runs;
+    view
 }
 
 /// Tag 를 줄바꿈해 늘어놓는 절 — 디자인 `Mono` 머리글 + Tag 묶음. 비면 본체처럼 `(none)` 을 그린다.
@@ -312,9 +408,26 @@ pub(super) fn detail_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, de
     // 제거 확인은 바의 내용을 그 자리에서 바꾸며, 글이 컨트롤보다 크면 바만 그만큼 커진다.
     let title = crate::i18n::t_fmt("plugins.uninstall_confirm_title", row.name);
     let confirm = matches!(detail, Detail::ConfirmUninstall(_)).then(|| confirm_view(row, &title));
-    let bar_h = match &confirm {
-        Some(view) => plugin_uninstall_confirm_bar_height(ui, theme, view, rect.width()),
-        None => plugin_detail_bar_height(theme),
+    let failed = crate::i18n::t_fmt(
+        "hub.plugins.update_failed",
+        crate::i18n::t("hub.plugins.reason_mismatch"),
+    );
+    let bar = bar_view(detail, row, &failed);
+    let body = crate::i18n::t_fmt2("hub.plugins.version_warn_body", "0.16", "0.15");
+    let asks = matches!(detail, Detail::Update(update) if update.job == UpdateJob::Warning);
+    let warning = asks.then(|| VersionWarningView {
+        title: crate::i18n::t("hub.plugins.version_warn_title"),
+        body: &body,
+        cancel: crate::i18n::t("button.cancel"),
+        go: crate::i18n::t("hub.plugins.update_anyway"),
+        plain: false,
+        focus_cancel: false,
+    });
+    let width = rect.width();
+    let bar_h = match (&confirm, &warning) {
+        (Some(view), _) => plugin_uninstall_confirm_bar_height(ui, theme, view, width),
+        (None, Some(view)) => plugin_version_warning_bar_height(ui, theme, view, width),
+        (None, None) => plugin_detail_bar_view_height(ui, theme, &bar, width),
     };
     let split = rect.max.y - bar_h;
     let body_rect = egui::Rect::from_min_max(inner.min, egui::pos2(inner.max.x, split));
@@ -353,12 +466,17 @@ pub(super) fn detail_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, de
 
     paths(&mut child, theme, row);
 
-    let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(bar_rect));
-    match &confirm {
-        Some(view) => {
-            plugin_uninstall_confirm_bar(&mut bar, theme, view);
+    let mut bar_ui = ui.new_child(egui::UiBuilder::new().max_rect(bar_rect));
+    match (&confirm, &warning) {
+        (Some(view), _) => {
+            plugin_uninstall_confirm_bar(&mut bar_ui, theme, view);
         }
-        None => action_bar(&mut bar, theme, row),
+        (None, Some(view)) => {
+            plugin_version_warning_bar(&mut bar_ui, theme, view);
+        }
+        (None, None) => {
+            plugin_detail_bar(&mut bar_ui, theme, &bar);
+        }
     }
 }
 

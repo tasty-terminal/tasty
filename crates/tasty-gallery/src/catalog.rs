@@ -1605,16 +1605,28 @@ pub fn pages() -> Vec<Page> {
                     "plugins-window",
                     "Plugins manager window",
                     specs!{
-                        "plugins-window", "Installed / Attention / Add plugin", components::popups::plugins_window::draw =>
+                        "plugins-window", "Installed / Attention / Tasty Hub / Add plugin", components::popups::plugins_window::draw =>
                             "상태 11 · 헤더 48 + 목록 + 상세 전량 · builtin 점 · health danger dot";
                         "plugins-header-close", "Plugins window — header close button", components::popups::plugins_window::draw_header_close =>
-                            "Where the OS title bar has a close button the header has none · all three tabs follow the same rule";
+                            "Where the OS title bar has a close button the header has none · all four tabs follow the same rule";
                         "plugin-add-hint-slot", "Add plugin — dashed empty hint · manifest read error", components::popups::plugins_window::draw_hint_slot =>
                             "Before Verify a dashed 1px border-default box · a read failure puts a solid accent-danger box in the same slot";
                         "plugins-install-path", "Installed detail — install path · log path · Open folder", components::popups::plugins_window::draw_install_paths =>
                             "Open folder on the caption row, right · paths mono caption muted, wrap at any character, selectable · 380 ≈ 720 window, 540 ≈ 880 window";
                         "plugin-identity-mark", "Plugin identity mark — one component, two sizes", overlays_settled::draw_plugin_identity =>
                             "sm 32 on list rows · lg 46 on detail and preview · fixed tint bed";
+                        "plugins-hub-tab", "Tasty Hub tab — official plugins", components::popups::plugins_window::hub::draw_tab =>
+                            "closed until Find is pressed · one column on bg-panel";
+                        "plugins-hub-list", "Tasty Hub tab — loading, nothing found, no plugins, not reached", components::popups::plugins_window::hub::draw_list =>
+                            "search field and page control · results or one message under it";
+                        "plugins-hub-row", "One plugin on Tasty Hub — every state", components::popups::plugins_window::hub::draw_rows =>
+                            "download · system prompt · result · uninstall confirm, each under its row";
+                        "plugins-hub-version-warning", "Made for a different Tasty version — a warning, not a block", components::popups::plugins_window::hub::draw_warning =>
+                            "both versions named · Cancel first · Install anyway or Update anyway";
+                        "plugins-update-check", "Installed tab — Check for updates", components::popups::plugins_window::hub::draw_updates =>
+                            "strip under the list · old → new in the row · Update in the action bar";
+                        "plugins-hub-languages", "Tasty Hub tab and Check for updates — the four languages", components::popups::plugins_window::hub::draw_languages =>
+                            "the states with the most text in each language";
                     },
                 ),
                 single(
@@ -2034,6 +2046,24 @@ pub fn pages() -> Vec<Page> {
                         "Appearance step — themes from Tasty Hub",
                         "last in the step · an installed theme is selected at once",
                         components::settings_pages::hub_themes::draw_setup,
+                    ),
+                    spec(
+                        "setup-wizard-plugins",
+                        "Step 6 — official plugins from Tasty Hub and one system prompt",
+                        "downloads run one after another · the system asks once for all",
+                        components::settings_pages::setup_plugins::draw_plugins,
+                    ),
+                    spec(
+                        "setup-wizard-plugin-review",
+                        "Step 6 — each installed plugin's settings",
+                        "one page per installed plugin that declares settings",
+                        components::settings_pages::setup_plugins::draw_review,
+                    ),
+                    spec(
+                        "setup-wizard-finish",
+                        "Step 7 — summary, save and a failed save",
+                        "what each step chose · plugins that did not go through by name",
+                        components::settings_pages::setup_plugins::draw_finish,
                     )],
                 ),
                 section(

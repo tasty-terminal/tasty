@@ -1,4 +1,4 @@
-use super::os_approval;
+use super::{hub_install::HubProgress, os_approval};
 use crate::{
     app::{
         App,
@@ -27,12 +27,23 @@ impl App {
         id: String,
         finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
     ) -> Result<(), Failure> {
-        self.enqueue_remove(id, finish)
+        self.enqueue_remove(id, None, finish)
+    }
+
+    /// Tasty Hub 목록에서 누른 제거. OS 인증이 끝나면 `progress`로도 알린다.
+    pub(super) fn enqueue_watched_remove(
+        &mut self,
+        id: String,
+        progress: HubProgress,
+        finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
+    ) -> Result<(), Failure> {
+        self.enqueue_remove(id, Some(progress), finish)
     }
 
     fn enqueue_remove(
         &mut self,
         id: String,
+        progress: Option<HubProgress>,
         finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
     ) -> Result<(), Failure> {
         let root =
@@ -43,7 +54,7 @@ impl App {
             id.len()
                 .saturating_add(root.as_os_str().len())
                 .saturating_add(home.as_os_str().len()),
-            move |app| app.review_plugin_remove(id, root, home, Box::new(finish)),
+            move |app| app.review_plugin_remove(id, (root, home), progress, Box::new(finish)),
         )?;
         (self.services.reply_wake())();
         Ok(())
@@ -52,8 +63,8 @@ impl App {
     fn review_plugin_remove(
         &mut self,
         id: String,
-        root: std::path::PathBuf,
-        home: std::path::PathBuf,
+        (root, home): (std::path::PathBuf, std::path::PathBuf),
+        progress: Option<HubProgress>,
         finish: Finish,
     ) {
         if !os_approval::required() {
@@ -63,7 +74,13 @@ impl App {
         let key = id.clone();
         self.run_plugin_file(
             (dir.as_os_str().len() + id.len(), 0),
-            move || approve_remove(&dir, &key, os_approval::authorize).map_err(Failure::before),
+            move || {
+                let authorize = |request| match &progress {
+                    Some(progress) => progress.watch(request, os_approval::authorize),
+                    None => os_approval::authorize(request),
+                };
+                approve_remove(&dir, &key, authorize).map_err(Failure::before)
+            },
             |result| match result {
                 Ok(review) => review.bytes,
                 Err(e) => e.message.len(),

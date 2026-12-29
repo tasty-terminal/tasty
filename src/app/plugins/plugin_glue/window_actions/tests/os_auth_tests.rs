@@ -9,12 +9,17 @@ use std::sync::{Arc, Mutex};
 use tasty_host_plugin::install_approval::{
     AuthResult,
     Operation::{self, Install, Remove, Update},
-    record::{Problem, Status, check},
+    record::{Problem, Status, check, load_installed},
 };
 use tasty_utils::local_path::LocalPathExt as _;
 
 use crate::app::App;
 use crate::app::plugins::plugin_glue::file_install::ReviewedSource;
+use crate::app::plugins::plugin_glue::hub_fetch::{
+    PluginHub as _,
+    tests::{FakeHub, wait_until_gone},
+};
+use crate::app::plugins::plugin_glue::hub_install::{HubInstall, HubProgress};
 use crate::app::plugins::plugin_glue::install_trust::InstallChoice;
 use crate::app::plugins::plugin_glue::{lifecycle::manifest_digest, os_approval::test_os};
 use crate::app::plugins::plugin_settings_conform::test_support::{current_home, gui};
@@ -456,6 +461,125 @@ fn startup_bundle_review_is_optional_and_silent_when_current() {
             assert!(upgrade[0].contains("1.0.0 → 1.1.0"));
             assert!(f.asked().is_empty());
             assert!(f.approved(BUILTIN));
+        },
+    );
+}
+
+/// Tasty Hub에서 받아 푼 `id`의 `version`. `min`이 있으면 그 Tasty 이상을 요구한다. 버전
+/// 경고에는 아직 답하지 않았다.
+fn from_hub(home: &Path, id: &str, version: &str, min: Option<&'static str>) -> HubInstall {
+    let mut hub = FakeHub::new(home, &[(id, version)]);
+    if let Some(min) = min {
+        hub = hub.made_for(id, min);
+    }
+    let (item, id) = (format!("item-{id}"), id.to_owned());
+    // 창처럼 메인 루프가 아닌 스레드에서 푼다.
+    let package = std::thread::spawn(move || hub.fetch(&item, &id).unwrap());
+    let package = package.join().unwrap();
+    HubInstall {
+        any_tasty: package.any_tasty(false),
+        package: Arc::new(package),
+        progress: HubProgress::new(Arc::new(|| {})),
+    }
+}
+
+const HUB: &str = "org.example.hub";
+
+/// Given Tasty Hub에서 받은 플러그인, When 설치·업데이트·제거함, Then 작업마다 OS에 한 번 묻고 답이 창에 전해지며
+/// 받아 푼 폴더는 남지 않는다.
+#[test]
+fn every_hub_job_asks_the_os_once() {
+    alone("every_hub_job_asks_the_os_once", |mut f| {
+        for (version, operation) in [("1.0.0", Install), ("2.0.0", Update)] {
+            let job = from_hub(&f.home, HUB, version, None);
+            let (progress, unpacked) = (job.progress.clone(), job.package.dir());
+            if operation == Install {
+                f.app.handle_hub_install(job);
+            } else {
+                f.app.handle_hub_update(job);
+            }
+            assert_eq!(f.asked(), [operation]);
+            assert!(matches!(progress.answer(), Some(AuthResult::Approved)));
+            assert!(f.approved(HUB));
+            assert_eq!(
+                std::fs::read_to_string(f.dir(HUB).join_local("unused")).unwrap(),
+                format!("payload {version}")
+            );
+            wait_until_gone(&unpacked);
+        }
+        let progress = HubProgress::new(Arc::new(|| {}));
+        f.app.handle_hub_uninstall(HUB.into(), progress.clone());
+        assert_eq!(f.asked(), [Remove]);
+        assert!(matches!(progress.answer(), Some(AuthResult::Approved)));
+        assert!(!f.dir(HUB).exists());
+    });
+}
+
+/// Given 설치된 플러그인, When 새 버전의 OS 인증이 취소됨, Then 옛 파일과 승인이 그대로다. 새 설치도 남기지 않는다.
+#[test]
+fn a_canceled_hub_job_changes_nothing() {
+    alone("a_canceled_hub_job_changes_nothing", |mut f| {
+        f.app
+            .handle_hub_install(from_hub(&f.home, HUB, "1.0.0", None));
+        assert_eq!(f.asked(), [Install]);
+        f.answer(AuthResult::Cancelled);
+        let job = from_hub(&f.home, HUB, "2.0.0", None);
+        let (progress, unpacked) = (job.progress.clone(), job.package.dir());
+        f.app.handle_hub_update(job);
+        assert_eq!(f.asked(), [Update]);
+        assert!(matches!(progress.answer(), Some(AuthResult::Cancelled)));
+        assert!(f.approved(HUB));
+        wait_until_gone(&unpacked);
+        assert_eq!(
+            std::fs::read(f.dir(HUB).join_local("unused")).unwrap(),
+            b"payload 1.0.0"
+        );
+        let other = "org.example.other";
+        f.app
+            .handle_hub_install(from_hub(&f.home, other, "1.0.0", None));
+        assert_eq!(f.asked(), [Install]);
+        assert!(!f.dir(other).exists());
+    });
+}
+
+/// Given 더 높은 Tasty를 요구하는 플러그인, When 경고를 거치지 않고 설치함, Then OS에 묻지 않고 거절한다. 경고를
+/// 보고 계속하면 설치하고 다음 실행에서도 읽는다.
+#[test]
+fn a_plugin_for_a_newer_tasty_installs_only_after_the_warning() {
+    alone(
+        "a_plugin_for_a_newer_tasty_installs_only_after_the_warning",
+        |mut f| {
+            f.app
+                .handle_hub_install(from_hub(&f.home, HUB, "1.0.0", Some("99.0.0")));
+            assert!(f.asked().is_empty());
+            assert!(!f.dir(HUB).exists());
+            let mut job = from_hub(&f.home, HUB, "1.0.0", Some("99.0.0"));
+            job.any_tasty = true;
+            f.app.handle_hub_install(job);
+            assert_eq!(f.asked(), [Install]);
+            assert!(f.approved(HUB));
+            assert!(load_installed(&f.dir(HUB)).is_ok());
+        },
+    );
+}
+
+/// Given 실행 중인 Tasty보다 패치만 높은 것을 요구하는 플러그인, When 경고 없이 설치하고 업데이트함, Then 거절하지 않고
+/// 다음 실행에서도 읽는다.
+#[test]
+fn a_plugin_a_patch_ahead_installs_and_updates_without_the_warning() {
+    alone(
+        "a_plugin_a_patch_ahead_installs_and_updates_without_the_warning",
+        |mut f| {
+            let job = from_hub(&f.home, HUB, "1.0.0", Some("1.0.1"));
+            f.app.handle_hub_install(job);
+            assert_eq!(f.asked(), [Install]);
+            assert!(f.approved(HUB));
+            assert_eq!(load_installed(&f.dir(HUB)).unwrap().version, "1.0.0");
+            let job = from_hub(&f.home, HUB, "2.0.0", Some("1.0.1"));
+            f.app.handle_hub_update(job);
+            assert_eq!(f.asked(), [Update]);
+            assert!(f.approved(HUB));
+            assert_eq!(load_installed(&f.dir(HUB)).unwrap().version, "2.0.0");
         },
     );
 }

@@ -2338,6 +2338,12 @@ impl crate::theme::Theme {
         self.icon_glyph_size_sm
     }
 
+    /// `component.help-hint-warning-color` → `{semantic.accent-warning-raised}`
+    #[inline]
+    pub fn help_hint_warning_color(&self) -> HexColor {
+        self.accent_warning_raised()
+    }
+
     /// `component.html-address-bar-bg` → `{semantic.bg-sidebar}`
     #[inline]
     pub fn html_address_bar_bg(&self) -> HexColor {
@@ -6784,6 +6790,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn tooltip_max_width(&self) -> LogicalPx {
         LogicalPx((240.0 * self.ui_zoom).round())
+    }
+
+    /// `component.tooltip-min-width` → `{primitive.size-120}` = 120px
+    #[inline]
+    pub fn tooltip_min_width(&self) -> LogicalPx {
+        LogicalPx((120.0 * self.ui_zoom).round())
     }
 
     /// `component.tooltip-offset` → `{semantic.space-xs}` = 4px

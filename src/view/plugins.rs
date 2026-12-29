@@ -73,6 +73,20 @@ impl PluginsView {
         self.mark_dirty();
     }
 
+    /// App이 Tasty Hub의 설치·업데이트·제거를 끝냈다. 실패하면 원문을 받는다.
+    pub fn finish_hub_job(&mut self, error: Option<String>) {
+        use crate::adapters::ui::ToastKind;
+        if let Some((message, done)) = self.ui_state.hub.finish_job(error) {
+            let kind = if done {
+                ToastKind::Success
+            } else {
+                ToastKind::Error
+            };
+            self.push_toast(message, kind);
+        }
+        self.mark_dirty();
+    }
+
     /// App이 예약 id 폴더 제거를 끝냈다. 바를 평소로 되돌린다. 행은 스냅샷이 정한다.
     pub fn finish_remove_reserved(&mut self) {
         self.ui_state.finish_remove_reserved();

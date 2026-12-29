@@ -17,12 +17,12 @@ use tasty_i18n::{t, t_fmt};
 use tasty_settings::AppearanceSettings;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    HubThemeFailure, HubThemeRow, HubThemesAction, HubThemesContent, HubThemesLabels,
-    HubThemesView, hub_themes, hub_themes_rule, vspace,
+    HubListAction, HubListContent, HubListLabels, HubThemeFailure, HubThemeRow, HubThemesAction,
+    HubThemesLabels, HubThemesView, hub_rule, hub_themes, vspace,
 };
 
 type Installed = BTreeMap<String, InstalledTheme>;
-type Wake = Arc<dyn Fn() + Send + Sync>;
+pub(crate) type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// 목록이 지금 보이는 것.
 enum Listing {
@@ -272,9 +272,11 @@ impl HubThemes {
         if let Some(action) = self.draw(ui, theme, heading, &selected.theme) {
             let ctx = ui.ctx().clone();
             match action {
-                HubThemesAction::Find | HubThemesAction::Search => self.search(&ctx),
-                HubThemesAction::Page(page) => self.load(page, &ctx),
-                HubThemesAction::Retry => self.load(self.page, &ctx),
+                HubThemesAction::List(HubListAction::Find | HubListAction::Search) => {
+                    self.search(&ctx);
+                }
+                HubThemesAction::List(HubListAction::Page(page)) => self.load(page, &ctx),
+                HubThemesAction::List(HubListAction::Retry) => self.load(self.page, &ctx),
                 HubThemesAction::Install(item) => {
                     self.change(&item, Change::Install, selected, &ctx);
                 }
@@ -295,7 +297,7 @@ impl HubThemes {
     ) {
         let gap = theme.spacing_md + theme.spacing_xs;
         vspace(ui, gap);
-        hub_themes_rule(ui, theme);
+        hub_rule(ui, theme);
         vspace(ui, gap);
         let heading = egui::RichText::new(t("hub.themes.title"))
             .strong()
@@ -394,14 +396,15 @@ impl HubThemes {
         let mut rows = Vec::new();
         let content = match &self.listing {
             Listing::Closed => None,
-            Listing::Loading => Some(HubThemesContent::Loading),
-            Listing::Failed(error) => Some(HubThemesContent::Failed {
+            Listing::Loading => Some(HubListContent::Loading),
+            Listing::Failed(error) => Some(HubListContent::Failed {
                 reason: reason(error),
+                note: None,
             }),
             Listing::Ready(page) if page.themes.is_empty() => Some(if self.searched.is_empty() {
-                HubThemesContent::Empty
+                HubListContent::Empty
             } else {
-                HubThemesContent::NoMatch
+                HubListContent::NoMatch
             }),
             Listing::Ready(page) => {
                 rows.extend(page.themes.iter().map(|item| {
@@ -428,13 +431,14 @@ impl HubThemes {
                         ),
                     }
                 }));
-                Some(HubThemesContent::List(&rows))
+                Some(HubListContent::List)
             }
         };
         let view = HubThemesView {
             heading,
             labels: labels(),
             content,
+            rows: &rows,
             page: self.page,
             pages: self.pages,
             locked: running.is_some(),
@@ -727,17 +731,19 @@ fn reason(error: &HubError) -> &'static str {
 
 fn labels() -> HubThemesLabels<'static> {
     HubThemesLabels {
-        intro: t("hub.themes.intro"),
-        find: t("hub.themes.find"),
-        search_placeholder: t("hub.themes.search_placeholder"),
-        loading: t("hub.themes.loading"),
-        no_match_title: t("hub.themes.no_match_title"),
-        no_match_hint: t("hub.themes.no_match_hint"),
-        empty_title: t("hub.themes.empty_title"),
-        load_failed: t("hub.themes.load_failed"),
-        try_again: t("hub.themes.try_again"),
-        previous_page: t("hub.themes.previous_page"),
-        next_page: t("hub.themes.next_page"),
+        list: HubListLabels {
+            intro: t("hub.themes.intro"),
+            find: t("hub.themes.find"),
+            search_placeholder: t("hub.themes.search_placeholder"),
+            loading: t("hub.themes.loading"),
+            no_match_title: t("hub.themes.no_match_title"),
+            no_match_hint: t("hub.themes.no_match_hint"),
+            empty_title: t("hub.themes.empty_title"),
+            load_failed: t("hub.themes.load_failed"),
+            try_again: t("hub.themes.try_again"),
+            previous_page: t("hub.themes.previous_page"),
+            next_page: t("hub.themes.next_page"),
+        },
         install: t("hub.themes.install"),
         update: t("hub.themes.update"),
         remove: t("hub.themes.remove"),
@@ -763,7 +769,7 @@ pub(crate) fn apply_wizard_theme(opened_with: &str, appearance: &mut AppearanceS
     }
 }
 
-fn wake(ctx: &egui::Context) -> Wake {
+pub(crate) fn wake(ctx: &egui::Context) -> Wake {
     let ctx = ctx.clone();
     Arc::new(move || ctx.request_repaint())
 }
@@ -791,7 +797,7 @@ impl Drop for RescanOnDrop {
 }
 
 /// `work`를 작업 스레드에서 돌린다. 결과를 보냈거나 결과 없이 끝나면 `wake`를 한 번 부른다.
-fn run<T: Send + 'static>(
+pub(crate) fn run<T: Send + 'static>(
     name: &str,
     wake: Wake,
     work: impl FnOnce() -> T + Send + 'static,
@@ -812,7 +818,7 @@ fn run<T: Send + 'static>(
 }
 
 /// 아직이면 `None`, 작업 스레드가 결과 없이 끝났으면 `Some(None)`.
-fn take<T>(rx: &Receiver<T>) -> Option<Option<T>> {
+pub(crate) fn take<T>(rx: &Receiver<T>) -> Option<Option<T>> {
     match rx.try_recv() {
         Ok(value) => Some(Some(value)),
         Err(TryRecvError::Empty) => None,
@@ -820,7 +826,7 @@ fn take<T>(rx: &Receiver<T>) -> Option<Option<T>> {
     }
 }
 
-fn stopped() -> HubError {
+pub(crate) fn stopped() -> HubError {
     HubError::Storage(std::io::Error::other("the hub worker stopped"))
 }
 

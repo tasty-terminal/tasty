@@ -42,10 +42,58 @@ fn the_action_bar_is_as_tall_as_its_height_function() {
                 disabled_label: "Disabled",
                 configure: "Configure",
                 uninstall: "Uninstall",
+                ..Default::default()
             },
         );
     });
     assert_eq!(rect.height(), plugin_detail_bar_height(&theme));
+}
+
+/// 업데이트가 도는 동안과 되지 않은 뒤에도 미리 잰 높이와 그린 높이가 같고, 경고도 그렇다.
+#[test]
+fn the_update_states_of_the_bar_are_as_tall_as_measured() {
+    let reason = "The downloaded file does not match the hash from Tasty Hub. ".repeat(3);
+    for status in [
+        PluginStatus::Progress("Downloading"),
+        PluginStatus::Line {
+            tone: crate::StatusTone::Danger,
+            text: &reason,
+        },
+    ] {
+        let measured = std::cell::Cell::new(0.0);
+        let rect = drawn_rect(540.0, |ui, theme| {
+            let view = PluginDetailBarView {
+                enabled: true,
+                enabled_label: "Enabled",
+                disabled_label: "Disabled",
+                configure: "Configure",
+                uninstall: "Uninstall",
+                update: Some(PluginDetailBarUpdate {
+                    label: "Try again",
+                    enabled: true,
+                }),
+                status: Some(status),
+                ..Default::default()
+            };
+            measured.set(plugin_detail_bar_view_height(ui, theme, &view, 540.0));
+            plugin_detail_bar(ui, theme, &view);
+        });
+        assert!((rect.height() - measured.get()).abs() < 1.0, "{status:?}");
+    }
+    let measured = std::cell::Cell::new(0.0);
+    let rect = drawn_rect(540.0, |ui, theme| {
+        let view = VersionWarningView {
+            title: "Made for a different Tasty version",
+            body: &reason,
+            cancel: "Cancel",
+            go: "Update anyway",
+            plain: false,
+            focus_cancel: false,
+        };
+        measured.set(plugin_version_warning_bar_height(ui, theme, &view, 540.0));
+        plugin_version_warning_bar(ui, theme, &view);
+    });
+    assert!((rect.height() - measured.get()).abs() < 1.0);
 }
 
 #[test]
@@ -127,6 +175,7 @@ fn the_action_buttons_end_at_the_bar_inset_and_follow_screen_order() {
                                         disabled_label: "Disabled",
                                         configure: "Configure",
                                         uninstall: "Uninstall",
+                                        ..Default::default()
                                     },
                                 );
                             });

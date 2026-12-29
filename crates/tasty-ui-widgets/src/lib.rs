@@ -13,6 +13,7 @@ pub(crate) mod controls;
 pub(crate) mod drawing;
 pub(crate) mod explorer;
 pub(crate) mod html;
+pub(crate) mod hub;
 pub(crate) mod lists;
 pub(crate) mod plugins;
 pub(crate) mod popups;
@@ -27,8 +28,9 @@ pub mod file_handler;
 #[cfg(feature = "test-support")]
 pub mod paint_order;
 pub use settings::setup_wizard::{
-    Action as SetupAction, Panel as SetupPanel, choice as setup_choice, draw as setup_wizard_panel,
-    size as setup_wizard_size, theme_card as setup_theme_card,
+    Action as SetupAction, Panel as SetupPanel, Pinned as SetupPinned, choice as setup_choice,
+    draw as setup_wizard_panel, draw_whole as setup_wizard_panel_whole, size as setup_wizard_size,
+    theme_card as setup_theme_card,
 };
 pub mod tokens;
 pub use accounts::accounts_window::{
@@ -206,6 +208,7 @@ pub use html::html_script_banner::{
 pub use html::html_size_banner::{
     HtmlSizeAction, HtmlSizeBannerOutput, HtmlSizeBannerView, HtmlSizeDetail, html_size_banner,
 };
+pub use hub::hub_list::{HubListAction, HubListContent, HubListLabels, HubPager, hub_rule};
 pub use lists::center_state::{
     CENTER_STATE_ERROR_GLYPH, CenterState, CenterStateOutput, CenterStateVariant,
 };
@@ -252,8 +255,16 @@ pub use lists::table::{
     Table, TableAlign, TableColumn, TableColumnWidth, TableOutput, TableSortDir, fixed_total_width,
     in_hovered_table_row, in_selected_table_row, table_cell_ink,
 };
+pub use plugins::auth_status::{
+    PluginStatus, StatusTone, plugin_needs_confirm, plugin_status, plugin_status_height,
+};
 pub use plugins::clipboard_viewer::{
     SEG_COMPACT_AT, SegmentIconPainter, TypeSegment, draw_type_segments, seg_shows_label,
+};
+pub use plugins::hub_plugins::{
+    HubPluginJob, HubPluginRow, HubPluginUninstall, HubPluginsAction, HubPluginsLabels,
+    HubPluginsView, PluginUpdateCheckView, VersionWarningClick, VersionWarningView, hub_plugins,
+    plugin_update_check, plugin_update_check_height, version_warning, version_warning_height,
 };
 pub use plugins::plugin_add::{
     PluginAddBarClicks, PluginAddBarView, PluginAddPickerOutput, PluginAddPickerView,
@@ -270,14 +281,16 @@ pub use plugins::plugin_banner_body::{
 };
 pub use plugins::plugin_detail::{
     PluginAttentionBarAction, PluginAttentionBarView, PluginAttentionRowView,
-    PluginDetailBarClicks, PluginDetailBarView, PluginIdentityView, PluginKeycap,
-    PluginKeycapAltStyle, PluginKeycapStyle, PluginKeycapWordStyle, PluginMetaView,
+    PluginDetailBarClicks, PluginDetailBarUpdate, PluginDetailBarView, PluginIdentityView,
+    PluginKeycap, PluginKeycapAltStyle, PluginKeycapStyle, PluginKeycapWordStyle, PluginMetaView,
     PluginRecoveryBar, PluginRecoveryClick, PluginUninstallConfirmClicks,
     PluginUninstallConfirmView, homepage_display, is_web_homepage, paint_plugin_attention_row,
     plugin_attention_bar, plugin_command_row, plugin_detail_bar, plugin_detail_bar_frame,
-    plugin_detail_bar_height, plugin_detail_desc_hidden, plugin_detail_description,
-    plugin_detail_identity, plugin_detail_meta, plugin_detail_name_row, plugin_keycap_parts,
-    plugin_keycaps, plugin_uninstall_confirm_bar, plugin_uninstall_confirm_bar_height,
+    plugin_detail_bar_height, plugin_detail_bar_view_height, plugin_detail_desc_hidden,
+    plugin_detail_description, plugin_detail_identity, plugin_detail_meta, plugin_detail_name_row,
+    plugin_keycap_parts, plugin_keycaps, plugin_uninstall_confirm_bar,
+    plugin_uninstall_confirm_bar_height, plugin_version_warning_bar,
+    plugin_version_warning_bar_height,
 };
 pub use plugins::plugin_paths::{
     PluginInstallPathsView, plugin_detail_section, plugin_detail_section_gap, plugin_folder_path,
@@ -356,8 +369,7 @@ pub use remote::remote_tool::{
 };
 pub use settings::boot_error::{BootErrorView, boot_error_screen};
 pub use settings::hub_themes::{
-    HubThemeFailure, HubThemeRow, HubThemesAction, HubThemesContent, HubThemesLabels,
-    HubThemesView, hub_themes, hub_themes_rule,
+    HubThemeFailure, HubThemeRow, HubThemesAction, HubThemesLabels, HubThemesView, hub_themes,
 };
 pub use settings::kb_plugins::{
     KB_PLUGIN_MODE_CUSTOM, KB_PLUGIN_MODE_INHERIT, KB_PLUGIN_MODE_NONE, KbPluginKeyProblem,
@@ -416,6 +428,10 @@ pub use settings::settings_share::{
     ShareUnsavedFor, ShareUnsavedPhase, ShareWait, share_export, share_file_error, share_home,
     share_import, share_section_rank, share_sections, share_shortcuts_entry, share_unsaved,
     share_unsaved_height,
+};
+pub use settings::setup_wizard_plugins::{
+    SetupPluginMark, SetupPluginRow, SetupPluginsAction, SetupPluginsAll, SetupPluginsContent,
+    SetupPluginsView, SetupSummary, SetupSummaryRow, setup_plugins, setup_summary,
 };
 pub use settings::shell_setup::{
     SHELL_SETUP_FORM_WIDTH, ShellSetupCheck, ShellSetupOutput, ShellSetupView,

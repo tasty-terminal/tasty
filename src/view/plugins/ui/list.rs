@@ -3,14 +3,17 @@ use crate::theme;
 use tasty_type_geometry::length::LogicalPx;
 
 use super::{PluginsAction, PluginsSnapshot, PluginsUiState};
+use tasty_ui_widgets::VersionWarningClick;
 use tasty_ui_widgets::tokens::PLUGIN_LIST_ROW_HEIGHT;
 use tasty_ui_widgets::{
-    PluginAvatarSize, PluginDetailBarView, PluginIdentityView, PluginInstallPathsView,
-    PluginKeycapStyle, PluginMetaView, PluginUninstallConfirmView, TagVariant, margin_sym,
-    paint_plugin_avatar, plugin_command_row, plugin_detail_bar, plugin_detail_bar_height,
-    plugin_detail_description, plugin_detail_identity, plugin_detail_section,
-    plugin_detail_section_gap, plugin_install_paths, plugin_uninstall_confirm_bar,
-    plugin_uninstall_confirm_bar_height, tag_mono, vspace,
+    PluginAvatarSize, PluginDetailBarUpdate, PluginDetailBarView, PluginIdentityView,
+    PluginInstallPathsView, PluginKeycapStyle, PluginMetaView, PluginUninstallConfirmView,
+    TagVariant, margin_sym, paint_plugin_avatar, plugin_command_row, plugin_detail_bar,
+    plugin_detail_bar_view_height, plugin_detail_description, plugin_detail_identity,
+    plugin_detail_section, plugin_detail_section_gap, plugin_install_paths,
+    plugin_uninstall_confirm_bar, plugin_uninstall_confirm_bar_height, plugin_update_check,
+    plugin_update_check_height, plugin_version_warning_bar, plugin_version_warning_bar_height,
+    tag_mono, vspace,
 };
 
 /// Installed·Attention 목록 패널 틀. 정본 목록 상자는 위 여백이 `space-sm` 이고 패널은 그 여백을 첫 행 앞
@@ -57,12 +60,15 @@ pub(super) fn draw_list_tab(
         })
         .collect();
 
+    let installed = super::hub::installed(snapshot);
+
     ctx.root_ui(|root_ui| {
         egui::Panel::left("plugins_list")
             .exact_size(th.plugins_list_width().value())
             .resizable(false)
             .frame(list_panel_frame(ctx))
             .show(root_ui, |ui| {
+                draw_update_check(ui, &th, ui_state, &installed);
                 vspace(ui, th.spacing_sm);
                 if snapshot.plugins.is_empty() {
                     vspace(ui, th.spacing_lg);
@@ -90,8 +96,12 @@ pub(super) fn draw_list_tab(
                             } else {
                                 entry.name.clone()
                             };
+                            let next = ui_state.hub.update_for(&entry.id, &entry.version);
                             let mut sub = format!("v{}", entry.version);
-                            if !entry.enabled {
+                            if let Some(next) = next {
+                                // 두 버전이 줄을 다 쓴다. 그래야 새 버전이 잘리지 않는다.
+                                sub = format!("v{} → {next}", entry.version);
+                            } else if !entry.enabled {
                                 sub.push_str(&format!("  ·  {}", t("plugins.disabled")));
                             } else if entry.running {
                                 sub.push_str(&format!("  ·  {}", t("plugins.running")));
@@ -145,6 +155,9 @@ pub(super) fn draw_list_tab(
                                 egui::FontId::proportional(th.font_size_micro.value()),
                                 egui::Color32::from(th.text_muted()),
                             );
+                            if next.is_some() {
+                                paint_update_tag(ui, &th, rect, selected);
+                            }
                             // 디자인 StatusDot(danger): spawn 반복 실패로 자동 비활성화된
                             // plugin 은 행 우측에 빨간 dot 을 그린다. 상세 경고 박스와
                             // 동일하게 enable 상태인 error plugin 에만 표시한다 (사용자가
@@ -175,6 +188,15 @@ pub(super) fn draw_list_tab(
     {
         ui_state.cancel_uninstall_confirm();
     }
+    // 다른 행을 고르거나 필터가 선택한 행을 가리면 그 행에 묻던 것과 되지 않은 결과도 닫는다.
+    let selected_shown = ui_state
+        .selected_id
+        .clone()
+        .filter(|id| visible.iter().any(|entry| &entry.id == id));
+    if ui_state.selected_shown.is_some() && ui_state.selected_shown != selected_shown {
+        ui_state.hub.drop_idle_job();
+    }
+    ui_state.selected_shown = selected_shown;
 
     let selected_entry = ui_state
         .selected_id
@@ -195,6 +217,36 @@ pub(super) fn draw_list_tab(
         .filter(|_| confirming)
         .map(|e| uninstall_confirm_view(e, &confirm_title, focus_cancel));
 
+    let update = selected_entry
+        .as_ref()
+        .is_some_and(|e| ui_state.hub.update_for(&e.id, &e.version).is_some());
+    let job = selected_entry
+        .as_ref()
+        .and_then(|e| ui_state.hub.job_for(&e.id));
+    let busy = ui_state.hub.busy();
+    let warning = job
+        .as_ref()
+        .filter(|_| !confirming)
+        .and_then(|job| job.warning());
+    let bar_view = selected_entry.as_ref().map(|entry| PluginDetailBarView {
+        enabled: entry.enabled,
+        enabled_label: t("plugins.enabled"),
+        disabled_label: t("plugins.disabled"),
+        configure: t("plugins.configure"),
+        uninstall: t("plugins.uninstall"),
+        update: update.then(|| PluginDetailBarUpdate {
+            label: t(if job.is_some() && !busy {
+                "hub.plugins.try_again"
+            } else {
+                "hub.plugins.update"
+            }),
+            enabled: !busy,
+        }),
+        status: job.as_ref().and_then(|job| job.status()),
+        configure_off: job.is_some() && busy,
+        uninstall_off: busy,
+    });
+
     // 액션 바는 상세 열의 여백 밖, 열 폭 전체에 붙인다. 본문만 기본 패널 여백 안에 둔다.
     // 키보드 초점 순서가 화면 순서(본문 → 바)를 따르도록 같은 패널 안에서 본문을 먼저 만든다.
     let panel_frame = egui::Frame::central_panel(&ctx.global_style());
@@ -204,12 +256,15 @@ pub(super) fn draw_list_tab(
             .frame(panel_frame.inner_margin(egui::Margin::ZERO))
             .show(root_ui, |ui| {
                 let full = ui.max_rect();
-                let bar_h = match (&selected_entry, &confirm_view) {
-                    (None, _) => 0.0,
-                    (Some(_), Some(view)) => {
+                let bar_h = match (&bar_view, &confirm_view, &warning) {
+                    (None, ..) => 0.0,
+                    (_, Some(view), _) => {
                         plugin_uninstall_confirm_bar_height(ui, &th, view, full.width())
                     }
-                    (Some(_), None) => plugin_detail_bar_height(&th),
+                    (_, _, Some(view)) => {
+                        plugin_version_warning_bar_height(ui, &th, view, full.width())
+                    }
+                    (Some(view), ..) => plugin_detail_bar_view_height(ui, &th, view, full.width()),
                 };
                 let split = full.max.y - bar_h;
                 let body_rect = egui::Rect::from_min_max(
@@ -221,7 +276,7 @@ pub(super) fn draw_list_tab(
                         .max_rect(body_rect)
                         .layout(egui::Layout::top_down(egui::Align::Min)),
                 );
-                let Some(entry) = &selected_entry else {
+                let (Some(entry), Some(bar_view)) = (&selected_entry, &bar_view) else {
                     vspace(&mut body, th.spacing_xl);
                     body.label(t("plugins.none_selected"));
                     return;
@@ -250,17 +305,20 @@ pub(super) fn draw_list_tab(
                     }
                     return;
                 }
-                let bar = plugin_detail_bar(
-                    &mut bar_ui,
-                    &th,
-                    &PluginDetailBarView {
-                        enabled: entry.enabled,
-                        enabled_label: t("plugins.enabled"),
-                        disabled_label: t("plugins.disabled"),
-                        configure: t("plugins.configure"),
-                        uninstall: t("plugins.uninstall"),
-                    },
-                );
+                if let Some(view) = &warning {
+                    match plugin_version_warning_bar(&mut bar_ui, &th, view) {
+                        Some(VersionWarningClick::Go) => ui_state.hub.proceed(actions, ctx),
+                        Some(VersionWarningClick::Cancel) => ui_state.hub.drop_idle_job(),
+                        None => return,
+                    }
+                    ctx.request_repaint();
+                    return;
+                }
+                let bar = plugin_detail_bar(&mut bar_ui, &th, bar_view);
+                if bar.update {
+                    ui_state.hub.start_update(&entry.id, &entry.version, ctx);
+                    ctx.request_repaint();
+                }
                 if bar.toggled {
                     actions.push(PluginsAction::SetEnabled {
                         id: entry.id.clone(),
@@ -271,11 +329,68 @@ pub(super) fn draw_list_tab(
                     actions.push(PluginsAction::OpenSettings);
                 }
                 if bar.uninstall {
+                    ui_state.hub.drop_idle_job();
                     ui_state.confirm_uninstall_id = Some(entry.id.clone());
                     ui_state.confirm_focus_pending = true;
                 }
             })
     });
+}
+
+/// 목록 아래에 붙는 업데이트 확인 띠. 누를 때만 Tasty Hub에 접속한다.
+fn draw_update_check(
+    ui: &mut egui::Ui,
+    th: &theme::Theme,
+    ui_state: &mut PluginsUiState,
+    installed: &crate::view::hub_plugins::InstalledVersions<'_>,
+) {
+    let line = ui_state.hub.check_line(installed);
+    let view = line.view();
+    // 띠는 목록 열의 여백 밖, 열 폭 전체에 붙는다.
+    let column = ui.max_rect().expand2(egui::vec2(
+        egui::Frame::side_top_panel(ui.style()).inner_margin.leftf(),
+        0.0,
+    ));
+    let height = plugin_update_check_height(ui, th, &view, column.width());
+    let clicked = egui::Panel::bottom("plugins_update_check")
+        .exact_size(height)
+        .resizable(false)
+        .show_separator_line(false)
+        .frame(egui::Frame::NONE)
+        .show(ui, |ui| {
+            let rect = egui::Rect::from_min_size(
+                egui::pos2(column.left(), ui.max_rect().top()),
+                egui::vec2(column.width(), height),
+            );
+            let mut strip = ui.new_child(
+                egui::UiBuilder::new()
+                    .max_rect(rect)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
+            );
+            strip.set_clip_rect(rect);
+            plugin_update_check(&mut strip, th, &view)
+        })
+        .inner;
+    if clicked {
+        ui_state.hub.check_updates(ui.ctx());
+        ui.ctx().request_repaint();
+    }
+}
+
+/// 새 버전이 있는 행의 오른쪽 표시.
+fn paint_update_tag(ui: &egui::Ui, th: &theme::Theme, row: egui::Rect, selected: bool) {
+    let ink = if selected {
+        th.text_on_active()
+    } else {
+        th.accent_info_raised()
+    };
+    ui.painter().text(
+        egui::pos2(row.right() - th.spacing_sm.value(), row.center().y),
+        egui::Align2::RIGHT_CENTER,
+        t("hub.plugins.update_tag"),
+        egui::FontId::proportional(th.font_size_micro.value()),
+        ink.to_egui(),
+    );
 }
 
 /// 제거 확인 바의 문구. 안내는 built-in 여부로 갈린다.

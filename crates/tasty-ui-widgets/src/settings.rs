@@ -16,6 +16,7 @@ pub(super) mod settings_row;
 pub(super) mod settings_row_stack;
 pub(super) mod settings_share;
 pub(super) mod setup_wizard;
+pub(super) mod setup_wizard_plugins;
 pub(super) mod shell_setup;
 pub(super) mod sub_event_row;
 

@@ -15,7 +15,7 @@ src/catalog.rs	Type	explorer.column.type,remote_tool.field_type
 src/catalog.rs	rename	explorer.menu.op_rename
 src/catalog/chrome_loading.rs	Choose a shell	boot.shell_setup.title
 src/catalog/chrome_loading.rs	Closing surfaces…	shutdown.phase_closing_surfaces
-src/catalog/chrome_loading.rs	Loading plugins…	boot.phase_waiting_plugins
+src/catalog/chrome_loading.rs	Loading plugins…	boot.phase_waiting_plugins,hub.plugins.loading
 src/catalog/chrome_loading.rs	Quit	button.quit,quit_modal.quit_button,settings.general.close_behavior_quit,setup.quit,tray.quit
 src/catalog/chrome_loading.rs	Restoring layout…	boot.phase_restoring_layout
 src/catalog/chrome_loading.rs	Saving layout…	shutdown.phase_saving_layout
@@ -184,8 +184,9 @@ src/catalog/components/popups/info_modal.rs	Theme not found	theme_error.title
 src/catalog/components/popups/plugins_window.rs	Add plugin	plugins.add_button,plugins.tab_add
 src/catalog/components/popups/plugins_window.rs	Attention	plugins.tab_attention
 src/catalog/components/popups/plugins_window.rs	Filter installed…	plugins.filter_placeholder
-src/catalog/components/popups/plugins_window.rs	Installed	hub.themes.installed,plugins.tab_list,setup.plugin_installed
+src/catalog/components/popups/plugins_window.rs	Installed	hub.plugins.installed,hub.themes.installed,plugins.tab_list,setup.plugin_installed
 src/catalog/components/popups/plugins_window.rs	Plugins	button.plugins,plugins.title,settings.keybindings.subtab.plugins,settings.share.group_plugins,settings.tab.plugin,setup.step_plugins,tutorial.step_sidebar_plugins_title
+src/catalog/components/popups/plugins_window.rs	Tasty Hub	settings.hub.l2
 src/catalog/components/popups/plugins_window/add.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,hub.install.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,settings.share.cancel,setup.cancel,transfer.progress.cancel
 src/catalog/components/popups/plugins_window/add.rs	Find folder…	plugins.add_browse
 src/catalog/components/popups/plugins_window/add.rs	Homepage	plugins.homepage
@@ -202,6 +203,9 @@ src/catalog/components/popups/plugins_window/attention.rs	Runtime error	plugins.
 src/catalog/components/popups/plugins_window/attention.rs	Signature	plugins.attn_signature
 src/catalog/components/popups/plugins_window/attention.rs	Signature invalid	plugins.attn_sig_invalid_label
 src/catalog/components/popups/plugins_window/attention.rs	fingerprint	plugins.attn_fingerprint
+src/catalog/components/popups/plugins_window/hub.rs	Explorer	convert_popup.explorer,settings.appearance.subtab.explorer,settings.keybindings.subtab.explorer,surface.kind.explorer
+src/catalog/components/popups/plugins_window/hub.rs	closed	workflow.run_state.closed
+src/catalog/components/popups/plugins_window/hub.rs	update	hub.plugins.update_tag
 src/catalog/components/popups/plugins_window/installed.rs	(none)	remote_tool.passkey_none
 src/catalog/components/popups/plugins_window/installed.rs	Commands	plugins.commands
 src/catalog/components/popups/plugins_window/installed.rs	Install path	plugins.install_path
@@ -209,6 +213,10 @@ src/catalog/components/popups/plugins_window/installed.rs	Markdown	explorer.kind
 src/catalog/components/popups/plugins_window/installed.rs	Open folder	plugins.open_folder
 src/catalog/components/popups/plugins_window/installed.rs	Surface kinds	plugins.surface_kinds
 src/catalog/components/popups/plugins_window/reserved.rs	{}	remote.size_sync.names
+src/catalog/components/popups/plugins_window/tests/geometry_tests.rs	Add plugin	plugins.add_button,plugins.tab_add
+src/catalog/components/popups/plugins_window/tests/geometry_tests.rs	Attention	plugins.tab_attention
+src/catalog/components/popups/plugins_window/tests/geometry_tests.rs	Installed	hub.plugins.installed,hub.themes.installed,plugins.tab_list,setup.plugin_installed
+src/catalog/components/popups/plugins_window/tests/geometry_tests.rs	Tasty Hub	settings.hub.l2
 src/catalog/components/popups/port_scanner.rs	Address	port_scanner.column_address
 src/catalog/components/popups/port_scanner.rs	Apply	explorer.props.perm.apply,gallery_plugin_setup.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
 src/catalog/components/popups/port_scanner.rs	Close	about.close,accounts_window.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close
@@ -221,7 +229,7 @@ src/catalog/components/popups/port_scanner.rs	Port	port_scanner.column_port,remo
 src/catalog/components/popups/port_scanner.rs	Process	port_scanner.column_process
 src/catalog/components/popups/port_scanner.rs	Proto	port_scanner.column_proto
 src/catalog/components/popups/port_scanner.rs	Reset (LISTEN only)	port_scanner.state_filter_reset
-src/catalog/components/popups/port_scanner.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,settings.share.select_all,setup.plugins_select_all
+src/catalog/components/popups/port_scanner.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,settings.share.select_all
 src/catalog/components/popups/port_scanner.rs	State	port_scanner.column_state,port_scanner.state_filter
 src/catalog/components/popups/port_scanner.rs	Tab	port_scanner.column_tab,preset.tab.tab,settings.keybindings.subtab.tab,tutorial.step_tab_title
 src/catalog/components/popups/port_scanner.rs	Workspace	child_graph.drawer.workspace,port_scanner.column_workspace,preset.tab.workspace,settings.keybindings.subtab.workspace,tutorial.step_workspace_title
@@ -335,7 +343,7 @@ src/catalog/components/primitives/prim_multiselect.rs	Name	explorer.column.name,
 src/catalog/components/primitives/prim_multiselect.rs	None	plugins.add_none,settings.keybindings.hint_none,settings.keybindings.plugins.mode_none
 src/catalog/components/primitives/prim_multiselect.rs	Ready	setup.summary_cli_ready,workflow.tooltip.ready
 src/catalog/components/primitives/prim_multiselect.rs	Running	plugins.running,workflow.tooltip.running
-src/catalog/components/primitives/prim_multiselect.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,settings.share.select_all,setup.plugins_select_all
+src/catalog/components/primitives/prim_multiselect.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,settings.share.select_all
 src/catalog/components/primitives/prim_multiselect.rs	Started	workflow.detail.started
 src/catalog/components/primitives/prim_multiselect.rs	Waiting	workflow.detail.waiting,workflow.tooltip.waiting
 src/catalog/components/primitives/prim_multiselect.rs	{} selected	explorer.status.selected,setup.plugins_selected
@@ -396,7 +404,7 @@ src/catalog/components/remote_views/remote.rs	Remote profiles	remote_tool.tab_pr
 src/catalog/components/remote_views/remote.rs	Reset	remote_tool.filter_reset,settings.appearance.colors.reset,settings.file_handler.extension_mapping.reset,settings.keybindings.plugins.reset_button
 src/catalog/components/remote_views/remote.rs	SSH profile	remote_tool.attach_mode_ref,remote_tool.field_ssh_ref
 src/catalog/components/remote_views/remote.rs	Save	button.save,filepicker.save.save_button,remote_tool.save
-src/catalog/components/remote_views/remote.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,settings.share.select_all,setup.plugins_select_all
+src/catalog/components/remote_views/remote.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,settings.share.select_all
 src/catalog/components/remote_views/remote.rs	Shell	attach.tab_title_fallback,remote_tool.field_shell,setup.step_shell,surface.restore.tab_title_fallback
 src/catalog/components/remote_views/remote.rs	User	remote_tool.field_user
 src/catalog/components/remote_views/remote.rs	detecting…	remote_tool.detecting
@@ -437,7 +445,7 @@ src/catalog/components/remote_views/remote_attach.rs	Stop	explorer.find.stop,htm
 src/catalog/components/remote_views/remote_attach.rs	connecting	remote.row.state.connecting
 src/catalog/components/remote_views/remote_attach/new_row.rs	Creating workspace…	remote_attach.creating_workspace
 src/catalog/components/remote_views/remote_attach/new_row.rs	New workspace	remote_attach.new_workspace,settings.file_handler.handlers.placement_workspace
-src/catalog/components/remote_views/remote_attach/new_row.rs	Try again	accounts_window.retry,hub.themes.try_again,remote_attach.try_again,settings.share.try_again,setup.try_again
+src/catalog/components/remote_views/remote_attach/new_row.rs	Try again	accounts_window.retry,hub.plugins.try_again,hub.themes.try_again,remote_attach.try_again,settings.share.try_again,setup.try_again
 src/catalog/components/remote_views/remote_attach/new_row.rs	on remote	remote_attach.new_workspace_on_remote
 src/catalog/components/remote_views/remote_attach/panes.rs	Can't connect	remote_attach.cant_connect
 src/catalog/components/remote_views/remote_attach/panes.rs	Connecting…	remote.row.popup.connecting,remote_attach.connecting
@@ -577,9 +585,11 @@ src/catalog/components/settings_pages/settings_remote_transfer.rs	MiB	settings.a
 src/catalog/components/settings_pages/settings_remote_transfer.rs	Received files	settings.remote_transfer.section
 src/catalog/components/settings_pages/settings_remote_transfer.rs	Save folder	settings.remote_transfer.dir
 src/catalog/components/settings_pages/settings_remote_transfer.rs	~/.tasty/transfers/	settings.remote_transfer.dir_placeholder
-src/catalog/components/settings_pages/settings_share.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,settings.share.select_all,setup.plugins_select_all
+src/catalog/components/settings_pages/settings_share.rs	Select all	port_scanner.state_filter_select_all,remote_tool.filter_select_all,settings.share.select_all
 src/catalog/components/settings_pages/settings_share.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/settings_pages/settings_task_pipeline.rs	{}	remote.size_sync.names
+src/catalog/components/settings_pages/setup_plugins.rs	, 	explorer.properties.list_separator
+src/catalog/components/settings_pages/setup_plugins.rs	Explorer	convert_popup.explorer,settings.appearance.subtab.explorer,settings.keybindings.subtab.explorer,surface.kind.explorer
 src/catalog/components/settings_pages/tests/settings_toolbars_tests.rs	{} · {}	workflow_list.row_meta
 src/catalog/components/viewers/clipboard_viewer.rs	Clipboard	settings.keybindings.subtab.clipboard
 src/catalog/components/viewers/clipboard_viewer.rs	Close	about.close,accounts_window.close,attach.pending.dismiss_error,explorer.find.close,explorer.properties.close,gallery_plugin_setup.close,hub.install.close,notice.close,port_scanner.close,remote_attach.close,remote_tool.close,settings.hub.unsure_close,settings.share.close,titlebar.close,workflow_list.close

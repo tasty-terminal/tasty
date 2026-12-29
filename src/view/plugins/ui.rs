@@ -1,6 +1,7 @@
 //! 플러그인 관리 화면: 설치 목록, 확인 필요 항목, 새 플러그인 추가.
 //! PluginsSnapshot을 표시하고 조작은 PluginsAction 큐로 보낸다.
 
+use crate::app::plugins::plugin_glue::hub_install::{HubInstall, HubProgress};
 use crate::i18n::t;
 use crate::theme;
 use tasty_ui_widgets::{PluginsHeader, PluginsHeaderFilter, PluginsHeaderTab, plugins_header};
@@ -136,6 +137,15 @@ pub enum PluginsAction {
     Uninstall {
         id: String,
     },
+    /// Tasty Hub에서 받아 푼 플러그인을 설치한다.
+    HubInstall(HubInstall),
+    /// 설치된 플러그인을 Tasty Hub에서 받아 푼 것으로 바꾼다.
+    HubUpdate(HubInstall),
+    /// Tasty Hub 탭의 확인에서 누른 제거. 진행과 결과를 그 행이 보인다.
+    HubUninstall {
+        id: String,
+        progress: HubProgress,
+    },
     /// 이 모달을 닫고 설정의 Plugins 탭을 연다.
     OpenSettings,
     /// 확인 필요 탭의 예약 id 폴더를 지운다. 경로는 호스트가 실행 시점에 다시 확인한다.
@@ -184,6 +194,8 @@ pub enum PluginsTab {
     #[default]
     List,
     Attention,
+    /// Tasty Hub의 공식 플러그인.
+    Hub,
     Add,
 }
 
@@ -241,10 +253,13 @@ impl crate::view::window_input::WindowPopups for PluginsUiState {
 #[derive(Debug, Default)]
 pub struct PluginsUiState {
     pub(crate) folder_chooser: crate::view::file_chooser::WindowFileChooser,
+    pub(crate) hub: crate::view::hub_plugins::HubPlugins,
     /// OS 제목 줄에 닫기 버튼이 있어 헤더에 X를 두지 않는다. 기본값은 확인되지 않은 창처럼 X를 보인다.
     pub os_close: bool,
     pub active_tab: PluginsTab,
     pub selected_id: Option<String>,
+    /// 지난 프레임의 Installed 목록에 보인 선택 항목. 선택이 바뀌거나 필터가 가린 순간을 안다.
+    pub selected_shown: Option<String>,
     /// `Attention` 탭의 선택 항목 — `selected_id`(Installed) 와 독립.
     pub attention_selected: Option<AttentionKey>,
     pub approve_current: Option<(String, String)>,
@@ -340,6 +355,7 @@ pub fn draw_plugins_panel(
     actions: &mut Vec<PluginsAction>,
 ) {
     let th = theme::theme();
+    ui_state.hub.poll(actions, ctx);
 
     // 제거 확인이 열린 동안에는 탭과 관계없이 창 어디서든 Esc 가 확인을 닫는다. 다른 탭에 가려진
     // 확인도 닫혀, Installed 로 돌아와도 다시 보이지 않는다. 확인이 없으면 Esc 를 소비하지 않는다.
@@ -353,11 +369,14 @@ pub fn draw_plugins_panel(
     if widget_keys
         && (ui_state.confirm_uninstall_id.is_some()
             || remove_cancellable
+            || ui_state.hub.takes_escape()
             || (ui_state.approve_current.is_some() && !ui_state.add_in_flight))
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
     {
         ui_state.cancel_uninstall_confirm();
         ui_state.cancel_remove_confirm();
+        // 도는 작업에는 취소가 없다. 그동안의 Esc는 여기서 받기만 하고 아무것도 닫지 않는다.
+        ui_state.hub.dismiss();
         if !ui_state.add_in_flight {
             ui_state.approve_current = None;
         }
@@ -391,6 +410,8 @@ pub fn draw_plugins_panel(
                                 true,
                                 PluginsTab::Attention,
                             ),
+                            // 제품 이름이라 언어마다 같다.
+                            tab("Tasty Hub", None, false, PluginsTab::Hub),
                             tab(t("plugins.tab_add"), None, false, PluginsTab::Add),
                         ];
                         // 검색/필터는 목록이 있는 Installed 탭에서만 동작 (Add 탭은
@@ -412,8 +433,16 @@ pub fn draw_plugins_panel(
                             },
                         );
                         if let Some(i) = out.picked {
-                            ui_state.active_tab =
-                                [PluginsTab::List, PluginsTab::Attention, PluginsTab::Add][i];
+                            let picked = [
+                                PluginsTab::List,
+                                PluginsTab::Attention,
+                                PluginsTab::Hub,
+                                PluginsTab::Add,
+                            ][i];
+                            if picked != ui_state.active_tab {
+                                ui_state.hub.drop_idle_job();
+                            }
+                            ui_state.active_tab = picked;
                         }
                         if out.close {
                             actions.push(PluginsAction::Close);
@@ -425,6 +454,7 @@ pub fn draw_plugins_panel(
         match ui_state.active_tab {
             PluginsTab::List => draw_list_tab(ctx, snapshot, ui_state, actions),
             PluginsTab::Attention => draw_attention_tab(ctx, snapshot, ui_state, actions),
+            PluginsTab::Hub => hub::draw_hub_tab(ctx, snapshot, ui_state, actions),
             PluginsTab::Add => draw_add_tab(ctx, snapshot, ui_state, actions),
         }
     });
@@ -446,6 +476,7 @@ mod attention;
 #[cfg(test)]
 #[path = "ui/tests/header_tests.rs"]
 mod header_tests;
+mod hub;
 mod list;
 #[cfg(test)]
 mod tests;

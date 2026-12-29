@@ -7,7 +7,7 @@ use egui::vec2;
 use super::parts::{beside, block, head, status_line};
 use super::results::{HubConflict, HubReason, HubResult};
 use super::{HubAction, HubFocus, HubNotice, HubPassphraseKind, Page};
-use crate::settings::hub_themes::hub_themes_rule as rule;
+use crate::hub::hub_list::hub_rule as rule;
 use crate::settings::settings_share::parts::{
     Face, Hidden, in_view, note_press, one_line, platform_name, text, working_in,
 };

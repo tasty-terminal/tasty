@@ -1,7 +1,7 @@
 use super::*;
 use tasty_ui_widgets::plugins_segment_tab;
 
-fn plugin(id: &str) -> PluginEntry {
+pub(super) fn plugin(id: &str) -> PluginEntry {
     PluginEntry {
         id: id.into(),
         name: id.into(),
@@ -97,7 +97,7 @@ fn escape_cancels_the_uninstall_confirm() {
 #[test]
 fn escape_cancels_a_confirm_hidden_behind_another_tab() {
     crate::i18n::init("en");
-    for tab in [PluginsTab::Attention, PluginsTab::Add] {
+    for tab in [PluginsTab::Attention, PluginsTab::Hub, PluginsTab::Add] {
         let (snapshot, mut ui_state) = confirming(tab);
         let ctx = tasty_egui_theme::new_context();
         let mut actions = Vec::new();
@@ -111,7 +111,12 @@ fn escape_cancels_a_confirm_hidden_behind_another_tab() {
 #[test]
 fn escape_is_left_alone_without_a_confirm() {
     crate::i18n::init("en");
-    for tab in [PluginsTab::List, PluginsTab::Attention, PluginsTab::Add] {
+    for tab in [
+        PluginsTab::List,
+        PluginsTab::Attention,
+        PluginsTab::Hub,
+        PluginsTab::Add,
+    ] {
         let (snapshot, mut ui_state) = confirming(tab);
         ui_state.confirm_uninstall_id = None;
         let ctx = tasty_egui_theme::new_context();

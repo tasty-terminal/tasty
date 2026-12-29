@@ -61,6 +61,7 @@ const CREDITS: &[(&str, &str, Kind)] = &[
     ("CMD_KEY", "command", Kind::Same),               // design `cmdKey`
     ("INFO", "info", Kind::Adapted),                  // design `info`
     ("LINK", "link", Kind::Adapted),                  // design `link`
+    ("USER", "user-round", Kind::Adapted),            // design `user`
 ];
 
 #[derive(Debug, PartialEq, Eq)]

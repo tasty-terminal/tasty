@@ -1,4 +1,5 @@
 use super::{
+    hub_install::HubInstall,
     install_trust::{self, InstallChoice, UnverifiedRefused},
     lifecycle, os_approval,
 };
@@ -14,7 +15,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use tasty_host_plugin::install_approval::{
     self, Operation, Origin,
-    record::{Approved, Review},
+    record::{Approved, Package, Review},
 };
 use tasty_utils::local_path::LocalPathExt as _;
 
@@ -40,13 +41,13 @@ fn read_setup_install(home: &std::path::Path, id: &str) -> anyhow::Result<Instal
         matches!(check(home, &dir, id), Status::Approved),
         "setup installation requires review: {id}"
     );
-    let manifest = Manifest::load_for_host(&dir)?;
+    let manifest = install_approval::record::load_installed(&dir)?;
     anyhow::ensure!(manifest.id == id, "setup plugin identity changed");
     crate::plugin_bridge::manifest_validate::validate_bin_extras(&manifest)?;
     Ok(Installed { manifest, dir })
 }
 
-fn failure(error: anyhow::Error) -> Failure {
+pub(super) fn failure(error: anyhow::Error) -> Failure {
     if error.is::<RestoreFailed>() {
         return Failure {
             message: error.to_string(),
@@ -103,6 +104,7 @@ struct InstallRequest {
     choice: InstallChoice,
     reviewed: Option<String>,
     copy: bool,
+    hub: Option<HubInstall>,
 }
 
 /// 창에서 확인한 폴더와 그때의 매니페스트 해시.
@@ -118,6 +120,8 @@ struct InstallTarget {
     reviewed: Option<String>,
     copy: bool,
     recovery: Option<Recovery>,
+    /// Tasty Hub에서 받은 폴더일 때만 있다.
+    hub: Option<HubInstall>,
 }
 #[derive(Default)]
 struct Cleanup {
@@ -151,6 +155,12 @@ impl InstallRequest {
     fn prepare(&self, cleanup: &mut Cleanup) -> anyhow::Result<Installed> {
         use tasty_host_plugin::package_files::PackageFiles;
         let files = PackageFiles::capture(&self.source)?;
+        if let Some(hub) = &self.hub {
+            anyhow::ensure!(
+                *hub.package.files() == files,
+                "plugin files changed after download; nothing was installed"
+            );
+        }
         let digest = lifecycle::manifest_digest(&self.source)?;
         if self
             .reviewed
@@ -162,8 +172,12 @@ impl InstallRequest {
             );
         }
         // 최소 Tasty 버전은 선언 검사·서명 판정보다 먼저 보고, 폴더를 쓰기 전에 거절한다.
-        Manifest::admit_host_tasty(&self.source)
-            .map_err(|e| anyhow::anyhow!("{}", tasty_host_plugin::manifest_error::describe(&e)))?;
+        // hub에서 받은 것은 `major.minor`가 같거나 사용자가 버전 경고를 보고 계속했으면 거절하지 않는다.
+        if !self.any_tasty() {
+            Manifest::admit_host_tasty(&self.source).map_err(|e| {
+                anyhow::anyhow!("{}", tasty_host_plugin::manifest_error::describe(&e))
+            })?;
+        }
         let manifest =
             Manifest::load(&self.source).map_err(|_| anyhow::anyhow!("invalid plugin manifest"))?;
         crate::plugin_bridge::manifest_validate::validate_bin_extras(&manifest)?;
@@ -232,7 +246,11 @@ impl InstallRequest {
             install_trust::authorize(source, &manifest.id, &self.choice)?;
             None
         } else {
-            Some(self.approve(home, source, &manifest.id, os_approval::authorize)?)
+            let authorize = |request| match &self.hub {
+                Some(hub) => hub.progress.watch(request, os_approval::authorize),
+                None => os_approval::authorize(request),
+            };
+            Some(self.approve(home, source, &manifest.id, authorize)?)
         };
         let _commit = if approval.is_some() {
             Some(install_approval::file_lock(home, true)?)
@@ -264,6 +282,9 @@ impl InstallRequest {
         }
         Ok(Installed { manifest, dir })
     }
+    fn any_tasty(&self) -> bool {
+        self.hub.as_ref().is_some_and(|hub| hub.any_tasty)
+    }
     fn approve(
         &self,
         home: &std::path::Path,
@@ -271,8 +292,12 @@ impl InstallRequest {
         id: &str,
         authorize: impl FnOnce(install_approval::Request) -> install_approval::ApprovalReply,
     ) -> anyhow::Result<Approved> {
-        let (review, refused) =
-            Review::prepare(Operation::Install, Origin::Host, home, [source.to_owned()])?;
+        let package = Package {
+            dir: source.to_owned(),
+            any_tasty: self.any_tasty(),
+            expected: self.hub.as_ref().map(|hub| hub.package.files().clone()),
+        };
+        let (review, refused) = Review::prepare(Operation::Install, Origin::Host, home, [package])?;
         if let Some(item) = refused.first() {
             anyhow::bail!("{}", item.reason);
         }
@@ -296,9 +321,24 @@ impl InstallRequest {
     }
 }
 
+/// App과 작업 스레드 없이 hub에서 받은 것을 `root`에 설치한다.
+#[cfg(test)]
+pub(super) fn install_hub_at(root: PathBuf, hub: HubInstall) -> Result<(), Failure> {
+    let request = InstallRequest {
+        recovery: None,
+        source: hub.package.dir(),
+        root,
+        choice: InstallChoice::AllowUnverified,
+        reviewed: None,
+        copy: true,
+        hub: Some(hub),
+    };
+    request.execute().map(drop)
+}
+
 /// Move the previous folder aside only after approval. Restore it before returning any
 /// ordinary commit failure. A failed rollback must never delete the only remaining copy.
-fn replace_reviewed(
+pub(super) fn replace_reviewed(
     home: &std::path::Path,
     dir: &std::path::Path,
     prior: &tasty_host_plugin::package_files::PackageFiles,
@@ -361,6 +401,7 @@ impl App {
                 reviewed,
                 copy,
                 recovery: None,
+                hub: None,
             },
             finish,
         )
@@ -379,6 +420,7 @@ impl App {
                 reviewed: Some(files.manifest_sha256),
                 copy,
                 recovery: None,
+                hub: None,
             },
             finish,
         )
@@ -412,6 +454,25 @@ impl App {
                 reviewed: Some(files.manifest_sha256),
                 copy: true,
                 recovery: Some(recovery),
+                hub: None,
+            },
+            finish,
+        )
+    }
+    /// Tasty Hub에서 받아 푼 폴더의 설치. hub의 플러그인은 서명이 없어도 설치한다.
+    pub(super) fn enqueue_hub_install(
+        &mut self,
+        hub: HubInstall,
+        finish: impl FnOnce(&mut App, Result<Value, Failure>) + 'static,
+    ) -> Result<(), Failure> {
+        self.enqueue_install_target(
+            InstallTarget {
+                source: hub.package.dir(),
+                choice: InstallChoice::AllowUnverified,
+                reviewed: None,
+                copy: true,
+                recovery: None,
+                hub: Some(hub),
             },
             finish,
         )
@@ -427,6 +488,7 @@ impl App {
             reviewed,
             copy,
             recovery,
+            hub,
         } = target;
         let root = crate::plugin::plugin_root()
             .ok_or_else(|| Failure::before("plugin directory unavailable"))?;
@@ -457,6 +519,7 @@ impl App {
                         choice,
                         reviewed,
                         copy,
+                        hub,
                     }
                     .execute()
                 },
@@ -606,6 +669,7 @@ command="unused"
             reviewed: None,
             copy: true,
             recovery: None,
+            hub: None,
         }
     }
     #[cfg(target_os = "linux")]

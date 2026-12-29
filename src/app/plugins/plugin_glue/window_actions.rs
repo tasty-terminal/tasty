@@ -218,6 +218,15 @@ impl App {
                 plugins_ui::PluginsAction::Uninstall { id } => {
                     self.handle_uninstall(id);
                 }
+                plugins_ui::PluginsAction::HubInstall(install) => {
+                    self.handle_hub_install(install);
+                }
+                plugins_ui::PluginsAction::HubUpdate(update) => {
+                    self.handle_hub_update(update);
+                }
+                plugins_ui::PluginsAction::HubUninstall { id, progress } => {
+                    self.handle_hub_uninstall(id, progress);
+                }
                 plugins_ui::PluginsAction::OpenSettings => {
                     close_modal = true;
                     open_settings_plugin_tab = true;

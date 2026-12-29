@@ -35,3 +35,4 @@ pub mod settings_share;
 pub mod settings_task_pipeline;
 pub mod settings_titlebar_linux;
 pub mod settings_toolbars;
+pub mod setup_plugins;

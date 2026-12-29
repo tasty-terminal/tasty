@@ -15,7 +15,7 @@ mod tests;
 use egui::{Align, Layout, Rect, UiBuilder, pos2, vec2};
 use tasty_type_appearance::theme::Theme;
 
-use crate::settings::hub_themes::hub_themes_rule as rule;
+use crate::hub::hub_list::hub_rule as rule;
 use crate::{Button, ButtonVariant, ControlSize};
 use parts::{Face, note_press, take_keyboard, text, working};
 

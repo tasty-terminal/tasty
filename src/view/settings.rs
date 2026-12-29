@@ -812,10 +812,8 @@ impl SettingsView {
                     && event.logical_key
                         == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
                 {
-                    if let Some(screen) = self.settings_ui_state.setup.as_mut()
-                        && !screen.busy()
-                    {
-                        screen.action = tasty_ui_widgets::SetupAction::Quit;
+                    if let Some(screen) = self.settings_ui_state.setup.as_mut() {
+                        screen.escape();
                         self.mark_dirty();
                     }
                     return ViewAction::None;

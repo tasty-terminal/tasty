@@ -731,7 +731,7 @@ pub const GROUNDS: [(&str, Layer, Option<u16>); 105] = [
 ];
 
 /// 대상 잉크 칸: 대상, 바탕(`GROUNDS` 순번), 등급.
-pub const CELLS: [(InkTarget, u16, f64); 735] = [
+pub const CELLS: [(InkTarget, u16, f64); 737] = [
     (InkTarget::AccentSuccessInk, 0, 3.0),
     (InkTarget::AccentSuccessInk, 0, 4.5),
     (InkTarget::AccentSuccessInk, 1, 3.0),
@@ -856,9 +856,11 @@ pub const CELLS: [(InkTarget, u16, f64); 735] = [
     (InkTarget::AccentPrimaryOnActive, 9, 3.0),
     (InkTarget::AccentPrimaryOnActive, 41, 3.0),
     (InkTarget::AccentPrimaryOnActive, 42, 3.0),
+    (InkTarget::AccentWarningRaised, 0, 3.0),
     (InkTarget::AccentWarningRaised, 0, 4.5),
     (InkTarget::AccentWarningRaised, 1, 3.0),
     (InkTarget::AccentWarningRaised, 1, 4.5),
+    (InkTarget::AccentWarningRaised, 2, 3.0),
     (InkTarget::AccentWarningRaised, 2, 4.5),
     (InkTarget::AccentWarningRaised, 3, 3.0),
     (InkTarget::AccentWarningRaised, 3, 4.5),
@@ -1470,7 +1472,7 @@ pub const CELLS: [(InkTarget, u16, f64); 735] = [
 ];
 
 use crate::ink_fit::{Bed, Measurement};
-pub const MEASUREMENTS: [Measurement; 941] = [
+pub const MEASUREMENTS: [Measurement; 943] = [
     (InkTarget::AccentSuccessInk, 0, 3.0, None, Bed::Token),
     (InkTarget::AccentSuccessInk, 0, 4.5, None, Bed::Token),
     (InkTarget::AccentSuccessInk, 1, 3.0, None, Bed::Token),
@@ -1687,9 +1689,11 @@ pub const MEASUREMENTS: [Measurement; 941] = [
         Some(2),
         Bed::Token,
     ),
+    (InkTarget::AccentWarningRaised, 0, 3.0, None, Bed::Token),
     (InkTarget::AccentWarningRaised, 0, 4.5, None, Bed::Token),
     (InkTarget::AccentWarningRaised, 1, 3.0, None, Bed::Token),
     (InkTarget::AccentWarningRaised, 1, 4.5, None, Bed::Token),
+    (InkTarget::AccentWarningRaised, 2, 3.0, None, Bed::Token),
     (InkTarget::AccentWarningRaised, 2, 4.5, None, Bed::Token),
     (InkTarget::AccentWarningRaised, 3, 3.0, None, Bed::Token),
     (InkTarget::AccentWarningRaised, 3, 3.0, Some(0), Bed::Token),

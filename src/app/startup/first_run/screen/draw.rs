@@ -1,14 +1,16 @@
-use super::super::{plugins_step::AuthState, wizard::SetupEdit};
+mod plugins;
+
+use super::super::wizard::SetupEdit;
 use super::{Finished, HubThemes, Screen, SetupAction, SetupStep, WizardOrigin, t, t_fmt};
 use egui::Ui;
-use tasty_host_plugin::install_approval::AuthResult;
 use tasty_settings::{
     AppearanceSettings, KeybindingSettings, ShellIntegrationStatus, ShellPathStatus,
 };
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Ground, Input, SetupPanel, checkbox, hub_themes_rule, pointer_press, setup_choice,
-    setup_theme_card, setup_wizard_panel, setup_wizard_size,
+    Input, PluginStatus, SetupPanel, SetupPinned, SetupSummary, SetupSummaryRow, hub_rule,
+    pointer_press, setup_choice, setup_summary, setup_theme_card, setup_wizard_panel,
+    setup_wizard_size,
 };
 
 const STEPS: [&str; 7] = [
@@ -107,48 +109,25 @@ impl Screen {
             .and_then(|i| self.bundle.as_ref()?.pages.get(i));
         let title = page.map(|(_, m)| t_fmt("setup.review_title", &m.name));
         let review_valid = self.review_valid();
-        let install = page.is_none()
-            && step == SetupStep::Plugins
-            && self
-                .bundle
-                .as_ref()
-                .is_some_and(|b| !b.step.pending_ids().is_empty());
-        let failed = self.bundle.as_ref().is_some_and(|b| {
-            b.step.install_error().is_some()
-                || matches!(
-                    b.step.auth(),
-                    AuthState::Done(
-                        AuthResult::Cancelled | AuthResult::Failed(_) | AuthResult::Unavailable(_)
-                    )
-                )
-        });
-        let primary = if install && failed {
-            t("setup.try_again")
-        } else if install {
-            t("setup.plugins_install")
+        let shown = if self.on_plugins() {
+            self.plugins_footer()
+        } else {
+            Default::default()
+        };
+        let saving = self
+            .wizard
+            .is_pending()
+            .then(|| PluginStatus::Working(t("setup.saving")));
+        let primary = if let Some(primary) = shown.primary {
+            primary
         } else if step == SetupStep::Done {
             if first {
                 t("setup.start")
             } else {
                 t("setup.finish")
             }
-        } else if step == SetupStep::Plugins && self.error.is_some() {
-            t("setup.try_again")
         } else {
             t("setup.next")
-        };
-        let status = if self.wizard.is_pending() {
-            Some(t("setup.saving"))
-        } else if let Some((job, _)) = &self.loading {
-            Some(match job {
-                super::PluginJob::Scan => t("setup.plugins_checking"),
-                super::PluginJob::Authorize => t("plugin_auth.waiting"),
-                super::PluginJob::Install => t("plugin_auth.installing"),
-            })
-        } else if install {
-            Some(t("plugin_auth.needs_confirm"))
-        } else {
-            None
         };
         let can_advance = step != SetupStep::Shell
             || self.wizard.preview().general.shell_path_status() == ShellPathStatus::Usable;
@@ -168,11 +147,17 @@ impl Screen {
             },
             back: t("setup.back"),
             primary,
-            skip: (title.is_none() && step == SetupStep::Plugins).then(|| t("setup.plugins_skip")),
-            status,
-            busy: self.busy(),
+            primary_locks: shown.locks,
+            skip: shown.skip.then(|| t("setup.plugins_skip")),
+            retry: shown.retry.then(|| t("setup.try_again")),
+            pinned: match &shown.pinned {
+                Some(pinned) => Some(pinned.view()),
+                None => saving.map(SetupPinned::Status),
+            },
+            busy: self.busy() || self.plugins_locked(),
             can_advance: can_advance && review_valid,
         };
+        let mut plugins_action = None;
         let action = setup_wizard_panel(&mut panel, &th, &model, |ui| {
             if let Some(error) = &self.error {
                 ui.label(error);
@@ -191,8 +176,8 @@ impl Screen {
                     }
                 }
                 SetupStep::Plugins if self.reviewing.is_some() => self.review(ui),
-                SetupStep::Plugins => self.plugins(ui, &th),
-                SetupStep::Done => self.finish(ui),
+                SetupStep::Plugins => self.plugins(ui, &th, &mut plugins_action),
+                SetupStep::Done => self.finish(ui, &th),
             }
         });
         if review_valid != self.review_valid() {
@@ -200,6 +185,14 @@ impl Screen {
         }
         if action != SetupAction::None {
             self.action = action;
+        }
+        if let Some(action) = plugins_action {
+            self.plugins_pressed(action, &ctx);
+        }
+        if self.warns()
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.escape();
         }
         ctx.set_global_style(host_style);
     }
@@ -352,7 +345,7 @@ impl Screen {
             // 줄 사이 간격과 합쳐 선 위아래로 spacing_md를 둔다.
             let gap = (th.spacing_md - th.setup_gap()).value();
             ui.add_space(gap);
-            hub_themes_rule(ui, th);
+            hub_rule(ui, th);
             ui.add_space(gap);
             let heading = egui::RichText::new(t("hub.themes.title"));
             hub.show(ui, th, heading, &appearance);
@@ -497,66 +490,7 @@ impl Screen {
         }
     }
 
-    fn plugins(&mut self, ui: &mut Ui, th: &Theme) {
-        let Some(bundle) = &mut self.bundle else {
-            return;
-        };
-        if let Some(reason) = bundle.step.install_error() {
-            ui.label(reason);
-        } else if let AuthState::Done(result) = bundle.step.auth() {
-            match result {
-                AuthResult::Approved => {
-                    ui.label(t("setup.plugins_installed_note"));
-                }
-                AuthResult::Failed(e) => {
-                    ui.label(t_fmt("plugin_auth.failed", e));
-                }
-                AuthResult::Unavailable(e) => {
-                    ui.label(t_fmt("plugin_auth.unavailable", e));
-                }
-                AuthResult::Cancelled => {
-                    ui.label(t("plugin_auth.canceled"));
-                }
-            }
-        }
-        for (name, reason) in bundle.step.excluded() {
-            ui.label(format!("{name} · {reason}"));
-        }
-        let items = bundle.step.candidates().clone();
-        if items.is_empty() {
-            ui.label(t("setup.plugins_nothing"));
-            return;
-        }
-        let mut all = items.keys().all(|id| bundle.step.selected(id));
-        if checkbox(
-            ui,
-            th,
-            &mut all,
-            t("setup.plugins_select_all"),
-            true,
-            Ground::Panel,
-        )
-        .changed()
-        {
-            bundle.step.set_all(all);
-        }
-        ui.label(t_fmt(
-            "setup.plugins_selected",
-            &bundle.step.pending_ids().len().to_string(),
-        ));
-        for (id, version) in items {
-            let installed = bundle.step.installed().contains(&id);
-            let mut selected = bundle.step.selected(&id);
-            let mut label = format!("{id} {version}");
-            if installed {
-                label.push_str(&format!(" · {}", t("setup.plugin_installed")));
-            }
-            if checkbox(ui, th, &mut selected, &label, !installed, Ground::Panel).changed() {
-                bundle.step.set_selected(&id, selected);
-            }
-        }
-    }
-    fn finish(&self, ui: &mut Ui) {
+    fn finish(&self, ui: &mut Ui, th: &Theme) {
         let preview = self.wizard.preview();
         let preset = KeybindingSettings::preset_names()
             .iter()
@@ -570,17 +504,17 @@ impl Screen {
             .cli
             .as_ref()
             .map_or("setup.summary_cli_not_set", |plan| plan.summary_key()));
-        let (done, skipped) = self
-            .bundle
-            .as_ref()
-            .map(|b| {
-                (
-                    b.step.installed().len(),
-                    b.step.candidates().len() - b.step.installed().len(),
-                )
-            })
-            .unwrap_or_default();
-        for (key, value) in STEPS.iter().zip([
+        let installed = self.bundle.as_ref().map_or(0, |b| b.step.installed().len());
+        let not_installed = self.not_installed();
+        let mut plugins = t_fmt("setup.summary_installed", &installed.to_string());
+        if !not_installed.is_empty() {
+            let count = not_installed.len().to_string();
+            plugins.push_str(&format!(
+                " · {}",
+                t_fmt("setup.summary_not_installed", &count)
+            ));
+        }
+        let values = [
             tasty_i18n::current_language().to_owned(),
             format!(
                 "{} · {} {}",
@@ -589,25 +523,24 @@ impl Screen {
             preset.to_owned(),
             preview.general.shell,
             status.into(),
-            format!(
-                "{} · {}",
-                t_fmt("setup.summary_installed", &done.to_string()),
-                t_fmt("setup.summary_skipped", &skipped.to_string())
-            ),
-        ]) {
-            ui.horizontal_wrapped(|ui| {
-                ui.label(t(key));
-                ui.label(value);
-            });
-        }
-        if let Some(bundle) = &self.bundle {
-            for (name, reason) in bundle.step.excluded() {
-                ui.label(format!("{name} · {reason}"));
-            }
-        }
-        if skipped > 0 {
-            ui.label(t("setup.install_later"));
-        }
+            plugins,
+        ];
+        let rows: Vec<_> = STEPS
+            .iter()
+            .zip(&values)
+            .map(|(key, value)| SetupSummaryRow {
+                label: t(key),
+                value,
+                mono: *key == "setup.step_shell",
+            })
+            .collect();
+        let later = installed == 0 || !not_installed.is_empty();
+        let view = SetupSummary {
+            rows: &rows,
+            later: later.then(|| t("setup.install_later")),
+            not_installed: &not_installed,
+        };
+        setup_summary(ui, th, &view);
     }
 }
 
@@ -741,61 +674,6 @@ require=[{item="online",equals=true}]
         assert!(screen.review_valid());
         advance(&mut screen, SetupAction::Next);
         assert_eq!(screen.wizard.step(), SetupStep::Done);
-    }
-
-    /// 설치 버튼 옆에 시스템 확인을 안내하고, 설치가 도는 동안에는 시스템 확인을 기다린다고 알린다.
-    #[test]
-    fn the_install_step_announces_the_system_confirmation() {
-        use crate::view::plugins::ui::text_probe::visible_text_rects;
-        tasty_i18n::init("en");
-        let home = tempfile::tempdir().unwrap();
-        let dir = home.path().join_local("bundle/com.tasty.html");
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join_local("tasty-plugin.toml"),
-            "manifest_version=1\nid=\"com.tasty.html\"\nname=\"HTML\"\nversion=\"1.0.0\"\n\
-             api_version=\"1\"\n[entry]\ntype=\"process\"\ncommand=\"viewer\"\n",
-        )
-        .unwrap();
-        std::fs::write(dir.join_local("viewer"), "test").unwrap();
-        let mut screen = Screen::new(WizardOrigin::Reopen, Settings::default());
-        screen.bundle = Some(
-            Bundle::scan(
-                home.path().to_owned(),
-                Some(home.path().join_local("bundle")),
-            )
-            .unwrap(),
-        );
-        for _ in 0..5 {
-            screen.wizard.next();
-        }
-        assert_eq!(screen.wizard.step(), SetupStep::Plugins);
-        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0));
-        let shows = |screen: &mut Screen, key: &str| {
-            let ctx = tasty_egui_theme::new_context();
-            let mut found = false;
-            for _ in 0..2 {
-                let raw = egui::RawInput {
-                    screen_rect: Some(rect),
-                    ..Default::default()
-                };
-                let mut out = ctx.run_pass(raw, |ctx| {
-                    ctx.root_ui(|root_ui| {
-                        egui::CentralPanel::default().show(root_ui, |ui| screen.draw(ui))
-                    });
-                });
-                out.textures_delta.clear();
-                found = visible_text_rects(&out, rect)
-                    .iter()
-                    .any(|(text, _)| text == t(key));
-            }
-            found
-        };
-        assert!(shows(&mut screen, "plugin_auth.needs_confirm"));
-        assert!(shows(&mut screen, "setup.plugins_install"));
-        let (_tx, rx) = std::sync::mpsc::channel();
-        screen.loading = Some((super::super::PluginJob::Authorize, rx));
-        assert!(shows(&mut screen, "plugin_auth.waiting"));
     }
 
     /// 기본값이 아닌 배율과 모션 감소를 가진 앱 테마.

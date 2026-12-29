@@ -467,7 +467,7 @@ Installed 세 갈래·Attention·Add 를 한 페이지에 늘어놓고 상태별
 | 디자인 jsx 컴포넌트 | 본체 | 갤러리 함수 (`crates/tasty-gallery/src/catalog/components/popups/plugins_window.rs`) |
 |---|---|---|
 | `PluginsWindow`(container) | `src/view/plugins/ui.rs` `draw_plugins_panel` | `window` + `stage_size` — 탭 상태 `Tab`(Installed / Attention / Add(`add::Stage`: 막 엶 · 경로만 · 확인 뒤)) 로 본문이 갈린다 |
-| header + `Seg` 세그먼트 | 같음(헤더 밴드) | `header` — 본체와 갤러리 모두 공용 `tasty-ui-widgets` `plugins_header`(글리프·제목·구분선·탭 `plugins_segment_tab`·검색 입력·닫기)를 부른다. 탭은 Installed \| Attention(danger 배지) \| Add plugin. 필터 입력은 Installed 탭에서만. 닫기(X)는 본체와 같은 공용 `IconButton`이고, OS 제목 줄에 닫기 버튼이 없거나 있는지 확인되지 않을 때만 있다(본체 `PluginsUiState::os_close`). X가 없으면 필터가 `plugins-header-pad-right` 선에 선다. Spec `plugins-header-close`(`draw_header_close`)가 두 상태를 세 탭으로 보인다 |
+| header + `Seg` 세그먼트 | 같음(헤더 밴드) | `header` — 본체와 갤러리 모두 공용 `tasty-ui-widgets` `plugins_header`(글리프·제목·구분선·탭 `plugins_segment_tab`·검색 입력·닫기)를 부른다. 탭은 Installed \| Attention(danger 배지) \| Tasty Hub \| Add plugin. 필터 입력은 Installed 탭에서만. 닫기(X)는 본체와 같은 공용 `IconButton`이고, OS 제목 줄에 닫기 버튼이 없거나 있는지 확인되지 않을 때만 있다(본체 `PluginsUiState::os_close`). X가 없으면 필터가 `plugins-header-pad-right` 선에 선다. Spec `plugins-header-close`(`draw_header_close`)가 두 상태를 네 탭으로 보인다 |
 | installed list+detail | `src/view/plugins/ui/list.rs` `draw_list_tab` | `plugins_window/installed.rs`: `list_pane` / `detail_pane` — 상세 블록 전량(빈 상태 · health error 박스 · Homepage · Commands · Surface kinds · Install path/Log · 제거 확인 2 분기 · 하단 액션 바). 이름 줄은 공용 `plugin_detail_name_row`(이름 `font_size_max` · text-primary · 시안 semibold 는 굵은 UI family(`tasty-ui-bold`, D2Coding Bold) — `ui_family_for_weight`에 `font-weight-semibold`, 버전 `tag` Default, 기본 제공이면 배지 caption · accent-agent, 사이 `spacing_sm`), 설명은 공용 `plugin_detail_description`(body · text-secondary, 폭 상한 `measure_lg`)이다. 시안의 설명 줄 높이 1.6 은 토큰이 아니라 egui 기본 줄 높이로 둔다. 이름 줄 아래 메타 줄은 공용 `plugin_detail_meta`(mono caption · text-muted, 항목 사이 ` · `, 간격 `spacing_sm`, 이름 줄과 `spacing_xs`)로 작성자와 id 를 잇는다(시안 `author · cat` — 매니페스트에 분류가 없어 두 번째 자리에 id). 시안처럼 절 사이에 구분선을 긋지 않고, Homepage 뒤와 Commands·Surface kinds·Install path 앞을 공용 `plugin_detail_section_gap`(`spacing_lg`, 호출 Ui 의 세로 item_spacing 을 뺀 나머지만 더함)으로 띄운다. Surface kinds 값은 본체·갤러리 모두 공용 `tag` Default 다. Surface kinds·Commands 는 공용 `plugin_detail_section`(시안 `Mono` 머리글 — 대문자 `font-label` micro · text-muted · `letter-spacing-caps`, 본문과 `spacing_sm`)으로 그린다. Commands 행은 공용 `plugin_command_row`(제목 mono term-sm · text-secondary 말줄임, 오른쪽 `Kbd`, 사이 `spacing_lg`, 아래 1px `separator` 를 포함한 높이 `settings_row_min_height`)다. 상세 아래 액션 바는 공용 `plugin_detail_bar`(위 1px `separator`, 안쪽 여백 세로 `spacing_md`·가로 `plugins_inset()`, 왼쪽 `switch_with_label_color` 한 칸 — Switch + 내장 라벨 Enabled/Disabled body · text-secondary, 오른쪽 Configure Button ghost + `settings` 아이콘 · Uninstall Button secondary + `danger_ink`)이며 본문 스크롤 밖에 남는다. 바는 상세 열의 여백 밖에 열 폭 전체로 붙어 위 구분선이 열 양끝에 닿고 아래 끝이 열 아래 끝과 같다(갤러리는 `detail_pane` 의 `rect` 바닥, 본체는 여백 0 인 CentralPanel 안에서 본문만 패널 기본 여백 안에 둔다). 오른쪽 묶음 폭을 먼저 재고 왼쪽에서 오른쪽으로 만들어 키보드 초점 순서가 화면 순서(스위치 → Configure → Uninstall)와 같다. 제거 확인(경고 문구 accent-attention + Confirm uninstall · Cancel)은 시안에 없는 단계라 본문 끝에 둔다. 설치 경로 절은 본체와 갤러리 모두 공용 `tasty-ui-widgets` `plugin_install_paths`(`PluginInstallPathsView`)를 부른다 — 머리글 줄 `font-label` caps `INSTALL PATH` · 오른쪽 `Open folder`(Button secondary sm + `folder` 아이콘), 아래 설치 경로·`Log:` 줄 mono caption text-muted `break_anywhere` 줄바꿈·선택 가능, 줄 간격 `spacing_sm`. 별도 Spec `plugins-install-path`(`plugins_window::draw_install_paths`)가 시안 Spec 의 두 열 폭(380 ≈ 720 창 · 540 ≈ 880 창)에서 같은 위젯을 그린다. Commands 절 키캡은 공용 `plugin_command_row` + `plugin_keycap_parts`(`PluginKeycapStyle` — 플랫폼·수식키 표시 스타일)이고, 시안 Spec "Installed detail — command keycaps per platform" 은 `installed::keycap_platforms` 가 Windows/Linux · macOS 낱말 · macOS 기호 세 줄로 그린다 |
 | `AttentionPanel` (4케이스) | `src/view/plugins/ui/attention.rs` `draw_attention_tab` — 목록 행은 공용 `paint_plugin_attention_row`(아바타 · 이름 text-secondary · `font-label` micro 사유 라벨 · severity 점, 이름·라벨 말줄임, 선택 행은 surface-active + 왼쪽 `selection-edge-width` severity 띠 + text-on-active). 사유별 절 머리글(Signature · Log · Folder)은 공용 `label_header`(시안 `Mono`: 대문자 `font-label` micro · text-muted · `letter-spacing-caps`) | `plugins_window/attention.rs`: `list_pane` / `detail_pane` / `banner` / `reason_detail` / `action_bar` / `reason_cards`. 상세 상태는 기본(Unknown key, 메타 줄 homepage 링크), `Attention — signature invalid`(설명·homepage 대신 공용 `plugin_detail_desc_hidden` 안내), `Attention — reserved id` 셋이다 |
 | Spec `plugin-reserved-id` (`ReservedRow` · `ReservedDetail` · `ReservedNotice`) | `src/view/plugins/ui/attention.rs` — 정체 블록(폴더 이름 · `wrap_long` id, 버전 태그 없음), 공용 `plugin_reserved_id_banner`, `plugin_folder_path`, `plugin_attention_bar`의 `Remove`(secondary + danger ink), 공용 `plugin_uninstall_confirm_bar`(`wrap: true`, `busy`) | `plugins_window/reserved.rs` `draw`가 `plugins-window` Spec 안에 행 · 상세 세 상태(평소 · 확인 · 제거 중) · 알림(공용 `notification_item_expanded`)을 Mocha·Latte로, 좁은 폭 320의 긴 폴더·id와 영어 외 내장 언어(ko·ja·zh-Hans) 길이(`t_lang`)를 Mocha로 그린다. 확인 바의 줄바꿈은 디자인 `flexWrap` 세 경우(한 줄 · 버튼 묶음 아래 · 글리프도 위)와 같다. Installed 확인은 `wrap: false`로 글 열이 줄바꿈한다 |
@@ -1675,6 +1675,32 @@ tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardPanel과
 - 설정의 테마 카드는 2열이 아니라 한 줄에 하나다. 카드 순서는 설치 순서가 아니라 이름 순서다.
 - 작업 중 표시는 공용 `busy_caption`이며 스피너와 글자 사이가 `space-sm`이다.
 - 진행 중인 항목이 없는 쪽의 표본(`a theme on another page changes`)은 앱 갤러리에만 있다. 버튼은 디자인의 비활성 모양 그대로다.
+
+## Tasty Hub 공식 플러그인
+
+플러그인 창의 Tasty Hub 탭은 공용 `tasty_ui_widgets::hub_plugins`, 설치됨 탭의 업데이트 확인은 `plugin_update_check`와 `plugin_detail_bar`, 마법사의 6·7단계는 `setup_plugins`와 `setup_summary`다. 앱에서는 `src/view/hub_plugins.rs`와 `src/app/startup/first_run/screen/`이 이 함수들을 부른다. 목록의 틀(검색, 쪽, 불러오는 중, 실패)은 테마 목록과 같은 `hub/hub_list.rs`를 쓴다.
+
+| 디자인 표본 | 갤러리 표본 |
+|---|---|
+| `plugins-hub-tab` | Overlays `plugins-hub-tab` (`components/popups/plugins_window/hub.rs::draw_tab`) |
+| `plugins-hub-list` | Overlays `plugins-hub-list` (`draw_list`) |
+| `plugins-hub-row` | Overlays `plugins-hub-row` (`draw_rows`) |
+| `plugins-hub-version-warning` | Overlays `plugins-hub-version-warning` (`draw_warning`) |
+| `plugins-update-check` | Overlays `plugins-update-check` (`draw_updates`) |
+| `plugins-hub-languages` | Overlays `plugins-hub-languages` (`draw_languages`) |
+| `setup-wizard-plugins` | Chrome `setup-wizard-plugins` (`components/settings_pages/setup_plugins.rs::draw_plugins`) |
+| `setup-wizard-plugin-review` | Chrome `setup-wizard-plugin-review` (`draw_review`) |
+| `setup-wizard-finish` | Chrome `setup-wizard-finish` (`draw_finish`) |
+
+`setup-wizard-plugins`의 전체 높이 표본(the whole list, installed, 인증 거절 셋)은 공용 `setup_wizard_panel_whole`로 단계 목록과 버튼 줄까지 그리고 높이만 내용에 맞춘다(정본 `Tall`).
+
+디자인과 다른 점은 다음과 같다.
+
+- 행의 "Tasty X용" 표시가 없다. hub의 목록 응답에 대상 Tasty 버전이 없기 때문이다. 버전 경고는 파일을 받아 매니페스트를 읽은 뒤, OS 인증 앞에서 묻는다.
+- 마법사는 6단계에 들어서면 바로 목록을 불러온다. 닫힌 상태(`setup-plugins-closed`)는 갤러리에만 있고, "공식 플러그인 모두 설치" 버튼은 앱에 없다.
+- Tasty에 동봉된 플러그인의 행은 체크된 채 꺼진 체크박스다. 앱에만 있는 상태다.
+- hub 주소가 없는 상태(`plugins-hub-none`, 마법사의 `noHub`)는 없다. 주소가 정해져 있다.
+- 저장 중과 저장 실패는 버튼 줄의 안내 자리가 아니라 그 위의 고정 띠에 보인다.
 
 ## 설정 파일 내보내기와 가져오기
 

@@ -6,7 +6,7 @@ use tasty_utils::local_path::LocalPathExt as _;
 
 use clap::{Arg, ArgAction, Command};
 
-use tasty_plugin_manifest::{CliArg, CliArgGroup, CliArgType, CliCommandDecl, Manifest};
+use tasty_plugin_manifest::{CliArg, CliArgGroup, CliArgType, CliCommandDecl};
 
 use super::PluginCliEntry;
 use crate::caller_context::CallerContextSource;
@@ -40,7 +40,7 @@ pub fn discover_plugins(plugins_root: &Path) -> DiscoveredPlugins {
     dirs.sort();
     let mut manifests = Vec::new();
     for dir in dirs {
-        match Manifest::load_for_host(&dir) {
+        match tasty_host_plugin::install_approval::record::load_installed(&dir) {
             Ok(manifest) => manifests.push((dir, manifest)),
             Err(e) => {
                 crate::out::errln!(

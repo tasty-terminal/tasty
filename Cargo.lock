@@ -5990,6 +5990,7 @@ dependencies = [
  "shell-escape",
  "soup3",
  "sysinfo",
+ "tar",
  "tasty-account-envelope",
  "tasty-account-hub",
  "tasty-agent",

@@ -4,6 +4,8 @@ mod file_install;
 mod file_remove;
 mod file_reserved_remove;
 mod file_upgrade;
+pub(crate) mod hub_fetch;
+pub(crate) mod hub_install;
 pub(crate) mod install_trust;
 pub(crate) mod lifecycle;
 pub(crate) mod os_approval;

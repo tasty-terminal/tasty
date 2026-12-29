@@ -2398,6 +2398,9 @@ pub mod tooltip {
     /// `component.tooltip-max-width` → `{primitive.size-240}` = 240px
     pub const MAX_WIDTH: LogicalPx = crate::generated::primitive::SIZE_240;
 
+    /// `component.tooltip-min-width` → `{primitive.size-120}` = 120px
+    pub const MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_120;
+
     /// `component.tooltip-offset` → `{semantic.space-xs}` = 4px
     pub const OFFSET: LogicalPx = crate::generated::semantic::SPACE_XS;
 

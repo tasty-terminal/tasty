@@ -5,8 +5,8 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    HubThemeFailure, HubThemeRow, HubThemesContent, HubThemesLabels, HubThemesView, SetupPanel,
-    hub_themes, hub_themes_rule, setup_theme_card, setup_wizard_panel, setup_wizard_size,
+    HubListContent, HubListLabels, HubThemeFailure, HubThemeRow, HubThemesLabels, HubThemesView,
+    SetupPanel, hub_rule, hub_themes, setup_theme_card, setup_wizard_panel, setup_wizard_size,
 };
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -69,17 +69,19 @@ fn row(id: usize) -> HubThemeRow<'static> {
 
 fn labels() -> HubThemesLabels<'static> {
     HubThemesLabels {
-        intro: t("hub.themes.intro"),
-        find: t("hub.themes.find"),
-        search_placeholder: t("hub.themes.search_placeholder"),
-        loading: t("hub.themes.loading"),
-        no_match_title: t("hub.themes.no_match_title"),
-        no_match_hint: t("hub.themes.no_match_hint"),
-        empty_title: t("hub.themes.empty_title"),
-        load_failed: t("hub.themes.load_failed"),
-        try_again: t("hub.themes.try_again"),
-        previous_page: t("hub.themes.previous_page"),
-        next_page: t("hub.themes.next_page"),
+        list: HubListLabels {
+            intro: t("hub.themes.intro"),
+            find: t("hub.themes.find"),
+            search_placeholder: t("hub.themes.search_placeholder"),
+            loading: t("hub.themes.loading"),
+            no_match_title: t("hub.themes.no_match_title"),
+            no_match_hint: t("hub.themes.no_match_hint"),
+            empty_title: t("hub.themes.empty_title"),
+            load_failed: t("hub.themes.load_failed"),
+            try_again: t("hub.themes.try_again"),
+            previous_page: t("hub.themes.previous_page"),
+            next_page: t("hub.themes.next_page"),
+        },
         install: t("hub.themes.install"),
         update: t("hub.themes.update"),
         remove: t("hub.themes.remove"),
@@ -129,18 +131,20 @@ fn area(ui: &mut egui::Ui, th: &Theme, heading: egui::RichText, case: &Case) {
     };
     let content = match sample {
         Sample::Closed => None,
-        Sample::Loading => Some(HubThemesContent::Loading),
-        Sample::NoMatch => Some(HubThemesContent::NoMatch),
-        Sample::Empty => Some(HubThemesContent::Empty),
-        Sample::Failed => Some(HubThemesContent::Failed {
+        Sample::Loading => Some(HubListContent::Loading),
+        Sample::NoMatch => Some(HubListContent::NoMatch),
+        Sample::Empty => Some(HubListContent::Empty),
+        Sample::Failed => Some(HubListContent::Failed {
             reason: t("hub.themes.reason_unreachable"),
+            note: None,
         }),
-        Sample::Rows(_) => Some(HubThemesContent::List(&rows)),
+        Sample::Rows(_) => Some(HubListContent::List),
     };
     let view = HubThemesView {
         heading,
         labels: labels(),
         content,
+        rows: &rows,
         page,
         pages,
         locked: case.changing_elsewhere || rows.iter().any(|row| row.busy.is_some()),
@@ -409,7 +413,9 @@ fn setup(ui: &mut egui::Ui, th: &Theme, sample: Sample) {
         back: t("setup.back"),
         primary: t("setup.next"),
         skip: None,
-        status: None,
+        primary_locks: false,
+        retry: None,
+        pinned: None,
         busy: false,
         can_advance: true,
     };
@@ -437,7 +443,7 @@ fn setup(ui: &mut egui::Ui, th: &Theme, sample: Sample) {
         });
         let gap = (th.spacing_md - th.setup_gap()).value();
         ui.add_space(gap);
-        hub_themes_rule(ui, th);
+        hub_rule(ui, th);
         ui.add_space(gap);
         let heading = egui::RichText::new(t("hub.themes.title"));
         area(ui, th, heading, &case("", sample));

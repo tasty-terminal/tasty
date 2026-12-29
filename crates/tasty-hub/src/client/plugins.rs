@@ -226,9 +226,13 @@ impl Client {
     }
 
     /// 최신 버전의 `target` 아카이브를 받아 hub가 준 크기·SHA-256과 대조한다. 다르면 받은 내용을
-    /// 버린다. 디스크에는 쓰지 않는다. 실행 중인 플랫폼은 [`current_target`]이다.
+    /// 버린다. 디스크에는 쓰지 않는다. 실행 중인 플랫폼은 [`current_target`]이다. hub가 인증하지 않은
+    /// 플러그인은 파일을 요청하지 않고 거절한다.
     pub fn download_plugin(&self, item: &str, target: &str) -> Result<PluginDownload, HubError> {
         let (summary, version, _) = self.latest(item)?;
+        if !summary.certified {
+            return Err(unusable("the plugin is not certified"));
+        }
         if version.yanked {
             return Err(unusable("the version was withdrawn"));
         }

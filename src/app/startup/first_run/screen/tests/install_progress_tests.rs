@@ -1,10 +1,12 @@
 //! 동봉 플러그인을 설치하는 동안 마법사가 보이는 문구. OS 인증은 시험이 준 함수로 대신한다.
 
 use super::*;
+use crate::app::plugins::plugin_glue::os_approval;
 use crate::view::plugins::ui::text_probe::visible_text_rects;
 use std::sync::Arc;
+use std::sync::mpsc;
 use std::time::Duration;
-use tasty_host_plugin::install_approval::AuthResult;
+use tasty_host_plugin::install_approval::{AuthResult, Request};
 use tasty_utils::local_path::LocalPathExt as _;
 
 const LIMIT: Duration = Duration::from_secs(30);
@@ -74,7 +76,7 @@ fn run_install(
         // 시험이 먼저 끝나면 더 기다리지 않는다.
         let _ = resumed.lock().unwrap().recv_timeout(LIMIT);
     });
-    screen.start_job_with(wake.clone(), true, move |request| {
+    screen.start_install(wake.clone(), move |request| {
         asked_tx.send(()).unwrap();
         let result = answered.recv_timeout(LIMIT).expect("the test answers");
         request.finish(result)
@@ -128,7 +130,9 @@ fn a_refused_prompt_never_announces_an_installation() {
         let mut screen = install_step(home.path());
         let (asking, after) = run_install(&mut screen, result);
         assert_eq!(asking, ["plugin_auth.waiting"]);
-        assert_eq!(after, [vec!["plugin_auth.needs_confirm"]]);
+        // 안내 대신 되지 않은 이유가 놓인다.
+        assert_eq!(after, [Vec::<&str>::new()]);
+        assert!(screen.refusal().is_some());
         assert!(!home.path().join_local("plugins").exists());
     }
 }
@@ -153,8 +157,9 @@ fn a_development_build_installs_without_the_os_prompt() {
         // 시험이 먼저 끝나면 받는 쪽이 없다.
         let _ = woke_tx.send(());
     });
-    screen.start_job(wake.clone(), true);
-    assert_eq!(screen.progress(), (true, Some(PluginJob::Install)));
+    screen.plugins_action(SetupAction::Next, wake.clone());
+    let (busy, job, _) = screen.progress();
+    assert_eq!((busy, job), (true, Some(PluginJob::Install)));
     assert_eq!(status(&mut screen), ["plugin_auth.installing"]);
     while screen.loading.is_some() {
         woke.recv_timeout(LIMIT)

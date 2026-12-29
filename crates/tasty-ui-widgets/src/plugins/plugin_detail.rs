@@ -30,6 +30,10 @@ use crate::controls::button::{Button, ButtonVariant};
 use crate::controls::chip::{KbdKey, TagVariant, kbd_parts, kbd_parts_width, split_keys, tag};
 use crate::controls::control::ControlSize;
 use crate::controls::toggle::switch_with_label_color;
+use crate::plugins::auth_status::{PluginStatus, plugin_status, plugin_status_height};
+use crate::plugins::hub_plugins::{
+    VersionWarningClick, VersionWarningView, lock, version_warning, version_warning_height,
+};
 
 /// 상세 이름 줄. 이름(font-size-max · text-primary · 굵기 600, 굵은 UI family), 버전 Tag, built-in 이면 기본 Tag 를
 /// `spacing_sm` 간격으로 잇는다. agent 색은 agent 플러그인 몫이라 built-in 표시에 쓰지 않는다.
@@ -314,7 +318,15 @@ pub fn plugin_command_row(
     );
 }
 
+/// 액션 바의 업데이트 버튼. OS 인증으로 이어지므로 자물쇠를 단다.
+#[derive(Clone, Copy)]
+pub struct PluginDetailBarUpdate<'a> {
+    pub label: &'a str,
+    pub enabled: bool,
+}
+
 /// 액션 바 문구와 상태.
+#[derive(Default)]
 pub struct PluginDetailBarView<'a> {
     pub enabled: bool,
     /// 스위치 오른쪽 라벨. 켜져 있으면 `enabled_label`, 꺼져 있으면 `disabled_label`.
@@ -322,6 +334,12 @@ pub struct PluginDetailBarView<'a> {
     pub disabled_label: &'a str,
     pub configure: &'a str,
     pub uninstall: &'a str,
+    /// Configure 왼쪽에 둔다. 새 버전이 없으면 `None`.
+    pub update: Option<PluginDetailBarUpdate<'a>>,
+    /// 업데이트가 도는 중이거나 되지 않았으면 그 상태가 스위치 자리를 대신한다.
+    pub status: Option<PluginStatus<'a>>,
+    pub configure_off: bool,
+    pub uninstall_off: bool,
 }
 
 /// 액션 바에서 일어난 일.
@@ -329,6 +347,7 @@ pub struct PluginDetailBarView<'a> {
 pub struct PluginDetailBarClicks {
     /// 스위치나 라벨을 눌러 활성 상태를 뒤집었다.
     pub toggled: bool,
+    pub update: bool,
     pub configure: bool,
     pub uninstall: bool,
 }
@@ -338,9 +357,48 @@ pub fn plugin_detail_bar_height(theme: &Theme) -> f32 {
     ControlSize::Md.height(theme) + 2.0 * theme.spacing_md.value()
 }
 
-/// 위 구분선 아래에 왼쪽 스위치와 라벨, 오른쪽 Configure(ghost, settings 아이콘)와
-/// Uninstall(secondary, accent-danger 글자)을 둔다. 바는 상세 열 폭 전체를 쓰도록 여백 없는
-/// rect 에 그린다. 키보드 초점이 화면 순서(스위치 → Configure → Uninstall)를 따르도록
+/// 폭 `width`에서 이 바가 차지할 높이. 상태 글이 줄바꿈하면 그만큼 커진다.
+pub fn plugin_detail_bar_view_height(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    view: &PluginDetailBarView<'_>,
+    width: f32,
+) -> f32 {
+    let inner = width - 2.0 * theme.plugins_inset().value();
+    bar_row_height(ui, theme, view, inner) + 2.0 * theme.spacing_md.value()
+}
+
+fn bar_row_height(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    view: &PluginDetailBarView<'_>,
+    inner: f32,
+) -> f32 {
+    let control = ControlSize::Md.height(theme);
+    let Some(status) = &view.status else {
+        return control;
+    };
+    let text_w = inner - bar_actions_width(ui, theme, view) - theme.spacing_sm.value();
+    plugin_status_height(ui, theme, status, true, text_w).max(control)
+}
+
+fn bar_actions_width(ui: &mut egui::Ui, theme: &Theme, view: &PluginDetailBarView<'_>) -> f32 {
+    let mut probe = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(ui.available_rect_before_wrap())
+            .layout(egui::Layout::left_to_right(egui::Align::Center))
+            .sizing_pass()
+            .invisible(),
+    );
+    probe.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+    let mut unused = PluginDetailBarClicks::default();
+    bar_actions(&mut probe, theme, view, &mut unused);
+    probe.min_rect().width()
+}
+
+/// 위 구분선 아래에 왼쪽 스위치와 라벨, 오른쪽 Update(있으면, secondary) · Configure(ghost, settings
+/// 아이콘) · Uninstall(secondary, accent-danger 글자)을 둔다. 바는 상세 열 폭 전체를 쓰도록 여백 없는
+/// rect 에 그린다. 키보드 초점이 화면 순서(스위치 → Update → Configure → Uninstall)를 따르도록
 /// 오른쪽 묶음 폭을 먼저 재고 왼쪽에서 오른쪽으로 만든다.
 pub fn plugin_detail_bar(
     ui: &mut egui::Ui,
@@ -348,20 +406,24 @@ pub fn plugin_detail_bar(
     view: &PluginDetailBarView<'_>,
 ) -> PluginDetailBarClicks {
     let mut clicks = PluginDetailBarClicks::default();
-    let gap = theme.spacing_sm.value();
-    let actions_w = {
-        let mut probe = ui.new_child(
-            egui::UiBuilder::new()
-                .max_rect(ui.available_rect_before_wrap())
-                .layout(egui::Layout::left_to_right(egui::Align::Center))
-                .sizing_pass()
-                .invisible(),
-        );
-        probe.spacing_mut().item_spacing.x = gap;
-        bar_actions(&mut probe, theme, view);
-        probe.min_rect().width()
-    };
-    plugin_detail_bar_frame(ui, theme, ControlSize::Md.height(theme), |ui| {
+    let actions_w = bar_actions_width(ui, theme, view);
+    let inner = ui.available_width() - 2.0 * theme.plugins_inset().value();
+    let row_h = bar_row_height(ui, theme, view, inner);
+    plugin_detail_bar_frame(ui, theme, row_h, |ui| {
+        if let Some(status) = &view.status {
+            let width = (ui.available_width() - actions_w - theme.spacing_sm.value()).max(0.0);
+            let height = plugin_status_height(ui, theme, status, true, width);
+            ui.allocate_ui_with_layout(
+                egui::vec2(width, height),
+                egui::Layout::top_down(egui::Align::Min),
+                |ui| {
+                    ui.set_width(width);
+                    plugin_status(ui, theme, status, true);
+                },
+            );
+            bar_actions(ui, theme, view, &mut clicks);
+            return;
+        }
         let label = if view.enabled {
             view.enabled_label
         } else {
@@ -382,7 +444,7 @@ pub fn plugin_detail_bar(
         if spare > 0.0 {
             ui.add_space(spare);
         }
-        (clicks.configure, clicks.uninstall) = bar_actions(ui, theme, view);
+        bar_actions(ui, theme, view, &mut clicks);
     });
     clicks
 }
@@ -426,10 +488,24 @@ pub fn plugin_detail_bar_frame(
     );
 }
 
-/// 오른쪽 묶음 — Configure, Uninstall 순서로 만든다. 눌린 여부를 돌려준다.
-fn bar_actions(ui: &mut egui::Ui, theme: &Theme, view: &PluginDetailBarView<'_>) -> (bool, bool) {
-    let configure = Button::new(view.configure)
+/// 오른쪽 묶음 — Update, Configure, Uninstall 순서로 만들고 눌린 것을 `clicks`에 적는다.
+fn bar_actions(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    view: &PluginDetailBarView<'_>,
+    clicks: &mut PluginDetailBarClicks,
+) {
+    if let Some(update) = view.update {
+        clicks.update = Button::new(update.label)
+            .variant(ButtonVariant::Secondary)
+            .enabled(update.enabled)
+            .leading_icon(&lock)
+            .show(ui, theme)
+            .clicked();
+    }
+    clicks.configure = Button::new(view.configure)
         .variant(ButtonVariant::Ghost)
+        .enabled(!view.configure_off)
         .leading_icon(&|ui, rect, c| {
             tasty_icons::SETTINGS
                 .image(rect.height(), c)
@@ -437,12 +513,38 @@ fn bar_actions(ui: &mut egui::Ui, theme: &Theme, view: &PluginDetailBarView<'_>)
         })
         .show(ui, theme)
         .clicked();
-    let uninstall = Button::new(view.uninstall)
+    clicks.uninstall = Button::new(view.uninstall)
         .variant(ButtonVariant::Secondary)
+        .enabled(!view.uninstall_off)
         .danger_ink(true)
         .show(ui, theme)
         .clicked();
-    (configure, uninstall)
+}
+
+/// 업데이트할 판이 다른 Tasty를 대상으로 만들어졌을 때의 질문. 제거 확인처럼 바 자리를 대신한다.
+pub fn plugin_version_warning_bar(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    view: &VersionWarningView<'_>,
+) -> Option<VersionWarningClick> {
+    let inner = ui.available_width() - 2.0 * theme.plugins_inset().value();
+    let height = version_warning_height(ui, theme, view, inner);
+    let mut click = None;
+    plugin_detail_bar_frame(ui, theme, height, |ui| {
+        click = ui.vertical(|ui| version_warning(ui, theme, view)).inner;
+    });
+    click
+}
+
+/// 폭 `width`에서 그 질문이 차지할 높이.
+pub fn plugin_version_warning_bar_height(
+    ui: &egui::Ui,
+    theme: &Theme,
+    view: &VersionWarningView<'_>,
+    width: f32,
+) -> f32 {
+    version_warning_height(ui, theme, view, width - 2.0 * theme.plugins_inset().value())
+        + 2.0 * theme.spacing_md.value()
 }
 
 #[cfg(test)]

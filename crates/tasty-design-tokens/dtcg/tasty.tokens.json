@@ -3442,6 +3442,10 @@
       "$type": "dimension",
       "$value": "{primitive.size-240}"
     },
+    "tooltip-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-120}"
+    },
     "link-remote-fg": {
       "$type": "color",
       "$value": "{semantic.accent-remote-raised}"
@@ -3469,6 +3473,10 @@
     "help-hint-color-hover": {
       "$type": "color",
       "$value": "{semantic.text-secondary}"
+    },
+    "help-hint-warning-color": {
+      "$type": "color",
+      "$value": "{semantic.accent-warning-raised}"
     },
     "help-hint-gap": {
       "$type": "dimension",

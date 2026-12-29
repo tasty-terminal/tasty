@@ -7,7 +7,7 @@ use tasty_type_geometry::length::LogicalPx;
 use super::parts::{block, status_line};
 use super::results::HubReason;
 use super::slots::{HubSlot, HubSlotState, sentences};
-use crate::settings::hub_themes::hub_themes_rule as rule;
+use crate::hub::hub_list::hub_rule as rule;
 use crate::settings::settings_share::parts::{
     Face, Notice, PopupScroll, note_press, one_line, platform_name, popup_scroll,
     remember_keyboard, scroll_by_key, text, working_in, working_width,

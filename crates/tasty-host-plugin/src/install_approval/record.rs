@@ -37,6 +37,9 @@ struct Record {
     target: String,
     approved_unix_seconds: u64,
     files: PackageFiles,
+    /// It was installed without holding it to its minimum Tasty version ([`Package::any_tasty`]).
+    #[serde(default)]
+    any_tasty: bool,
 }
 
 /// The file name is independent of the filesystem's case folding and path rules.
@@ -59,6 +62,28 @@ struct Staged {
     dir: PathBuf,
     version: String,
     files: PackageFiles,
+    any_tasty: bool,
+}
+
+/// A staged package to review.
+pub struct Package {
+    pub dir: PathBuf,
+    /// A newer minimum Tasty version does not refuse the package: it is made for this
+    /// `major.minor`, or the user saw which version it is made for and goes on.
+    pub any_tasty: bool,
+    /// The files the folder must hold. A package that came from a download carries the inventory
+    /// taken when its archive was checked, so a later change is refused.
+    pub expected: Option<PackageFiles>,
+}
+
+impl From<PathBuf> for Package {
+    fn from(dir: PathBuf) -> Self {
+        Self {
+            dir,
+            any_tasty: false,
+            expected: None,
+        }
+    }
 }
 
 pub struct Review {
@@ -94,9 +119,18 @@ pub struct Refusal {
 }
 
 impl Staged {
-    fn read(dir: &Path) -> Result<(String, Self)> {
+    fn read(package: &Package) -> Result<(String, Self)> {
+        let dir = package.dir.as_path();
         let files = PackageFiles::capture(dir)?;
-        let manifest = Manifest::load_for_host(dir)?;
+        ensure!(
+            package.expected.as_ref().is_none_or(|it| *it == files),
+            "plugin files changed after download"
+        );
+        let manifest = if package.any_tasty {
+            Manifest::load(dir)?
+        } else {
+            Manifest::load_for_host(dir)?
+        };
         crate::official::admit_plugin_id(&manifest.id)?;
         if let crate::trust_verdict::TrustVerdict::Mismatch(reason) =
             crate::trust_verdict::judge(dir)
@@ -113,6 +147,7 @@ impl Staged {
                 dir: dir.to_owned(),
                 version: manifest.version,
                 files,
+                any_tasty: package.any_tasty,
             },
         ))
     }
@@ -125,7 +160,7 @@ impl Review {
         operation: Operation,
         origin: Origin,
         home: &Path,
-        dirs: impl IntoIterator<Item = PathBuf>,
+        packages: impl IntoIterator<Item = impl Into<Package>>,
     ) -> Result<(Option<Self>, Vec<Refusal>)> {
         let action = match operation {
             Operation::Install => Action::Install,
@@ -134,8 +169,9 @@ impl Review {
         };
         let mut staged = BTreeMap::new();
         let mut refused = Vec::new();
-        for dir in dirs {
-            match Staged::read(&dir) {
+        for package in packages {
+            let package = package.into();
+            match Staged::read(&package) {
                 Ok((id, item)) => {
                     ensure!(
                         staged.insert(id.clone(), item).is_none(),
@@ -143,7 +179,7 @@ impl Review {
                     );
                 }
                 Err(err) => refused.push(Refusal {
-                    dir,
+                    dir: package.dir,
                     reason: format!("{err:#}"),
                 }),
             }
@@ -202,6 +238,34 @@ impl Review {
         })
     }
 
+    /// One review, and so one prompt, for the packages of both. They must share the operation
+    /// and the origin and name different plugins.
+    pub fn join(self, other: Self) -> Result<Self> {
+        ensure!(
+            self.request.operation() == other.request.operation()
+                && self.request.origin() == other.request.origin()
+                && self.home == other.home,
+            "the reviews are for different requests"
+        );
+        let mut staged = self.staged;
+        for (id, item) in other.staged {
+            ensure!(!staged.contains_key(&id), "duplicate plugin ID: {id}");
+            staged.insert(id, item);
+        }
+        let packages = staged
+            .iter()
+            .map(|(id, item)| (id.clone(), item.version.clone()))
+            .collect();
+        let request = Request::new(self.request.operation(), self.request.origin(), packages);
+        bind(&request, &self.home, &staged)?;
+        Ok(Self {
+            request,
+            action: self.action,
+            home: self.home,
+            staged,
+        })
+    }
+
     pub fn request(&self) -> &Request {
         &self.request
     }
@@ -228,6 +292,7 @@ impl Review {
                         target: TARGET.into(),
                         approved_unix_seconds,
                         files: item.files,
+                        any_tasty: item.any_tasty,
                     },
                 })
             })
@@ -431,6 +496,30 @@ pub fn require_current(dir: &Path, id: &str) -> Result<(), Problem> {
         Status::Changed => Err(Problem::Changed),
         Status::Damaged => Err(Problem::Damaged),
     }
+}
+
+/// Read an installed plugin as this Tasty would run it. A newer minimum version refuses it
+/// unless this very version was installed without that limit ([`Package::any_tasty`]). Whether the files are still the
+/// approved ones is a separate question ([`require_current`]).
+pub fn load_installed(dir: &Path) -> Result<Manifest> {
+    let error = match Manifest::load_for_host(dir) {
+        Err(error) if error.is::<tasty_plugin_manifest::TastyVersionTooOld>() => error,
+        other => return other,
+    };
+    let Ok(manifest) = Manifest::load(dir) else {
+        return Err(error);
+    };
+    let accepted = dir
+        .parent()
+        .and_then(Path::parent)
+        .and_then(|home| fs::read(location(home, &manifest.id)).ok())
+        .and_then(|bytes| serde_json::from_slice::<Record>(&bytes).ok())
+        .is_some_and(|record| {
+            record.any_tasty
+                && record.plugin_id == manifest.id
+                && record.version == manifest.version
+        });
+    if accepted { Ok(manifest) } else { Err(error) }
 }
 
 pub(crate) fn revision(home: &Path, id: &str) -> io::Result<[u8; 32]> {

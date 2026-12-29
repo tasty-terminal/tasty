@@ -24,6 +24,7 @@
 - [터미널 링크](docs/features/terminal-link/index.md#스킴별-링크-핸들러)를 스킴, 워크스페이스, 카테고리에 따라 기본 앱이나 지정한 프로그램으로 열거나 주소만 복사할 수 있다. 링크를 누를 때마다 앱을 고를 수도 있다.
 - 플러그인이 등록한 계정 관리 페이지를 한 창에서 여는 [계정 창](docs/features/plugin-system/index.md#계정-창)이 생겼다. 도구 모음의 계정 항목이나 명령 `open_accounts`(기본 단축키 없음)로 연다. 도구 모음을 고친 적이 있으면 설정 › 외관 › 도구 모음에서 항목을 더한다.
 - 플러그인 매니페스트의 [`[[contributes.account_pages]]`](docs/dev-guide/plugin-development.md#계정-페이지)로 계정 창에 페이지를 등록할 수 있다. 호스트 API는 1.2가 되었다. Tab은 목록, 페이지, 닫기 버튼 순서로 옮긴다. 이전 SDK로 빌드한 플러그인의 페이지에서는 Tab이 페이지 안에서만 돈다.
+- 플러그인 창의 [Tasty Hub 탭](docs/features/plugin-system/index.md#tasty-hub의-공식-플러그인)에서 공식 플러그인을 찾아 설치·업데이트·제거한다. 설치됨 탭의 `Check for updates`로 새 버전을 확인하고, [첫 실행 마법사](docs/features/settings/index.md#첫-실행-설정)의 플러그인 단계에서도 여럿을 골라 한 번의 승인으로 설치한다.
 - `tasty list tree --all`에 열려 있는 [플러그인 창](docs/features/layout-persistence/index.md#전체-레이아웃-조회)도 나온다.
 - 플러그인이 터미널에서 실행한 자기 명령의 처리 도중 그 사용자에게 예/아니오·선택지·자유 입력을 [물을 수 있다](docs/dev-guide/plugin-development.md#cli-사용자에게-묻기). 기본 답 대기 시간은 30초다. 스크립트·에이전트 호출에는 묻지 않는다.
 - 설정 › 일반 › [Tasty Hub](docs/features/settings/index.md#tasty-hub)에서 로그인해 저장 칸 세 개에 설정을 저장하고 다른 기기에서 가져올 수 있다. Hub 암호를 켜면 저장 칸을 모두 암호화하고, 암호를 잊으면 복구 키로 새 암호를 정한다. 로그인 정보와 저장 칸의 키는 OS 키 저장소에 두며 macOS는 새 버전마다 [키체인 접근](docs/installation.md#macos-키체인-접근)을 묻는다.

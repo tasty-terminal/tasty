@@ -31,6 +31,10 @@ pub const TAB_CONTENT_PADDING: i8 = SIZING.spacing_lg.0 as i8;
 /// 팝업)이 쓴다. 배율 전 값이다.
 pub const SIZE_360: LogicalPx = LogicalPx(360.0);
 
+/// 폭 120px = DTCG `primitive.size-120`. 역할 토큰이 없는 자리(플러그인 창 필터의 가장 좁은 폭, 마법사 요약의
+/// 항목 이름 열)가 쓴다. 배율 전 값이다.
+pub const SIZE_120: LogicalPx = LogicalPx(120.0);
+
 /// 구조 간격 1px = DTCG `primitive.size-1`.
 /// 예: 사이드바 WorkspaceRow subtitle 의 margin-top (디자인 chrome.jsx
 /// `marginTop: var(--tasty-size-1)`).

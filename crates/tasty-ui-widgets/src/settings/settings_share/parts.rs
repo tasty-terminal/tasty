@@ -10,7 +10,7 @@ use tasty_type_geometry::length::LogicalPx;
 
 use super::{ShareCopy, ShareTone};
 use crate::controls::spinner::{busy_caption_in_ink, busy_caption_width};
-use crate::settings::hub_themes::hub_themes_rule as rule;
+use crate::hub::hub_list::hub_rule as rule;
 use crate::{
     Button, ButtonVariant, ControlSize, DrillDown, DrillDownView, Ground, TagVariant,
     checkbox_mixed, checkbox_wrapping, hover_tooltip_above_end, margin_all, margin_sym, tag,

@@ -103,6 +103,7 @@ fn the_header_close_follows_the_os_close_button_on_every_tab() {
             empty: false,
             selected: 0,
         },
+        Tab::Hub(super::hub::LIST),
         Tab::Add(Stage::Untouched),
     ] {
         for (os_close, glyphs) in [(true, 1), (false, 2)] {
@@ -527,4 +528,40 @@ fn the_add_bar_shows_cancel_with_a_path_and_keeps_its_height_without_it() {
             frame.width()
         );
     }
+}
+
+/// Tasty Hub 탭은 넷 가운데 셋째다.
+#[test]
+fn the_hub_tab_is_the_third_of_four() {
+    let th = theme();
+    let (painted, frame) = painted_window(&th, Tab::Hub(super::hub::LIST));
+    let header = header_band(&th, frame);
+    let lefts = ["Installed", "Attention", "Tasty Hub", "Add plugin"].map(|label| {
+        painted
+            .texts_with(label)
+            .into_iter()
+            .find(|text| header.contains_rect(text.rect))
+            .unwrap_or_else(|| panic!("헤더에 {label} 이 없다"))
+            .rect
+            .left()
+    });
+    assert!(lefts.is_sorted(), "{lefts:?}");
+}
+
+/// 탭의 열은 헤더 아래 `plugins_add_pad_y`에서 시작하고 왼쪽 여백이 `space-xl`이다.
+#[test]
+fn the_hub_column_reads_the_add_pad_tokens() {
+    let th = theme();
+    let (painted, frame) = painted_window(&th, Tab::Hub(super::hub::LIST));
+    let title = crate::i18n::t_lang("en", "hub.plugins.title").to_uppercase();
+    let heading = painted.texts_with(&title)[0].rect;
+    let left = th.spacing_xl.value();
+    let gap = heading.left() - frame.left() - left;
+    assert!(
+        (0.0..=th.border_width.value() + 0.5).contains(&gap),
+        "제목 {heading:?} 이 창 {frame:?} 왼쪽에서 {left} 가 아니다"
+    );
+    assert!(
+        heading.top() >= header_band(&th, frame).bottom() + th.plugins_add_pad_y().value() - 0.5
+    );
 }

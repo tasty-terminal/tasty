@@ -8,6 +8,8 @@ use sha2::{Digest, Sha256};
 use tasty_hub::{HubError, PluginDownload, current_target};
 
 const LIST: &str = include_str!("fixtures/plugin_list.json");
+/// 같은 형식의 목록을 두 개씩 세 쪽으로 나눈 것.
+const PAGES: &str = include_str!("fixtures/plugin_list_pages.json");
 const DETAIL: &str = include_str!("fixtures/plugin_detail.json");
 const ITEM: &str = "8g60sw64n0";
 const TARGET: &str = "aarch64-apple-darwin";
@@ -79,6 +81,34 @@ fn lists_a_page_of_plugins_and_leaves_out_unusable_ones() {
         server.join().expect("server"),
         ["GET /api/v1/items?kind=plugin&sort=popular&page=1&limit=10&q=agent HTTP/1.1"]
     );
+}
+
+#[test]
+fn every_page_reports_its_number_and_the_page_count() {
+    let pages: Vec<Value> = serde_json::from_str(PAGES).expect("fixture");
+    let replies = pages.iter().map(|page| Reply::json(&page.to_string()));
+    let (client, server) = serve(replies.collect());
+    let mut ids = Vec::new();
+    for number in 1..=3 {
+        let page = client.plugins("", number).expect("list");
+        assert_eq!((page.page, page.pages), (number, 3));
+        ids.extend(page.plugins.into_iter().map(|it| it.plugin_id));
+    }
+    assert_eq!(
+        ids,
+        [
+            "com.tasty.agent-stream",
+            "com.tasty.claude",
+            "com.tasty.explorer",
+            "com.tasty.git-viewer",
+            "com.tasty.markdown",
+        ]
+    );
+    let requests = server.join().expect("server");
+    assert_eq!(requests.len(), 3);
+    for (request, number) in requests.iter().zip(1..) {
+        assert!(request.contains(&format!("page={number}&")), "{request}");
+    }
 }
 
 #[test]
@@ -177,6 +207,19 @@ fn a_withdrawn_version_is_refused() {
     file.headers.push_str("Tasty-Yanked: true\r\n");
     let (result, _) = download(&detail(), file);
     assert!(matches!(result, Err(HubError::Server(reason)) if reason.contains("withdrawn")));
+}
+
+/// 파일이 올라가 있어도 인증하지 않은 플러그인은 받지 않는다. 표시가 없는 응답도 같다.
+#[test]
+fn an_uncertified_plugin_is_refused_before_the_file_is_requested() {
+    let mut denied = detail();
+    denied["certified"] = false.into();
+    let mut unmarked = detail();
+    unmarked.as_object_mut().expect("item").remove("certified");
+    for case in [denied, unmarked] {
+        let error = refused_before_download(&case);
+        assert!(matches!(error, HubError::Server(reason) if reason.contains("not certified")));
+    }
 }
 
 #[test]

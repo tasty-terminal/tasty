@@ -561,7 +561,9 @@ pub fn draw_setup_wizard(ui: &mut egui::Ui, theme: &Theme) {
         back: t("setup.back"),
         primary: t("setup.next"),
         skip: None,
-        status: None,
+        primary_locks: false,
+        retry: None,
+        pinned: None,
         busy: false,
         can_advance: true,
     };

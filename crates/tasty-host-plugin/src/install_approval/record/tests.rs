@@ -274,3 +274,124 @@ fn a_selection_and_a_removal_name_exactly_their_own_anchors() {
     assert_eq!(cleared[0].scope(), all[0].scope());
     assert_eq!(cleared[0].value(), anchor::CLEARED);
 }
+
+/// Rewrites the manifest of a staged package so that it asks for a Tasty newer than any.
+fn ask_for_newer_tasty(dir: &Path) {
+    let path = dir.join_local("tasty-plugin.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    let text = text.replace("[entry]", "min_tasty_version = \"99.0.0\"\n[entry]");
+    fs::write(path, text).unwrap();
+}
+
+fn review_any(dir: &Path, any_tasty: bool) -> Option<Review> {
+    let package = Package {
+        dir: dir.to_owned(),
+        any_tasty,
+        expected: None,
+    };
+    Review::prepare(Operation::Install, Origin::Host, home_of(dir), [package])
+        .unwrap()
+        .0
+}
+
+#[test]
+fn a_package_that_differs_from_its_expected_files_is_refused() {
+    let home = tempfile::tempdir().unwrap();
+    let same = stage(home.path(), "org.example.same");
+    let changed = stage(home.path(), "org.example.changed");
+    let packages = [&same, &changed].map(|dir| Package {
+        dir: dir.clone(),
+        any_tasty: false,
+        expected: Some(PackageFiles::capture(dir).unwrap()),
+    });
+    fs::write(changed.join_local("viewer"), "replaced").unwrap();
+    let (item, refused) =
+        Review::prepare(Operation::Install, Origin::Host, home.path(), packages).unwrap();
+    let item = item.unwrap();
+    assert_eq!(
+        item.request().packages().keys().collect::<Vec<_>>(),
+        ["org.example.same"]
+    );
+    let [refusal] = &refused[..] else {
+        panic!("{refused:?}");
+    };
+    assert_eq!(refusal.dir, changed);
+    assert!(
+        refusal.reason.contains("changed after download"),
+        "{}",
+        refusal.reason
+    );
+}
+
+#[test]
+fn joined_reviews_ask_once_and_approve_the_packages_of_both() {
+    let home = tempfile::tempdir().unwrap();
+    let one = stage(home.path(), "org.example.one");
+    let two = stage(home.path(), "org.example.two");
+    let joined = review(&one).join(review(&two)).unwrap();
+    assert_eq!(
+        joined.request().packages().keys().collect::<Vec<_>>(),
+        ["org.example.one", "org.example.two"]
+    );
+    let dirs: Vec<_> = accept(joined)
+        .iter()
+        .map(|item| item.staged().to_owned())
+        .collect();
+    assert_eq!(dirs, [one.clone(), two]);
+    // A reply to either part does not approve the whole.
+    let part = review(&one);
+    let reply = part.request().clone().finish(AuthResult::Approved);
+    let two = stage(home.path(), "org.example.two");
+    assert!(part.join(review(&two)).unwrap().complete(reply).is_err());
+}
+
+#[test]
+fn reviews_of_the_same_plugin_or_of_different_requests_do_not_join() {
+    let home = tempfile::tempdir().unwrap();
+    let one = stage(home.path(), "org.example.one");
+    assert!(review(&one).join(review(&one)).is_err());
+    let two = stage(home.path(), "org.example.two");
+    let update = Review::prepare(Operation::Update, Origin::Host, home.path(), [two])
+        .unwrap()
+        .0
+        .unwrap();
+    assert!(review(&one).join(update).is_err());
+    let elsewhere = tempfile::tempdir().unwrap();
+    let other = stage(elsewhere.path(), "org.example.two");
+    assert!(review(&one).join(review(&other)).is_err());
+}
+
+/// The choice to go on with a plugin for a newer Tasty lasts for the version it was made for.
+#[test]
+fn a_plugin_for_a_newer_tasty_loads_only_if_the_user_went_on_with_that_version() {
+    if tasty_test_support::rerun_alone(
+        module_path!(),
+        "a_plugin_for_a_newer_tasty_loads_only_if_the_user_went_on_with_that_version",
+    ) {
+        return;
+    }
+    // The host version is set once per process.
+    let refuse = tasty_plugin_manifest::VersionShortfall::Refuse;
+    tasty_plugin_manifest::set_host_tasty_version("1.0.0", refuse).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let id = "org.example.newer";
+    let dir = stage(home, id);
+    ask_for_newer_tasty(&dir);
+    assert!(review_any(&dir, false).is_none());
+
+    let installed = home.join_local("plugins").join_local(id);
+    fs::create_dir_all(&installed).unwrap();
+    for name in ["tasty-plugin.toml", "viewer"] {
+        fs::copy(dir.join_local(name), installed.join_local(name)).unwrap();
+    }
+    assert!(load_installed(&installed).is_err());
+    let approved = accept(review_any(&dir, true).unwrap()).pop().unwrap();
+    approved.persist(home, &installed).unwrap();
+    assert_eq!(load_installed(&installed).unwrap().id, id);
+
+    let path = installed.join_local("tasty-plugin.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(&path, text.replace("1.0.0", "2.0.0")).unwrap();
+    assert!(load_installed(&installed).is_err());
+}

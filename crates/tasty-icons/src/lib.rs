@@ -468,6 +468,8 @@ stroke_icon!(
     "plug",
     r#"<path d="M9 2v6M15 2v6M7 8h10v3a5 5 0 0 1-10 0V8zM12 16v6"/>"#
 );
+// 계정(design `user`).
+// 출처: Lucide "user-round", 고쳐 온 도형. lucide-static 0.460.0, ISC·Feather 부분 MIT(LICENSES/Lucide-ISC.txt, LICENSES/Feather-MIT.txt).
 stroke_icon!(
     USER,
     "user",
