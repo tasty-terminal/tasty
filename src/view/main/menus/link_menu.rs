@@ -45,6 +45,7 @@ impl MainView {
             engine.terminals.contains(surface_id) && !engine.terminals.has_pty(surface_id);
         let (open_with, remote_path) = link_open_target(&hovered.uri, is_mirror);
         Some(TerminalLinkMenu {
+            external_uri: (!hovered.uri.starts_with("file://")).then(|| hovered.uri.clone()),
             surface_id,
             start,
             end,
@@ -83,10 +84,19 @@ impl MainView {
         y: f32,
     ) {
         use crate::platform::native_menu::MenuItem;
-        let items: Vec<MenuItem> = link_menu_items(link.open_with.is_some())
+        let mut items: Vec<MenuItem> = link_menu_items(link.open_with.is_some())
             .into_iter()
             .map(|(id, key)| MenuItem::new(id, crate::i18n::t(key)))
             .collect();
+        let actions = link
+            .external_uri
+            .as_ref()
+            .map(|uri| {
+                let choices = super::link_actions::choices(engine, link.surface_id, uri);
+                items.push(MenuItem::separator());
+                super::link_actions::append_actions(&mut items, choices)
+            })
+            .unwrap_or_default();
         self.open_native_menu(engine, x, y, &items, move |this, engine, result| {
             // Linux 는 continuation 이 여러 프레임 뒤다 — 그 사이 surface 가 닫혔을 수 있다.
             if !engine.has_surface(link.surface_id) {
@@ -107,7 +117,15 @@ impl MainView {
                     );
                 }
                 Some(ITEM_OPEN_WITH) => this.open_link_handler_picker(engine, &link),
-                _ => {}
+                Some(id) => {
+                    if let (Some(uri), Some(action)) = (
+                        link.external_uri,
+                        super::link_actions::selected(id, actions),
+                    ) {
+                        this.run_link_action(link.surface_id, uri, action);
+                    }
+                }
+                None => {}
             }
         });
     }
@@ -386,6 +404,7 @@ mod tests {
 
     fn link_on(surface_id: u32, url: &str) -> TerminalLinkMenu {
         TerminalLinkMenu {
+            external_uri: Some(url.into()),
             surface_id,
             start: pt(0, 0),
             end: pt(5, 0),

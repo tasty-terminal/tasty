@@ -21,6 +21,7 @@
 
 ### Added
 
+- [터미널 링크](docs/features/terminal-link/index.md#스킴별-링크-핸들러)를 스킴, 워크스페이스, 카테고리에 따라 기본 앱이나 지정한 프로그램으로 열거나 주소만 복사할 수 있다. 링크를 누를 때마다 앱을 고를 수도 있다.
 - `tasty list tree --all`에 열려 있는 [플러그인 창](docs/features/layout-persistence/index.md#전체-레이아웃-조회)도 나온다.
 - 플러그인이 터미널에서 실행한 자기 명령의 처리 도중 그 사용자에게 예/아니오·선택지·자유 입력을 [물을 수 있다](docs/dev-guide/plugin-development.md#cli-사용자에게-묻기). 기본 답 대기 시간은 30초다. 스크립트·에이전트 호출에는 묻지 않는다.
 - 설정 › 일반 › [Tasty Hub](docs/features/settings/index.md#tasty-hub)에서 로그인해 저장 칸 세 개에 설정을 저장하고 다른 기기에서 가져올 수 있다. Hub 암호를 켜면 저장 칸을 모두 암호화하고, 암호를 잊으면 복구 키로 새 암호를 정한다. 로그인 정보와 저장 칸의 키는 OS 키 저장소에 두며 macOS는 새 버전마다 [키체인 접근](docs/installation.md#macos-키체인-접근)을 묻는다.
@@ -47,6 +48,7 @@
 
 ### Fixed
 
+- 터미널에서 `(https://example.org/a(b))`처럼 괄호로 감싼 주소만 선택해 복사하면 바깥 괄호를 빼고 주소 안의 괄호는 유지한다.
 - 원격 워크스페이스에서도 스크린샷을 내 컴퓨터의 클립보드에 이미지와 경로로 복사한다. 연속 캡처는 로컬 대기열에 보관한다. 원격 터미널에 붙여넣을 때만 이미지를 전송한다. [스크린샷을 클립보드로](docs/features/remote-screenshot-clipboard/index.md)
 
 - macOS에서 메모리가 가장 부족할 때 [메모리 압박 보류](docs/dev-guide/agent-runner.md#장비-예산)가 풀려 예산을 정한 장비가 새 작업을 시작하던 문제를 고쳤다. 이제 macOS 커널의 메모리 압박 수준으로 판정한다.

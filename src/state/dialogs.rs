@@ -6,6 +6,7 @@ use super::selection;
 /// 표시 문자열과 선택 좌표를 저장하며 렌더 캐시를 참조하지 않는다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TerminalLinkMenu {
+    pub(crate) external_uri: Option<String>,
     pub(crate) surface_id: u32,
     /// 첫 세그먼트의 시작 셀(포함).
     pub(crate) start: selection::SelectionPoint,

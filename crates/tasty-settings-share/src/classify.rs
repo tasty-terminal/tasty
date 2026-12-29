@@ -34,6 +34,10 @@ const EXPORTED: &[(&str, SectionKind)] = &[
 /// 내보내지 않는 필드와 이유.
 const KEPT: &[(&str, &str)] = &[
     ("general.shell", "path on this device"),
+    (
+        "general.link_handlers",
+        "programs and workspaces on this device",
+    ),
     ("general.startup_command", "command for this device"),
     (
         "general.allow_clipboard_read",

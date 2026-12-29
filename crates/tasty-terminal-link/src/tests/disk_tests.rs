@@ -43,21 +43,30 @@ fn links_over_disk_rows_match_links_over_memory_rows() {
 
     let expected = links(&memory);
     assert_eq!(links(&disk), expected);
-    // Both terminals go through the same row reader, so also check history rows against
-    // one-row detection through the per-row API. Plain text URLs here never merge rows.
-    disk.with_content(|view| {
-        for row in 0..view.screen_start() {
-            let cells = view.scrollback_line_owned(row).expect("history row");
-            let spans = detect_scrollback_line(&cells, row, None, false);
-            for col in 0..COLS {
-                let want = spans
-                    .iter()
-                    .find(|s| s.contains(col, row))
-                    .map(|s| (s.uri.clone(), s.segments.clone()));
-                assert_eq!(expected[row * COLS + col], want, "row {row} col {col}");
-            }
+    // Check both rows against the source text independently of the shared row reader.
+    for i in 0..300 {
+        let uri = format!("https://example.com/p{i}");
+        let start = 9;
+        let end = start + uri.len();
+        let segments = vec![
+            LinkSegment {
+                absolute_row: 2 * i,
+                start_col: start,
+                end_col: COLS - 1,
+            },
+            LinkSegment {
+                absolute_row: 2 * i + 1,
+                start_col: 0,
+                end_col: end - COLS - 1,
+            },
+        ];
+        for col in 0..2 * COLS {
+            let want = (start..end)
+                .contains(&col)
+                .then(|| (uri.clone(), segments.clone()));
+            assert_eq!(expected[2 * i * COLS + col], want, "line {i} col {col}");
         }
-    });
+    }
     let found = expected.iter().flatten().count();
     assert!(found > 300 * 10, "{found} link cells");
     let chain = expected

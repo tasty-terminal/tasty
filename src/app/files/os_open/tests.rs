@@ -68,6 +68,7 @@ fn ask(app: &mut App, window: WindowId, uri: &str, run: Option<u64>) {
     let main = app.view.views.get_mut(&window).expect("the window");
     let main = main.main_in_mut(RoleScope::Workspace).expect("a MainView");
     main.state.pending_os_opens.push(WindowOpen {
+        program: None,
         uri: uri.into(),
         failure: Some((format!("failed {uri}"), ToastScope::Window)),
         run,
@@ -317,6 +318,7 @@ fn a_session_without_a_window_opens_at_once() {
     let requests = [("https://good", good), ("https://bad", bad)];
     for ((state, _), (uri, run)) in app.engines_mut().parked_sessions().zip(requests) {
         state.pending_os_opens.push(WindowOpen {
+            program: None,
             uri: uri.into(),
             failure: None,
             run: Some(run),

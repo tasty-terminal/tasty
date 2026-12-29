@@ -647,6 +647,7 @@ fn os_opens_end_after_the_halt() {
     let ask = |app: &mut App, run: u64| {
         let (state, _) = app.engines_mut().sessions().next().expect("session");
         state.pending_os_opens.push(WindowOpen {
+            program: None,
             uri: "https://example.com".into(),
             failure: None,
             run: Some(run),

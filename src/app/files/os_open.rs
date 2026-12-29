@@ -41,6 +41,10 @@ impl fmt::Debug for PrivateUri {
 #[derive(Debug)]
 pub(crate) enum OpenTarget {
     Uri(String),
+    Program {
+        path: String,
+        uri: String,
+    },
     /// Tasty Hub 로그인 주소. 로그인 한 번의 `state`가 들어 있어 로그와 debug 기록에 남기지 않는다.
     HubSignIn(PrivateUri),
 }
@@ -49,6 +53,7 @@ impl fmt::Display for OpenTarget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Uri(uri) => uri,
+            Self::Program { path, .. } => path,
             Self::HubSignIn(_) => "the Tasty Hub sign-in address",
         })
     }
@@ -58,6 +63,7 @@ impl fmt::Display for OpenTarget {
 #[derive(Debug)]
 pub(crate) struct WindowOpen {
     pub(crate) uri: String,
+    pub(crate) program: Option<String>,
     /// 열지 못했을 때 이 창에 띄울 문구. 알리지 않을 요청이면 None이다.
     pub(crate) failure: Option<(String, ToastScope)>,
     /// 결과를 기록할 실행.
@@ -120,7 +126,7 @@ impl OsOpens {
     #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn set_opener(&mut self, opener: impl Fn(&str) -> bool + Send + Sync + 'static) {
         self.opener = Arc::new(move |target| match target {
-            OpenTarget::Uri(uri) => opener(uri),
+            OpenTarget::Uri(uri) | OpenTarget::Program { uri, .. } => opener(uri),
             OpenTarget::HubSignIn(uri) => opener(uri.expose()),
         });
     }
@@ -204,13 +210,17 @@ impl App {
     pub(crate) fn poll_os_opens(&mut self) {
         for (window, open) in self.take_os_open_requests() {
             let WindowOpen {
+                program,
                 uri,
                 failure,
                 run,
                 picked,
             } = open;
             self.start_os_open(
-                OpenTarget::Uri(uri),
+                match program {
+                    Some(path) => OpenTarget::Program { path, uri },
+                    None => OpenTarget::Uri(uri),
+                },
                 Origin::Window {
                     window,
                     failure,

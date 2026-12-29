@@ -29,6 +29,7 @@ pub struct LinkSegment {
 /// 그 행 안에서의 정확한 컬럼 범위를 담는다.
 #[derive(Debug, Clone)]
 pub struct LinkSpan {
+    pub requires_handler: bool,
     pub segments: Vec<LinkSegment>,
     /// 링크 대상 URI.
     pub uri: String,
@@ -39,6 +40,7 @@ impl LinkSpan {
     /// 등 한 행만 보는 검출 경로용).
     fn single(absolute_row: usize, start_col: usize, end_col: usize, uri: String) -> Self {
         Self {
+            requires_handler: false,
             segments: vec![LinkSegment {
                 absolute_row,
                 start_col,
@@ -68,7 +70,8 @@ fn url_regex() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         // 스킴 + 호스트/경로. URL 끝에 붙을 수 있는 구두점(. , ; : ) ] } " ' !) 은 후처리에서 제거.
-        Regex::new(r"(?i)\b(?:https?|ftp|file)://[^\s<>\[\]\{\}\\^`|]+").expect("URL regex compile")
+        Regex::new(r"(?i)\b(?:[a-z][a-z0-9+.\-]+://|mailto:)[^\s<>\[\]\{\}\\^`|]+")
+            .expect("URL regex compile")
     })
 }
 
@@ -138,6 +141,36 @@ fn trim_trailing_punct(s: &str) -> &str {
         }
     }
     &trimmed[..end]
+}
+
+// The closing delimiter can be followed immediately by prose.
+fn closing_paren(text: &str) -> Option<usize> {
+    let mut depth = 0;
+    for (i, byte) in text.bytes().enumerate() {
+        match byte {
+            b'(' => depth += 1,
+            b')' if depth == 0 => return Some(i),
+            b')' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
+}
+
+pub fn selected_address(text: &str) -> &str {
+    let Some(after_open) = text.strip_prefix('(') else {
+        return text;
+    };
+    let Some(inner) = after_open.strip_suffix(')') else {
+        return text;
+    };
+    if closing_paren(after_open) == Some(inner.len())
+        && url_regex().find(inner).is_some_and(|m| m.as_str() == inner)
+    {
+        inner
+    } else {
+        text
+    }
 }
 
 /// scrollback 라인(Vec<(String, CellAttributes)>)에서 링크를 검출한다.
@@ -237,7 +270,13 @@ fn append_regex_matches(
 ) {
     for m in url_regex().find_iter(text) {
         let raw = m.as_str();
-        let trimmed = trim_trailing_punct(raw);
+        let trimmed = if text[..m.start()].ends_with('(')
+            && let Some(end) = closing_paren(raw)
+        {
+            &raw[..end]
+        } else {
+            trim_trailing_punct(raw)
+        };
         if trimmed.is_empty() {
             continue;
         }
@@ -264,12 +303,15 @@ fn append_regex_matches(
         if overlap {
             continue;
         }
-        out.push(LinkSpan::single(
-            absolute_row,
-            start_col,
-            end_col,
-            trimmed.to_string(),
-        ));
+        let mut span = LinkSpan::single(absolute_row, start_col, end_col, trimmed.to_string());
+        let scheme = trimmed
+            .split_once(':')
+            .expect("URL regex includes a colon")
+            .0;
+        span.requires_handler = !["http", "https", "ftp", "file"]
+            .iter()
+            .any(|known| scheme.eq_ignore_ascii_case(known));
+        out.push(span);
     }
 }
 
@@ -365,7 +407,7 @@ fn row_cols(rows: &mut RowReader<'_, '_>, absolute_row: usize) -> Option<usize> 
 
 /// Reuse the single-line matcher on one logical line, then project its columns
 /// back onto the terminal. Limit history reads on long unbroken output.
-fn wrapped_path(
+fn wrapped_link(
     rows: &mut RowReader<'_, '_>,
     row: usize,
     col: usize,
@@ -417,7 +459,18 @@ fn wrapped_path(
     let span = detect_scrollback_line(&cells, 0, cwd, mirror)
         .into_iter()
         .find(|s| s.contains(hit, 0))?;
-    if !span.uri.starts_with("file://") {
+    if !span.uri.starts_with("file://")
+        && osc8_edges(
+            rows,
+            &LinkSegment {
+                absolute_row: row,
+                start_col: col,
+                end_col: col,
+            },
+            &span.uri,
+        )
+        .is_some()
+    {
         return None;
     }
     let (left, right) = span.range_at(0)?;
@@ -431,6 +484,7 @@ fn wrapped_path(
         })
         .collect();
     (segments.len() > 1).then_some(LinkSpan {
+        requires_handler: span.requires_handler,
         uri: span.uri,
         segments,
     })
@@ -576,7 +630,7 @@ pub fn link_at_view(
         return None;
     }
     let mut rows = RowReader::new(terminal);
-    if let Some(link) = wrapped_path(&mut rows, absolute_row, col, cwd_ref, mirror) {
+    if let Some(link) = wrapped_link(&mut rows, absolute_row, col, cwd_ref, mirror) {
         return Some(link);
     }
     let spans = detect_row_links(&mut rows, absolute_row, cwd_ref, mirror)?;
@@ -734,6 +788,44 @@ mod disk_tests;
 mod tests {
     use super::*;
 
+    #[test]
+    fn copy_only_strips_a_single_pair_around_the_entire_address() {
+        assert_eq!(
+            selected_address("(https://example.org/a(b))"),
+            "https://example.org/a(b)"
+        );
+        for original in [
+            "(text)",
+            "see (https://example.org)",
+            "(https://x) (https://y)",
+            "(https://x)(https://y)",
+            "https://x/a(b)",
+        ] {
+            assert_eq!(selected_address(original), original);
+        }
+        let text = "(git+ssh://host/a(b))입니다";
+        let cells: Vec<_> = text
+            .chars()
+            .map(|c| (c.to_string(), CellAttributes::default()))
+            .collect();
+        let links = detect_scrollback_line(&cells, 0, None, false);
+        assert_eq!(links[0].uri, "git+ssh://host/a(b)");
+        assert!(links[0].requires_handler);
+        assert_eq!(links[0].segments[0].start_col, 1);
+        assert_eq!(links[0].segments[0].end_col, "git+ssh://host/a(b)".len());
+    }
+
+    #[test]
+    fn wrapped_address_keeps_internal_parentheses_on_every_row() {
+        let mut t = tasty_terminal::Terminal::new_detached(10, 4);
+        t.feed_bytes(b"(https://example.org/a(b))");
+        for (row, col) in [(0, 1), (1, 4), (2, 2)] {
+            let link = link_at(&t, col, row, None, false).unwrap();
+            assert_eq!(link.uri, "https://example.org/a(b)");
+            assert_eq!(link.range_at(0), Some((1, 9)));
+            assert_eq!(link.range_at(2), Some((0, 4)));
+        }
+    }
     #[test]
     fn auto_wrap_joins_paths_but_full_width_crlf_does_not() {
         let mut t = tasty_terminal::Terminal::new_detached(10, 4);
@@ -1002,6 +1094,7 @@ mod tests {
     #[test]
     fn link_span_contains_checks_all_segments() {
         let span = LinkSpan {
+            requires_handler: false,
             uri: "https://example.com/a/b".into(),
             segments: vec![
                 LinkSegment {

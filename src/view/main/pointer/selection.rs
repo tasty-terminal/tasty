@@ -278,7 +278,10 @@ fn copy_selection(
     } else {
         text
     };
-    write(&text, sel.surface_id)
+    write(
+        crate::terminal_link::selected_address(&text),
+        sel.surface_id,
+    )
 }
 
 /// 선택한 surface와 포커스가 같은지 확인한다. Ctrl+C에만 적용하며 우클릭 복사는 제외한다.
@@ -437,6 +440,41 @@ mod tests {
             Some(&selection),
             false,
             |text, _| { text == "fixture" }
+        ));
+    }
+
+    #[test]
+    fn copying_a_parenthesized_link_keeps_the_url_parentheses() {
+        use super::*;
+        let (_state, mut session) = crate::state::tests::test_state();
+        let sid = session.read().workspace_at(0).unwrap().all_surface_ids()[0];
+        session
+            .borrow_mut()
+            .find_terminal_by_id_mut(sid)
+            .unwrap()
+            .feed_bytes(b"(https://x/a(b))");
+        let engine = session.read();
+        let epoch = engine
+            .visible_terminal(sid)
+            .unwrap()
+            .with_content(|v| v.cut().epoch);
+        let point = |col| SelectionPoint {
+            epoch,
+            col,
+            absolute_row: 0,
+        };
+        let selection = TextSelection {
+            surface_id: sid,
+            anchor: point(0),
+            cursor: point(15),
+            mode: SelectionMode::Normal,
+            dragging: false,
+        };
+        assert!(copy_selection(
+            &engine,
+            Some(&selection),
+            false,
+            |text, _| { text == "https://x/a(b)" }
         ));
     }
 

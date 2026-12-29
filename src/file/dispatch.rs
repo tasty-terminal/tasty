@@ -589,6 +589,7 @@ fn request_system_open(
     state
         .pending_os_opens
         .push(crate::app::files::os_open::WindowOpen {
+            program: None,
             uri: target.system_open_uri(),
             failure: system_open_feedback(dispatch_origin, &target.display())
                 .map(|message| (message, crate::adapters::ui::ToastScope::Window)),

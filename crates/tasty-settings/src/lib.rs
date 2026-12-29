@@ -19,6 +19,7 @@ pub mod terminal_input;
 mod types;
 
 pub mod general;
+pub mod link_handlers;
 pub mod testing;
 pub mod webhook_port_file;
 

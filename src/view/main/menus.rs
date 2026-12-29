@@ -8,6 +8,7 @@ pub(super) mod explorer_create;
 pub(super) mod explorer_history;
 pub(super) mod explorer_os_items;
 pub(super) mod explorer_show_in_folder;
+pub(super) mod link_actions;
 pub(super) mod link_menu;
 #[cfg(target_os = "linux")]
 pub(crate) mod menu_reopen;

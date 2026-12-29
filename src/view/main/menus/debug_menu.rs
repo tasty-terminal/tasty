@@ -326,6 +326,7 @@ mod tests {
             },
             PendingNativeMenu::TerminalLink {
                 link: TerminalLinkMenu {
+                    external_uri: None,
                     surface_id: 1,
                     start: point,
                     end: point,

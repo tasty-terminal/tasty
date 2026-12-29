@@ -85,6 +85,13 @@ impl MainView {
                 .map(|span| (span, view.cut(), view.viewport().top_row))
             })?;
         let th = theme::theme();
+        if span.requires_handler
+            && super::super::menus::link_actions::choices(engine, surface_id, &span.uri)
+                .default
+                .is_none()
+        {
+            return None;
+        }
         let highlight = LinkHighlight {
             epoch: cut.epoch,
             segments: span.segments,
@@ -808,20 +815,14 @@ impl MainView {
                     );
                 }
                 crate::file_dispatch::LinkKind::External(uri) => {
-                    // 외부 URL(http:// 등)은 mirror 여부와 무관하게 기존대로 처리.
-                    let failure =
-                        terminal_link::open_failure_message("toast.open_link_failed", &uri);
-                    self.state
-                        .pending_os_opens
-                        .push(crate::app::files::os_open::WindowOpen {
-                            uri,
-                            failure: Some((
-                                failure,
-                                crate::adapters::ui::ToastScope::Surface(hovered.surface_id),
-                            )),
-                            run: None,
-                            picked: None,
-                        });
+                    let sf = self.base.gpu.scale_factor();
+                    self.open_external_link(
+                        engine,
+                        hovered.surface_id,
+                        uri,
+                        PhysicalPx(x).to_logical(sf).value(),
+                        PhysicalPx(y).to_logical(sf).value(),
+                    );
                 }
             }
         }

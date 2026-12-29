@@ -296,6 +296,7 @@ pub fn draw_info_modal(
             InfoModalButtonAction::OpenPermissionSettings => *permission_settings_requested = true,
             InfoModalButtonAction::OpenLink(url) => {
                 os_opens.push(crate::app::files::os_open::WindowOpen {
+                    program: None,
                     uri: url.to_string(),
                     failure: None,
                     run: None,

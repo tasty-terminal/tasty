@@ -12,6 +12,19 @@ pub(crate) fn open_uri(target: &OpenTarget) -> bool {
     tasty_utils::loop_thread::assert_may_wait("OS open");
     match target {
         OpenTarget::Uri(uri) => open_plain(uri),
+        OpenTarget::Program { path, uri } => {
+            #[cfg(debug_assertions)]
+            if crate::platform::debug_os_open::intercepted("open_program", uri) {
+                return true;
+            }
+            match launch(path, uri) {
+                Ok(()) => true,
+                Err(error) => {
+                    tracing::warn!("Could not launch {path}: {error}");
+                    false
+                }
+            }
+        }
         OpenTarget::HubSignIn(uri) => {
             #[cfg(debug_assertions)]
             if crate::platform::debug_os_open::intercepted_unnamed("hub_sign_in") {
@@ -20,6 +33,52 @@ pub(crate) fn open_uri(target: &OpenTarget) -> bool {
             open_private(target, uri, browse)
         }
     }
+}
+
+fn launch(path: &str, uri: &str) -> std::io::Result<()> {
+    use std::process::{Command, Stdio};
+    // Never interpret terminal text as a command line or an option.
+    let scheme = uri.split_once(':').map_or("", |(scheme, _)| scheme);
+    if !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+        || !scheme
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"+.-".contains(&c))
+        || uri.chars().any(char::is_control)
+        || !std::path::Path::new(path).is_absolute()
+    {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(windows)]
+    if !path.to_ascii_lowercase().ends_with(".exe") {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(target_os = "macos")]
+    if path.ends_with(".app") {
+        return if Command::new("/usr/bin/open")
+            .args(["-a", path, uri])
+            .status()?
+            .success()
+        {
+            Ok(())
+        } else {
+            Err(std::io::Error::other("open failed"))
+        };
+    }
+    let mut child = Command::new(path)
+        .arg(uri)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // The browser can stay open for the rest of the session.
+    std::thread::Builder::new()
+        .name("link-program".into())
+        .spawn(move || {
+            if let Err(error) = child.wait() {
+                tracing::warn!("Could not reap link program: {error}");
+            }
+        })?;
+    Ok(())
 }
 
 fn browse(uri: &str) -> std::io::Result<()> {
@@ -129,4 +188,33 @@ mod open_failure_tests {
         assert!(message.contains("https://example.com"), "{message}");
         assert_ne!(message, "toast.open_link_failed", "번역 키가 그대로 나왔다");
     }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn link_action_passes_one_literal_argument_to_an_executable_with_spaces() {
+    use std::{fs, os::unix::fs::PermissionsExt, time::Duration};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test browser");
+    let result = dir.path().join("args");
+    fs::write(
+        &path,
+        r#"#!/bin/sh
+printf '%s\n' "$#" "$1" > "$0.args"
+mv "$0.args" "${0%/*}/args"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let path = path.to_str().unwrap();
+    let uri = "https://example.org/a(b)?x=1&y=$HOME";
+    assert!(launch(path, "--version").is_err());
+    launch(path, uri).unwrap();
+    for _ in 0..200 {
+        if result.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(fs::read_to_string(result).unwrap(), format!("1\n{uri}\n"));
 }

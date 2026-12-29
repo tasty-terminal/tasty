@@ -1,3 +1,4 @@
+mod links;
 use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Input};
 
 use super::choice::{Choice, choice_select};
@@ -169,6 +170,7 @@ pub fn draw_terminal_tab(ui: &mut egui::Ui, settings: &mut Settings) {
         );
     });
 
+    links::draw(ui, &mut settings.general.link_handlers);
     // Option as Meta 는 macOS 전용 — 다른 OS 에는 Option 키가 없어 노출하지 않는다.
     #[cfg(target_os = "macos")]
     option_as_meta.show(ui, &th, col, |ui| {

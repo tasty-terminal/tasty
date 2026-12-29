@@ -28,6 +28,7 @@ pub(crate) fn to_doc(
         wheel_line_scroll,
         screenshot_history,
         link_click_modifier,
+        link_handlers: _,
         // 클립보드를 읽도록 허용하는 보안 설정이라 기기마다 정한다.
         allow_clipboard_read: _,
         reverse_screen_enabled,
