@@ -386,6 +386,49 @@ fn plan_entry(
     })
 }
 
+/// Installed plugins that the startup review would replace, judged as the review judges them.
+/// A plugin that is not installed yet has no old version to keep from starting. Writes nothing.
+pub fn startup_replace_targets(
+    root: &Path,
+    bundle: Option<&Path>,
+    config: &PluginsConfig,
+) -> Vec<String> {
+    // Same-version plugins are compared byte by byte, so each gets its own thread.
+    std::thread::scope(|scope| {
+        let probes: Vec<_> = BUILTINS
+            .iter()
+            .map(|spec| {
+                let probe = move || plan_entry(spec, root, bundle, config, false);
+                std::thread::Builder::new()
+                    .name("plugin-update-probe".into())
+                    .spawn_scoped(scope, probe)
+                    .map_err(|error| {
+                        tracing::error!(id = spec.id, %error, "no plugin update probe thread; comparing in place");
+                        probe()
+                    })
+            })
+            .collect();
+        probes
+            .into_iter()
+            .filter_map(|probe| {
+                let entry = match probe {
+                    Ok(thread) => thread
+                        .join()
+                        .inspect_err(|_| {
+                            tracing::error!("a startup plugin update probe panicked");
+                        })
+                        .ok()?,
+                    Err(entry) => entry,
+                };
+                match entry {
+                    Entry::Write(write) if !matches!(write.kind, Kind::Install) => Some(write.id),
+                    _ => None,
+                }
+            })
+            .collect()
+    })
+}
+
 /// Failed file/config work remains a per-plugin failure, retaining any known file mutation.
 pub fn execute(write: Write, before: PluginsConfig) -> Written {
     execute_inner(write, before, || {})
@@ -575,6 +618,10 @@ pub(super) fn persist_boot_config(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/startup_replace_targets_tests.rs"]
+mod startup_replace_targets_tests;
 
 #[cfg(test)]
 mod tests {

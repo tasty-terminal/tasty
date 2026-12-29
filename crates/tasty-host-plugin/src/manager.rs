@@ -374,6 +374,8 @@ pub struct PluginManager {
     pub(super) spawn_failures: HashMap<String, Vec<Instant>>,
     /// 자동 disable되어 사용자가 수동 enable하기 전까지 더 이상 spawn 시도 안 함.
     pub(super) auto_disabled: std::collections::HashSet<String>,
+    /// 시작할 때의 번들 업데이트가 정해질 때까지 띄우지 않는 plugin(`manager::startup_hold`).
+    pub(super) startup_holds: std::collections::HashSet<String>,
     /// plugin id → 자동 재시작으로 시작한 기동의 연속 실패와 다음 재시도 시각(`manager::respawn`).
     pub(super) respawn_streaks: HashMap<String, respawn::RespawnStreak>,
     /// 기동 요청별 결과와 마지막 실패, 호스트 알림으로 넘길 실패 보고.
@@ -600,6 +602,7 @@ mod retire;
 mod start_records;
 pub use start_records::PluginStartRecord;
 mod start_status;
+mod startup_hold;
 pub use start_status::{FailureKind, FailureReport, PluginFailure, StartState, StartStatus};
 #[cfg(any(test, feature = "test-support"))]
 mod test_support;
@@ -678,6 +681,11 @@ mod tests_respawn;
 #[cfg(test)]
 #[path = "manager/tests/tests_boot_retry.rs"]
 mod tests_boot_retry;
+
+// 시작할 때의 업데이트가 정해지기 전에는 미룬 plugin 이 뜨지 않고, 풀면 한 번 뜨는가.
+#[cfg(test)]
+#[path = "manager/tests/tests_startup_hold.rs"]
+mod tests_startup_hold;
 
 #[cfg(test)]
 #[path = "manager/tests/tests_lifecycle_toggle.rs"]

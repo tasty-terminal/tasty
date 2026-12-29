@@ -79,10 +79,13 @@ pub(in super::super) fn boot_grid_for_size(
     gpu.grid_size_for_rect(&terminal_rect)
 }
 
-/// Plugin kinds needed by the committed startup tree.
+/// Plugin kinds needed by the committed startup tree. A plugin held for its startup update
+/// registers nothing until the review ends, so its kinds are not waited for.
 pub(in crate::app) fn boot_plugin_kinds(
     engine: &crate::runtime::engine::engine_access::EngineRef<'_>,
+    plugins: Option<&plugin::PluginManager>,
 ) -> Vec<String> {
+    let held = plugins.map_or_else(Default::default, |mgr| mgr.held_surface_kinds());
     engine
         .local_workspaces()
         .iter()
@@ -97,6 +100,7 @@ pub(in crate::app) fn boot_plugin_kinds(
                 })
                 .filter(|surface| {
                     surface.kind != "terminal"
+                        && !held.contains(&surface.kind)
                         && engine
                             .runtime
                             .surface_registry
@@ -143,9 +147,59 @@ pub(in super::super) fn build_engine_and_plugins(
         gauges,
         boot.setup_finished,
     );
-    let engine = build_core_state_first_boot(boot)?;
+    // 검토(`check_startup_plugin_updates`)를 여는 부팅과 같은 조건이다. 검토가 끝나야 미룬 기동이 풀린다.
+    let root = (!boot.setup_finished && crate::app::plugins::plugin_glue::os_approval::required())
+        .then(plugin::plugin_root)
+        .flatten();
+    let config = &mgr.config;
+    let (engine, held) = std::thread::scope(|scope| {
+        let probe = root.as_deref().map(|root| {
+            let compare = move || startup_update_targets(root, config);
+            std::thread::Builder::new()
+                .name("tasty-boot-plugin-probe".into())
+                .spawn_scoped(scope, compare)
+                .map_err(|error| {
+                    tracing::error!(%error, "no plugin update probe thread; comparing later");
+                    compare
+                })
+        });
+        let engine = build_core_state_first_boot(boot);
+        let held = match probe {
+            None => Vec::new(),
+            Some(Ok(thread)) => thread.join().unwrap_or_else(|_| {
+                tracing::error!("plugin update probe panicked; starting the installed plugins");
+                Vec::new()
+            }),
+            // 대상을 모른 채 넘어가면 옛 판이 먼저 뜬다. 엔진이 실패했으면 띄울 것이 없어 비교하지 않는다.
+            Some(Err(compare)) if engine.is_ok() => compare(),
+            Some(Err(_)) => Vec::new(),
+        };
+        (engine, held)
+    });
+    let engine = engine?;
+    mgr.hold_for_startup_update(held);
     start_plugin_manager(&mut mgr);
     Ok((engine, mgr))
+}
+
+/// 시작할 때의 업데이트 검토가 바꿀 설치본. 검토가 정해질 때까지 띄우지 않는다.
+fn startup_update_targets(
+    root: &std::path::Path,
+    config: &tasty_host_plugin::PluginsConfig,
+) -> Vec<String> {
+    let started = std::time::Instant::now();
+    let targets = tasty_host_plugin::builtin::file_upgrade::startup_replace_targets(
+        root,
+        tasty_host_plugin::builtin::bundle_root().as_deref(),
+        config,
+    );
+    tracing::info!(
+        target: "tasty::boot",
+        ms = started.elapsed().as_secs_f64() * 1000.0,
+        held = targets.len(),
+        "T3a2 plugin_update_probe (installed plugins vs bundle)"
+    );
+    targets
 }
 
 fn build_core_state_first_boot(
@@ -402,9 +456,9 @@ impl App {
     }
 
     pub(in super::super) fn boot_required_plugin_kinds(&self) -> Vec<String> {
-        self.engines
-            .pending()
-            .map_or_else(Vec::new, |engine| boot_plugin_kinds(&engine))
+        self.engines.pending().map_or_else(Vec::new, |engine| {
+            boot_plugin_kinds(&engine, self.plugin_manager.as_ref())
+        })
     }
 
     pub(in super::super) fn boot_pump_step_plugins_registered(

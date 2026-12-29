@@ -146,8 +146,10 @@ impl SessionBoot<'_> {
             return self.storage_error(error);
         }
         if self.session.journal_binding.is_some() && !progress.journal_plugins_waited {
-            let needed =
-                crate::app::startup::window_lifecycle::boot_plugin_kinds(&self.session.as_ref());
+            let needed = crate::app::startup::window_lifecycle::boot_plugin_kinds(
+                &self.session.as_ref(),
+                self.plugins.as_deref(),
+            );
             if !needed.is_empty() {
                 let started = Instant::now();
                 progress.phase = BootPhase::WaitingPlugins {

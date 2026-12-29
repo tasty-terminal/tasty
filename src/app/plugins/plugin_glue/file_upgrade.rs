@@ -79,6 +79,7 @@ impl App {
     pub(crate) fn check_startup_plugin_updates(&mut self) {
         // Development builds sync their bundle before discovery.
         if !os_approval::required() || self.plugin_files.stopping() {
+            self.release_startup_plugin_holds();
             return;
         }
         if let Err(error) = self.enqueue_builtin_upgrade(
@@ -89,12 +90,28 @@ impl App {
             Self::finish_startup_plugin_updates,
         ) {
             tracing::warn!(error = %error.message, "cannot schedule plugin update check");
+            self.release_startup_plugin_holds();
+        }
+    }
+
+    /// 업데이트를 기다리던 플러그인을 지금 설치본으로 띄운다. 검토가 어떻게 끝나든 부른다.
+    fn release_startup_plugin_holds(&mut self) {
+        let stopping = self.plugin_files.stopping();
+        let Some(mgr) = self.plugin_manager.as_mut() else {
+            return;
+        };
+        if stopping {
+            mgr.discard_startup_holds();
+        } else if !mgr.release_startup_holds().is_empty() {
+            self.refresh_plugin_window_after_file();
+            (self.services.reply_wake())();
         }
     }
 
     fn finish_startup_plugin_updates(&mut self, result: Result<BuiltinUpgradeReport, Failure>) {
         use crate::adapters::ui::notices::info_modal::{InfoModal, show_info_modal};
         use crate::view::ui::View;
+        self.release_startup_plugin_holds();
         let message = match result {
             Err(error) if error.message == t("plugin_auth.canceled") => return,
             Err(error) => error.message,
@@ -530,3 +547,6 @@ mod conform_tests;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "tests/file_upgrade_retry_tests.rs"]
 mod retry_tests;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "tests/file_upgrade_startup_hold_tests.rs"]
+mod startup_hold_tests;

@@ -97,7 +97,7 @@ GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 �
 
 소유 표 설치는 `PluginManager`가 사용하는 표의 핸들을 `tasty-ipc`에 전달하는 작업이다. 두 크레이트는 같은 표를 읽으며, `refresh_packages`가 설치된 매니페스트에서 표 내용을 갱신한다. 표를 복사하지 않는 이유는 [플러그인 제작 가이드](../dev-guide/plugin-development.md)에 있다.
 
-설치와 namespace 표 등록 자체는 프로세스를 시작하지 않는다. 헤드리스는 이 메타데이터만 준비하고 플러그인이 필요한 첫 호출까지 기동을 미룬다. GUI는 `prepare_plugin_manager`로 메타데이터를 준비하고 엔진을 만든 뒤 `start_plugin_manager`(`discover_and_start`)로 활성 플러그인을 기동한다.
+설치와 namespace 표 등록 자체는 프로세스를 시작하지 않는다. 헤드리스는 이 메타데이터만 준비하고 플러그인이 필요한 첫 호출까지 기동을 미룬다. GUI는 `prepare_plugin_manager`로 메타데이터를 준비하고 엔진을 만든 뒤 `start_plugin_manager`(`discover_and_start`)로 활성 플러그인을 기동한다. 배포 빌드의 GUI는 엔진을 만드는 동안 설치본과 번들을 비교하고, 업데이트할 플러그인의 기동을 [검토가 끝날 때까지](../features/plugin-system/index.md#시작할-때-번들-업데이트) 미룬다.
 
 배포 빌드는 번들을 자동 설치하지 않는다. 설치본마다 승인 기록과 파일을 대조하고 실행할 때도 다시 확인한다. 두 환경 모두 메타데이터 준비(개발 빌드의 번들 설치·갱신, namespace 표, 설치 목록, 상속 환경변수 제거 규칙과 namespace 소유 상태 반영)를 엔진 생성보다 먼저 한다. 엔진은 생성 중에 복원 셸이나 기본 셸을 만들 수 있으므로, 활성 플러그인이 선언한 제거 규칙([플러그인 제작 가이드](../dev-guide/plugin-development.md#상속-환경변수-제거-contributesstrip_inherited_env))이 그 첫 셸부터 적용되고, agent task 생성·실행의 provider 자격 판정([작업 러너 §agent task](../dev-guide/agent-runner.md#agent-task))도 표 발행 뒤에만 일어난다. 헤드리스는 엔진과 매니저가 같은 waker factory를 쓴다. 가드는 이 순서도 본문 안 첫 등장 위치로 확인한다. agent 러너 스레드는 두 환경 모두 `agent.task_run --action start` 전까지 시작하지 않는다([작업 러너](../dev-guide/agent-runner.md)).
 
@@ -214,6 +214,7 @@ warn 이라 콘솔 노이즈는 없다. release 검증은 `TASTY_LOG=info` 로 �
 | resumed_total | `resumed()` 전체 (T1~T2.5 + 첫 프레임 — 메인 스레드 점유 구간) |
 | T2.6 engine_init | EngineSession 실행 owner 준비 (**부팅 워커 스레드**에서 계측; journal 선택·복원은 별도 대기) |
 | T3a/T3b | plugin discovery(엔진 생성 전) / spawn(엔진 생성 뒤) (**부팅 워커 스레드**) |
+| T3a2 | 설치본과 번들 비교(배포 빌드, 엔진 생성과 동시에) (**부팅 워커의 자식 스레드**) |
 | T2.7 engine_wait | `WaitingEngine` 체류 — 메인이 워커 결과를 기다린 시간. `frames` 필드 = 그 동안 돈 로딩 프레임 스텝 수(로딩 프레임이 실제로 갱신됐다는 계측 증거) |
 | T4 layout_wait_plugins | WaitingPlugins 체류 (탈출 사유 satisfied/deadline) |
 | T6 remote_surface_wait | RestoringLayout 체류 (탈출 사유 satisfied/deadline) |

@@ -145,6 +145,7 @@ impl PluginManager {
             last_pump_at: None,
             spawn_failures: HashMap::new(),
             auto_disabled: std::collections::HashSet::new(),
+            startup_holds: std::collections::HashSet::new(),
             respawn_streaks: HashMap::new(),
             start_tracker: Default::default(),
             start_records: Default::default(),
@@ -360,6 +361,10 @@ impl PluginManager {
 
     /// Report whether this completion actually started a new process, excluding an existing one.
     pub fn finish_file_swap(&mut self, id: &str) -> anyhow::Result<bool> {
+        // 미룬 기동은 업데이트 묶음이 모두 끝난 뒤 release_startup_holds 가 띄운다.
+        if self.awaits_startup_update(id) {
+            return Ok(false);
+        }
         let already_running = self.is_running(id);
         self.swap_respawn_internal(id)?;
         Ok(!already_running && self.is_running(id))
@@ -448,11 +453,12 @@ impl PluginManager {
             .packages
             .iter()
             .filter(|p| !self.config.is_disabled(&p.manifest.id))
+            .filter(|p| !self.awaits_startup_update(&p.manifest.id))
             .map(|p| p.manifest.id.clone())
             .collect();
         if to_start.is_empty() {
             tracing::info!(
-                "plugin: discovered {} package(s), 0 enabled — skipping listener bind",
+                "plugin: discovered {} package(s), 0 to start — skipping listener bind",
                 self.packages.len()
             );
             return;
@@ -462,6 +468,13 @@ impl PluginManager {
 
     /// 부팅 기동. 그 기동의 실패는 자동 재시작과 같이 연속 실패로 세어 다시 띄운다(manager::respawn).
     pub(super) fn start_at_boot(&mut self, ids: &[String]) {
+        self.start_with_retry(ids);
+        // GUI 부팅 워커에서 연결을 먼저 기다려, 이후 hello 대기 시간을 연결에 쓰지 않는다.
+        self.wait_for_connections();
+    }
+
+    /// 실패하면 자동 재시작의 백오프·한도로 다시 띄우는 기동. 연결을 기다리지 않는다.
+    pub(super) fn start_with_retry(&mut self, ids: &[String]) {
         self.ensure_listener();
         for id in ids {
             // 이미 떠 있는 세대는 사용자 enable·요청별 기동이 띄운 것이다. 그 실패는 부팅 기동으로 세지 않는다.
@@ -472,8 +485,6 @@ impl PluginManager {
             self.start_enabled_package(id);
             self.end_streak_without_start(id);
         }
-        // GUI 부팅 워커에서 연결을 먼저 기다려, 이후 hello 대기 시간을 연결에 쓰지 않는다.
-        self.wait_for_connections();
     }
 
     /// command registry에 모든 발견된 plugin의 commands를 등록.
@@ -490,7 +501,7 @@ impl PluginManager {
     }
 
     /// 패키지의 언어 디렉터리를 그 id namespace로 등록한다. registrar가 없으면 생략한다.
-    fn register_package_i18n(&self, pkg: &PluginPackage) {
+    pub(super) fn register_package_i18n(&self, pkg: &PluginPackage) {
         if let Some(reg) = &self.i18n_registrar {
             reg.register(
                 &pkg.manifest.id,
@@ -585,6 +596,13 @@ impl PluginManager {
 
     pub(super) fn start_plugin_internal(&mut self, pkg: &PluginPackage) {
         if self.auto_disabled.contains(&pkg.manifest.id) {
+            return;
+        }
+        if self.awaits_startup_update(&pkg.manifest.id) {
+            tracing::info!(
+                plugin_id = pkg.manifest.id,
+                "plugin start held until the startup update is settled"
+            );
             return;
         }
         // 회수를 기다리는 기동은 같은 세대로 나중에 띄운다.
