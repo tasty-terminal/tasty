@@ -14,6 +14,7 @@ use tasty_network_nodes::{
 use tasty_settings::{NetworkRole, NetworkSettings};
 use tasty_utils::local_path::LocalPathExt as _;
 
+use crate::results::SUBMIT_METHOD;
 use crate::service::lock;
 use crate::{Below, Channel, Target};
 use crate::{Host, NetworkNodes};
@@ -111,6 +112,12 @@ struct Net {
     lost: Mutex<BTreeMap<String, OnLost>>,
     /// 노드들이 알린 닿음의 변화.
     reach: Mutex<Vec<crate::ReachChange>>,
+    /// 넘겨받은 제출에 답하지 않는 노드. 여기서 빼면 기다리던 제출은 시한을 넘긴 것이 된다.
+    undecided: Mutex<BTreeSet<String>>,
+    /// 노드마다 답하지 않은 제출의 수.
+    unanswered: Mutex<BTreeMap<String, u32>>,
+    /// `(여는 노드, 상대)`마다 연 채널의 수.
+    opened: Mutex<BTreeMap<(String, String), u32>>,
 }
 
 struct SimBelow {
@@ -156,6 +163,9 @@ impl Below for SimBelow {
     fn open(&self, profile: &str) -> Result<Box<dyn Channel>, String> {
         let to = self.net.pointed(&self.me, profile);
         let profile = profile.to_string();
+        *lock(&self.net.opened)
+            .entry((self.me.clone(), to.clone()))
+            .or_default() += 1;
         // 상대보다 먼저 읽는다. 그사이에 상대가 바뀌면(`swap`) 이 채널은 끊긴 것이 된다.
         let restarts = self.net.restarts(&to);
         let peer = lock(&self.net.peers).get(&to).cloned();
@@ -249,6 +259,13 @@ impl Channel for SimChannel {
             drop(self.ask(node, method, params));
             lost();
             return Err(RequestError::Closed(ReadFailure::PeerClosed));
+        }
+        if method == RELAY_METHOD
+            && params["method"] == SUBMIT_METHOD
+            && params["route"] == json!([])
+            && self.net.leaves_undecided(&self.to, timeout)
+        {
+            return Err(RequestError::TimedOut);
         }
         let answer = match &self.peer {
             Peer::Node(node) | Peer::SlowToOpen(node, _) => self.ask(node, method, params),
@@ -365,6 +382,25 @@ impl Net {
             id.to_string(),
             list.iter().map(|id| (*id).to_string()).collect(),
         );
+    }
+
+    /// 그 노드가 접수를 정하지 못하는 동안 제출을 붙잡는다. 붙잡았으면 `true`다.
+    fn leaves_undecided(&self, id: &str, timeout: Duration) -> bool {
+        let undecided = || lock(&self.undecided).contains(id);
+        if !undecided() {
+            return false;
+        }
+        *lock(&self.unanswered).entry(id.to_string()).or_default() += 1;
+        let until = Instant::now() + timeout;
+        while undecided() && Instant::now() < until {
+            tasty_utils::time::sleep(Duration::from_millis(5));
+        }
+        true
+    }
+
+    fn opened(&self, from: &str, to: &str) -> u32 {
+        let of = (from.to_string(), to.to_string());
+        lock(&self.opened).get(&of).copied().unwrap_or(0)
     }
 
     fn relayed(&self, id: &str) -> u32 {
@@ -964,6 +1000,9 @@ mod profile;
 
 #[path = "sim_placement_tests.rs"]
 mod placement;
+
+#[path = "sim_lanes_tests.rs"]
+mod lanes;
 
 #[path = "sim_handover_tests.rs"]
 mod handover;

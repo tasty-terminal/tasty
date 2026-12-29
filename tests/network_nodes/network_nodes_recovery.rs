@@ -8,6 +8,7 @@ use crate::{common, network_nodes_common};
 use std::time::{Duration, Instant};
 
 use network_nodes_common::placed::*;
+use network_nodes_common::restartable::Restartable;
 use network_nodes_common::{Node, register};
 use serde_json::{Value, json};
 use tasty_utils::local_path::LocalPathExt as _;
@@ -252,23 +253,19 @@ fn an_error_from_the_machine_does_not_open_another_attempt() {
     assert_eq!(runs(&net.leaf).len(), 1);
 }
 
-/// 접수를 정하는 중에 꺼진 노드는 다시 켜진 뒤 자원을 받지 못해 그 실행을 끝낼 수 있다. 명령이 돈 적이 없으므로
-/// 실패한 결과로 올리지 않고, 마스터는 자리가 나면 다시 맡긴다.
-#[test]
-fn a_run_the_machine_had_not_admitted_when_it_went_down_is_no_failure() {
-    let mut net = Net::new();
-    let (work, pool) = (Work::new(), Work::new());
+/// `pool`을 풀어 줄 때까지 leaf가 접수를 정하지 못하는, `work`의 스크립트를 돌리는 workflow. 요소를 만드는 스크립트가
+/// 끝나지 않는 풀을 leaf에 둔다. 그 스크립트의 상한은 약 2분이다.
+fn held_up(leaf: &Restartable, work: &Work, pool: &Work) -> Value {
     let gate = pool.0.path().join_local("go");
     let made = pool.0.path().join_local("made");
     let made = made.display();
-    // 요소를 만드는 스크립트가 끝나지 않는 동안 접수가 정해지지 않는다. 상한은 약 2분이다.
     let create = format!(
         "i=0; until [ -e '{}' ] || [ $i -ge 1200 ]; do sleep 0.1; i=$((i+1)); done; \
          echo '{{\"id\":\"t1\",\"value\":\"/t1\"}}' | tee '{made}'",
         gate.display()
     );
     let read = format!("if [ -e '{made}' ]; then echo \"[$(cat '{made}')]\"; else echo '[]'; fi");
-    let pools = net.leaf.data_home().join_local("pools");
+    let pools = leaf.data_home().join_local("pools");
     std::fs::create_dir_all(&pools).expect("pools");
     let trees = json!({"name": "trees",
         "read": {"command": ["sh", "-c", read], "timeout_ms": 10_000},
@@ -280,6 +277,16 @@ fn a_run_the_machine_had_not_admitted_when_it_went_down_is_no_failure() {
     slot["bindings"] = json!({"tree": {"take": "trees"}});
     slot["task"]["input_schema"] = json!({"type": "object", "fields": {"tree":
         {"type": "pool_element", "pool": "trees", "value": {"type": "string"}}}});
+    definition
+}
+
+/// 접수를 정하는 중에 꺼진 노드는 다시 켜진 뒤 자원을 받지 못해 그 실행을 끝낼 수 있다. 명령이 돈 적이 없으므로
+/// 실패한 결과로 올리지 않고, 마스터는 자리가 나면 다시 맡긴다.
+#[test]
+fn a_run_the_machine_had_not_admitted_when_it_went_down_is_no_failure() {
+    let mut net = Net::new();
+    let (work, pool) = (Work::new(), Work::new());
+    let definition = held_up(&net.leaf, &work, &pool);
     let submitted = net
         .master
         .call("agent.workflow_submit", json!({"workflow": definition}));
@@ -345,6 +352,80 @@ fn cancelling_stops_the_process_and_frees_the_machine() {
     work.stopped();
     free_again(&net.leaf);
     eventually("the attempt is settled", || settled(&net.master, &placed));
+    assert_eq!(work.runs(), 1);
+}
+
+/// leaf가 다른 제출의 접수를 정하지 못하는 동안에도 그 leaf에서 도는 실행의 취소는 닿는다.
+#[test]
+fn a_cancel_arrives_while_the_machine_is_still_deciding_on_another_submission() {
+    let net = Net::new();
+    let (work, waiting, pool) = (Work::new(), Work::new(), Work::new());
+    let placed = net.place(&work);
+    let definition = held_up(&net.leaf, &waiting, &pool);
+    let submitted = net
+        .master
+        .call("agent.workflow_submit", json!({"workflow": definition}));
+    let other = submitted["run_id"].as_str().expect("run id").to_string();
+    eventually("the leaf decides on the other submission", || {
+        runs(&net.leaf).len() == 2
+    });
+
+    let asked = Instant::now();
+    let answer = common::exchange(
+        net.master.ipc_port(),
+        "agent.workflow_cancel",
+        &json!({"run_id": placed.run, "slot": "build"}),
+        Duration::from_secs(60),
+    )
+    .expect("an answer");
+    let took = asked.elapsed();
+    assert!(answer["error"].is_null(), "after {took:?}: {answer}");
+    // 답이 없는 제출은 30초 동안 기다린다. 그 뒤에 줄을 섰다면 이보다 늦다.
+    assert!(took < Duration::from_secs(15), "the cancel took {took:?}");
+    work.stopped();
+    assert_eq!((work.runs(), waiting.runs()), (1, 0));
+
+    pool.release();
+    waiting.release();
+    eventually("the other run ends", || {
+        let shown = net
+            .master
+            .call("agent.workflow_get", json!({"run_id": other}));
+        shown["workflow"]["state"] == "finished"
+    });
+    assert_eq!(waiting.runs(), 1);
+}
+
+/// 맡은 머신에서 도는 명령을 밖에서 죽이면 그 머신이 실패로 올리고, 마스터의 task는 까닭과 함께 실패로 끝난다.
+#[test]
+fn a_command_killed_on_the_machine_fails_on_the_master_with_the_reason() {
+    let net = Net::new();
+    let work = Work::new();
+    let placed = place_watched(&net, &work);
+    let pids = std::fs::read_to_string(work.0.path().join_local("pids")).expect("pids");
+    let killed = std::process::Command::new("kill")
+        .args(["-9", pids.trim()])
+        .status()
+        .expect("kill");
+    assert!(killed.success(), "kill -9 {pids}");
+
+    let mut last = Value::Null;
+    let failed = tasty_utils::test_wait::holds_by_every(
+        Instant::now() + Duration::from_secs(30),
+        Duration::from_millis(100),
+        |_| {
+            last = common::stored_task_run(|m, p| net.master.call(m, p), &placed.task);
+            last["state"]["kind"] == "failed"
+        },
+    );
+    assert!(failed, "the task did not fail in time: {last}");
+    let why = last["state"]["error"].as_str().unwrap_or_default();
+    assert!(why.contains("terminated by a signal"), "{last}");
+    let shown = net
+        .master
+        .call("agent.workflow_get", json!({"run_id": placed.run}));
+    assert_eq!(shown["workflow"]["jobs"][0]["state"], "failed", "{shown}");
+    assert_eq!(unconfirmed(&net.master, &placed), Vec::<Value>::new());
     assert_eq!(work.runs(), 1);
 }
 

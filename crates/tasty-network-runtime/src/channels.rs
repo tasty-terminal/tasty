@@ -1,7 +1,8 @@
 //! 흐름상 하위로 열어 두는 요청 채널. 마스터와 허브가 구성 적용 · 해제 · 넘기는 요청을 하위에 보낼 때 쓴다.
 //!
 //! 하위의 기기 ID를 기기 ID 기록에서 프로필로 찾아 채널을 연다. 채널 하나는 요청을 하나씩 처리하므로 같은
-//! 하위로 가는 요청은 줄을 선다. 끊긴 채널은 다음 요청 때 다시 연다.
+//! 하위로 가는 요청은 줄을 선다. 제출만은 요청마다 채널을 따로 연다([`WhenBusy::Apart`]). 끊긴 채널은 다음 요청 때
+//! 다시 연다.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, TryLockError};
@@ -17,6 +18,7 @@ use tasty_network_nodes::OFFER_METHOD;
 use tasty_settings::NetworkRole;
 
 use crate::below::Channel;
+use crate::results::SUBMIT_METHOD;
 use crate::service::lock;
 use crate::{ERR_NETWORK_REFUSED, NetworkNodes};
 
@@ -75,23 +77,28 @@ pub(crate) enum CallError {
     TooLarge,
 }
 
-/// 하위로 가는 채널을 다른 요청이 쓰고 있을 때 하는 일.
+/// 하위로 열어 둔 채널을 쓰는 방법. 다른 요청이 그 채널을 쓰고 있을 때 하는 일이 다르다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum WhenBusy {
     /// 앞 요청이 끝나기를 기다린다.
     Wait,
     /// 이번 요청에만 쓰는 채널을 하나 더 연다.
     OpenAnother,
+    /// 열어 둔 채널을 쓰지 않고 언제나 이번 요청에만 쓰는 채널을 연다.
+    Apart,
 }
 
 impl WhenBusy {
     /// 마지막 노드가 처리할 `method`를 보낼 때 하는 일. 가능 여부는 여러 노드에 한꺼번에 묻고 짧게
     /// 기다린다. 꺼진 노드에 접속하는 질문이 같은 하위를 거치는 다른 질문의 시간을 다 쓰지 않게 한다.
+    ///
+    /// 제출은 맡은 노드가 접수를 정할 때까지 답이 없다. 열어 둔 채널로 보내면 그동안, 그리고 보낸 쪽이 시한을 넘겨
+    /// 그만둔 뒤에도 그 노드가 답할 때까지, 같은 하위로 가는 조회와 취소가 막힌다.
     pub(crate) fn of(method: &str) -> Self {
-        if method == OFFER_METHOD {
-            Self::OpenAnother
-        } else {
-            Self::Wait
+        match method {
+            OFFER_METHOD => Self::OpenAnother,
+            SUBMIT_METHOD => Self::Apart,
+            _ => Self::Wait,
         }
     }
 }
@@ -164,7 +171,7 @@ impl NetworkNodes {
     }
 
     /// 하위 하나에 요청을 보내고 `timeout`까지 답을 기다린다. 채널이 없으면 열고, 쥐고 있던 채널이 끊겨
-    /// 있었으면 한 번 다시 열어 보낸다.
+    /// 있었으면 한 번 다시 열어 보낸다. 따로 연 채널([`WhenBusy`])은 답을 받은 뒤 버린다.
     ///
     /// `timeout`은 이 호출을 시작한 때부터 잰다. 채널을 얻는 데 그 시간을 다 썼으면 요청을 보내지 않는다.
     /// 보내는 쪽이 기다리기를 그만둔 요청이 뒤늦게 하위에 닿지 않게 한다. `params`는 보내는 때에 남은
@@ -189,15 +196,19 @@ impl NetworkNodes {
                 Ok(left)
             }
         };
-        let line = self.line(device_id);
         crate::view::off_main("a request to a node below");
+        let on_its_own = || {
+            let channel = self.open_line(device_id)?;
+            let timeout = left()?;
+            settled(channel.call(method, params(timeout), timeout))
+        };
+        if when_busy == WhenBusy::Apart {
+            return on_its_own();
+        }
+        let line = self.line(device_id);
         let mut open = match (line.open.try_lock(), when_busy) {
             (Ok(open), _) => open,
-            (Err(TryLockError::WouldBlock), WhenBusy::OpenAnother) => {
-                let channel = self.open_line(device_id)?;
-                let timeout = left()?;
-                return settled(channel.call(method, params(timeout), timeout));
-            }
+            (Err(TryLockError::WouldBlock), WhenBusy::OpenAnother) => return on_its_own(),
             (Err(_), _) => crate::view::lock_io(&line.open),
         };
         // 프로필이 바뀐 채널은 버리고 새 프로필로 다시 연다.

@@ -60,6 +60,7 @@
 - 터미널에서 `(https://example.org/a(b))`처럼 괄호로 감싼 주소만 선택해 복사하면 바깥 괄호를 빼고 주소 안의 괄호는 유지한다.
 - 원격 워크스페이스에서도 스크린샷을 내 컴퓨터의 클립보드에 이미지와 경로로 복사한다. 연속 캡처는 로컬 대기열에 보관한다. 원격 터미널에 붙여넣을 때만 이미지를 전송한다. [스크린샷을 클립보드로](docs/features/remote-screenshot-clipboard/index.md)
 
+- 다른 머신이 새 작업을 받을지 정하는 동안, 그 머신에 이미 맡긴 실행의 상태 조회와 취소가 `not sent`로 실패하던 문제를 고쳤다. 제출은 [채널을 따로 쓴다](docs/features/network-nodes/index.md#통신-길).
 - 여러 자리를 한 머신에 맡긴 workflow에서 한 자리가 실패하면 그 머신의 실행이 [밖의 결과를 기다리며](docs/design/systems/workflow.md#같은-머신-연결) 끝나지 않던 문제를 고쳤다. 맡긴 task가 사라진 실행도 마스터가 닫는다.
 - macOS에서 메모리가 가장 부족할 때 [메모리 압박 보류](docs/dev-guide/agent-runner.md#장비-예산)가 풀려 예산을 정한 장비가 새 작업을 시작하던 문제를 고쳤다. 이제 macOS 커널의 메모리 압박 수준으로 판정한다.
 - Tasty를 다시 켠 직후 복원된 터미널에서 실행된 `tasty` 명령이 이전 포트로 연결하다 실패해 에이전트 세션이 복원되지 않던 문제를 고쳤다. 명령은 Tasty가 요청을 받을 수 있을 때까지 [최대 10초 기다린다](docs/features/remote-attach/index.md#남은-포트-파일).

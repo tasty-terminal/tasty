@@ -5,7 +5,7 @@ use tasty_ipc::protocol::{
     ERR_COMMAND_QUEUE_FULL, ERR_CONNECTION_LIMIT_REACHED, ERR_EXPIRED_BEFORE_RUN,
     ERR_FIRST_LINE_IDLE,
 };
-use tasty_network_nodes::placement::{Failure, Found, Submitted};
+use tasty_network_nodes::placement::{Failure, Found};
 use tasty_network_nodes::{TaskNeeds, WorkflowNodes};
 
 use super::leave::{chain, eventually, network};
@@ -14,6 +14,8 @@ use super::*;
 use crate::channels::CallError;
 
 const SUBMIT: &str = "agent.workflow_submit";
+/// 열어 둔 채널로 가고 멱등 키가 있는 요청(`hold_key`).
+const HOLD: &str = "agent.workflow_delete";
 
 fn fails(failure: impl Fn() -> RequestError + Send + Sync + 'static) -> Peer {
     Peer::Fails(Arc::new(failure))
@@ -27,27 +29,39 @@ pub(super) fn not_written() -> Peer {
     fails(|| RequestError::Io(std::io::ErrorKind::BrokenPipe.into()))
 }
 
-/// 마스터가 `l`에 제출한다. `h`는 처리한 뒤 답을 잃고, 그 사이에 `broken`이 `after`로 바뀐다. 제출의 답과,
-/// `l`이 제출을 처리한 횟수다. 되돌린 뒤에는 같은 키로 그 실행을 찾는다.
-fn submit_with_a_lost_answer(broken: &'static str, after: Peer) -> Result<Submitted, Failure> {
+/// 마스터가 `l`에서 키를 차지한다. `h`는 처리한 뒤 답을 잃고, 그 사이에 `broken`이 `after`로 바뀐다. 다시 보낸 요청의
+/// 답을 돌려준다. `l`이 처리한 것은 한 번이다.
+fn hold_with_a_lost_answer(broken: &'static str, after: Peer) -> Result<bool, Failure> {
     let net = Net::new();
-    let (master, hub, leaf) = chain(&net);
+    let (master, _hub, _leaf) = chain(&net);
     let programs = Programs::install(&net);
     // 채널을 열어 둔다. 끊긴 채널을 다시 여는 것은 열어 두었던 채널뿐이다.
     assert_eq!(master.instance("l"), Ok(Some("on-l".into())));
     let changing = Arc::clone(&net);
     lock(&net.lost).insert("h".into(), Box::new(move || changing.swap(broken, after)));
+    let held = master.hold_key("l", "k");
+    assert!(lock(&net.lost).is_empty());
+    assert_eq!(programs.asked("l", HOLD), [Some("k".into())]);
+    held
+}
+
+/// 제출은 채널을 따로 열므로 바로 다시 보내지 않는다. 답을 잃으면 모르는 것이고, 같은 키로 그 실행을 찾는다.
+#[test]
+fn a_submission_whose_answer_was_lost_is_unknown_and_found_by_its_key() {
+    let net = Net::new();
+    let (master, _hub, _leaf) = chain(&net);
+    let programs = Programs::install(&net);
+    assert_eq!(master.instance("l"), Ok(Some("on-l".into())));
+    lock(&net.lost).insert("h".into(), Box::new(|| {}));
     let sent = master.submit("l", "k", &json!({}));
     assert!(lock(&net.lost).is_empty());
+    assert!(matches!(sent, Err(Failure::NoAnswer(_))), "{sent:?}");
     assert_eq!(programs.asked("l", SUBMIT), [Some("k".into())]);
-    net.swap("h", Peer::Node(hub));
-    net.swap("l", Peer::Node(leaf));
     assert_eq!(master.find("l", "k"), Ok(Found::Here));
-    sent
 }
 
 #[test]
-fn a_submission_whose_answer_was_lost_is_never_said_to_be_unsent() {
+fn a_request_whose_answer_was_lost_is_never_said_to_be_unsent() {
     let not_member = json!({"reason": "not_member"});
     let unsent = json!({"reason": "relay_not_sent",
         "relay": {"at": "h", "next": "l", "sent": false}});
@@ -80,7 +94,7 @@ fn a_submission_whose_answer_was_lost_is_never_said_to_be_unsent() {
         ("the store is busy", "h", refuses(-32603, Value::Null)),
     ];
     for (what, broken, after) in cases {
-        let sent = submit_with_a_lost_answer(broken, after);
+        let sent = hold_with_a_lost_answer(broken, after);
         assert!(
             matches!(sent, Err(Failure::NoAnswer(_))),
             "{what}: {sent:?}"
@@ -90,7 +104,7 @@ fn a_submission_whose_answer_was_lost_is_never_said_to_be_unsent() {
 
 #[test]
 fn the_result_of_the_request_sent_again_is_kept_after_a_lost_answer() {
-    let sent = submit_with_a_lost_answer("h", refuses(-32602, Value::Null));
+    let sent = hold_with_a_lost_answer("h", refuses(-32602, Value::Null));
     assert!(
         matches!(sent, Err(Failure::Answered { code: -32602, .. })),
         "{sent:?}"
@@ -110,13 +124,13 @@ fn a_lost_answer_stays_unknown_when_the_time_runs_out_before_the_second_send() {
     let sent = master.send_down(
         "m",
         &route,
-        SUBMIT,
-        json!({}),
+        HOLD,
+        json!({"run_id": "withdrawn"}),
         Some("k"),
         Duration::from_secs(1),
     );
     assert!(matches!(sent, Err(CallError::NoAnswer(_))), "{sent:?}");
-    assert_eq!(programs.asked("l", SUBMIT).len(), 1);
+    assert_eq!(programs.asked("l", HOLD).len(), 1);
 }
 
 #[test]

@@ -3,8 +3,12 @@
 
 use super::leave::{chain, eventually, fast, network, state};
 use super::membership::{membership, results};
+use super::results::{Hop, entrust, left, quiet, report};
 use super::*;
-use crate::store::{DIR, GRAPH_FILE, INBOX_FILE, MEMBERSHIP_FILE, PEERS_FILE, UNDELIVERED_FILE};
+use crate::store::{
+    DIR, GRAPH_FILE, INBOX_FILE, MEMBERSHIP_FILE, OUTBOX_FILE, PEERS_FILE, UNDELIVERED_FILE,
+};
+use tasty_network_nodes::results::{Progress, WorkflowReports, WorkflowResults};
 
 pub(super) fn file(net: &Net, id: &str, name: &str) -> PathBuf {
     lock(&net.homes)
@@ -357,4 +361,39 @@ fn a_device_that_appears_again_after_the_record_went_back_is_told_again() {
     net.repoint("a", "x", "o");
     eventually("the device is told again", || told() == 2);
     assert_eq!(read(&peers)["peers"]["x"], "o");
+}
+
+/// 디스크가 가득 차 결과를 적지 못한 노드는 맡은 키를 그대로 둔다. 올리는 쪽은 그 키를 보고 다시 올린다.
+#[test]
+fn an_end_that_could_not_be_written_is_reported_again_and_arrives_once() {
+    let (net, master, hub, leaf) = quiet();
+    entrust(&master, "l", "k");
+    let kept = file(&net, "l", OUTBOX_FILE);
+    block(&kept);
+    for _ in 0..2 {
+        let refused = leaf.report(report("k", "finished"), &BTreeSet::new());
+        assert!(refused.is_err(), "{refused:?}");
+        assert_eq!(leaf.entrusted(), Ok(vec!["k".to_string()]));
+        assert_eq!(left(&leaf), 0);
+    }
+
+    unblock(&kept);
+    let end = report("k", "finished");
+    assert_eq!(leaf.report(end.clone(), &BTreeSet::new()), Ok(true));
+    assert_eq!(leaf.report(end.clone(), &BTreeSet::new()), Ok(false));
+    assert_eq!((left(&leaf), leaf.entrusted()), (1, Ok(vec![])));
+    Hop::pull(("h", &hub), ("l", &leaf)).keep_at_the_hub(&hub);
+    Hop::pull(("m", &master), ("h", &hub)).keep_at_the_master(&master);
+    master.handle_changes();
+    let wait = Duration::from_secs(20);
+    assert_eq!(master.wait("k", wait), Ok(Progress::Ended(end)));
+
+    // 결과를 다 쓴 뒤 남은 확인이 오가도 다시 반영되지 않는다.
+    master.done("k").expect("done");
+    master.expect("l", "k").expect("expected again");
+    Hop::pull(("h", &hub), ("l", &leaf)).keep_at_the_hub(&hub);
+    Hop::pull(("m", &master), ("h", &hub)).keep_at_the_master(&master);
+    assert_eq!((left(&leaf), left(&hub)), (0, 0));
+    master.handle_changes();
+    assert_eq!(master.progress("k"), Ok(Progress::Open(None)));
 }
