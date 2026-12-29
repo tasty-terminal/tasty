@@ -30,7 +30,7 @@
 
 | 하는 일 | 쓰는 것 |
 |---|---|
-| 링크·파일을 OS 기본 프로그램으로 열기 | `src/app/files/os_open.rs`의 `OsOpens`. 창에서는 `pending_os_opens`에 넣는다 |
+| 링크·파일을 OS 기본 프로그램이나 지정한 프로그램으로 열기 | `src/app/files/os_open.rs`의 `OsOpens`. 창에서는 `pending_os_opens`에 넣는다 |
 | attach client가 요청한 파일·Git 조회와 전송 저장 | `src/remote/host_jobs.rs`의 `HostJobs`. GUI와 헤드리스가 함께 쓴다 |
 | 원격에서 받은 파일 조각 쓰기 | `crates/tasty-attach-client/src/file_download/disk.rs`의 `Disk` |
 | Tasty 홈의 작은 파일 저장·읽기(원격 프로필, passkey, hook·file handler 규칙, 파일 처리기 선택 이력) | `src/app/files/file_writer/command.rs`의 `submit`. 맡긴 순서대로 하고 종료 때 비운다 |

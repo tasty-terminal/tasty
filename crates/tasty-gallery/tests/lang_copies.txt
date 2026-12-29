@@ -310,6 +310,7 @@ src/catalog/components/primitives/prim_help_hint.rs	copy	explorer.remote.op_copy
 src/catalog/components/primitives/prim_input.rs	At least 10 characters	settings.hub.pw_min
 src/catalog/components/primitives/prim_input.rs	Disabled	plugins.disabled
 src/catalog/components/primitives/prim_input.rs	Filter…	port_scanner.search_placeholder
+src/catalog/components/primitives/prim_input.rs	Workspace name	settings.terminal.links_workspace
 src/catalog/components/primitives/prim_layout_shell.rs	Appearance	settings.appearance.heading,settings.share.group_appearance,settings.tab.appearance,setup.step_appearance
 src/catalog/components/primitives/prim_layout_shell.rs	Colors	settings.appearance.subtab.colors
 src/catalog/components/primitives/prim_layout_shell.rs	Display	settings.appearance.subtab.display,settings.tab.display

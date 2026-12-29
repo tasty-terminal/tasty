@@ -3,7 +3,7 @@
 - **Status**: Implemented
 - **주체**: 로컬 사용자 전용 (마우스 + 수식키 — CLI/IPC 비노출)
 - **설계**: [URL 대상은 picker·실행 계층에만](../file-handler/index.md) (원칙은 [사용자 통제와 데이터](../../principles/control-and-data.md#사용자에이전트원격-사용자))
-- **코드**: 검출·하이라이트 타입 `crates/tasty-terminal-link/` · 링크 열기 `src/adapters/ui/terminal_link.rs`(`open_uri` — OS 부수효과라 `gui` 뒤에 남는다) · 클릭 `src/view/main/pointer/mouse.rs` · `LinkModifier`(settings) · 수식키 판정·안내 조합 `crates/tasty-key-match/src/link_click.rs` · 링크 우클릭 메뉴 `src/view/main/menus/link_menu.rs` · 드래그선택 우클릭 메뉴 `src/view/main/redraw.rs`(`handle_terminal_surface_native_menu`)
+- **코드**: 검출·하이라이트 타입 `crates/tasty-terminal-link/` · 링크 열기 `src/adapters/ui/terminal_link.rs`(`open_uri` — OS 부수효과라 `gui` 뒤에 남는다), 지정 프로그램 실행 `src/app/files/os_open/launch.rs`(`launch`) · 클릭 `src/view/main/pointer/mouse.rs` · `LinkModifier`(settings) · 수식키 판정·안내 조합 `crates/tasty-key-match/src/link_click.rs` · 링크 우클릭 메뉴 `src/view/main/menus/link_menu.rs` · 드래그선택 우클릭 메뉴 `src/view/main/redraw.rs`(`handle_terminal_surface_native_menu`)
 - **화면**: 링크 hover 하이라이트 (GPU)
 
 ## 목적

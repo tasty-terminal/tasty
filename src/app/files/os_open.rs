@@ -2,6 +2,9 @@
 //! Linux의 열기는 `xdg-settings`를 기다리고, 텍스트 브라우저면 그 브라우저가 끝날 때까지 기다린다.
 //! 요청마다 스레드를 하나 띄워 오래 도는 브라우저가 다른 열기를 막지 않게 한다. 결과가 오면 요청한 창의
 //! 실패 안내, 실행 기록, 플러그인 답을 메인 루프에서 처리한다.
+//! 지정한 프로그램으로 여는 요청(`OpenTarget::Program`)도 같은 worker가 실행한다.
+
+mod launch;
 
 use std::fmt;
 use std::sync::{Arc, mpsc};
@@ -12,6 +15,8 @@ use winit::window::WindowId;
 use crate::adapters::ui::{ToastKind, ToastScope};
 use crate::app::App;
 use crate::file::handler::HandlerId;
+
+pub(crate) use launch::launch;
 
 /// 끝나지 않은 열기의 상한. 넘은 요청은 열지 못한 것으로 답한다.
 const MAX_RUNNING: usize = 16;
