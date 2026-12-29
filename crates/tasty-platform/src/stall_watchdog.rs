@@ -3,6 +3,10 @@
 //! native 모달처럼 사용자 응답을 기다리는 정상 구간은 without_stall_watch로 제외한다.
 //! 단계 표시는 멈춘 위치를 좁히는 자료이며 GPU 드라이버 등 근본 원인을 확정하지는 않는다.
 
+#[cfg(debug_assertions)]
+use std::sync::Mutex;
+#[cfg(debug_assertions)]
+use std::sync::atomic::AtomicBool;
 use std::sync::atomic::{AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{LazyLock, OnceLock};
 use std::time::{Duration, Instant};
@@ -562,30 +566,41 @@ pub enum StallSite {
     WindowWait,
 }
 
+/// One armed delay. It ends after `ms`, or earlier once `release` exists.
+#[cfg(debug_assertions)]
+struct ArmedStall {
+    ms: u64,
+    release: Option<std::path::PathBuf>,
+}
+
 #[cfg(debug_assertions)]
 impl StallSite {
-    fn delay(self) -> &'static AtomicU64 {
-        static READBACK: AtomicU64 = AtomicU64::new(0);
-        static CONFIGURE: AtomicU64 = AtomicU64::new(0);
-        static ACQUIRE: AtomicU64 = AtomicU64::new(0);
-        static PRESENT: AtomicU64 = AtomicU64::new(0);
-        static WAIT: AtomicU64 = AtomicU64::new(0);
-        match self {
+    fn armed(self) -> std::sync::MutexGuard<'static, Option<ArmedStall>> {
+        static READBACK: Mutex<Option<ArmedStall>> = Mutex::new(None);
+        static CONFIGURE: Mutex<Option<ArmedStall>> = Mutex::new(None);
+        static ACQUIRE: Mutex<Option<ArmedStall>> = Mutex::new(None);
+        static PRESENT: Mutex<Option<ArmedStall>> = Mutex::new(None);
+        static WAIT: Mutex<Option<ArmedStall>> = Mutex::new(None);
+        static POISON_REPORTED: AtomicBool = AtomicBool::new(false);
+        let slot = match self {
             Self::Readback => &READBACK,
             Self::Configure => &CONFIGURE,
             Self::Acquire => &ACQUIRE,
             Self::Present => &PRESENT,
             Self::WindowWait => &WAIT,
-        }
+        };
+        tasty_utils::poison::recover_mutex(slot.lock(), "debug stall slot", &POISON_REPORTED)
     }
 
-    pub fn arm(self, ms: u64) {
-        self.delay().store(ms, Ordering::Relaxed);
+    /// The stalled thread cannot answer IPC, so a caller that decides when the stall ends does it
+    /// by creating the `release` file.
+    pub fn arm(self, ms: u64, release: Option<std::path::PathBuf>) {
+        *self.armed() = (ms > 0).then_some(ArmedStall { ms, release });
     }
 
     pub fn take(self) {
-        let ms = self.delay().swap(0, Ordering::Relaxed);
-        if ms > 0 {
+        let armed = self.armed().take();
+        if let Some(ArmedStall { ms, release }) = armed {
             let site = match self {
                 Self::Readback => "readback",
                 Self::Configure => "configure",
@@ -594,8 +609,34 @@ impl StallSite {
                 Self::WindowWait => "window wait",
             };
             tracing::warn!(target: "tasty::stall", ms, "debug stall injected before {site}");
-            tasty_utils::time::sleep(Duration::from_millis(ms));
+            let released = hold_until_released(Duration::from_millis(ms), release.as_deref());
+            // Written before the stalled thread does anything else, so while this line is absent
+            // the thread has not resumed.
+            tracing::warn!(target: "tasty::stall", released, "debug stall ended before {site}");
         }
+    }
+}
+
+/// Block for `limit`, or until `release` exists. Returns whether the file ended the wait.
+/// This runs on the window thread, so the file is looked up through `path_probe`; no answer in time
+/// counts as not released.
+#[cfg(debug_assertions)]
+pub fn hold_until_released(limit: Duration, release: Option<&std::path::Path>) -> bool {
+    const CHECK_EVERY: Duration = Duration::from_millis(10);
+    let Some(release) = release else {
+        tasty_utils::time::sleep(limit);
+        return false;
+    };
+    let started = Instant::now();
+    loop {
+        if tasty_utils::path_probe::exists(release) == Some(true) {
+            return true;
+        }
+        let left = limit.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            return false;
+        }
+        tasty_utils::time::sleep(left.min(CHECK_EVERY));
     }
 }
 
@@ -622,6 +663,32 @@ mod tests {
             assert!(!v.starved, "콜백 stall 시험이 iteration 기아로 판정됐다");
             v.first
         })
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_debug_stall_ends_when_its_release_file_appears() {
+        let dir = tempfile::tempdir().unwrap();
+        let release = dir.path().join_local("resume");
+        let limit = Duration::from_secs(60);
+        std::thread::scope(|s| {
+            let held = s.spawn(|| hold_until_released(limit, Some(&release)));
+            std::fs::write(&release, "").unwrap();
+            assert!(held.join().unwrap(), "the limit ended the stall");
+        });
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_debug_stall_without_a_release_lasts_its_whole_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let never = dir.path().join_local("never");
+        let limit = Duration::from_millis(50);
+        for release in [None, Some(never.as_path())] {
+            let started = Instant::now();
+            assert!(!hold_until_released(limit, release));
+            assert!(started.elapsed() >= limit);
+        }
     }
 
     #[test]

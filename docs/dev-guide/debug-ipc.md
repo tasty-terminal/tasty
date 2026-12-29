@@ -47,7 +47,7 @@ debug 메서드는 모두 `local_only()` — plugin caller 는 호출 불가, CL
 | `debug.glyph_color` | `surface_id, row, col, bg_mode?` | GPU 렌더러가 실제로 push 하는 글리프 bg/fg RGBA (renderer 색 해석 검증) |
 | `debug.feed_bytes` | `surface_id, bytes(hex)` 또는 `text` | VTE 바이트를 PTY 우회로 터미널에 직접 주입(파서/렌더 테스트) |
 | `network.debug_outbox_push` | `body?` | 네트워크 노드의 "위로 올릴 목록"에 종류가 `debug`인 시험 항목 하나를 담게 한다. 응답 `{origin, queued}`(목록에 담는 일은 주 스레드 밖에서 하므로 순번은 `network.pending`으로 읽는다). 한 프레임에 들지 않는 항목은 `-32026`(`item_too_large`). 헤드리스 debug에서도 제공한다 — CLI 는 `tasty debug network-push <글>`([network-nodes](../features/network-nodes/index.md)) |
-| `debug.gpu.stall` | `ms` | 다음 프레임의 `present` 직전을 `ms` 밀리초 블로킹(1 회). 이벤트 루프 stall 재현 — CLI 는 `tasty debug gpu-stall --ms N` |
+| `debug.gpu.stall` | `ms, site?, release_path?` | `site`(`present` 기본, `acquire`, `configure`, `window_wait`, `readback`) 직전을 `ms` 밀리초 블로킹(다음에 그 지점에 닿을 때 1 회). `release_path`에 절대 경로를 주면 그 파일이 생길 때 `ms` 전이라도 끝난다. 멈춘 창 스레드는 IPC로 풀 수 없어서 파일로 푼다. 시작과 끝을 로그 대상 `tasty::stall`의 `debug stall injected before <지점>`·`debug stall ended before <지점>`으로 남긴다. 이벤트 루프 stall 재현 — CLI 는 `tasty debug gpu-stall --ms N` |
 | `debug.inject_mouse` | `surface_id, row, col, button?, event_type?` | SGR mouse(1006) 시퀀스로 마우스 이벤트 주입 † |
 | `debug.inject_key` | `surface_id, bytes(hex)` 또는 `text` | 키 이벤트 주입 † |
 | `debug.inject_window_mouse` | `surface_id?`, `fx?`/`fy?`(기본 0.5, `surface_id`를 주면 그 surface, 생략하면 창 전체에 대한 정규화 좌표), `event_type?`, `button?`, `scroll_dx?`/`scroll_dy?`, `unit?`(기본 `line`) | winit 레벨 마우스 이벤트 주입 — 포커스된 창에 작용한다. 분할선은 어느 surface에도 들지 않으므로 창 좌표로 누르고 옮기고 떼어 끈다(`debug.inject_egui_mouse`는 egui에만 넣으므로 분할선을 끌지 못한다). 스크롤 단위는 아래 [휠 주입의 단위](#휠-주입의-단위-unit) |

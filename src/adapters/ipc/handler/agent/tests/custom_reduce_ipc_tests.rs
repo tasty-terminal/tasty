@@ -10,20 +10,19 @@ use tasty_ipc::protocol::JsonRpcResponse;
 use tasty_utils::local_path::LocalPathExt as _;
 use tasty_utils::test_wait::holds_by_every;
 
-use super::super::ReplyTo;
 use super::super::pipeline::deferred::MemoryReplies;
 use super::host::{Host, plain};
 use crate::app::services::AppServices;
 
-/// reduce 를 요청하고, 미룬 답을 원 호출자의 통로에 붙인다.
+/// reduce 를 요청하고 그 답이 올 통로를 돌려준다. 핸들러가 돌아오기 전에 reduce 가 끝났으면 답은 미뤄지지
+/// 않고 이미 통로에 있다.
 fn start_reduce(core: &AppServices, params: &Value) -> mpsc::Receiver<JsonRpcResponse> {
     let (_, mut engine_session) = crate::state::tests::test_state();
     let mut engine = engine_session.borrow_mut();
     let caller = CallerContext::local();
-    super::handle_task_reduce(core, &mut engine, &caller, json!(1), params);
-    let pending = core.memory_replies().take_parked().expect("a parked reply");
+    let response = super::handle_task_reduce(core, &mut engine, &caller, json!(1), params);
     let (tx, rx) = mpsc::sync_channel(2);
-    core.defer_reply(pending, ReplyTo::Ipc(tx));
+    core.send_handled(&tx, response);
     rx
 }
 

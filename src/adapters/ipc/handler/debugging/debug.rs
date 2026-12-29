@@ -476,6 +476,7 @@ pub(in super::super) fn handle_debug_inject_key(
 
 /// 다음 프레임의 present 직전에 ms만큼 멈춰 GPU 응답 지연 감시를 시험한다.
 /// 실제 드라이버의 멈춤을 재현하는 대신 이벤트 루프의 같은 위치를 지연시킨다.
+/// `release_path`를 주면 그 파일이 생길 때 ms 전이라도 끝난다.
 pub(in super::super) fn handle_debug_gpu_stall(
     id: serde_json::Value,
     params: &serde_json::Value,
@@ -491,7 +492,16 @@ pub(in super::super) fn handle_debug_gpu_stall(
         Some("window_wait") => crate::stall_watchdog::StallSite::WindowWait,
         Some(_) => return JsonRpcResponse::invalid_params(id, "unknown native stall site"),
     };
-    site.arm(ms);
+    let release = match params.get("release_path") {
+        None => None,
+        Some(path) => match path.as_str() {
+            Some(path) => Some(std::path::PathBuf::from(path)),
+            None => {
+                return JsonRpcResponse::invalid_params(id, "'release_path' must be a string");
+            }
+        },
+    };
+    site.arm(ms, release);
     JsonRpcResponse::success(id, serde_json::json!({ "armed_ms": ms }))
 }
 

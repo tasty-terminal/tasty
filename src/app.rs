@@ -688,7 +688,13 @@ impl App {
                         .filter(|&ms| ms > 0)
                     {
                         tracing::warn!(target: "tasty::stall", ms, "debug stall injected before initial device");
-                        tasty_utils::time::sleep(std::time::Duration::from_millis(ms.min(60_000)));
+                        let release = std::env::var_os("TASTY_DEBUG_INITIAL_DEVICE_STALL_RELEASE")
+                            .map(std::path::PathBuf::from);
+                        let released = crate::stall_watchdog::hold_until_released(
+                            std::time::Duration::from_millis(ms.min(60_000)),
+                            release.as_deref(),
+                        );
+                        tracing::warn!(target: "tasty::stall", released, "debug stall ended before initial device");
                     }
                     let adapter =
                         select_gpu_adapter(instance.get_or_init(new_gpu_instance), &window).await?;

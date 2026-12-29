@@ -245,15 +245,37 @@ fn queue_native_stats(
     stats
 }
 
+/// Creates the release file of a debug stall when dropped, also while a failed test unwinds.
+struct ReleaseOnDrop<'a>(&'a std::path::Path);
+impl Drop for ReleaseOnDrop<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::write(self.0, "") {
+            tracing::warn!("the debug stall was not released: {error}");
+        }
+    }
+}
+
+/// `site`에서 창 스레드가 멈춘 동안에도 엔진이 요청을 끝내는지 본다. 창 스레드가 아직 멈춰 있다는 것은
+/// 지연이 끝났다는 로그 줄이 없는 것으로 확인하고, 지연은 확인을 마친 시험이 푼다. 부하로 엔진의 응답이
+/// 늦어진 것과 창 스레드를 기다린 것을 시각으로 구분하지 않기 위해서다.
 fn exercise_native_stall(site: &str, entry: &str) {
     let startup = site == "initial_device";
-    let launched = Instant::now();
+    let dir = tempfile::tempdir().unwrap();
+    let image = dir.path().join_local("terminal.png");
+    let release = dir.path().join_local("resume");
+    // The test ends the stall itself. The stall lasts this long only when the test fails.
+    let hold = Duration::from_secs(30);
+    let hold_ms = hold.as_millis().to_string();
     let mut env = vec![(
         "TASTY_LOG",
         "warn,tasty::stall=warn,tasty::ipc::presentation=debug",
     )];
     if startup {
-        env.push(("TASTY_DEBUG_INITIAL_DEVICE_STALL_MS", "6500"));
+        env.push(("TASTY_DEBUG_INITIAL_DEVICE_STALL_MS", &hold_ms));
+        env.push((
+            "TASTY_DEBUG_INITIAL_DEVICE_STALL_RELEASE",
+            release.to_str().unwrap(),
+        ));
     }
     let app = TastyInstance::spawn_with_env(&env);
     if !startup {
@@ -267,24 +289,21 @@ fn exercise_native_stall(site: &str, entry: &str) {
     let mut socket = connect(app.port());
     let original = list_existing(&mut socket, pane, 1);
     app.set_mark(terminal);
-    let dir = tempfile::tempdir().unwrap();
-    let image = dir.path().join_local("terminal.png");
-
-    let hold = Duration::from_millis(if startup { 6500 } else { 3500 });
-    // The renderer enters after arming. This earlier deadline cannot count post-resume work.
     #[cfg(target_os = "linux")]
     let window = (site == "configure").then(|| {
         let windows = app.call("window.list", json!({}));
         u32::try_from(windows[0]["id"].as_u64().unwrap()).unwrap()
     });
-    let started = if startup { launched } else { Instant::now() };
+    let started = Instant::now();
     let elapsed =
         |op: &str| tracing::info!("{site} stall: {op} at {} ms", started.elapsed().as_millis());
     let deadline = started + hold;
+    let resumed = entry.replace("injected", "ended");
+    let stalled = || !logged(&resumed);
     if !startup {
         app.call(
             "debug.gpu.stall",
-            json!({"ms":hold.as_millis() as u64, "site": site}),
+            json!({"ms":hold.as_millis() as u64, "site": site, "release_path": release}),
         );
     }
     #[cfg(target_os = "linux")]
@@ -309,8 +328,16 @@ fn exercise_native_stall(site: &str, entry: &str) {
         app.stderr_tail()
     );
     std::thread::scope(|s| {
+        // Inside the scope: a failed assertion must end the stall before the scope joins the
+        // capture thread, whose answer comes only after the stall.
+        let resume = ReleaseOnDrop(&release);
         // Queue the pixel-dependent request on its own connection before issuing engine work.
         let mut capture = connect(app.port());
+        // The answer comes only after the stall.
+        capture
+            .get_ref()
+            .set_read_timeout(Some(hold + super::common::RESPONSE_WAIT))
+            .unwrap();
         let request = json!({"jsonrpc":"2.0","id":7,"method":"ui.screenshot",
             "params":{"surface_id":terminal,"path":image}});
         capture.send(&request);
@@ -350,10 +377,7 @@ fn exercise_native_stall(site: &str, entry: &str) {
             "idempotency_key":"create-during-present","params":{"pane_id":pane,"type":"empty"}});
         let created = exchange(&mut connect(app.port()), &create);
         elapsed("tab.create");
-        assert!(
-            Instant::now() < deadline,
-            "tab.create waited for presentation"
-        );
+        assert!(stalled(), "tab.create waited for presentation");
         let new_id = created["surface_id"].as_u64().unwrap();
         create["id"] = json!(31);
         let replay = envelope(&mut socket, &create);
@@ -387,18 +411,25 @@ fn exercise_native_stall(site: &str, entry: &str) {
         assert_eq!(remaining.len(), original.len());
         assert!(remaining.iter().any(|tab| tab["surface_id"] == terminal));
         assert!(remaining.iter().all(|tab| tab["surface_id"] != new_id));
-        assert!(
-            Instant::now() < deadline,
-            "PTY or tab operations waited for presentation"
-        );
+        assert!(stalled(), "PTY or tab operations waited for presentation");
         exercise_second_workspace(&app, hold);
         elapsed("new workspace PTY and retirement");
         assert!(
-            Instant::now() < deadline,
+            stalled(),
             "new PTY or workspace retirement waited for {site}"
         );
+        std::fs::write(&release, "").expect("release the debug stall");
+        drop(resume);
         let answer = pixels.join().unwrap();
         assert_eq!(answer["result"]["scheduled"], true, "{answer}");
+        // The stall must have ended by the release file, not by its time limit.
+        let lines = std::fs::read_to_string(&log).unwrap();
+        let end = lines.lines().find(|line| line.contains(&resumed));
+        assert!(
+            end.is_some_and(|line| line.contains("released=true")),
+            "the {site} stall was not ended by the test: {end:?}\n{}",
+            app.stderr_tail()
+        );
     });
     // The reply acknowledges scheduling. The completed PNG proves that presentation resumed.
     assert!(
