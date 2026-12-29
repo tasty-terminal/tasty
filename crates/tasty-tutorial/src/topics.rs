@@ -243,7 +243,10 @@ pub fn draw_topics(
                     let free = LogicalPx(ui.available_width()) - used;
                     hspace(ui, free.max(LogicalPx(0.0)));
                     if let Some(restart) = restart {
-                        if restart.show(ui, th).clicked() {
+                        // 호스트가 Enter를 egui 입력에서 먼저 지우므로 포커스와 `confirm`으로 누름을 가린다.
+                        // 아래의 공통 확인 경로는 `resume`을 그대로 둬 이어서 시작하므로, 처음부터는 여기서 `resume`을 0으로 되돌린다.
+                        let response = restart.show(ui, th);
+                        if response.clicked() || (keys.confirm && response.has_focus()) {
                             tutorial.progress[selected].resume = 0;
                             tutorial.request_start(selected);
                             close = true;
@@ -366,8 +369,13 @@ fn topic_row(ui: &mut egui::Ui, th: &Theme, row: TopicRow<'_>) -> bool {
                 tasty_ui_widgets::tag(ui, th, status.0, status.1, false);
             });
         });
-    ui.interact(resp.response.rect, resp.response.id, egui::Sense::click())
-        .clicked()
+    // 포인터만 받는다. 행은 위아래 키로 고르므로 Tab 자리를 차지하지 않는다.
+    ui.interact(
+        resp.response.rect,
+        resp.response.id.with("row"),
+        egui::Sense::CLICK,
+    )
+    .clicked()
 }
 
 fn hsep(ui: &mut egui::Ui, th: &tasty_type_appearance::theme::Theme, width: f32) {
@@ -514,6 +522,8 @@ mod tests {
         ctx.global_style_mut(|style| style.animation_time = 0.0);
         let mut tutorial = TutorialRuntime::default();
         tutorial.progress[tutorial.popup_selected].started = true;
+        // 닫기·탭·스크롤바와 두 버튼까지 닿고도 남는 횟수.
+        let max_tabs = tutorial.progress.len() + 8;
         let size = tutorial_topics_default_size();
         let mut draw = |events: Vec<egui::Event>| {
             let input = egui::RawInput {
@@ -563,29 +573,215 @@ mod tests {
         let edge = size.x - th.spacing_lg.value();
         assert!((resume.right() - edge).abs() < 1.0, "{resume:?} {edge}");
 
+        let tab = |modifiers| egui::Event::Key {
+            key: egui::Key::Tab,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        // 포커스가 두 버튼 중 어디에 있는지.
+        let focused_button = || {
+            let at = ctx
+                .memory(|memory| memory.focused())
+                .and_then(|id| ctx.read_response(id))
+                .map(|response| response.rect.center())?;
+            [("restart", restart), ("resume", resume)]
+                .into_iter()
+                .find_map(|(name, rect)| rect.contains(at).then_some(name))
+        };
+
+        // Tab은 목록 위의 컨트롤에서 시작해 두 버튼까지 내려간다.
+        let mut order = Vec::new();
+        for _ in 0..max_tabs {
+            draw(vec![tab(egui::Modifiers::NONE)]);
+            draw(Vec::new());
+            order.extend(focused_button());
+            if order.last() == Some(&"resume") {
+                break;
+            }
+        }
+        assert_eq!(order, ["restart", "resume"]);
+        ctx.memory_mut(|memory| {
+            if let Some(id) = memory.focused() {
+                memory.surrender_focus(id);
+            }
+        });
+
         // 포커스가 없을 때 Shift+Tab은 마지막 위젯부터 거꾸로 간다.
+        let mut order = Vec::new();
+        for _ in 0..2 {
+            draw(vec![tab(egui::Modifiers::SHIFT)]);
+            draw(Vec::new());
+            order.extend(focused_button());
+        }
+        assert_eq!(order, ["resume", "restart"]);
+    }
+
+    /// 진행 중인 주제를 열어 Tab으로 `button_key` 버튼에 포커스를 옮기고, 호스트처럼 Enter 이벤트 없이
+    /// `confirm`만 넘긴다. `button_key`가 없으면 포커스 없이 넘긴다. 저장된 위치는 2에서 시작한다.
+    fn confirm_with_focus_on(button_key: Option<&str>) -> (bool, TutorialRuntime) {
+        fn find(shape: &egui::Shape, label: &str, out: &mut Vec<egui::Pos2>) {
+            match shape {
+                egui::Shape::Text(text) if text.galley.text() == label => {
+                    out.push(text.visual_bounding_rect().center());
+                }
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| find(s, label, out)),
+                _ => {}
+            }
+        }
+        let th = tasty_themes::mocha_fallback();
+        let ctx = egui::Context::default();
+        let mut tutorial = TutorialRuntime::default();
+        let selected = tutorial.popup_selected;
+        tutorial.progress[selected].started = true;
+        tutorial.progress[selected].resume = 2;
+        let max_tabs = tutorial.progress.len() + 8;
+        // 닫힘 여부와 버튼 글자의 가운데를 돌려준다.
+        let mut draw = |events: Vec<egui::Event>, confirm: bool| {
+            let input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    tutorial_topics_default_size(),
+                )),
+                focused: true,
+                events,
+                ..Default::default()
+            };
+            let mut close = false;
+            let mut out = ctx.run_pass(input, |ctx| {
+                ctx.root_ui(|ui| {
+                    let keys = TopicKeys {
+                        confirm,
+                        ..Default::default()
+                    };
+                    close |= draw_topics(ui, &th, &mut tutorial, keys);
+                });
+            });
+            out.textures_delta.clear();
+            let mut centers = Vec::new();
+            if let Some(key) = button_key {
+                out.shapes
+                    .iter()
+                    .for_each(|clipped| find(&clipped.shape, t(key), &mut centers));
+            }
+            (close, centers)
+        };
+        draw(Vec::new(), false);
+        if button_key.is_some() {
+            let focused = (0..max_tabs).any(|_| {
+                let tab = egui::Event::Key {
+                    key: egui::Key::Tab,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                draw(vec![tab], false);
+                let (_, centers) = draw(Vec::new(), false);
+                assert_eq!(centers.len(), 1, "{button_key:?}: 버튼 글자 수");
+                ctx.memory(|memory| memory.focused())
+                    .and_then(|id| ctx.read_response(id))
+                    .is_some_and(|response| response.rect.contains(centers[0]))
+            });
+            assert!(focused, "{button_key:?}: Tab이 닿지 않는다");
+        }
+        let (close, _) = draw(Vec::new(), true);
+        (close, tutorial)
+    }
+
+    /// 처음부터 버튼에서 Enter를 누르면 저장된 위치를 버리고 처음부터 시작한다.
+    #[test]
+    fn enter_on_restart_starts_from_the_beginning() {
+        let (close, tutorial) = confirm_with_focus_on(Some("tutorial.btn_restart"));
+        let selected = tutorial.popup_selected;
+        assert_eq!(tutorial.progress[selected].resume, 0);
+        assert_eq!(tutorial.pending_start, Some(selected));
+        assert!(close);
+    }
+
+    /// 이어하기 버튼에서나 버튼에 포커스가 없을 때 Enter를 누르면 저장된 위치에서 시작한다.
+    #[test]
+    fn enter_elsewhere_keeps_the_saved_step() {
+        for button_key in [Some("tutorial.btn_resume"), None] {
+            let (close, tutorial) = confirm_with_focus_on(button_key);
+            let selected = tutorial.popup_selected;
+            assert_eq!(tutorial.progress[selected].resume, 2, "{button_key:?}");
+            assert_eq!(tutorial.pending_start, Some(selected), "{button_key:?}");
+            assert!(close, "{button_key:?}");
+        }
+    }
+
+    /// 주제 행 하나만 그리고 `topic_row`의 결과와 행이 차지한 자리를 돌려준다.
+    fn draw_one_row(ctx: &egui::Context, events: Vec<egui::Event>) -> (bool, egui::Rect) {
+        let th = tasty_themes::mocha_fallback();
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                tutorial_topics_default_size(),
+            )),
+            focused: true,
+            events,
+            ..Default::default()
+        };
+        let mut drawn = (false, egui::Rect::NOTHING);
+        let mut out = ctx.run_pass(input, |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default().show(root_ui, |ui| {
+                    let row = TopicRow {
+                        number: 1,
+                        title: "T",
+                        description: "D",
+                        provider: false,
+                        selected: false,
+                        status: ("New", tasty_ui_widgets::TagVariant::Default),
+                    };
+                    // 패널의 `min_rect`는 패널 전체라 행만 감싸 자리를 잰다.
+                    let row = ui.scope(|ui| topic_row(ui, &th, row));
+                    drawn = (row.inner, row.response.rect);
+                })
+            });
+        });
+        out.textures_delta.clear();
+        drawn
+    }
+
+    /// 주제 행은 위아래 키로 고르므로 Tab이 서지 않는다.
+    #[test]
+    fn a_topic_row_is_not_a_tab_stop() {
+        let ctx = egui::Context::default();
+        draw_one_row(&ctx, Vec::new());
         let tab = egui::Event::Key {
             key: egui::Key::Tab,
             physical_key: None,
             pressed: true,
             repeat: false,
-            modifiers: egui::Modifiers::SHIFT,
+            modifiers: egui::Modifiers::NONE,
         };
-        let mut order = Vec::new();
-        for _ in 0..2 {
-            draw(vec![tab.clone()]);
-            draw(Vec::new());
-            let focused = ctx
-                .memory(|memory| memory.focused())
-                .and_then(|id| ctx.read_response(id))
-                .map(|response| response.rect.center());
-            for (name, rect) in [("restart", restart), ("resume", resume)] {
-                if focused.is_some_and(|at| rect.contains(at)) {
-                    order.push(name);
-                }
-            }
+        // 누른 프레임에 받은 포커스가 다음 프레임에 지워지는 경우도 잡는다.
+        for events in [vec![tab], Vec::new()] {
+            draw_one_row(&ctx, events);
+            assert_eq!(ctx.memory(|memory| memory.focused()), None);
         }
-        assert_eq!(order, ["resume", "restart"]);
+    }
+
+    /// Tab이 서지 않아도 포인터로 누르면 행이 골라진다.
+    #[test]
+    fn a_topic_row_is_chosen_with_a_click() {
+        let ctx = egui::Context::default();
+        let (_, row) = draw_one_row(&ctx, Vec::new());
+        let pos = row.center();
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let clicked: Vec<bool> = [egui::Event::PointerMoved(pos), button(true), button(false)]
+            .into_iter()
+            .map(|event| draw_one_row(&ctx, vec![event]).0)
+            .collect();
+        assert_eq!(clicked, [false, false, true]);
     }
 
     /// 푸터는 기본 크기에서도 작은 창에 맞춰 줄인 크기에서도 바닥에 붙는다. 저장 실패 문구는 그 아래에 보인다.
