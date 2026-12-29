@@ -149,7 +149,7 @@ state.dispatch_intent(
 | `chrome` | TitleBar / Headless | TitleBar | 공통 타이틀바·닫기 버튼을 그릴지 |
 | `drag_handle` | None / TitleBar / Region | TitleBar | 이동 영역. `Region` 이면 정의의 `drag_region` 함수를 쓴다 |
 | `resizable` | bool | false | 끌어서 크기 조절(min_size·scope 경계 클램프, 엣지별 리사이즈 커서). 잡은 변은 포인터를 따라간다 |
-| `resize_handle` | Edges / Grip { size } | Edges | 크기를 바꾸려고 잡는 곳. `Edges` 는 테두리 8방향, `Grip` 은 오른쪽 아래 `size` 정사각형만이고 그립은 콘텐츠가 그린다 |
+| `resize_handle` | Edges / Grip { size } | Edges | 크기를 바꾸려고 잡는 곳. `Edges` 는 테두리 8방향, `Grip` 은 오른쪽 아래 `size` 정사각형만이고 그립은 콘텐츠가 그린다. 창 끝 리사이즈 띠와 겹치면 [`Grip` 이 이긴다](../features/window-chrome/index.md#리사이즈-엣지-위젯-우선순위-단일-모델) |
 | `min_size` | `Option<PopupSize>` | None | 리사이즈 최소 크기. 없으면 `size` |
 | `size` | `PopupSize`(논리 px) | 인자 | 처음 크기(unzoomed baseline). `sizer` 가 없으면 등록 때 UI 배율을 곱한다 |
 | `shell` | Raised / Panel / InfoPanel / Dialog / Menu / BannerMenu / SearchBar / Content | Raised | 배경·테두리·제목줄 아래 선 토큰 묶음(`draw::shell_colors`). `Content` 는 관리자가 셸(배경·테두리·그림자)을 그리지 않고 콘텐츠가 직접 그린다(`modifier_hint`) |

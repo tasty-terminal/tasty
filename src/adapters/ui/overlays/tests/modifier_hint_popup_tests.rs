@@ -87,6 +87,8 @@ fn frame_output(
         Pointer::Idle => {}
     }
     let mut layers = Vec::new();
+    // 창에서는 타이틀바가 패스의 첫 draw에서 비운다.
+    state.resize_edge_widget_hovered = false;
     let mut output = ctx.run_pass(raw, |ctx| {
         sync(ctx, state, engine);
         let mut popups =
@@ -102,6 +104,7 @@ fn frame_output(
             &[],
         );
         state.popups = popups;
+        state.resize_edge_widget_hovered |= drawn.resize_grip_hovered;
         persist_released(state, &drawn.released);
         layers = drawn.layers.into_iter().map(|(_, layer)| layer).collect();
     });
@@ -369,6 +372,52 @@ fn dragging_the_grip_resizes_the_hint_over_its_scrollbar() {
         saved.modifier_hint.size,
         Some((LogicalPx(resized.width()), LogicalPx(resized.height())))
     );
+}
+
+/// Given 창 오른쪽 아래 끝에 붙인 도움말, When 포인터를 창 끝 리사이즈 띠와 겹친 그립에 두면, Then 그립이 이겨
+/// 창 가장자리 누름이 양보하고 창 리사이즈 커서도 나오지 않는다. When 띠 안이지만 그립 밖인 아래 변에 두면,
+/// Then 창 리사이즈가 그대로 이긴다.
+#[test]
+fn the_grip_wins_over_the_window_resize_edge() {
+    use crate::platform::window_chrome::{RESIZE_EDGE_MARGIN, resize_direction_at};
+    use winit::window::ResizeDirection;
+
+    let (mut state, mut session) = test_state();
+    let engine = session.borrow_mut();
+    let read = engine.read();
+    let ctx = tasty_egui_theme::new_context();
+    frame(&ctx, &mut state, &read, Pointer::Idle);
+    hold_ctrl_long(&mut state);
+    frame(&ctx, &mut state, &read, Pointer::Idle);
+    let screen = ctx.viewport_rect();
+    let size = hint_rect(&state).size();
+    let iid = state.popups.instances_of(ID).next().expect("open").instance;
+    state.popups.instance_mut(iid).expect("open").pos = screen.max - size;
+    frame(&ctx, &mut state, &read, Pointer::Idle);
+    let rect = hint_rect(&state);
+    assert_eq!(rect.max, screen.max);
+    let edge_at = |pos: egui::Pos2| {
+        resize_direction_at(
+            f64::from(pos.x),
+            f64::from(pos.y),
+            f64::from(screen.width()),
+            f64::from(screen.height()),
+            RESIZE_EDGE_MARGIN,
+        )
+    };
+
+    let grip = crate::theme::theme().modhint_grip_size().value();
+    let on_grip = rect.max - egui::Vec2::splat(grip / 2.0);
+    assert_eq!(edge_at(on_grip), Some(ResizeDirection::SouthEast));
+    frame(&ctx, &mut state, &read, Pointer::MoveTo(on_grip));
+    assert!(state.resize_edge_widget_hovered);
+    state.pending_resize_cursor = edge_at(on_grip);
+    assert_eq!(state.resize_cursor_for_frame(), None);
+
+    let off_grip = egui::pos2(rect.center().x, rect.bottom() - 4.0);
+    assert_eq!(edge_at(off_grip), Some(ResizeDirection::South));
+    frame(&ctx, &mut state, &read, Pointer::MoveTo(off_grip));
+    assert!(!state.resize_edge_widget_hovered);
 }
 
 /// Given 저장한 자리와 크기, When 도움말을 열고 몇 프레임 그리면, Then 그 크기를 유지한다(필요 크기가

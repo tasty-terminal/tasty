@@ -1,6 +1,6 @@
 //! 팝업 테두리 리사이즈의 기하: 잡은 변 판정, 테두리 띠, 커서, 접힘 경계 멈춤.
 
-use super::super::{PopupInstanceId, PopupManager, ResizeEdges};
+use super::super::{PopupInstanceId, PopupManager, PopupResizeHandle, ResizeEdges};
 
 impl PopupManager {
     /// 팝업을 이동하거나 크기를 조절하는 중인지.
@@ -8,6 +8,13 @@ impl PopupManager {
         self.popups
             .iter()
             .any(|p| p.dragging || p.resizing.is_some())
+    }
+
+    /// 포인터가 잡을 수 있는 크기 조절 자리가 그립인지. 테두리로 크기를 바꾸는 팝업과 이미 닫힌 팝업은 거짓이다.
+    pub(super) fn is_grip_only(&self, hovered: Option<(PopupInstanceId, ResizeEdges)>) -> bool {
+        hovered
+            .and_then(|(iid, _)| self.instance(iid))
+            .is_some_and(|p| matches!(p.arrange.resize_handle, PopupResizeHandle::Grip { .. }))
     }
 }
 

@@ -272,6 +272,8 @@ pub(crate) fn draw_popup_layer(
         &plugin_occluders,
         press.as_ref(),
     );
+    // 타이틀바가 이 패스의 첫 draw에서 비운 값에 더한다. 창 가장자리 누름과 커서가 함께 읽는다.
+    state.resize_edge_widget_hovered |= draw_result.resize_grip_hovered;
     if let Some(snapshot) = &mut state.press_snapshot
         && let Some(blocker) = draw_result.press_occluder
     {

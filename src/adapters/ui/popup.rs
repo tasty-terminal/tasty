@@ -284,6 +284,8 @@ pub struct PopupDrawResult {
     pub column_rect: Option<egui::Rect>,
     /// 사용자가 옮기거나 크기를 바꾼 뒤 이 프레임에 놓은 인스턴스와 그 사각형. 놓을 때 한 번만 들어 있다.
     pub released: Vec<(PopupInstanceId, egui::Rect)>,
+    /// 포인터가 그립으로만 크기를 바꾸는 팝업의 그립 위인지. 창 끝 리사이즈 띠와 겹치면 그립이 이긴다.
+    pub(crate) resize_grip_hovered: bool,
 }
 
 /// An optional host content binding evaluated on the current popup before its ancestors.

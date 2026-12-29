@@ -1141,6 +1141,7 @@ impl PopupManager {
             overlay_targets,
             column_rect,
             released,
+            resize_grip_hovered: self.is_grip_only(hovered_resize),
         }
     }
 

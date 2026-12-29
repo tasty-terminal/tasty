@@ -1479,7 +1479,8 @@ fn pointer_on_reopen_tab(
 }
 
 /// 창 가장자리 누름이 OS 리사이즈 대신 내용에 양보하는지(`MainView::try_begin_os_resize`의 판정). 직전 패스가
-/// 남긴 위젯 우선권(타이틀바·상태 바·사이드바 위젯), 맨 위의 다시 여는 탭, 오버레이·배너·창 크기 잠금을 본다.
+/// 남긴 위젯 우선권(타이틀바·상태 바·사이드바 위젯, 팝업의 크기 조절 그립), 맨 위의 다시 여는 탭,
+/// 오버레이·배너·창 크기 잠금을 본다.
 // 이유: macOS 는 네이티브 데코라 호출부 `try_begin_os_resize` 가 그 빌드에서 빠진다.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn os_resize_yields_to_content(
@@ -1500,7 +1501,8 @@ fn os_resize_yields_to_content(
 /// 실제 위젯이나 오버레이가 입력을 받는 위치에서는 창 리사이즈를 시작하지 않는다.
 /// 패널 전체 영역을 제외하면 타이틀바·상태바의 빈 가장자리도 사용할 수 없게 된다.
 /// 팝업은 양보 대상이 아니다. OS 창 테두리는 팝업 범위 트리 밖이라 창을 덮거나 펼친 팝업이 있어도 테두리
-/// 리사이즈가 된다. macOS는 native 장식을 사용하므로 호출하지 않는다.
+/// 리사이즈가 된다. 예외로 그립으로만 크기를 바꾸는 팝업의 그립은 `resize_edge_widget_hovered`로 들어와
+/// 이긴다. macOS는 native 장식을 사용하므로 호출하지 않는다.
 // 이유: macOS 는 네이티브 데코라 호출부 `try_begin_os_resize` 가 그 빌드에서 빠진다(`begin_os_resize_press`).
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 fn resize_should_yield_to_content(

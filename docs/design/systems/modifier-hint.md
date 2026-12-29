@@ -28,6 +28,7 @@ Shift의 1200ms는 코드 접근자의 값이며 같은 이름의 duration primi
 패널은 창(Window) 범위 팝업 인스턴스(`modifier_hint`)다. 선언이 키를 받지 않음(`keyboard = None`)이라
 열거나 눌러도 포커스와 순서가 바뀌지 않고 다른 팝업 아래에 그린다. 위쪽 띠(X 폭 제외)로 옮기고
 오른쪽 아래 그립으로만 크기를 바꾸며, 둘 다 팝업 관리자가 처리한다. 그립을 끌면 오른쪽·아래 변이 포인터 위치를 따라간다.
+그립이 창 끝 리사이즈 띠와 겹치면 [그립이 이긴다](../../features/window-chrome/index.md#리사이즈-엣지-위젯-우선순위-단일-모델).
 셸·그립·X와 페이드는 콘텐츠가 그린다(셸 `Content`).
 native WebView(HTML·Markdown surface)와 겹쳐도 WebView를 숨기거나 키보드 포커스를 회수하지 않는다. WebView는
 bounds·표시·포커스를 그대로 두고 패널 사각형만 그림과 포인터에서 빼서 패널이 페이지 위에 보인다
