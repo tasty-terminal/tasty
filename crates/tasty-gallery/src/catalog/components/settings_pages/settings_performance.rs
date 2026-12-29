@@ -12,9 +12,10 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     Input, SettingsRow, number_field_note, number_field_unit, number_field_width,
-    settings_apply_note, settings_label_column,
+    settings_info_note, settings_label_column,
 };
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
 use crate::i18n::t_lang;
@@ -198,6 +199,30 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         });
     });
 
+    let views: Vec<_> = ["en", "ko", "ja"]
+        .into_iter()
+        .flat_map(|lang| {
+            [
+                HelpView::of(
+                    lang,
+                    "settings.performance.targeted_pty_polling",
+                    "settings.performance.targeted_pty_polling_desc",
+                ),
+                HelpView::of(
+                    lang,
+                    "settings.performance.scrollback_disk_swap",
+                    "settings.performance.scrollback_disk_swap_desc",
+                ),
+                HelpView::of(
+                    lang,
+                    "settings.performance.scrollback_disk_lines",
+                    "settings.performance.scrollback_disk_lines_desc",
+                ),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "performance_help", &views);
+
     spec::meta(
         ui,
         theme,
@@ -251,7 +276,7 @@ fn frame(ui: &mut egui::Ui, th: &Theme, case: &mut Case) {
                     .size(th.font_size_caption.value())
                     .color(th.text_muted().to_egui()),
             );
-            settings_apply_note(ui, th, t("settings.performance.apply_notice"));
+            settings_info_note(ui, th, t("settings.performance.apply_notice"));
             let rows = [
                 SettingsRow::new(t("settings.performance.targeted_pty_polling"))
                     .hint(t("settings.performance.targeted_pty_polling_desc")),

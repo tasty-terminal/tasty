@@ -614,10 +614,11 @@ pub fn draw_hook_handlers(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::new("text", "handler id (mono)", theme.text_primary().to_egui()),
+            TokenChip::new("text-muted", "prio", theme.text_muted_raised().to_egui()),
             TokenChip::new(
-                "text-muted",
-                "prio · intro",
-                theme.text_muted_raised().to_egui(),
+                "settings-apply-note-fg",
+                "intro",
+                theme.settings_apply_note_fg().to_egui(),
             ),
             TokenChip::new(
                 "accent-agent",
@@ -659,19 +660,13 @@ fn draw_hook_content(ui: &mut egui::Ui, theme: &Theme, st: &mut HookState) {
                 st.draft_cmd.clear();
             }
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_max_width(theme.measure_md.value());
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(
-                            "Handlers fired when the inbound-hook server receives a matching \
-                             event. Includes core host defaults, plugin contributions, and your \
-                             own user mappings. The webhook listener (bind / port / secret) is \
-                             configured separately.",
-                        )
-                        .size(theme.font_size_caption.value())
-                        .color(theme.text_muted().to_egui()),
-                    )
-                    .wrap(),
+                tasty_ui_widgets::settings_info_note(
+                    ui,
+                    theme,
+                    "Handlers fired when the inbound-hook server receives a matching \
+                     event. Includes core host defaults, plugin contributions, and your \
+                     own user mappings. The webhook listener (bind / port / secret) is \
+                     configured separately.",
                 );
             });
         });

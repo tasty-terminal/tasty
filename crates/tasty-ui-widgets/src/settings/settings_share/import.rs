@@ -288,21 +288,11 @@ fn source_lines(
     view: &ShareImportView<'_>,
     ready: &[(&ShareImportRow, &ShareReady)],
 ) {
-    let secondary = theme.text_secondary().to_egui();
-    ui.scope(|ui| {
-        ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-        text(
-            ui,
-            theme,
-            view.source,
-            Face::Body,
-            theme.text_primary().to_egui(),
-        );
-        if !ready.is_empty() {
-            let note = copy.get("settings.share.overwrite_note");
-            text(ui, theme, &note, Face::Caption, secondary);
-        }
-    });
+    if !ready.is_empty() {
+        crate::settings_info_note(ui, theme, &copy.get("settings.share.overwrite_note"));
+    }
+    let primary = theme.text_primary().to_egui();
+    text(ui, theme, view.source, Face::Body, primary);
 }
 
 fn ready_rows(

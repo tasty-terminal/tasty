@@ -482,11 +482,9 @@ impl Page<'_, '_> {
     fn intro(&mut self, ui: &mut egui::Ui) {
         let (theme, copy) = (self.theme, self.copy);
         block(ui, theme.spacing_sm, |ui| {
-            let (primary, secondary) = (theme.text_primary(), theme.text_secondary());
-            let intro = copy.get("settings.hub.intro");
-            text(ui, theme, &intro, Face::Body, primary.to_egui());
-            let no_sync = copy.get("settings.hub.no_sync");
-            text(ui, theme, &no_sync, Face::Caption, secondary.to_egui());
+            for key in ["settings.hub.intro", "settings.hub.no_sync"] {
+                crate::settings_info_note(ui, theme, &copy.get(key));
+            }
         });
     }
 

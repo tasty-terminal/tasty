@@ -16,11 +16,6 @@ pub fn draw_general_tab(ui: &mut egui::Ui, settings: &mut Settings, languages: &
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
 
-    let alert = |ui: &mut egui::Ui, rect: egui::Rect, c: egui::Color32| {
-        crate::adapters::ui::chrome::icons::ALERT_TRIANGLE
-            .image(rect.height(), c)
-            .paint_at(ui, rect);
-    };
     let rows = [
         SettingsRow::new(t("settings.general.restore_layout_label")),
         SettingsRow::new(t("settings.general.restore_surface_content_label")),
@@ -29,18 +24,18 @@ pub fn draw_general_tab(ui: &mut egui::Ui, settings: &mut Settings, languages: &
             "settings.general.workspace_switch_crosses_category_label",
         )),
         SettingsRow::new(t("settings.general.explorer_refresh_file_details_label"))
-            .caption(t("settings.general.explorer_refresh_file_details_desc")),
+            .hint(t("settings.general.explorer_refresh_file_details_desc")),
         SettingsRow::new(t("settings.general.wheel_line_scroll_label"))
-            .caption(t("settings.general.wheel_line_scroll_desc")),
+            .hint(t("settings.general.wheel_line_scroll_desc")),
         SettingsRow::new(t("settings.general.close_behavior_label")),
         SettingsRow::new(t("settings.general.language_label"))
-            .caption(t("settings.general.language_restart_notice")),
-        // caption 에 고른 형식의 예시를 mono 로 붙이므로 아래에서 직접 그린다.
-        SettingsRow::new(t("settings.general.props_time_format_label")),
+            .hint(t("settings.general.language_restart_notice")),
+        SettingsRow::new(t("settings.general.props_time_format_label"))
+            .hint(t("settings.general.props_time_format_caption")),
         SettingsRow::new(t("settings.general.screenshot_history_label"))
-            .caption(t("settings.general.screenshot_history_desc")),
+            .hint(t("settings.general.screenshot_history_desc")),
         SettingsRow::new(t("settings.general.webhook_allow_external_label"))
-            .warning(t("settings.general.webhook_allow_external_notice"), &alert),
+            .warning_hint(t("settings.general.webhook_allow_external_notice")),
     ];
     let col = settings_label_column(ui, &th, &rows);
     let [
@@ -187,10 +182,9 @@ pub fn draw_general_tab(ui: &mut egui::Ui, settings: &mut Settings, languages: &
                 th.field_width_lg,
             );
         });
-        props_time_caption(ui, &th, &settings.general.explorer_props_time_format);
+        props_time_example(ui, &th, &settings.general.explorer_props_time_format);
     });
 
-    // 경고 callout 은 스위치 상태와 관계없이 항상 그린다.
     history.show(ui, &th, col, |ui| {
         let mut limit = settings.general.screenshot_history as f64;
         if super::number::number_field(
@@ -211,19 +205,15 @@ pub fn draw_general_tab(ui: &mut egui::Ui, settings: &mut Settings, languages: &
     });
 }
 
-/// 시각 형식 행의 caption. 바뀌는 필드를 말하고 고른 형식의 고정 예시를 mono 로 붙인다.
-/// 다른 행의 caption 과 같은 폭(`measure-md`, 남은 폭이 더 좁으면 그 폭)에서 줄을 바꾼다.
-fn props_time_caption(ui: &mut egui::Ui, th: &crate::theme::Theme, setting: &str) {
+/// 시각 형식 행 아래의 예시 줄. 고른 형식을 따라 바뀌므로 도움말에 넣지 않고 행 아래에 둔다.
+/// `measure-md`(남은 폭이 더 좁으면 그 폭)에서 줄을 바꾼다.
+fn props_time_example(ui: &mut egui::Ui, th: &crate::theme::Theme, setting: &str) {
     let size = th.font_size_caption.value();
     let mut job = egui::text::LayoutJob::default();
     let muted =
         egui::TextFormat::simple(egui::FontId::proportional(size), th.text_muted().to_egui());
     job.append(
-        &format!(
-            "{} {} ",
-            t("settings.general.props_time_format_caption"),
-            t("settings.general.props_time_format_example")
-        ),
+        &format!("{} ", t("settings.general.props_time_format_example")),
         0.0,
         muted,
     );
@@ -314,7 +304,7 @@ mod tests {
         assert_eq!(settings.general.close_behavior, "ask");
     }
 
-    /// 탐색기 파일 정보 자동 갱신은 기본 꺼짐이고, 행의 스위치로 켜고 끈다. caption 이 비용을 설명한다.
+    /// 탐색기 파일 정보 자동 갱신은 기본 꺼짐이고, 행의 스위치로 켜고 끈다.
     #[test]
     fn the_explorer_file_details_switch_is_off_by_default_and_toggles() {
         let ctx = tasty_egui_theme::new_context();

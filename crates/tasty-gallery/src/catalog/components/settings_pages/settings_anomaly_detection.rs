@@ -4,6 +4,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{AnomalySection, Input, SettingsRow, settings_anomaly};
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::spec::{self, StageVariant};
 use crate::catalog::widgets::dialog as kit;
 
@@ -24,6 +25,26 @@ enum Specimen {
 }
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     specimens(ui, theme, &[Specimen::Default]);
+    let views: Vec<_> = ["en", "ko", "ja", "zh-Hans"]
+        .into_iter()
+        .flat_map(|lang| {
+            let t = |key| crate::i18n::t_lang(lang, key);
+            let hint = format!(
+                "{} {}: `rss_surge`.",
+                t("settings.anomaly.rss_surge.caption"),
+                t("settings.anomaly.detector")
+            );
+            [
+                HelpView::text(lang, t("settings.anomaly.show_notifications"), &hint).tall(),
+                HelpView::of(
+                    lang,
+                    "settings.anomaly.rss_surge_samples.label",
+                    "settings.anomaly.rss_surge_samples.caption",
+                ),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "anomaly_help", &views);
 }
 pub fn draw_off(ui: &mut egui::Ui, theme: &Theme) {
     specimens(ui, theme, &[Specimen::AllOn, Specimen::OffEditing]);
@@ -148,8 +169,8 @@ fn page(ui: &mut egui::Ui, th: &Theme, variant: Specimen, lang: &str) {
         detector: ids[i],
         rows: [
             SettingsRow::new(t("settings.anomaly.show_notifications")),
-            SettingsRow::new(labels[i * 2]).caption(desc[i * 2]),
-            SettingsRow::new(labels[i * 2 + 1]).caption(desc[i * 2 + 1]),
+            SettingsRow::new(labels[i * 2]).hint(desc[i * 2]),
+            SettingsRow::new(labels[i * 2 + 1]).hint(desc[i * 2 + 1]),
         ],
     });
     let defaults = AnomalyDetectionSettings::default();

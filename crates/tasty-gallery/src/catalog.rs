@@ -500,7 +500,7 @@ pub fn pages() -> Vec<Page> {
                     "warning-callout",
                     "Warning callout",
                     "Warning callout",
-                    Some("Bordered warning tint box — icon + caption under a risky toggle"),
+                    Some("Bordered warning tint box — icon + caption, shown while its condition holds"),
                     widgets::warning_callout::draw,
                 ),
                 section(
@@ -1309,14 +1309,14 @@ pub fn pages() -> Vec<Page> {
                         ),
                         spec(
                             "settings-general-row-grid",
-                            "General › General — row grid, row captions, webhook row",
-                            "label column = longest label clamped 150 … 240, gap 16 · wheel and language captions under their rows · webhook warning callout under its row",
+                            "General › General — row grid, row descriptions, webhook row",
+                            "label column = longest label clamped 150 … 240, HelpHint included, gap 16 · fixed descriptions in the HelpHint after the label · webhook row in the warning tone · time format example under its row",
                             components::settings_pages::settings_general_grid::draw,
                         ),
                         spec(
                             "settings-keybinding-rows",
                             "Keybindings — binding rows on the shared label column",
-                            "label column = longest label clamped 150 … 240 · gap 16 · hint after the last word · long labels wrap",
+                            "label column = longest label clamped 150 … 240, HelpHint included · gap 16 · long labels wrap, HelpHint after the block and centered on the row",
                             components::settings_pages::settings_keybinding_rows::draw,
                         ),
                         spec(
@@ -1405,7 +1405,7 @@ pub fn pages() -> Vec<Page> {
                         ),
                         spec(
                             "settings-anomaly-narrow", "Anomaly detection · narrow ko / ja",
-                            Some("Existing settings_stack_row natural-width decision and hysteresis · captions wrap"),
+                            Some("Existing settings_stack_row natural-width decision and hysteresis · labels wrap"),
                             components::settings_pages::settings_anomaly_detection::draw_narrow,
                         ),
                         spec(

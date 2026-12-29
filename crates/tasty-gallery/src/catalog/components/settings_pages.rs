@@ -1,5 +1,6 @@
 //! 설정 창 예제.
 
+mod help_views;
 pub mod hub_themes;
 pub mod kb_plugins;
 pub mod kb_share_entry;

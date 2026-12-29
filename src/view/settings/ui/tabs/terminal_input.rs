@@ -3,13 +3,16 @@ use crate::adapters::ui::chrome::icons;
 use crate::i18n::t;
 use crate::settings::Settings;
 use tasty_ui_widgets::{
-    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Input, switch, vspace,
+    Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Input, settings_info_note,
+    switch, vspace,
 };
 
 pub fn draw_terminal_input_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
-    ui.label(t("settings.terminal.input_description"));
+    settings_info_note(ui, &th, t("settings.terminal.input_description"));
+    vspace(ui, th.spacing_sm);
+    settings_info_note(ui, &th, t("settings.terminal.input_notice"));
     vspace(ui, th.spacing_md);
 
     if settings.terminal_input.rules.is_empty() {
@@ -80,10 +83,4 @@ pub fn draw_terminal_input_tab(ui: &mut egui::Ui, settings: &mut Settings) {
         });
     });
     ui.data_mut(|data| data.insert_temp(add_id, app));
-    vspace(ui, th.spacing_sm);
-    ui.label(
-        egui::RichText::new(t("settings.terminal.input_notice"))
-            .small()
-            .color(th.text_muted()),
-    );
 }

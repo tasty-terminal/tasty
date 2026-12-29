@@ -300,6 +300,31 @@ fn the_wait_for_the_key_store_shows_only_after_a_moment() {
     );
 }
 
+/// 기기 이름 머리글의 도움말을 가리키고 지연을 넘기면 두 문단이 모두 말풍선에 나온다.
+#[test]
+fn the_device_help_opens_with_both_paragraphs() {
+    let mut window = Window::new();
+    let mut view = view(OUT);
+    view.device.saved = "saved";
+    window.page(&view);
+    assert!(!window.shows("device_desc") && !window.shows("device_sent"));
+    let theme = tasty_themes::mocha_fallback();
+    let head = window.rects("DEVICE")[0];
+    let glyph = theme.help_hint_gap() + theme.icon_glyph_size_sm.scaled(0.5);
+    let at = egui::pos2(head.right() + glyph.value(), head.center().y);
+    window.pass(vec![egui::Event::PointerMoved(at)], &|ui, theme, typed| {
+        hub_page(ui, theme, COPY, &view, typed)
+    });
+    window.page(&view);
+    assert!(!window.shows("device_desc"), "the delay has not passed");
+    // 시각을 주지 않은 패스는 1/60초씩 나아가고 `page`는 두 패스를 그린다.
+    let passes = (theme.tooltip_delay().to_secs_f64() * 60.0).ceil() as usize;
+    for _ in 0..passes / 2 + 2 {
+        window.page(&view);
+    }
+    window.assert_order(&["DEVICE", "device_desc", "device_sent"]);
+}
+
 #[test]
 fn the_signed_out_page_has_the_notices_over_the_sign_in() {
     let mut window = Window::new();
@@ -319,6 +344,10 @@ fn the_signed_out_page_has_the_notices_over_the_sign_in() {
     view.device.saved = "saved";
     window.page(&view);
     window.assert_order(&["sign_in", "DEVICE"]);
+    assert!(
+        !window.shows("device_desc") && !window.shows("device_sent"),
+        "the field's description is in its help"
+    );
     let closes = [
         HubAction::CloseLinkLeft,
         HubAction::CloseItemsLeft,

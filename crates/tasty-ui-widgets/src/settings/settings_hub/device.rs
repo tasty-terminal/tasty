@@ -1,9 +1,8 @@
 //! 기기 이름. 버튼이나 Enter를 누를 때 정한다.
 
-use super::parts::{block, head, measured, status_line};
+use super::parts::{block, head_with_hint, status_line};
 use super::{HubAction, Page};
-use crate::settings::settings_share::parts::Face;
-use crate::{Button, ButtonVariant, Input, ShareTone};
+use crate::{Button, ButtonVariant, HelpHint, Input, ShareTone, TooltipPlacement};
 
 /// 적은 이름을 어떻게 할 수 있는지.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,7 +31,14 @@ impl Page<'_, '_> {
         let (theme, copy) = (self.theme, self.copy);
         block(ui, theme.spacing_sm, |ui| {
             let title = copy.get("settings.hub.device");
-            head(ui, theme, &title, None);
+            let (desc, sent) = (
+                copy.get("settings.hub.device_desc"),
+                copy.get("settings.hub.device_sent"),
+            );
+            let hint = HelpHint::new(&desc)
+                .paragraph(&sent)
+                .placement(TooltipPlacement::Bottom);
+            head_with_hint(ui, theme, &title, hint);
             let label = copy.get("settings.hub.device_set");
             let placeholder = copy.get("settings.hub.device_placeholder");
             let set = ui
@@ -74,11 +80,6 @@ impl Page<'_, '_> {
             };
             if let Some(key) = problem {
                 status_line(ui, theme, ShareTone::Danger, &copy.get(key));
-            }
-            let muted = theme.text_muted().to_egui();
-            for key in ["settings.hub.device_desc", "settings.hub.device_sent"] {
-                let words = copy.get(key);
-                measured(ui, theme, &words, Face::Caption, muted, theme.measure_xl);
             }
         });
     }

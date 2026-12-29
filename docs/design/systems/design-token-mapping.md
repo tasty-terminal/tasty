@@ -326,6 +326,7 @@ modifier-hint는 보조키를 누르는 동안 유지되며 키보드 포커스 
 
 디자인 `tokens/components.css` 의 `--tasty-tooltip-*`(12종) + `--tasty-help-hint-*`(4종)
 Tier-3 블록. 위젯 `crates/tasty-ui-widgets/src/controls/tooltip.rs`(`Tooltip`) + `help_hint.rs`(`HelpHint`).
+경고 tone 글리프 색 `--tasty-help-hint-warning-color`(→ `accent-warning-raised`)는 `help_hint_warning_color()`(생성)다.
 색·폰트·보더·패딩·글리프 크기는 Theme 접근자로, 줄간격과 최대 폭은 Theme 필드
 `line_height_ui`·`tooltip_max_width`로 읽는다.
 

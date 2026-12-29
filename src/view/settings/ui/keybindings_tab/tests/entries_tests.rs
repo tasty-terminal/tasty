@@ -386,3 +386,77 @@ fn hovering_a_slot_turns_only_its_border_strong() {
         "호버해도 채움은 그대로다"
     );
 }
+
+/// 설명이 있는 엔트리는 쉴 때 라벨만 보이고, 라벨 뒤 도움말을 지연 넘게 가리키면 설명이 나온다.
+#[test]
+fn an_entry_description_shows_only_in_the_label_help() {
+    let th = crate::theme::theme();
+    let ctx = tasty_egui_theme::new_context();
+    tasty_egui_theme::install_cjk_fallback(&ctx);
+    tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
+    let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1000.0, 900.0));
+    let mut settings = Settings::default();
+    let entries = entries_for(KeybindingsSubTab::Explorer);
+    let (label, help) = entries
+        .iter()
+        .find(|(field, _, _)| *field == "explorer_cursor_up")
+        .map(|(_, label, desc)| {
+            let desc = desc.expect("the entry has a description");
+            (crate::i18n::t(label), crate::i18n::t(desc))
+        })
+        .expect("the Explorer subtab lists the entry");
+    let mut frame = |time: f64, pointer: Option<egui::Pos2>| {
+        let mut output = ctx.run_pass(
+            egui::RawInput {
+                screen_rect: Some(screen),
+                time: Some(time),
+                events: vec![pointer.map_or(egui::Event::PointerGone, egui::Event::PointerMoved)],
+                ..Default::default()
+            },
+            |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default().show(root_ui, |ui| {
+                        let layout = RowLayout {
+                            general: &settings.general,
+                            label_col: th.settings_label_max_width(),
+                        };
+                        draw_keybinding_entries(
+                            ui,
+                            &mut settings.keybindings,
+                            layout,
+                            &mut None,
+                            &mut None,
+                            &KeyCapture::None,
+                            &entries,
+                        );
+                    })
+                });
+            },
+        );
+        output.textures_delta.clear();
+        crate::view::plugins::ui::text_probe::visible_text_rects(&output, screen)
+    };
+
+    frame(0.0, None);
+    let rest = frame(0.02, None);
+    assert!(
+        !rest.iter().any(|(text, _)| text.contains(help)),
+        "the page repeats the description at rest: {rest:?}"
+    );
+    let label = rest
+        .iter()
+        .find(|(text, _)| text == label)
+        .unwrap_or_else(|| panic!("{label:?} not drawn: {rest:?}"))
+        .1;
+    let glyph = th.help_hint_gap() + th.icon_glyph_size_sm / 2.0;
+    let at = egui::pos2(label.right() + glyph.value(), label.center().y);
+    frame(0.04, Some(at));
+    let delay = th.tooltip_delay().to_secs_f64();
+    frame(0.06 + delay, Some(at));
+    // 새 말풍선은 첫 프레임에 크기만 잰다.
+    let hovered = frame(0.08 + delay, Some(at));
+    assert!(
+        hovered.iter().any(|(text, _)| text == help),
+        "no tooltip with {help:?}: {hovered:?}"
+    );
+}

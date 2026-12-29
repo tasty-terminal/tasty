@@ -1,100 +1,101 @@
 use super::*;
 
-/// Inspect the text shapes emitted by the real Label/Ui path, including egui's wrap resolution.
+const CAPTION: &str = "Flags a process whose memory keeps rising across consecutive samples.";
+
+/// 한 프레임을 그리고 (보이는 글, 그린 컨트롤 수)를 돌려준다.
+fn frame(
+    ctx: &egui::Context,
+    theme: &Theme,
+    width: f32,
+    at: Option<egui::Pos2>,
+    time: f64,
+) -> (Vec<(String, egui::Rect)>, usize) {
+    let sections = ["rss_surge", "slow_loop", "call_burst"].map(|detector| AnomalySection {
+        title: "Section",
+        caption: CAPTION,
+        detector,
+        rows: [
+            SettingsRow::new("Notify"),
+            SettingsRow::new("First"),
+            SettingsRow::new("Second"),
+        ],
+    });
+    let mut controls = 0;
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(
+            egui::Pos2::ZERO,
+            egui::vec2(1000.0, 2000.0),
+        )),
+        time: Some(time),
+        events: at.map(egui::Event::PointerMoved).into_iter().collect(),
+        ..Default::default()
+    };
+    let mut output = ctx.run_pass(input, |ctx| {
+        controls = 0;
+        egui::Area::new(egui::Id::unique("settings"))
+            .fixed_pos(egui::Pos2::ZERO)
+            .fade_in(false)
+            .show(ctx, |ui| {
+                ui.set_width(width);
+                ui.set_max_width(width);
+                settings_anomaly(ui, theme, "Notice", "Detector", &sections, |ui, _, _| {
+                    controls += 1;
+                    ui.label("Control");
+                });
+            });
+    });
+    output.textures_delta.clear();
+    let texts = output
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some((
+                text.galley.text().to_owned(),
+                text.galley.rect.translate(text.pos.to_vec2()),
+            )),
+            _ => None,
+        })
+        .collect();
+    (texts, controls)
+}
+
+/// 섹션 설명과 감지기 이름은 스위치 행의 도움말에만 있고, 그 행을 가리키면 자기 감지기 이름이 보인다.
 #[test]
-fn emitted_switch_captions_fit_the_measure_and_keep_mixed_ink() {
+fn a_switch_row_help_holds_the_section_caption_and_its_detector() {
     let theme = tasty_themes::mocha_fallback();
-    let caption = "Flags a process whose memory keeps rising across consecutive samples while above the minimum size. This explanation must wrap within the caption measure even when the settings content column is wider.";
     for width in [
         theme.settings_content_max_width().value(),
         theme.measure_md.value() / 2.0,
     ] {
         let ctx = tasty_egui_theme::new_context();
-        let ids = ["rss_surge", "slow_loop", "call_burst"];
-        let sections = ids.map(|detector| AnomalySection {
-            title: "Section",
-            caption,
-            detector,
-            rows: [
-                SettingsRow::new("Notify"),
-                SettingsRow::new("First"),
-                SettingsRow::new("Second"),
-            ],
-        });
-        let mut output = egui::FullOutput::default();
-        let mut controls = 0;
-        for _ in 0..3 {
-            controls = 0;
-            output = ctx.run_pass(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(1000.0, 2000.0),
-                    )),
-                    ..Default::default()
-                },
-                |ctx| {
-                    egui::Area::new(egui::Id::unique("settings"))
-                        .fixed_pos(egui::Pos2::ZERO)
-                        .fade_in(false)
-                        .show(ctx, |ui| {
-                            ui.set_width(width);
-                            ui.set_max_width(width);
-                            settings_anomaly(
-                                ui,
-                                &theme,
-                                "Notice",
-                                "Detector",
-                                &sections,
-                                |ui, _, _| {
-                                    controls += 1;
-                                    ui.label("Control");
-                                },
-                            );
-                        });
-                },
-            );
-            output.textures_delta.clear();
-        }
-        assert_eq!(controls, 9, "caption wrapping must retain every control");
-        let captions: Vec<_> = output
-            .shapes
+        frame(&ctx, &theme, width, None, 0.0);
+        let (rest, controls) = frame(&ctx, &theme, width, None, 0.1);
+        assert_eq!(controls, 9);
+        assert!(!rest.iter().any(|(text, _)| text.contains(CAPTION)));
+        let labels: Vec<egui::Rect> = rest
             .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text().starts_with(caption) => Some(text),
-                _ => None,
-            })
+            .filter(|(text, _)| text == "Notify")
+            .map(|(_, rect)| *rect)
             .collect();
-        assert_eq!(
-            captions.len(),
-            3,
-            "inspect emitted captions, not LayoutJob inputs"
-        );
-        for (text, detector) in captions.into_iter().zip(ids) {
-            let painted = text.galley.rect.translate(text.pos.to_vec2());
+        assert_eq!(labels.len(), 3);
+        let mut time = 1.0;
+        for (label, detector) in labels
+            .into_iter()
+            .zip(["rss_surge", "slow_loop", "call_burst"])
+        {
+            let x =
+                label.right() + (theme.help_hint_gap() + theme.icon_glyph_size_sm / 2.0).value();
+            let at = Some(egui::pos2(x, label.center().y));
+            let mut shown = Vec::new();
+            for _ in 0..3 {
+                shown = frame(&ctx, &theme, width, at, time).0;
+                time += 1.0;
+            }
+            let want = format!("{CAPTION} Detector: {detector}.");
             assert!(
-                painted.width() <= theme.measure_md.value().min(width) + 0.5,
-                "rendered caption exceeds measure/available width: {painted:?}, column {width}"
+                shown.iter().any(|(text, _)| *text == want),
+                "{want:?}: {shown:?}"
             );
-            assert!(
-                painted.right() <= text.pos.x + width + 0.5,
-                "caption overflows column"
-            );
-            assert!(text.galley.rows.len() > 1, "long caption wraps");
-            assert_eq!(text.galley.text().matches(detector).count(), 1);
-            let sections = &text.galley.job.sections;
-            assert_eq!(sections.len(), 3);
-            assert_eq!(sections[0].format.color, theme.text_muted().to_egui());
-            assert_eq!(sections[1].format.color, theme.text_secondary().to_egui());
-            assert_eq!(
-                sections[1].format.font_id.family,
-                egui::FontFamily::Monospace
-            );
-            assert_eq!(
-                &text.galley.job.text[sections[1].byte_range.start.0..sections[1].byte_range.end.0],
-                detector
-            );
-            assert_eq!(sections[2].format.color, theme.text_muted().to_egui());
         }
     }
 }

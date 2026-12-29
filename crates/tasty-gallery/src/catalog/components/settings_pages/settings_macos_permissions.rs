@@ -170,7 +170,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "notes",
-                "caption 11 · line-height-ui · text-muted · wrap at measure-xl",
+                "how the status is found: info note above the table, measure-md · request note under the button: caption 11 · line-height-ui · text-muted · wrap at measure-xl",
             ),
             (
                 "narrow",

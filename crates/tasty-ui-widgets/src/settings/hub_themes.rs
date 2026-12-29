@@ -49,6 +49,8 @@ pub struct HubThemesView<'a> {
     /// 호출한 화면의 구역 제목. 글자 모양은 그 화면의 다른 제목을 따른다.
     pub heading: egui::RichText,
     pub labels: HubThemesLabels<'a>,
+    /// 설명을 설정 창의 정보 안내 줄로 그린다. 거짓이면 마법사의 본문 아래에 맞는 caption 이다.
+    pub settings_note: bool,
     /// `None`이면 아직 찾지 않았다. 제목·찾기 버튼·설명만 보인다.
     pub content: Option<HubListContent<'a>>,
     /// `content`가 목록일 때의 행.
@@ -83,6 +85,7 @@ pub fn hub_themes(
     let list = HubListView {
         heading: view.heading,
         labels: view.labels.list,
+        settings_note: view.settings_note,
         content: view.content,
         empty_glyph: tasty_icons::THEME,
         pager: HubPager::new(view.page, view.pages),

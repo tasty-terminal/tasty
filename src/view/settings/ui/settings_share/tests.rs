@@ -118,6 +118,15 @@ impl Window {
         self.draw();
     }
 
+    /// 내용 칸을 `by`만큼 내린다. 휠 스크롤은 여러 패스에 나뉘어 들어간다.
+    pub(in crate::view::settings::ui) fn scroll_down(&mut self, by: f32) {
+        let at = egui::pos2(500.0, 300.0);
+        self.h.wheel(at, egui::vec2(0.0, -by));
+        for _ in 0..15 {
+            self.draw();
+        }
+    }
+
     /// 뒤로 가기 버튼은 글이 없어 화면 제목 왼쪽을 누른다.
     pub(in crate::view::settings::ui) fn press_back(&mut self, title: &str) {
         let out = self.draw();

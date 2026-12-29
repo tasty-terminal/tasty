@@ -16,7 +16,7 @@ use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, Input, OverrideCell, SearchableSelect,
     SearchableSelectLabels, SearchableSelectOption, SearchableSelectResponse, SettingsRow,
-    override_row, override_row_with_error, settings_label_column, vspace,
+    override_row, override_row_with_error, settings_info_note, settings_label_column, vspace,
 };
 
 /// plugin ID와 page ID를 함께 비교해 다른 plugin의 같은 이름 페이지와 구분한다.
@@ -90,7 +90,7 @@ pub fn draw_appearance_tab(
     }
 }
 
-/// Appearance > Theme: preset selection + note, then the Tasty Hub themes. Font settings live in
+/// Appearance > Theme: note + preset selection, then the Tasty Hub themes. Font settings live in
 /// Appearance › General.
 fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings, hub: Option<&mut HubThemes>) {
     let th = crate::theme::theme();
@@ -101,6 +101,8 @@ fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings, hub: Option
             .strong()
             .color(th.text_primary()),
     );
+    vspace(ui, th.spacing_xs);
+    settings_info_note(ui, &th, t("settings.appearance.theme.hint"));
     vspace(ui, th.spacing_sm);
 
     reread_themes_on_entry(ui.ctx());
@@ -116,11 +118,6 @@ fn draw_appearance_theme(ui: &mut egui::Ui, settings: &mut Settings, hub: Option
     }
 
     vspace(ui, th.spacing_sm);
-    ui.label(
-        egui::RichText::new(t("settings.appearance.theme.hint"))
-            .small()
-            .color(th.text_muted()),
-    );
 
     if let Some(hub) = hub {
         hub.show_in_settings(ui, &th, &settings.appearance);
@@ -250,7 +247,7 @@ fn draw_theme_swatch(
     resp.clicked()
 }
 
-/// 구역의 제목과 그 아래 설명.
+/// 구역의 제목과 그 아래 공통 안내 줄.
 fn section_intro(ui: &mut egui::Ui, th: &Theme, heading: &str, hint: &str) {
     ui.label(
         egui::RichText::new(heading)
@@ -258,7 +255,7 @@ fn section_intro(ui: &mut egui::Ui, th: &Theme, heading: &str, hint: &str) {
             .color(th.text_primary()),
     );
     vspace(ui, th.spacing_xs);
-    ui.label(egui::RichText::new(hint).small().color(th.text_muted()));
+    settings_info_note(ui, th, hint);
     vspace(ui, th.spacing_sm);
 }
 
@@ -1039,7 +1036,10 @@ fn draw_appearance_colors(ui: &mut egui::Ui, settings: &mut Settings) {
         groups.iter().map(|g| group_changed_count(g, ov)).sum()
     };
 
-    // 헤더: 설명 + 우측 Reset all (N).
+    settings_info_note(ui, &th, t("settings.appearance.colors.intro"));
+    vspace(ui, th.spacing_xs);
+
+    // 안내 아래 줄 오른쪽의 Reset all (N).
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let label = if total > 0 {
@@ -1059,16 +1059,6 @@ fn draw_appearance_colors(ui: &mut egui::Ui, settings: &mut Settings) {
                     (r.set)(ov, None);
                 }
             }
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(t("settings.appearance.colors.intro"))
-                            .small()
-                            .color(th.text_muted()),
-                    )
-                    .wrap(),
-                );
-            });
         });
     });
 

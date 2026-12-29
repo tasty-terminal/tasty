@@ -128,8 +128,3 @@ fn wrapped_caption(ui: &mut egui::Ui, theme: &Theme, text: &str, color: egui::Co
         );
     });
 }
-
-/// 구획 머리말 아래의 설명 문단(caption, muted, `measure-md`).
-pub fn budget_section_caption(ui: &mut egui::Ui, theme: &Theme, text: &str) {
-    wrapped_caption(ui, theme, text, theme.text_muted().to_egui());
-}

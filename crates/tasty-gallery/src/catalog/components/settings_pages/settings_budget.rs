@@ -9,9 +9,10 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     BudgetFieldCopy, BudgetFieldRead, BudgetMeasured, SettingsRow, budget_field,
-    budget_section_caption, settings_apply_note, settings_label_column, warning_callout,
+    settings_info_note, settings_label_column, warning_callout,
 };
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
 use crate::i18n::t;
@@ -215,7 +216,7 @@ fn frame(ui: &mut egui::Ui, th: &Theme, (spec_id, index): (&'static str, usize),
                     .size(th.font_size_caption.value())
                     .color(th.text_muted().to_egui()),
             );
-            settings_apply_note(ui, th, t("settings.budget.lower_note"));
+            settings_info_note(ui, th, t("settings.budget.lower_note"));
             if page.other_instance {
                 ui.scope(|ui| {
                     ui.set_max_width(th.measure_md.value().min(ui.available_width()));
@@ -235,9 +236,9 @@ fn frame(ui: &mut egui::Ui, th: &Theme, (spec_id, index): (&'static str, usize),
 
             head(ui, th, t("settings.budget.machine_section"));
             let rows = [
-                SettingsRow::new(t("settings.budget.cpu")).caption(t("settings.budget.cpu_desc")),
+                SettingsRow::new(t("settings.budget.cpu")).hint(t("settings.budget.cpu_desc")),
                 SettingsRow::new(t("settings.budget.memory"))
-                    .caption(t("settings.budget.memory_desc")),
+                    .hint(t("settings.budget.memory_desc")),
             ];
             let col = settings_label_column(ui, th, &rows);
             let [cpu_row, memory_row] = rows;
@@ -267,7 +268,7 @@ fn frame(ui: &mut egui::Ui, th: &Theme, (spec_id, index): (&'static str, usize),
             ui.add_space((th.spacing_xl - th.settings_row_gap()).value());
 
             head(ui, th, t("settings.budget.sessions_section"));
-            budget_section_caption(
+            settings_info_note(
                 ui,
                 th,
                 &format!(
@@ -328,6 +329,21 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             Page::new("Latte \u{b7} default", true),
         ],
     );
+    let views: Vec<_> = ["en", "ko", "ja", "zh-Hans"]
+        .into_iter()
+        .flat_map(|lang| {
+            [
+                HelpView::of(lang, "settings.budget.cpu", "settings.budget.cpu_desc"),
+                HelpView::of(
+                    lang,
+                    "settings.budget.memory",
+                    "settings.budget.memory_desc",
+                ),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "budget_help", &views);
+
     spec::meta(
         ui,
         theme,

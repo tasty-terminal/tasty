@@ -5,12 +5,25 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    BannerMoreLabel, Button, ButtonVariant, ControlSize, IconButton, IconButtonVariant, Input,
-    banner_more_row, banner_shell, kbd, switch,
+    BannerMoreLabel, Button, ButtonVariant, ControlSize, HelpHint, IconButton, IconButtonVariant,
+    Input, TooltipPlacement, banner_more_row, banner_shell, kbd, settings_info_note, switch,
 };
 
 use crate::catalog::icons::{self, MockGlyph};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
+
+#[cfg(test)]
+#[path = "banner/tests/blacklist_tests.rs"]
+mod blacklist_tests;
+
+/// 제외 목록 견본의 머리글.
+const BLACKLIST_HEADING: &str = "Disable capture for these programs";
+/// 제외 목록 견본의 일치 규칙.
+const BLACKLIST_RULE: &str = "Case-insensitive substring or * wildcard on the process name. \
+    When a listed program is foreground, clicks/drags are handled locally; \
+    the wheel is still sent.";
+/// 안내 토글 견본의 라벨.
+const CAPTURE_HINT_LABEL: &str = "Show mouse-capture hint";
 
 /// 후면 배너를 아래로 내려 겹침을 드러내는 전시용 오프셋. 텍스트 크기와 무관하다.
 const STACK_REAR_OVERHANG_Y: LogicalPx = LogicalPx(14.0);
@@ -413,15 +426,19 @@ pub fn draw_blacklist(ui: &mut egui::Ui, theme: &Theme) {
             ("group", "hint switch + blacklist"),
             ("row", "pattern (mono) + × remove"),
             ("add", "Input + Add (disabled when empty)"),
+            (
+                "match rule",
+                "info note under the list heading, before its rows · covers the whole list",
+            ),
             ("match", "case-insensitive substring or *"),
             ("default", "empty list"),
         ],
         &[
             TokenChip::without_color("overlay-hover", "row hover (8%)"),
             TokenChip::new(
-                "accent-warning",
-                "match-rule notice",
-                theme.accent_warning().to_egui(),
+                "settings-apply-note-fg",
+                "match-rule note",
+                theme.settings_apply_note_fg().to_egui(),
             ),
             TokenChip::new("input-bg", "add field", theme.input_bg().to_egui()),
         ],
@@ -488,11 +505,18 @@ fn blacklist_editor(ui: &mut egui::Ui, theme: &Theme, empty: bool) {
             );
 
             ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = theme.help_hint_gap().value();
                 ui.label(
-                    egui::RichText::new("Show mouse-capture hint")
+                    egui::RichText::new(CAPTURE_HINT_LABEL)
                         .size(theme.font_size_body.value())
                         .color(theme.text_secondary().to_egui()),
                 );
+                // 말풍선 글은 강조 없는 문장이라 본체처럼 번역 문구의 `**` 표시를 뺀다.
+                let note =
+                    crate::i18n::t("settings.terminal.mouse_capture_hint_note").replace("**", "");
+                HelpHint::new(&note)
+                    .placement(TooltipPlacement::Bottom)
+                    .show(ui, theme);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let mut on = true;
                     switch(ui, theme, &mut on, None, true);
@@ -507,10 +531,11 @@ fn blacklist_editor(ui: &mut egui::Ui, theme: &Theme, empty: bool) {
                 .rect_filled(sep, 0.0, theme.separator.to_egui_premultiplied());
 
             ui.label(
-                egui::RichText::new("Disable capture for these programs")
+                egui::RichText::new(BLACKLIST_HEADING)
                     .size(theme.font_size_body.value())
                     .color(theme.text_secondary().to_egui()),
             );
+            settings_info_note(ui, theme, BLACKLIST_RULE);
 
             if empty {
                 ui.label(
@@ -546,16 +571,6 @@ fn blacklist_editor(ui: &mut egui::Ui, theme: &Theme, empty: bool) {
                         .show(ui, theme, &mut buf);
                 });
             });
-
-            ui.label(
-                egui::RichText::new(
-                    "Case-insensitive substring or * wildcard on the process name. \
-                     When a listed program is foreground, clicks/drags are handled locally; \
-                     the wheel is still sent.",
-                )
-                .size(theme.font_size_caption.value())
-                .color(theme.accent_warning_raised().to_egui()),
-            );
         });
 }
 pub fn draw_dismiss(ui: &mut egui::Ui, theme: &Theme) {

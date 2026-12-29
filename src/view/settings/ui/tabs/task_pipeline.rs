@@ -26,9 +26,9 @@ pub fn draw_task_pipeline_tab(ui: &mut egui::Ui, settings: &mut Settings) {
 
     let rows = [
         SettingsRow::new(t("settings.task_pipeline.report_append"))
-            .caption(t("settings.task_pipeline.report_append_desc")),
+            .hint(t("settings.task_pipeline.report_append_desc")),
         SettingsRow::new(t("settings.task_pipeline.report_block"))
-            .caption(t("settings.task_pipeline.report_block_desc")),
+            .hint(t("settings.task_pipeline.report_block_desc")),
     ];
     let col = settings_label_column(ui, &th, &rows);
     let [append_row, block_row] = rows;

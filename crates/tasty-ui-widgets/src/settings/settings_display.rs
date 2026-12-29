@@ -45,18 +45,7 @@ pub fn display_section(
             .color(th.text_muted()),
     );
     crate::vspace(ui, th.spacing_sm);
-    // 정본 `Note`: caption, text-muted, 최대 measure-md.
-    ui.scope(|ui| {
-        ui.set_max_width(th.measure_md.value().min(ui.available_width()));
-        ui.add(
-            egui::Label::new(
-                egui::RichText::new(copy.note)
-                    .size(th.font_size_caption.value())
-                    .color(th.text_muted().to_egui()),
-            )
-            .wrap(),
-        );
-    });
+    crate::settings_info_note(ui, th, copy.note);
     crate::vspace(ui, th.spacing_sm);
     let mut picked = None;
     ui.horizontal(|ui| {

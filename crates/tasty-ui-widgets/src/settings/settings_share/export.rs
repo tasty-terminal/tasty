@@ -78,9 +78,7 @@ pub fn share_export(
     let mut from_notice = None;
     let pressed = screen.show(ui, theme, copy, |ui| {
         from_notice = notice(ui, theme, copy, &view, none.as_deref());
-        let secondary = theme.text_secondary().to_egui();
-        let note = copy.get("settings.share.plain_note");
-        text(ui, theme, &note, Face::Caption, secondary);
+        crate::settings_info_note(ui, theme, &copy.get("settings.share.plain_note"));
         picker(ui, theme, copy, selected, writing.is_none());
         if let Some(none) = &none {
             text(ui, theme, none, Face::Caption, theme.text_muted().to_egui());

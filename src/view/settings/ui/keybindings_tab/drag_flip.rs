@@ -7,10 +7,10 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{SettingsRow, select};
 
-/// 행의 라벨·caption. 서브탭 라벨 열을 잴 때도 쓴다.
+/// 행의 라벨·도움말. 서브탭 라벨 열을 잴 때도 쓴다.
 pub(super) fn row() -> SettingsRow<'static> {
     SettingsRow::new(t("settings.keybindings.explorer_drag_flip_modifier_label"))
-        .caption(t("settings.keybindings.explorer_drag_flip_modifier_hint"))
+        .hint(t("settings.keybindings.explorer_drag_flip_modifier_hint"))
 }
 
 pub(super) fn draw(
@@ -78,9 +78,9 @@ mod tests {
         visible_text_rects(&output, screen)
     }
 
-    /// 라벨 오른쪽에 현재 값이, 그 아래에 caption 이 보인다.
+    /// 라벨 오른쪽에 현재 값이 보이고, 설명은 도움말에만 있어 쉬는 화면에 없다.
     #[test]
-    fn the_row_shows_the_current_modifier_beside_its_label_and_the_caption_below() {
+    fn the_row_shows_the_current_modifier_beside_its_label_and_no_description() {
         let mut kb = KeybindingSettings {
             explorer_drag_flip_modifier: "shift".into(),
             ..Default::default()
@@ -98,12 +98,12 @@ mod tests {
             "shift",
             &GeneralSettings::default(),
         ));
-        let caption = find(t("settings.keybindings.explorer_drag_flip_modifier_hint"));
         assert!(
             value.left() > label.right(),
             "value sits right of the label"
         );
-        assert!(caption.top() > label.bottom(), "caption sits under the row");
+        let hint = t("settings.keybindings.explorer_drag_flip_modifier_hint");
+        assert!(!shown.iter().any(|(s, _)| s == hint), "{shown:?}");
         assert_eq!(
             kb.explorer_drag_flip_modifier, "shift",
             "drawing keeps the value"
@@ -121,5 +121,26 @@ mod tests {
         let display = KeybindingSettings::format_display("alt+shift", &GeneralSettings::default());
         assert!(shown.iter().any(|(s, _)| *s == display), "{shown:?}");
         assert_eq!(kb.explorer_drag_flip_modifier, "alt+shift");
+    }
+
+    /// 라벨 뒤 글리프를 지연 넘게 가리키면 말풍선에 설명 전문이 보인다.
+    #[test]
+    fn the_row_keeps_its_description_in_the_help() {
+        use crate::view::settings::ui::tabs::help_tests::{assert_help, copy};
+        let mut kb = KeybindingSettings::default();
+        let th = crate::theme::theme();
+        let rows = copy(&[(
+            "settings.keybindings.explorer_drag_flip_modifier_label",
+            "settings.keybindings.explorer_drag_flip_modifier_hint",
+        )]);
+        assert_help(&rows, &mut |ui| {
+            draw(
+                ui,
+                &th,
+                &mut kb,
+                &GeneralSettings::default(),
+                th.settings_label_width(),
+            );
+        });
     }
 }

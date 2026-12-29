@@ -12,6 +12,7 @@ use tasty_settings::{
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{Input, SettingsRow, settings_label_column};
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
 
@@ -47,6 +48,30 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         });
     });
 
+    let views: Vec<_> = ["en", "ko"]
+        .into_iter()
+        .flat_map(|lang| {
+            [
+                HelpView::of(
+                    lang,
+                    "settings.task_pipeline.report_append",
+                    "settings.task_pipeline.report_append_desc",
+                ),
+                HelpView::of(
+                    lang,
+                    "settings.task_pipeline.report_block",
+                    "settings.task_pipeline.report_block_desc",
+                ),
+                HelpView::of(
+                    lang,
+                    "settings.child_graph.show_full_tree",
+                    "settings.child_graph.show_full_tree_desc",
+                ),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "pipeline_help", &views);
+
     spec::meta(
         ui,
         theme,
@@ -62,8 +87,8 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "mono Input that fits its value (number-field-min-width 90 floor) · right-aligned · unit B (static, muted, caption)",
             ),
             (
-                "caption",
-                "under its row · gap 4 · caption 11 · muted · measure-md",
+                "description",
+                "HelpHint after the label · gap help-hint-gap 4 · bubble wraps at tooltip-max-width 240",
             ),
             ("between rows", "1px separator · settings-row-gap 12"),
             (
@@ -78,7 +103,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ],
         &[
             TokenChip::without_color("settings-row-gap", "→ space-md 12"),
-            TokenChip::without_color("settings-row-caption-gap", "row → caption 4"),
+            TokenChip::without_color("help-hint-gap", "label → HelpHint 4"),
             TokenChip::without_color("number-field-min-width", "→ field-width-xs 90"),
             TokenChip::new(
                 "accent-danger",
@@ -109,9 +134,9 @@ fn frame(ui: &mut egui::Ui, th: &Theme, label: &str, bufs: &mut [String; 2]) {
             mono_head(ui, th, crate::i18n::t("settings.task_pipeline.section"));
             let rows = [
                 SettingsRow::new(crate::i18n::t("settings.task_pipeline.report_append"))
-                    .caption(crate::i18n::t("settings.task_pipeline.report_append_desc")),
+                    .hint(crate::i18n::t("settings.task_pipeline.report_append_desc")),
                 SettingsRow::new(crate::i18n::t("settings.task_pipeline.report_block"))
-                    .caption(crate::i18n::t("settings.task_pipeline.report_block_desc")),
+                    .hint(crate::i18n::t("settings.task_pipeline.report_block_desc")),
             ];
             let col = settings_label_column(ui, th, &rows);
             let [note, attempt] = rows;

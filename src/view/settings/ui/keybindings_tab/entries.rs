@@ -75,7 +75,7 @@ pub(super) fn draw_keybinding_entries(
             label_col,
             row_h: button_height,
             label: t(label_key),
-            hint: desc_key.map(t),
+            hint: desc_key.map(|key| t(key).into()),
             align_top: true,
         };
         settings_stack_row(ui, &th, frame, |ui| {

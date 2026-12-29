@@ -9,7 +9,8 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
 use crate::{
-    Button, ButtonVariant, ControlSize, Ground, TagVariant, Tooltip, tag, tag_truncated, tag_width,
+    Button, ButtonVariant, ControlSize, Ground, HelpHint, TagVariant, Tooltip, TooltipPlacement,
+    settings_info_note, tag, tag_truncated, tag_width,
 };
 
 /// 행의 출처 Tag 하나.
@@ -200,7 +201,7 @@ fn separator_under(ui: &egui::Ui, theme: &Theme, rect: egui::Rect) {
     );
 }
 
-/// 서브탭 머리 — 설명과 출처 불릿(왼쪽) · "Add …" 버튼(오른쪽, secondary sm, plus 글리프).
+/// 서브탭 머리 — 공통 설명을 담은 정보 안내 줄과 출처 불릿(왼쪽) · "Add …" 버튼(오른쪽, secondary sm, plus 글리프).
 /// 카드가 열린 동안 버튼은 disabled다. 좁으면 버튼이 설명 아래로 내려간다. 눌렸으면 true.
 pub fn fh_intro(
     ui: &mut egui::Ui,
@@ -237,7 +238,7 @@ pub fn fh_intro(
             |ui| {
                 ui.set_width(text_w.value());
                 ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-                intro_paragraph(ui, theme, text);
+                settings_info_note(ui, theme, text);
                 for (key, desc) in bullets {
                     intro_bullet(ui, theme, key, desc);
                 }
@@ -274,17 +275,6 @@ fn add_button_width(ui: &egui::Ui, theme: &Theme, label: &str) -> LogicalPx {
         + theme.icon_glyph_size_md
         + theme.button_gap()
         + LogicalPx(size.pad_x(theme)) * 2.0
-}
-
-fn intro_paragraph(ui: &mut egui::Ui, theme: &Theme, text: &str) {
-    ui.add(
-        egui::Label::new(
-            egui::RichText::new(text)
-                .size(theme.font_size_caption.value())
-                .color(theme.text_muted().to_egui()),
-        )
-        .wrap(),
-    );
 }
 
 /// 불릿 한 줄 — `• <key mono text-secondary> — <desc>`.
@@ -392,17 +382,19 @@ pub fn fh_placement(
         });
         fh_line(ui, theme, hint);
     } else {
-        fh_field(ui, theme, label, hint, draw);
+        fh_field(ui, theme, label, None, hint, draw);
     }
     changed
 }
 
 /// 카드 필드 행 하나. 라벨 열 settings-label-width(줄바꿈) · gap settings-label-gap · 컨트롤 열.
+/// 칸의 고정 규칙은 `hint`로 라벨 뒤 도움말에 두고, `line`에는 오류·안내와 값에 따르는 줄만 넣는다.
 /// 카드가 라벨 열 + gap + field-width-lg보다 좁으면 컨트롤 열이 라벨 아래로 내려간다.
 pub fn fh_field(
     ui: &mut egui::Ui,
     theme: &Theme,
     label: &str,
+    hint: Option<&str>,
     line: FhLine<'_>,
     control: impl FnOnce(&mut egui::Ui),
 ) {
@@ -417,14 +409,23 @@ pub fn fh_field(
             |ui| {
                 ui.set_width(w.value());
                 ui.set_min_height(theme.input_height().value());
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(label)
-                            .size(theme.font_size_body.value())
-                            .color(theme.file_handler_form_label_fg().to_egui()),
-                    )
-                    .wrap(),
+                ui.spacing_mut().item_spacing.x = theme.help_hint_gap().value();
+                let hint_w = hint.map_or(LogicalPx(0.0), |_| {
+                    theme.help_hint_gap() + theme.icon_glyph_size_sm
+                });
+                // 줄을 바꾼 라벨은 도움말 자리만 남기고 열을 채우므로 글리프가 글 덩어리 뒤에 온다.
+                let galley = ui.painter().layout(
+                    label.to_owned(),
+                    egui::FontId::proportional(theme.font_size_body.value()),
+                    theme.file_handler_form_label_fg().to_egui(),
+                    (w - hint_w).max(LogicalPx(1.0)).value(),
                 );
+                ui.add(egui::Label::new(galley));
+                if let Some(hint) = hint {
+                    HelpHint::new(hint)
+                        .placement(TooltipPlacement::Bottom)
+                        .show(ui, theme);
+                }
             },
         );
     };

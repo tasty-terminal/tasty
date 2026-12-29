@@ -4,6 +4,11 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
+use crate::drawing::ui_code::{
+    UiCodeContainer, UiCodeTokens, UiCopySpan, paint_ui_copy, split_ui_copy, ui_copy_job,
+    ui_copy_size,
+};
+
 /// 버블이 앵커의 어느 쪽에 뜨는지 — 앵커 rect 중앙 기준.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TooltipPlacement {
@@ -31,6 +36,10 @@ pub struct Tooltip<'a> {
     resolved: Option<egui::Rect>,
     /// 본문을 mono 로 그린다. 경로 같은 값을 보일 때 쓴다.
     mono: bool,
+    /// 본문을 UI 문장으로 그린다. 백틱 구간은 code run 이다.
+    copy: bool,
+    /// [`Tooltip::copy`] 본문 아래 `space-xs`를 띄운 둘째 문단.
+    paragraph: Option<&'a str>,
 }
 
 impl<'a> Tooltip<'a> {
@@ -42,7 +51,22 @@ impl<'a> Tooltip<'a> {
             id: egui::Id::unique("tasty_tooltip"),
             resolved: None,
             mono: false,
+            copy: false,
+            paragraph: None,
         }
+    }
+
+    /// 본문을 UI 문장으로 그린다. 백틱으로 감싼 구간은 `ui-code-bg-on-raised` 채움의 code run 이다.
+    /// 이 본문에는 [`Self::second_line`]과 [`Self::mono`]를 쓰지 않는다.
+    pub fn copy(mut self) -> Self {
+        self.copy = true;
+        self
+    }
+
+    /// [`Self::copy`] 본문 아래에 같은 모양의 둘째 문단을 `space-xs` 간격으로 더한다.
+    pub fn paragraph(mut self, text: Option<&'a str>) -> Self {
+        self.paragraph = text;
+        self
     }
 
     /// 본문 아래에 `text-muted` 둘째 줄을 더한다. 줄 높이·글꼴은 본문과 같다.
@@ -194,7 +218,6 @@ impl<'a> Tooltip<'a> {
     }
 
     fn paint(self, ctx: &egui::Context, theme: &Theme, pos: egui::Pos2, pivot: egui::Align2) {
-        let job = self.layout_job(theme);
         let screen = ctx.viewport_rect();
         // The area keeps the tooltip layer order, the first-frame sizing pass and the fade-in.
         // Its own clip is empty so no widget it registers (area, frame, text, child uis) has a
@@ -226,9 +249,16 @@ impl<'a> Tooltip<'a> {
                 let mut prepared = frame.begin(ui);
                 let content = &mut prepared.content_ui;
                 content.set_max_width(theme.tooltip_max_width.value());
-                let (text_pos, galley, text) = egui::Label::new(job)
-                    .selectable(false)
-                    .layout_in_ui(content);
+                let copy = self.copy.then(|| {
+                    let (galleys, size) = self.copy_galleys(ctx, theme);
+                    let (rect, _) = content.allocate_exact_size(size, egui::Sense::hover());
+                    (galleys, rect)
+                });
+                let plain = (!self.copy).then(|| {
+                    egui::Label::new(self.layout_job(theme))
+                        .selectable(false)
+                        .layout_in_ui(content)
+                });
                 let fallback = content.visuals().text_color();
                 // As `Frame::Prepared::paint` and `Label::ui` do: frame (with its shadow) and text
                 // only when their own rect shows on screen.
@@ -236,11 +266,58 @@ impl<'a> Tooltip<'a> {
                 if body.intersects(screen) {
                     painter.add(frame.paint(content.min_rect()));
                 }
-                if text.rect.intersects(screen) {
+                if let Some((text_pos, galley, text)) = plain
+                    && text.rect.intersects(screen)
+                {
                     painter.galley(text_pos, galley, fallback);
+                }
+                if let Some((galleys, rect)) = copy
+                    && rect.intersects(screen)
+                {
+                    for (y, galley) in galleys {
+                        let at = rect.min + egui::vec2(0.0, y);
+                        paint_ui_copy(&painter, theme, UiCodeContainer::Raised, at, galley);
+                    }
                 }
                 prepared.end(ui);
             });
+    }
+
+    /// [`Self::copy`] 본문의 문단들(본문 위쪽 끝에서의 y와 글자 배치)과 전체 크기. 그리기와 크기 계산이 함께 쓴다.
+    /// 테두리까지 포함한 버블이 `tooltip-max-width`를 넘지 않는 폭에서 줄을 바꾼다. code run이 있는 문단은 줄 머리와
+    /// 줄 끝에서 글자 밖으로 나가는 채움(`ui-code-padding-x`)의 자리도 뺀다.
+    fn copy_galleys(
+        &self,
+        ctx: &egui::Context,
+        theme: &Theme,
+    ) -> (Vec<(f32, std::sync::Arc<egui::Galley>)>, egui::Vec2) {
+        let frame = theme.spacing_sm.scaled(2.0) + theme.border_width.scaled(2.0);
+        let fills = UiCodeTokens::on(theme, UiCodeContainer::Raised)
+            .padding_x
+            .scaled(2.0);
+        let size = theme.font_size_caption;
+        let mut out = Vec::new();
+        let mut total = egui::Vec2::ZERO;
+        for text in std::iter::once(self.text).chain(self.paragraph) {
+            if !out.is_empty() {
+                total.y += theme.spacing_xs.value();
+            }
+            let has_code = split_ui_copy(text)
+                .iter()
+                .any(|span| matches!(span, UiCopySpan::Code(_)));
+            let outside = if has_code { fills } else { LogicalPx(0.0) };
+            let wrap = (theme.tooltip_max_width - frame - outside).max(LogicalPx(1.0));
+            let ink = theme.tooltip_fg().to_egui();
+            let mut job = ui_copy_job(theme, text, size, ink, wrap.value());
+            for section in &mut job.sections {
+                section.format.line_height = Some(size.value() * theme.line_height_ui);
+            }
+            let galley = ctx.fonts_mut(|f| f.layout_job(job));
+            let body = ui_copy_size(theme, &galley);
+            out.push((total.y, galley));
+            total = egui::vec2(total.x.max(body.x), total.y + body.y);
+        }
+        (out, total)
     }
 
     fn layout_job(&self, theme: &Theme) -> egui::text::LayoutJob {
@@ -291,7 +368,11 @@ impl<'a> Tooltip<'a> {
 
     /// 버블 크기 — 텍스트 + padding + 테두리.
     pub fn bubble_size(&self, ctx: &egui::Context, theme: &Theme) -> egui::Vec2 {
-        let text = ctx.fonts_mut(|f| f.layout_job(self.layout_job(theme)).size());
+        let text = if self.copy {
+            self.copy_galleys(ctx, theme).1
+        } else {
+            ctx.fonts_mut(|f| f.layout_job(self.layout_job(theme)).size())
+        };
         let border = theme.border_width.scaled(2.0).value();
         egui::vec2(
             text.x + theme.spacing_sm.scaled(2.0).value() + border,

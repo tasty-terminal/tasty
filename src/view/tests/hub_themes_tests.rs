@@ -550,7 +550,7 @@ fn click(themes: &mut HubThemes, key: &str) -> Option<HubThemesAction> {
         let mut out = ctx.run_pass(raw, |ctx| {
             ctx.root_ui(|root_ui| {
                 egui::CentralPanel::default().show(root_ui, |ui| {
-                    action = themes.draw(ui, &theme, egui::RichText::new("hub"), "mocha");
+                    action = themes.draw(ui, &theme, egui::RichText::new("hub"), "mocha", false);
                 })
             });
         });

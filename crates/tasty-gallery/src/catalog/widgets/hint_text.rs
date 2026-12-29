@@ -48,16 +48,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 hint_line(ui, theme, "Leave empty to auto-detect on first connect.");
             });
 
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-                field_label(ui, theme, "Reduced motion");
-                hint_line(
-                    ui,
-                    theme,
-                    "Disables the terminal cursor blink and spinner animation.",
-                );
-            });
-
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = theme.spacing_xs.value();
                 hint_line(ui, theme, "Press");

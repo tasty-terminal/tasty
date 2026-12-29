@@ -11,6 +11,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{Input, SettingsRow, settings_label_column};
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
 
@@ -149,6 +150,27 @@ fn draw(ui: &mut egui::Ui, theme: &Theme) {
         });
     });
 
+    let views: Vec<_> = ["en", "ko", "ja", "zh-Hans"]
+        .into_iter()
+        .flat_map(|lang| {
+            [
+                HelpView::of(
+                    lang,
+                    "settings.remote_attach.heartbeat_timeout",
+                    "settings.remote_attach.heartbeat_timeout_desc",
+                )
+                .tall(),
+                HelpView::of(
+                    lang,
+                    "settings.remote_attach.reconnect_window",
+                    "settings.remote_attach.reconnect_window_desc",
+                )
+                .tall(),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "attach_help", &views);
+
     spec::meta(
         ui,
         theme,
@@ -178,21 +200,17 @@ fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "only when out of range (danger) · no range_note · space-xs under the field",
             ),
             (
-                "caption",
-                "under its row · states when a saved value applies and the default",
+                "description",
+                "HelpHint after the label · bubble wraps at tooltip-max-width 240 · states when a saved value applies and the default",
             ),
         ],
         &[
             TokenChip::without_color("settings-row-gap", "heading → row"),
-            TokenChip::without_color("settings-row-caption-gap", "row → caption"),
+            TokenChip::without_color("help-hint-gap", "label → HelpHint"),
             TokenChip::without_color("settings-row-min-height", "row height"),
             TokenChip::without_color("number-field-min-width", "→ field-width-xs 90"),
             TokenChip::without_color("number-field-unit-gap", "field → unit"),
-            TokenChip::new(
-                "text-muted",
-                "heading · unit · caption",
-                theme.text_muted().to_egui(),
-            ),
+            TokenChip::new("text-muted", "heading · unit", theme.text_muted().to_egui()),
             TokenChip::new(
                 "accent-danger-raised",
                 "range line",
@@ -205,7 +223,7 @@ fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "The screen names what the user chooses and leaves out the signal that keeps the connection \
-         alive. Each Tasty uses its own value, so the caption does not promise that the two sides agree.",
+         alive. Each Tasty uses its own value, so the HelpHint does not promise that the two sides agree.",
     );
 }
 
@@ -231,9 +249,9 @@ fn frame(ui: &mut egui::Ui, th: &Theme, s: &Specimen, bufs: &mut (String, String
                     .color(th.text_muted().to_egui()),
             );
             let row = SettingsRow::new(copy("settings.remote_attach.heartbeat_timeout"))
-                .caption(copy("settings.remote_attach.heartbeat_timeout_desc"));
+                .hint(copy("settings.remote_attach.heartbeat_timeout_desc"));
             let reconnect = SettingsRow::new(copy("settings.remote_attach.reconnect_window"))
-                .caption(copy("settings.remote_attach.reconnect_window_desc"));
+                .hint(copy("settings.remote_attach.reconnect_window_desc"));
             let col = settings_label_column(ui, th, [&row, &reconnect]);
             let unit = copy("settings.number.unit_s");
             let range = copy("settings.number.range_between");

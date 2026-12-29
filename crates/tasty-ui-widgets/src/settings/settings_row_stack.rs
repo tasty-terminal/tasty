@@ -13,6 +13,7 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
+use crate::controls::help_hint::RowHint;
 use crate::settings::settings_row::{label_cell_height, settings_label_cell};
 
 /// 행 하나의 틀.
@@ -25,7 +26,7 @@ pub struct StackRow<'a> {
     /// 한 줄의 최소 높이. 쌓이면 라벨 줄과 컨트롤 줄에 각각 적용한다.
     pub row_h: LogicalPx,
     pub label: &'a str,
-    pub hint: Option<&'a str>,
+    pub hint: Option<RowHint<'a>>,
     /// 나란히 놓일 때 라벨과 컨트롤을 위에 맞춘다(여러 줄로 바뀌는 단축키 행). 아니면 세로 가운데.
     pub align_top: bool,
 }

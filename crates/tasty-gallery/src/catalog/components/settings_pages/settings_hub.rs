@@ -12,6 +12,7 @@ use tasty_ui_widgets::{
     ShareWait, hub_page, hub_popup, share_sections,
 };
 
+use super::help_views::{HelpView, help_views};
 use super::settings_share::{
     NOT_SAVED, import_from, mixed_rows, pair, partly_saved, screen, themes, unsaved, with_copy,
 };
@@ -574,6 +575,13 @@ pub fn draw_page(ui: &mut egui::Ui, theme: &Theme) {
             ],
         );
     });
+    let views = ["en", "ko", "ja", "zh-Hans"].map(|lang| {
+        HelpView::of(lang, "settings.hub.device", "settings.hub.device_desc")
+            .second("settings.hub.device_sent")
+            .tall()
+    });
+    help_views(ui, theme, "hub_device_help", &views);
+
     spec::meta(
         ui,
         theme,

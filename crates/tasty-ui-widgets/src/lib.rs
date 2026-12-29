@@ -94,7 +94,7 @@ pub use controls::focus_ring::{
     control_ring_color, control_ring_gap, paint_control_ring, paint_field_ring, paint_inset_ring,
     paint_tab_inset_ring, pinned_focus, switch_ring_gap, tab_ring_inset,
 };
-pub use controls::help_hint::HelpHint;
+pub use controls::help_hint::{HelpHint, HelpHintTone, RowHint};
 pub use controls::icon_button::{
     IconButton, IconButtonState, IconButtonVariant, IconPainter, paint_icon_button_state,
 };
@@ -388,7 +388,6 @@ pub use settings::script_trigger::{
 };
 pub use settings::settings_budget::{
     BudgetFieldCopy, BudgetFieldRead, BudgetMeasured, budget_field, budget_measured_line,
-    budget_section_caption,
 };
 pub use settings::settings_display::{
     DISPLAY_CARD_HEIGHT, DISPLAY_CARD_WIDTH, DisplayCopy, ScaleChoice, display_scale_card,
@@ -415,7 +414,7 @@ pub use settings::settings_relation::{
     relation_mark_width, save_blocked_notice, save_blocked_notice_height,
 };
 pub use settings::settings_row::{
-    RowLine, RowLineTone, SettingsRow, settings_apply_note, settings_label_cell,
+    RowLine, RowLineTone, SettingsRow, settings_info_note, settings_label_cell,
     settings_label_column, settings_label_gap, settings_row_caption,
 };
 pub use settings::settings_row_stack::{StackRow, row_should_stack, settings_stack_row};

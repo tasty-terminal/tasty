@@ -1,4 +1,4 @@
-//! 설정 행 격자: 라벨 열 폭 clamp, 라벨 길이와 무관한 컨트롤 x, 열 안 줄바꿈, 행 아래 caption 간격.
+//! 설정 행 격자: 라벨 열 폭 clamp, 라벨 길이와 무관한 컨트롤 x, 열 안 줄바꿈, 설명이 행 높이를 바꾸지 않는 것.
 
 // 이유: 테스트에서는 사용하지 않는 반환값을 버리는 것을 허용한다.
 #![allow(clippy::let_underscore_must_use)]
@@ -123,51 +123,22 @@ fn an_overlong_label_wraps_inside_the_column() {
     );
 }
 
+/// 고정 설명은 도움말에 있으므로 설명이 있는 행도 설명 없는 행과 높이가 같다.
 #[test]
-fn a_caption_sits_under_its_row_by_the_caption_gap() {
+fn a_description_does_not_add_a_line_under_its_row() {
     let th = theme(1.0);
     let text = "Lines scrolled per wheel notch in the terminal. Trackpads scroll by distance \
                 and ignore this, so the setting only applies to mouse wheels.";
-    let (mut plain, mut captioned, mut caption_h) = (Rect::NOTHING, Rect::NOTHING, 0.0);
+    let mut heights = Vec::new();
     run(|ui| {
+        heights.clear();
         let row = SettingsRow::new("Wheel scroll distance:");
-        let col = settings_label_column(ui, &th, [&row]);
-        plain = row
-            .show(ui, &th, col, |ui| {
-                ui.add(egui::Button::new("x"));
-            })
-            .rect;
-        captioned = row
-            .caption(text)
-            .show(ui, &th, col, |ui| {
-                ui.add(egui::Button::new("x"));
-            })
-            .rect;
-        // caption 은 measure-md 폭에서 줄을 바꾼 caption 글자다.
-        let font = egui::FontId::proportional(th.font_size_caption.value());
-        caption_h = ui.fonts_mut(|f| {
-            f.layout(
-                text.to_owned(),
-                font,
-                egui::Color32::WHITE,
-                th.measure_md.value(),
-            )
-            .size()
-            .y
-        });
+        for row in [row, row.hint(text), row.warning_hint(text)] {
+            let col = settings_label_column(ui, &th, [&row]);
+            heights.push(row.show(ui, &th, col, |_| {}).rect.height());
+        }
     });
-    let expected = plain.height() + th.settings_row_caption_gap().value() + caption_h;
-    assert!(
-        (captioned.height() - expected).abs() < 0.5,
-        "caption 행 높이 {} ≠ 행 {} + gap {} + caption {caption_h}",
-        captioned.height(),
-        plain.height(),
-        th.settings_row_caption_gap().value()
-    );
-    assert!(
-        caption_h > th.font_size_caption.value() * 1.5,
-        "measure-md 에서 caption 이 줄을 바꾸지 않았다"
-    );
+    assert_eq!(heights, [heights[0]; 3]);
 }
 
 #[test]
@@ -261,33 +232,20 @@ fn a_hand_built_row_keeps_the_same_gap_under_item_spacing() {
     }
 }
 
-/// 창이 `measure-md` 보다 좁으면 행 아래 caption·callout 은 남은 폭에서 줄을 바꾼다. 고정
-/// `measure-md` 로 두면 글이 영역 오른쪽 밖으로 나가 잘린다.
+/// 좁은 영역에서도 안내 줄은 남은 폭에서 줄을 바꾼다.
 #[test]
-fn a_caption_and_a_callout_wrap_inside_a_narrow_area() {
+fn an_info_note_wraps_inside_a_narrow_area() {
     let th = theme(1.0);
     let text = "Total the folder may hold. A transfer that would push it past this limit \
                 is refused before it starts.";
     let width = th.measure_md.value() / 2.0;
-    let (mut caption, mut callout) = (Rect::NOTHING, Rect::NOTHING);
+    let mut note = Rect::NOTHING;
     run_at(width, |ui| {
-        let row = SettingsRow::new("Maximum size");
-        let col = settings_label_column(ui, &th, [&row]);
-        caption = row.caption(text).show(ui, &th, col, |_| {}).rect;
-        callout = row
-            .warning(text, &|_, _, _| {})
-            .show(ui, &th, col, |_| {})
-            .rect;
+        note = tasty_ui_widgets::settings_info_note(ui, &th, text).rect;
     });
-    let right = ORIGIN.x + width + 0.5;
+    assert!(note.right() <= ORIGIN.x + width + 0.5, "{note:?}");
     assert!(
-        caption.right() <= right,
-        "caption 행 오른쪽 {} 이 영역 {right} 밖이다",
-        caption.right()
-    );
-    assert!(
-        callout.right() <= right,
-        "callout 행 오른쪽 {} 이 영역 {right} 밖이다",
-        callout.right()
+        note.height() > th.font_size_caption.value() * 2.0,
+        "{note:?}"
     );
 }

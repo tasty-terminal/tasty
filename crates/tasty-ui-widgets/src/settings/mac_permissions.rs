@@ -107,6 +107,8 @@ pub fn mac_permissions(
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_md.value();
 
+        crate::settings_info_note(ui, theme, view.detection_note);
+
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             let top = ui.cursor().min.y;
@@ -117,8 +119,6 @@ pub fn mac_permissions(
                 }
             }
         });
-
-        note(ui, theme, view.detection_note, theme.text_muted().to_egui());
 
         if Button::new(view.request_label)
             .variant(ButtonVariant::Primary)

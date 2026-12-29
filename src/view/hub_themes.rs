@@ -269,7 +269,18 @@ impl HubThemes {
         heading: egui::RichText,
         selected: &AppearanceSettings,
     ) {
-        if let Some(action) = self.draw(ui, theme, heading, &selected.theme) {
+        self.show_with(ui, theme, heading, selected, false);
+    }
+
+    fn show_with(
+        &mut self,
+        ui: &mut egui::Ui,
+        theme: &Theme,
+        heading: egui::RichText,
+        selected: &AppearanceSettings,
+        settings_note: bool,
+    ) {
+        if let Some(action) = self.draw(ui, theme, heading, &selected.theme, settings_note) {
             let ctx = ui.ctx().clone();
             match action {
                 HubThemesAction::List(HubListAction::Find | HubListAction::Search) => {
@@ -302,7 +313,7 @@ impl HubThemes {
         let heading = egui::RichText::new(t("hub.themes.title"))
             .strong()
             .color(theme.text_primary());
-        self.show(ui, theme, heading, selected);
+        self.show_with(ui, theme, heading, selected, true);
     }
 
     /// 끝난 작업을 거둔다. 초안이 쓰는 테마의 파일이 바뀌었으면 새 색을 초안에 넣고, 제거하는 동안 고른 테마가
@@ -383,6 +394,7 @@ impl HubThemes {
         theme: &Theme,
         heading: egui::RichText,
         selected: &str,
+        settings_note: bool,
     ) -> Option<HubThemesAction> {
         let changes = self.changes.borrow();
         let running = changes.running.as_ref();
@@ -437,6 +449,7 @@ impl HubThemes {
         let view = HubThemesView {
             heading,
             labels: labels(),
+            settings_note,
             content,
             rows: &rows,
             page: self.page,

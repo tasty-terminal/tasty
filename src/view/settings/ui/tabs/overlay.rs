@@ -11,7 +11,7 @@ pub fn draw_overlay_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     let mut secs = settings.overlay.toast_duration_ms as f64 / 1000.0;
 
     let row = SettingsRow::new(t("settings.overlay.toast_duration"))
-        .caption(t("settings.overlay.toast_duration_desc"));
+        .hint(t("settings.overlay.toast_duration_desc"));
     let col = settings_label_column(ui, &th, [&row]);
     row.show(ui, &th, col, |ui| {
         if super::number::number_field(

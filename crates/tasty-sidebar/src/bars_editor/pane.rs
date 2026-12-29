@@ -244,7 +244,7 @@ pub fn draw_bars_pane(
     actions
 }
 
-/// 고른 변의 이름, 힌트, 구분선, "Use this bar" Switch, 사이드바면 Width Select.
+/// 구분선, 고른 변의 이름, "Use this bar" Switch, 사이드바면 Width Select.
 fn draw_edge_controls(
     ui: &mut egui::Ui,
     th: &Theme,
@@ -255,7 +255,6 @@ fn draw_edge_controls(
 ) {
     let bar = props.view.edge(edge);
     let copy = props.copy;
-    tasty_ui_widgets::settings_row_caption(ui, th, &copy("settings.bars.hint"));
     let (sep, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), th.border_width.value()),
         egui::Sense::hover(),
@@ -483,7 +482,7 @@ fn open_menu(
     }
 }
 
-/// 그림 머리글과 그림. 변을 고르면 창 상태에, 모서리를 주면 조작에 쓴다.
+/// 그림 머리글, 공통 안내 줄과 그림. 변을 고르면 창 상태에, 모서리를 주면 조작에 쓴다.
 fn draw_picture_section(
     ui: &mut egui::Ui,
     th: &Theme,
@@ -495,6 +494,7 @@ fn draw_picture_section(
     let frame = &props.frame;
     let copy = props.copy;
     mono_heading(ui, th, props.lang, &copy("settings.bars.picture"));
+    tasty_ui_widgets::settings_info_note(ui, th, &copy("settings.bars.hint"));
     let picture = PictureProps {
         view: props.view,
         chosen: edge,

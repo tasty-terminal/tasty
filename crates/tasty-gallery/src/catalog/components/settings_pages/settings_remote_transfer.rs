@@ -8,6 +8,7 @@ use tasty_ui_widgets::{
     Button, ButtonVariant, ControlSize, Input, SettingsRow, settings_label_column,
 };
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::icons;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
@@ -37,9 +38,9 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 
                 let rows = [
                     SettingsRow::new("Save folder")
-                        .caption(crate::i18n::t("settings.remote_transfer.dir_desc")),
+                        .hint(crate::i18n::t("settings.remote_transfer.dir_desc")),
                     SettingsRow::new("Maximum size")
-                        .caption(crate::i18n::t("settings.remote_transfer.max_capacity_desc")),
+                        .hint(crate::i18n::t("settings.remote_transfer.max_capacity_desc")),
                 ];
                 let col = settings_label_column(ui, theme, &rows);
                 let [folder, size] = rows;
@@ -89,6 +90,25 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         });
     });
 
+    let views: Vec<_> = ["en", "ko"]
+        .into_iter()
+        .flat_map(|lang| {
+            [
+                HelpView::of(
+                    lang,
+                    "settings.remote_transfer.dir",
+                    "settings.remote_transfer.dir_desc",
+                ),
+                HelpView::of(
+                    lang,
+                    "settings.remote_transfer.max_capacity",
+                    "settings.remote_transfer.max_capacity_desc",
+                ),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "transfer_help", &views);
+
     spec::meta(
         ui,
         theme,
@@ -97,7 +117,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("rows", "Save folder · Maximum size"),
             (
                 "row grid",
-                "settings row grid · label column 150 … 240 · gap 16 · caption under its row",
+                "settings row grid · label column 150 … 240 · gap 16 · description in the HelpHint",
             ),
             ("row height", "settings-row-min-height"),
             ("folder row", "mono Input + Browse… (secondary · folder)"),

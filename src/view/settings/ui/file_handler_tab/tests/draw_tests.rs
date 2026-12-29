@@ -96,6 +96,60 @@ fn handler_catalog() -> FileHandlerRegistry {
     FileHandlerRegistry::new(Arc::new(tasty_file_handler::FileHandlerRegistry::new()))
 }
 
+/// 추가 카드를 연 동안 칸의 설명은 본문에 없고 라벨 뒤 도움말을 열면 전체가 나온다.
+#[test]
+fn the_detector_card_keeps_field_descriptions_in_the_help() {
+    use crate::view::settings::ui::tabs::help_tests::{assert_help, copy};
+    let format = format_catalog();
+    let mut fh = FileHandlerEditDraft {
+        add_detector_form: AddDetectorForm {
+            open: true,
+            ..AddDetectorForm::default()
+        },
+        ..FileHandlerEditDraft::default()
+    };
+    let rows = copy(&[
+        (
+            "settings.file_handler.detectors.field_id",
+            "settings.file_handler.detectors.id_hint",
+        ),
+        (
+            "settings.file_handler.detectors.field_extensions",
+            "settings.file_handler.detectors.ext_hint",
+        ),
+    ]);
+    assert_help(&rows, &mut |ui| draw_detectors(ui, &mut fh, &format));
+}
+
+/// 핸들러 추가 카드도 같다. Surface 열기는 매개변수 칸이 있어 두 칸의 설명을 함께 본다.
+#[test]
+fn the_handler_card_keeps_field_descriptions_in_the_help() {
+    use crate::view::settings::ui::tabs::help_tests::{assert_help, copy};
+    let format = format_catalog();
+    let handlers = handler_catalog();
+    let mut fh = FileHandlerEditDraft {
+        add_handler_form: AddHandlerForm {
+            open: true,
+            action_kind: AddHandlerActionKind::OpenSurface,
+            ..AddHandlerForm::default()
+        },
+        ..FileHandlerEditDraft::default()
+    };
+    let rows = copy(&[
+        (
+            "settings.file_handler.handlers.field_priority",
+            "settings.file_handler.handlers.prio_hint",
+        ),
+        (
+            "settings.file_handler.handlers.field_param_key",
+            "settings.file_handler.handlers.param_hint",
+        ),
+    ]);
+    assert_help(&rows, &mut |ui| {
+        draw_handlers(ui, &mut fh, &format, &handlers)
+    });
+}
+
 /// 빈 카드는 입력 칸 placeholder를 그리고 Add는 눌러도 아무것도 하지 않는다.
 /// id와 확장자를 넣으면 Add가 초안에 넣고 카드를 닫으며, 대기 행의 Undo가 그 추가를 되돌린다.
 #[test]

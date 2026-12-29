@@ -1,6 +1,6 @@
 use crate::i18n::t;
 use crate::settings::Settings;
-use tasty_ui_widgets::{SettingsRow, settings_apply_note, settings_label_column, vspace};
+use tasty_ui_widgets::{SettingsRow, settings_info_note, settings_label_column, vspace};
 
 pub fn draw_performance_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     let th = crate::theme::theme();
@@ -8,7 +8,7 @@ pub fn draw_performance_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     // 안내와 첫 행, 행과 행 사이를 모두 settings-row-gap 으로 띄운다.
     ui.spacing_mut().item_spacing.y = th.settings_row_gap().value();
     // 저장 값은 이후 여는 터미널에 적용된다. 열린 터미널이 저장 즉시 바뀌지 않는다는 사실 안내다.
-    settings_apply_note(ui, &th, t("settings.performance.apply_notice"));
+    settings_info_note(ui, &th, t("settings.performance.apply_notice"));
 
     let rows = [
         SettingsRow::new(t("settings.performance.targeted_pty_polling"))

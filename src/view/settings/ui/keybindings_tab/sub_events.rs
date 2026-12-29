@@ -33,11 +33,7 @@ pub(super) fn draw(
         capture,
         &[],
     );
-    ui.label(
-        egui::RichText::new(t("settings.keybindings.sub_event.intro"))
-            .color(th.text_muted().to_egui())
-            .size(th.font_size_caption.value()),
-    );
+    tasty_ui_widgets::settings_info_note(ui, &th, t("settings.keybindings.sub_event.intro"));
     entries::kb_row_gap(ui, &th);
     for (i, field) in SUB_EVENT_FIELDS.into_iter().enumerate() {
         let label = crate::i18n::t_fmt(

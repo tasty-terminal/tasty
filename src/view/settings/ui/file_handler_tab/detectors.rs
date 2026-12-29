@@ -466,10 +466,11 @@ fn draw_add_detector_card(ui: &mut egui::Ui, fh: &mut FileHandlerEditDraft, rows
                 ui,
                 &th,
                 t("settings.file_handler.detectors.field_id"),
+                Some(t("settings.file_handler.detectors.id_hint")),
                 FhLine::pick(
                     if tried { check.err_id } else { None },
                     check.info.as_deref(),
-                    Some(t("settings.file_handler.detectors.id_hint")),
+                    None,
                 ),
                 |ui| {
                     Input::new()
@@ -484,7 +485,8 @@ fn draw_add_detector_card(ui: &mut egui::Ui, fh: &mut FileHandlerEditDraft, rows
                 ui,
                 &th,
                 t("settings.file_handler.detectors.field_extensions"),
-                FhLine::Caption(t("settings.file_handler.detectors.ext_hint")),
+                Some(t("settings.file_handler.detectors.ext_hint")),
+                FhLine::None,
                 |ui| {
                     Input::new()
                         .ground(Ground::Raised)
@@ -498,6 +500,7 @@ fn draw_add_detector_card(ui: &mut egui::Ui, fh: &mut FileHandlerEditDraft, rows
                 ui,
                 &th,
                 t("settings.file_handler.detectors.field_path_glob"),
+                None,
                 FhLine::None,
                 |ui| {
                     Input::new()

@@ -14,7 +14,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     BudgetFieldCopy, BudgetFieldRead, BudgetMeasured, SettingsRow, budget_field,
-    budget_section_caption, settings_apply_note, settings_label_column, vspace, warning_callout,
+    settings_info_note, settings_label_column, vspace, warning_callout,
 };
 
 use super::remote_transfer::row_separator;
@@ -167,7 +167,7 @@ pub fn draw_budget_tab(ui: &mut egui::Ui, settings: &mut Settings, facts: &Budge
     vspace(ui, th.spacing_sm);
     ui.spacing_mut().item_spacing.y = th.settings_row_gap().value();
 
-    settings_apply_note(ui, &th, t("settings.budget.lower_note"));
+    settings_info_note(ui, &th, t("settings.budget.lower_note"));
     if facts.other_instance {
         ui.scope(|ui| {
             ui.set_max_width(th.measure_md.value().min(ui.available_width()));
@@ -219,8 +219,8 @@ fn session_copy(measured: &Option<String>) -> BudgetFieldCopy<'_> {
 fn machine_section(ui: &mut egui::Ui, th: &Theme, settings: &mut Settings, facts: &BudgetFacts) {
     head(ui, th, t("settings.budget.machine_section"));
     let rows = [
-        SettingsRow::new(t("settings.budget.cpu")).caption(t("settings.budget.cpu_desc")),
-        SettingsRow::new(t("settings.budget.memory")).caption(t("settings.budget.memory_desc")),
+        SettingsRow::new(t("settings.budget.cpu")).hint(t("settings.budget.cpu_desc")),
+        SettingsRow::new(t("settings.budget.memory")).hint(t("settings.budget.memory_desc")),
     ];
     let col = settings_label_column(ui, th, &rows);
     let [cpu_row, memory_row] = rows;
@@ -264,7 +264,7 @@ fn machine_section(ui: &mut egui::Ui, th: &Theme, settings: &mut Settings, facts
 
 fn sessions_section(ui: &mut egui::Ui, th: &Theme, settings: &mut Settings, facts: &BudgetFacts) {
     head(ui, th, t("settings.budget.sessions_section"));
-    budget_section_caption(
+    settings_info_note(
         ui,
         th,
         &format!(

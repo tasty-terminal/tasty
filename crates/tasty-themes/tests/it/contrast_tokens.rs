@@ -259,3 +259,24 @@ fn a_custom_theme_may_use_the_same_background_in_both_states() {
     let theme = Theme::with_colors(colors, false);
     assert_eq!(theme.surface_bed_focused(), theme.surface_bed_unfocused());
 }
+
+/// 경고 도움말 글리프는 놓이는 바탕마다 디자인이 잰 대비를 내고 글리프 등급(3:1)을 넘는다.
+#[test]
+fn warning_help_glyph_meets_the_glyph_grade_on_every_ground() {
+    let mocha = tasty_themes::mocha_fallback();
+    let latte = latte();
+    for (theme, measured) in [
+        (&mocha, [14.76, 13.81, 12.91]),
+        (&latte, [6.11, 6.65, 7.15]),
+    ] {
+        let ink = theme.help_hint_warning_color();
+        for (ground, want) in [theme.crust, theme.mantle, theme.base]
+            .into_iter()
+            .zip(measured)
+        {
+            let got = contrast(ink, rgb(ground));
+            assert!((got - want).abs() < 0.01, "{got:.2} ≠ {want}");
+        }
+        assert!(contrast(ink, rgb(theme.surface_raised())) >= 3.0);
+    }
+}

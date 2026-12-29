@@ -168,7 +168,7 @@ pub(super) fn draw_hook_handlers(
     let th = crate::theme::theme();
     vspace(ui, th.spacing_xs);
 
-    // ── intro row: 설명 paragraph(flex 1, measure-md) + "Add handler" 버튼 ──
+    // ── intro row: 정보 안내 줄(measure-md) + "Add handler" 버튼 ──
     ui.horizontal_top(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             if Button::new(t("settings.file_handler.hook_handlers.add_button"))
@@ -186,14 +186,10 @@ pub(super) fn draw_hook_handlers(
                 };
             }
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.set_max_width(th.measure_md.value());
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(t("settings.file_handler.hook_handlers.description"))
-                            .size(th.font_size_caption.value())
-                            .color(th.text_muted()),
-                    )
-                    .wrap(),
+                tasty_ui_widgets::settings_info_note(
+                    ui,
+                    &th,
+                    t("settings.file_handler.hook_handlers.description"),
                 );
             });
         });

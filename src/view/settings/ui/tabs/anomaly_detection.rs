@@ -52,8 +52,8 @@ pub fn draw_anomaly_detection_tab(ui: &mut egui::Ui, settings: &mut Settings) {
         detector: ids[i],
         rows: [
             SettingsRow::new(t("settings.anomaly.show_notifications")),
-            SettingsRow::new(labels[i * 2]).caption(desc[i * 2]),
-            SettingsRow::new(labels[i * 2 + 1]).caption(desc[i * 2 + 1]),
+            SettingsRow::new(labels[i * 2]).hint(desc[i * 2]),
+            SettingsRow::new(labels[i * 2 + 1]).hint(desc[i * 2 + 1]),
         ],
     });
     let a = &mut settings.anomaly_detection;

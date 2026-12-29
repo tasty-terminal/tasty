@@ -1,7 +1,7 @@
 //! 라벨 옆 도움말, 호버 상태, 네 방향 툴팁 배치 예제.
 
 use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::{HelpHint, TooltipPlacement};
+use tasty_ui_widgets::{HelpHint, HelpHintTone, TooltipPlacement};
 
 use crate::catalog::spec::{StageVariant, TokenChip, cluster, meta, note, stage};
 
@@ -29,6 +29,23 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             HelpHint::new(SAMPLE)
                 .placement(TooltipPlacement::Bottom)
                 .show(ui, theme);
+        });
+
+        cluster(ui, theme, "warning tone — hover the triangle", |ui| {
+            ui.spacing_mut().item_spacing.x = theme.help_hint_gap().value();
+            ui.label(
+                egui::RichText::new(crate::i18n::t(
+                    "settings.terminal.allow_clipboard_read_label",
+                ))
+                .size(theme.font_size_body.value())
+                .color(egui::Color32::from(theme.text_secondary())),
+            );
+            HelpHint::new(crate::i18n::t(
+                "settings.terminal.allow_clipboard_read_notice",
+            ))
+            .tone(HelpHintTone::Warning)
+            .placement(TooltipPlacement::Bottom)
+            .show(ui, theme);
         });
 
         cluster(
@@ -66,9 +83,17 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         &[
             ("glyph", "14px (?) · icon-size-sm"),
+            (
+                "warning tone",
+                "alert-triangle, same size · help-hint-warning-color at rest and hover · a setting that brings a risk when it is on, never an error",
+            ),
             ("gap to label", "4px · space-xs"),
+            (
+                "wrapped label",
+                "after the label's block, centered on the row; on the label line when the row stacks",
+            ),
             ("bubble", "surface-raised card · no arrow"),
-            ("max-width", "240px · wraps"),
+            ("max-width", "240px · any number of lines, never cut"),
             (
                 "over native content",
                 "tab strip · pane head: top → bottom → inside the strip (1px border-width tolerance) · none clears → inside the strip — Tab strips › Tooltips in the strip open upward. No anchor cell (outside a strip): top clamped, 4 from the window edge",
@@ -106,6 +131,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "help-hint-color-hover",
                 "hover glyph",
                 egui::Color32::from(theme.help_hint_color_hover()),
+            ),
+            TokenChip::new(
+                "help-hint-warning-color",
+                "warning tone, every state",
+                egui::Color32::from(theme.help_hint_warning_color()),
             ),
             TokenChip::without_color("help-hint-gap", "label → (?)"),
         ],

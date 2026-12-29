@@ -2309,11 +2309,7 @@ fn draw_misc_content(ui: &mut egui::Ui, draft: &mut Settings, ui_state: &mut Set
         MiscSubTab::TaskPipeline => draw_task_pipeline_tab(ui, draft),
         MiscSubTab::AnomalyDetection => draw_anomaly_detection_tab(ui, draft),
         MiscSubTab::ChildGraph => {
-            ui.checkbox(
-                &mut draft.child_graph.show_full_tree,
-                t("settings.child_graph.show_full_tree"),
-            );
-            ui.label(t("settings.child_graph.show_full_tree_desc"));
+            tabs::draw_child_graph_tab(ui, draft);
         }
         MiscSubTab::Budget => draw_budget_tab(ui, draft, &ui_state.budget_facts),
     }

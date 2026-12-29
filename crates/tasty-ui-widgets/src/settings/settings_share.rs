@@ -204,12 +204,6 @@ pub fn share_home(
                 {
                     *action = Some(ShareHomeAction::Open(direction));
                 }
-                ui.scope(|ui| {
-                    ui.set_max_width(ui.available_width().min(theme.measure_xl.value()));
-                    let muted = theme.text_muted().to_egui();
-                    let never = copy.get("settings.share.not_included");
-                    text(ui, theme, &never, Face::Caption, muted);
-                });
             });
         });
     drawn
@@ -234,16 +228,17 @@ pub fn share_shortcuts_entry(
     pressed
 }
 
-/// 소개와 두 방향의 행에 쓰는 카탈로그 키.
+/// 안내와 두 방향의 행에 쓰는 카탈로그 키.
 struct RowKeys {
-    intro: &'static str,
+    /// 행들 앞에 차례로 두는 안내 줄.
+    notes: &'static [&'static str],
     /// 제목, 설명, 버튼.
     export: [&'static str; 3],
     import: [&'static str; 3],
 }
 
 const HOME: RowKeys = RowKeys {
-    intro: "settings.share.intro",
+    notes: &["settings.share.intro", "settings.share.not_included"],
     export: [
         "settings.share.export_title",
         "settings.share.export_desc",
@@ -257,7 +252,7 @@ const HOME: RowKeys = RowKeys {
 };
 
 const SHORTCUTS: RowKeys = RowKeys {
-    intro: "settings.share.kb_intro",
+    notes: &["settings.share.kb_intro"],
     export: [
         "settings.share.kb_export_title",
         "settings.share.kb_export_desc",
@@ -270,7 +265,7 @@ const SHORTCUTS: RowKeys = RowKeys {
     ],
 };
 
-/// 소개 한 줄과 두 방향의 행. `reading`은 가져오기 버튼 옆의 진행 문구다.
+/// 안내 줄과 두 방향의 행. `reading`은 가져오기 버튼 옆의 진행 문구다.
 fn direction_rows(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -279,8 +274,12 @@ fn direction_rows(
     focus: Option<ShareDirection>,
     reading: Option<&str>,
 ) -> Option<ShareDirection> {
-    let secondary = theme.text_secondary().to_egui();
-    text(ui, theme, &copy.get(keys.intro), Face::Body, secondary);
+    ui.vertical(|ui| {
+        ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
+        for note in keys.notes {
+            crate::settings_info_note(ui, theme, &copy.get(note));
+        }
+    });
     let mut pressed = None;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;

@@ -5,7 +5,9 @@ use std::cell::RefCell;
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{Input, SettingsRow, select, settings_label_column, switch};
+use tasty_ui_widgets::{
+    Input, SettingsRow, select, settings_info_note, settings_label_column, switch,
+};
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
@@ -68,6 +70,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                         .monospace()
                         .size(theme.font_size_micro.value())
                         .color(theme.text_muted().to_egui()),
+                );
+                settings_info_note(
+                    ui,
+                    theme,
+                    "Controls how the built-in HTML viewer renders previews opened from \
+                     the terminal. Remote content is blocked by default.",
                 );
                 let labels = [
                     "Default zoom:",
@@ -160,15 +168,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                         );
                     });
                 });
-                ui.add_space(theme.spacing_sm.value());
-                ui.label(
-                    egui::RichText::new(
-                        "Controls how the built-in HTML viewer renders previews opened from \
-                             the terminal. Remote content is blocked by default.",
-                    )
-                    .size(theme.font_size_caption.value())
-                    .color(theme.text_muted().to_egui()),
-                );
             });
         });
     });
@@ -194,7 +193,12 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "row label",
                 theme.text_secondary().to_egui(),
             ),
-            TokenChip::new("text-muted", "suffix · note", theme.text_muted().to_egui()),
+            TokenChip::new("text-muted", "suffix", theme.text_muted().to_egui()),
+            TokenChip::new(
+                "settings-apply-note-fg",
+                "note",
+                theme.settings_apply_note_fg().to_egui(),
+            ),
             TokenChip::new(
                 "accent-primary",
                 "switch on / select",

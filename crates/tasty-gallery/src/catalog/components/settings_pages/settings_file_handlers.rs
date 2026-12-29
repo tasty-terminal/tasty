@@ -12,6 +12,7 @@ use tasty_ui_widgets::{
     fh_empty, fh_field, fh_intro, fh_list_head, fh_row,
 };
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::t;
 
@@ -338,7 +339,7 @@ const CARD_SPECS: &[(&str, &str)] = &[
     ),
     (
         "control column",
-        "control (control-height 28) + one line under it, gap space-xs — priority error > info > caption",
+        "control (control-height 28) + one line under it, gap space-xs — priority error > info > caption that follows the value (Saved as, the System action) · the field's fixed rule is the HelpHint after the label: Id, Extensions, Priority, Param key",
     ),
     (
         "info line",
@@ -354,7 +355,7 @@ const CARD_SPECS: &[(&str, &str)] = &[
     ),
     (
         "error",
-        "alertCircle icon-size-sm + caption 12, file-handler-form-error-fg; replaces that field's caption; Input invalid. Cross-field error (no rule) sits above the button row",
+        "alertCircle icon-size-sm + caption 12, file-handler-form-error-fg; takes that field's line, the HelpHint stays; Input invalid. Cross-field error (no rule) sits above the button row",
     ),
 ];
 
@@ -452,6 +453,27 @@ pub fn draw_detectors(ui: &mut egui::Ui, theme: &Theme) {
             ..Seed::default()
         },
     );
+    let views: Vec<_> = ["en", "ko"]
+        .into_iter()
+        .flat_map(|lang| {
+            [
+                HelpView::of(
+                    lang,
+                    "settings.file_handler.detectors.field_id",
+                    "settings.file_handler.detectors.id_hint",
+                )
+                .raised(),
+                HelpView::of(
+                    lang,
+                    "settings.file_handler.detectors.field_extensions",
+                    "settings.file_handler.detectors.ext_hint",
+                )
+                .raised(),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "detector_help", &views);
+
     spec::meta(ui, theme, CARD_SPECS, &card_tokens(theme));
 
     spec::spec(
@@ -743,6 +765,27 @@ pub fn draw_file_handlers(ui: &mut egui::Ui, theme: &Theme) {
             ..Seed::default()
         },
     );
+    let views: Vec<_> = ["en", "ko"]
+        .into_iter()
+        .flat_map(|lang| {
+            [
+                HelpView::of(
+                    lang,
+                    "settings.file_handler.handlers.field_priority",
+                    "settings.file_handler.handlers.prio_hint",
+                )
+                .raised(),
+                HelpView::of(
+                    lang,
+                    "settings.file_handler.handlers.field_param_key",
+                    "settings.file_handler.handlers.param_hint",
+                )
+                .raised(),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "handler_help", &views);
+
     spec::meta(ui, theme, CARD_SPECS, &card_tokens(theme));
 
     spec::spec(

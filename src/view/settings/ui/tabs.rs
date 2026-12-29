@@ -6,12 +6,16 @@ mod anomaly_detection;
 pub(super) mod appearance;
 mod bars;
 mod budget;
+mod child_graph;
 mod choice;
 mod font_rows;
 mod frame_rate;
 mod general;
 #[cfg(target_os = "macos")]
 mod general_display;
+#[cfg(test)]
+#[path = "tabs/tests/help_tests.rs"]
+pub(super) mod help_tests;
 #[cfg(target_os = "macos")]
 mod macos_permissions;
 mod misc;
@@ -32,6 +36,7 @@ pub use anomaly_detection::draw_anomaly_detection_tab;
 pub use appearance::draw_appearance_tab;
 pub(crate) use bars::BarBadges;
 pub(crate) use budget::{BudgetFacts, SessionAverage, draw_budget_tab};
+pub use child_graph::draw_child_graph_tab;
 pub use font_rows::PreviewFonts;
 pub use frame_rate::{draw_frame_rate_tab, install_monitor_probe};
 pub use general::draw_general_tab;

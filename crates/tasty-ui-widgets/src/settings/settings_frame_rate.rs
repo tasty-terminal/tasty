@@ -1,19 +1,20 @@
-//! 설정 Terminal › Frame rate 섹션 본문. 출력·입력 다시 그리기 상한 두 행(HelpHint, Select)과 그
-//! 아래 muted 캡션 한 줄이다.
+//! 설정 Terminal › Frame rate 섹션 본문. 두 값에 공통인 정보 안내 줄 하나와 그 아래 출력·입력 다시 그리기
+//! 상한 두 행(HelpHint, Select)이다.
 //!
 //! 문구와 선택지는 호출하는 쪽이 넘긴다. 이 함수는 번역 키와 모니터 조회를 모른다. 본체 설정 창과
 //! 갤러리 견본이 이 함수를 함께 부른다.
 
 use tasty_type_appearance::theme::Theme;
 
-use crate::{SelectOption, SettingsRow, select_by_id, settings_label_column, settings_row_caption};
+use crate::{SelectOption, SettingsRow, select_by_id, settings_info_note, settings_label_column};
 
-/// 섹션의 행 라벨·도움말·캡션 문구.
+/// 섹션의 행 라벨·도움말·공통 안내 문구.
 pub struct FrameRateCopy<'a> {
     pub output: &'a str,
     pub output_hint: &'a str,
     pub input: &'a str,
     pub input_hint: &'a str,
+    /// 두 행에 공통인 설명.
     pub caption: &'a str,
 }
 
@@ -25,7 +26,7 @@ pub struct FpsField<'a> {
     pub value: &'a mut i64,
 }
 
-/// 두 행과 캡션을 그린다. 행 사이 간격은 `settings-row-gap`이다.
+/// 안내 줄과 두 행을 그린다. 안내 줄과 행 사이는 `space-md`, 행 사이는 `settings-row-gap`이다.
 pub fn frame_rate_section(
     ui: &mut egui::Ui,
     theme: &Theme,
@@ -33,6 +34,8 @@ pub fn frame_rate_section(
     output: FpsField,
     input: FpsField,
 ) {
+    ui.spacing_mut().item_spacing.y = theme.spacing_md.value();
+    settings_info_note(ui, theme, copy.caption);
     ui.spacing_mut().item_spacing.y = theme.settings_row_gap().value();
     let rows = [
         SettingsRow::new(copy.output).hint(copy.output_hint),
@@ -42,7 +45,6 @@ pub fn frame_rate_section(
     let [output_row, input_row] = rows;
     output_row.show(ui, theme, col, |ui| fps_select(ui, theme, output));
     input_row.show(ui, theme, col, |ui| fps_select(ui, theme, input));
-    settings_row_caption(ui, theme, copy.caption);
 }
 
 fn fps_select(ui: &mut egui::Ui, theme: &Theme, field: FpsField) {

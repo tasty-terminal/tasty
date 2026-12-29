@@ -413,6 +413,7 @@ fn draw_add_handler_card(
             ui,
             &th,
             t("settings.file_handler.handlers.field_short_name"),
+            None,
             FhLine::pick(shown(check.err_short), info.as_deref(), Some(&saved_as)),
             |ui| {
                 Input::new()
@@ -427,6 +428,7 @@ fn draw_add_handler_card(
             ui,
             &th,
             t("settings.file_handler.handlers.field_detector"),
+            None,
             FhLine::None,
             |ui| {
                 let names: Vec<&str> = detectors.iter().map(String::as_str).collect();
@@ -457,11 +459,8 @@ fn draw_add_handler_card(
             ui,
             &th,
             t("settings.file_handler.handlers.field_priority"),
-            FhLine::pick(
-                shown(check.err_priority),
-                None,
-                Some(t("settings.file_handler.handlers.prio_hint")),
-            ),
+            Some(t("settings.file_handler.handlers.prio_hint")),
+            FhLine::pick(shown(check.err_priority), None, None),
             |ui| {
                 Input::new()
                     .ground(Ground::Raised)
@@ -476,6 +475,7 @@ fn draw_add_handler_card(
             ui,
             &th,
             t("settings.file_handler.handlers.field_action_kind"),
+            None,
             if form.action_kind == AddHandlerActionKind::System {
                 FhLine::Caption(t("settings.file_handler.handlers.system_hint"))
             } else {
@@ -515,6 +515,7 @@ fn draw_add_handler_card(
                     ui,
                     &th,
                     t("settings.file_handler.handlers.field_surface_kind"),
+                    None,
                     FhLine::None,
                     |ui| {
                         Input::new()
@@ -528,7 +529,8 @@ fn draw_add_handler_card(
                     ui,
                     &th,
                     t("settings.file_handler.handlers.field_param_key"),
-                    FhLine::Caption(t("settings.file_handler.handlers.param_hint")),
+                    Some(t("settings.file_handler.handlers.param_hint")),
+                    FhLine::None,
                     |ui| {
                         Input::new()
                             .ground(Ground::Raised)
@@ -544,6 +546,7 @@ fn draw_add_handler_card(
                     ui,
                     &th,
                     t("settings.file_handler.handlers.field_ipc_method"),
+                    None,
                     FhLine::pick(shown(check.err_method), None, None),
                     |ui| {
                         Input::new()

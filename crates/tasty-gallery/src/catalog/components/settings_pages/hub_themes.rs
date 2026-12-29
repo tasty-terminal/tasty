@@ -143,6 +143,7 @@ fn area(ui: &mut egui::Ui, th: &Theme, heading: egui::RichText, case: &Case) {
     let view = HubThemesView {
         heading,
         labels: labels(),
+        settings_note: true,
         content,
         rows: &rows,
         page,
@@ -291,7 +292,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         &[
             (
                 "closed",
-                "heading left, Button secondary sm with the search glyph right · intro caption, measure-md",
+                "heading left, Button secondary sm with the search glyph right · intro info note (settings-apply-note-*), measure-md; the setup wizard keeps it as a caption",
             ),
             (
                 "search line",

@@ -20,9 +20,9 @@ pub fn draw_remote_attach_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     );
 
     let row = SettingsRow::new(t("settings.remote_attach.heartbeat_timeout"))
-        .caption(t("settings.remote_attach.heartbeat_timeout_desc"));
+        .hint(t("settings.remote_attach.heartbeat_timeout_desc"));
     let reconnect = SettingsRow::new(t("settings.remote_attach.reconnect_window"))
-        .caption(t("settings.remote_attach.reconnect_window_desc"));
+        .hint(t("settings.remote_attach.reconnect_window_desc"));
     let col = settings_label_column(ui, &th, [&row, &reconnect]);
 
     let heartbeat = &mut settings.remote_attach.heartbeat_timeout_secs;

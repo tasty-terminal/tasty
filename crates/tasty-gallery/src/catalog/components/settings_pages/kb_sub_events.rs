@@ -109,6 +109,14 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                         .size(theme.font_size_caption.value())
                         .color(theme.text_muted().to_egui()),
                 );
+                // 행 모두에 공통인 설명은 서브탭 맨 위에 한 번 둔다.
+                if s == 0 {
+                    tasty_ui_widgets::settings_info_note(
+                        ui,
+                        theme,
+                        t("settings.keybindings.sub_event.intro"),
+                    );
+                }
                 for (i, row) in specimen.rows.iter().enumerate() {
                     draw_row(ui, theme, &format!("kb_sub_events_{s}_{i}"), i, row);
                 }

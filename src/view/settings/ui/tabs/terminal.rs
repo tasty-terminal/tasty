@@ -11,7 +11,7 @@ pub(crate) fn draw_alt_key(ui: &mut egui::Ui, settings: &mut Settings) {
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
     let row = SettingsRow::new(t("settings.keybindings.alt_key_label"))
-        .caption(t("settings.keybindings.alt_key_desc"));
+        .hint(t("settings.keybindings.alt_key_desc"));
     let col = settings_label_column(ui, &th, [&row]);
     row.show(ui, &th, col, |ui| {
         choice_select(
@@ -33,7 +33,7 @@ pub(crate) fn draw_alt_key(ui: &mut egui::Ui, settings: &mut Settings) {
         );
     });
 }
-use tasty_ui_widgets::{SettingsRow, settings_label_column, vspace};
+use tasty_ui_widgets::{SettingsRow, settings_info_note, settings_label_column, vspace};
 
 pub fn draw_terminal_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     let th = crate::theme::theme();
@@ -178,19 +178,13 @@ pub fn draw_terminal_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     });
 }
 
-/// TUI의 OSC 52 클립보드 읽기 허용 설정과 권한 안내. 기본값은 꺼짐이다.
+/// TUI의 OSC 52 클립보드 읽기 허용 설정. 켜면 위험이 따르므로 도움말이 경고 글리프다. 기본값은 꺼짐이다.
 pub fn draw_terminal_tui_tab(ui: &mut egui::Ui, settings: &mut Settings) {
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
 
-    // OSC 52 클립보드 읽기 허용 토글과 그 행의 경고 callout(스위치 상태와 관계없이 항상 표시).
-    let alert = |ui: &mut egui::Ui, rect: egui::Rect, c: egui::Color32| {
-        icons::ALERT_TRIANGLE
-            .image(rect.height(), c)
-            .paint_at(ui, rect);
-    };
     let row = SettingsRow::new(t("settings.terminal.allow_clipboard_read_label"))
-        .warning(t("settings.terminal.allow_clipboard_read_notice"), &alert);
+        .warning_hint(t("settings.terminal.allow_clipboard_read_notice"));
     let col = settings_label_column(ui, &th, [&row]);
     row.show(ui, &th, col, |ui| {
         tasty_ui_widgets::switch(
@@ -209,8 +203,9 @@ pub fn draw_terminal_mouse_capture_tab(ui: &mut egui::Ui, settings: &mut Setting
     let th = crate::theme::theme();
     vspace(ui, th.spacing_sm);
 
-    // 안내 배너 표시 토글.
-    let row = SettingsRow::new(t("settings.terminal.mouse_capture_hint_label"));
+    // 안내 배너 표시 토글. 말풍선 글은 강조 없는 문장이라 번역 문구의 `**` 표시를 뺀다.
+    let note = t("settings.terminal.mouse_capture_hint_note").replace("**", "");
+    let row = SettingsRow::new(t("settings.terminal.mouse_capture_hint_label")).hint(&note);
     let col = settings_label_column(ui, &th, [&row]);
     row.show(ui, &th, col, |ui| {
         tasty_ui_widgets::switch(
@@ -222,25 +217,7 @@ pub fn draw_terminal_mouse_capture_tab(ui: &mut egui::Ui, settings: &mut Setting
         );
     });
 
-    // 번역 문구에서 **로 감싼 Shift 부분만 강조한다.
-    vspace(ui, th.spacing_xs);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let note = t("settings.terminal.mouse_capture_hint_note");
-        // `**` 마커 기준 분할 — 홀수 인덱스 구간이 강조(bold) 대상.
-        for (i, seg) in note.split("**").enumerate() {
-            if seg.is_empty() {
-                continue;
-            }
-            let mut rich = egui::RichText::new(seg).small().color(th.text_muted());
-            if i % 2 == 1 {
-                rich = rich.strong();
-            }
-            ui.label(rich);
-        }
-    });
-
-    // 안내 토글+Note 블록과 블랙리스트 블록 사이 1px 구분선 (디자인 jsx:613,
+    // 안내 토글과 블랙리스트 블록 사이 1px 구분선 (디자인 jsx:613,
     // `--tasty-separator` 색). Theme 의 separator 토큰을 1px stroke 로 전사한다.
     vspace(ui, th.spacing_md);
     ui.scope(|ui| {
@@ -255,6 +232,12 @@ pub fn draw_terminal_mouse_capture_tab(ui: &mut egui::Ui, settings: &mut Setting
     // 제외 패턴을 편집한다. 패턴의 trim·대소문자·와일드카드 처리는 별도 헬퍼가 한다.
     ui.label(t("settings.terminal.mouse_capture_blacklist_label"));
     vspace(ui, th.spacing_xs);
+    settings_info_note(
+        ui,
+        &th,
+        t("settings.terminal.mouse_capture_blacklist_notice"),
+    );
+    vspace(ui, th.spacing_sm);
 
     if settings.general.mouse_capture_blacklist.is_empty() {
         // 빈 상태 — neutral 톤(경고색 아님).
@@ -326,14 +309,6 @@ pub fn draw_terminal_mouse_capture_tab(ui: &mut egui::Ui, settings: &mut Setting
     });
     ui.data_mut(|d| d.insert_temp(add_id, add_buf));
 
-    // match-rule notice — accent-warning 톤(빈 상태 neutral 아님).
-    vspace(ui, th.spacing_xs);
-    ui.label(
-        egui::RichText::new(t("settings.terminal.mouse_capture_blacklist_notice"))
-            .small()
-            .color(th.accent_warning_raised()),
-    );
-
     // 캡처 블랙리스트와 배너 억제 블랙리스트를 구분하는 1px 구분선(위와 동일 패턴).
     vspace(ui, th.spacing_md);
     ui.scope(|ui| {
@@ -350,6 +325,12 @@ pub fn draw_terminal_mouse_capture_tab(ui: &mut egui::Ui, settings: &mut Setting
     // 매칭 결과가 다르다: 캡처는 그대로 두고 안내 배너만 안 뜨게 한다.
     ui.label(t("settings.terminal.mouse_capture_banner_blacklist_label"));
     vspace(ui, th.spacing_xs);
+    settings_info_note(
+        ui,
+        &th,
+        t("settings.terminal.mouse_capture_banner_blacklist_notice"),
+    );
+    vspace(ui, th.spacing_sm);
 
     if settings.general.mouse_capture_banner_blacklist.is_empty() {
         ui.label(
@@ -423,13 +404,6 @@ pub fn draw_terminal_mouse_capture_tab(ui: &mut egui::Ui, settings: &mut Setting
         });
     });
     ui.data_mut(|d| d.insert_temp(banner_add_id, banner_add_buf));
-
-    vspace(ui, th.spacing_xs);
-    ui.label(
-        egui::RichText::new(t("settings.terminal.mouse_capture_banner_blacklist_notice"))
-            .small()
-            .color(th.accent_warning_raised()),
-    );
 }
 
 /// 셸 경로 판정에 맞는 안내와, 새 터미널이 실패하는 판정인지. 쓸 수 있는 셸이면 `None`.

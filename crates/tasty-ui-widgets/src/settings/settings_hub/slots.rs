@@ -325,9 +325,7 @@ impl Page<'_, '_> {
             if head(ui, theme, &title, Some(refresh)) {
                 self.press(HubAction::Refresh);
             }
-            let no_sync = copy.get("settings.hub.no_sync");
-            let muted = theme.text_muted().to_egui();
-            text(ui, theme, &no_sync, Face::Caption, muted);
+            crate::settings_info_note(ui, theme, &copy.get("settings.hub.no_sync"));
             if let HubSlots::List(list) = slots
                 && key_gone
             {

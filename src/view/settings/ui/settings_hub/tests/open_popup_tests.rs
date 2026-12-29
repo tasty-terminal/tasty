@@ -98,6 +98,8 @@ fn a_change_from_elsewhere_closes_the_popup_and_is_told() {
             let listed = page::listed(page.rig.state()).expect("a list").clone();
             page.rig.lose(&listed, KeyInput::Enable(new(LONG)));
             page.show();
+            // 알림이 암호 칸을 창 아래로 민다.
+            page.window.scroll_down(120.0);
         }
         let sent = page.rig.hub.count(KEYS);
         page.press("settings.hub.pw_turn_on");

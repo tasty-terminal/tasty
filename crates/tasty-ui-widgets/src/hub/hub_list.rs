@@ -71,6 +71,8 @@ pub(crate) struct HubListView<'a> {
     /// 호출한 화면의 구역 제목. 글자 모양은 그 화면의 다른 제목을 따른다.
     pub heading: egui::RichText,
     pub labels: HubListLabels<'a>,
+    /// 설명을 설정 창의 정보 안내 줄로 그린다. 거짓이면 caption 이다.
+    pub settings_note: bool,
     /// `None`이면 아직 찾지 않았다. 제목·찾기 버튼·설명만 보인다.
     pub content: Option<HubListContent<'a>>,
     pub empty_glyph: tasty_icons::Icon,
@@ -97,7 +99,7 @@ pub(crate) fn hub_list<A: From<HubListAction>>(
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
         let Some(content) = view.content else {
-            let found = closed(ui, theme, view.heading, &view.labels);
+            let found = closed(ui, theme, view.heading, &view.labels, view.settings_note);
             if found {
                 ui.data_mut(|d| d.insert_temp(focus_search, true));
             }
@@ -215,6 +217,7 @@ fn closed(
     theme: &Theme,
     heading: egui::RichText,
     labels: &HubListLabels<'_>,
+    settings_note: bool,
 ) -> bool {
     let search = |ui: &mut egui::Ui, rect: Rect, color: egui::Color32| {
         tasty_icons::SEARCH
@@ -238,10 +241,14 @@ fn closed(
             clicked
         })
         .inner;
-    ui.scope(|ui| {
-        ui.set_max_width(ui.available_width().min(theme.measure_md.value()));
-        ui.label(caption(theme, labels.intro));
-    });
+    if settings_note {
+        crate::settings_info_note(ui, theme, labels.intro);
+    } else {
+        ui.scope(|ui| {
+            ui.set_max_width(ui.available_width().min(theme.measure_md.value()));
+            ui.label(caption(theme, labels.intro));
+        });
+    }
     clicked
 }
 

@@ -5,7 +5,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
 use crate::settings::settings_share::parts::{Face, text};
-use crate::{Button, ControlSize, ShareTone};
+use crate::{Button, ControlSize, HelpHint, ShareTone};
 
 /// 세로로 쌓은 한 조각. 줄 사이는 `gap`이다.
 pub(super) fn block<R>(
@@ -42,12 +42,7 @@ pub(super) fn head(
     title: &str,
     button: Option<Button<'_>>,
 ) -> bool {
-    let size = theme.font_size_micro;
-    let title = egui::RichText::new(title.to_uppercase())
-        .size(size.value())
-        .family(crate::label_font_family())
-        .extra_letter_spacing(theme.letter_spacing_caps(size).value())
-        .color(theme.text_muted().to_egui());
+    let title = head_text(theme, title);
     let line = vec2(ui.available_width(), theme.button_height_sm().value());
     ui.allocate_ui_with_layout(line, Layout::right_to_left(Align::Center), |ui| {
         ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
@@ -58,6 +53,25 @@ pub(super) fn head(
         clicked
     })
     .inner
+}
+
+/// 칸 하나의 라벨을 겸하는 제목 줄. 그 칸의 설명은 제목 뒤 도움말에 둔다.
+pub(super) fn head_with_hint(ui: &mut egui::Ui, theme: &Theme, title: &str, hint: HelpHint<'_>) {
+    let line = vec2(ui.available_width(), theme.button_height_sm().value());
+    ui.allocate_ui_with_layout(line, Layout::left_to_right(Align::Center), |ui| {
+        ui.spacing_mut().item_spacing.x = theme.help_hint_gap().value();
+        ui.add(egui::Label::new(head_text(theme, title)).selectable(false));
+        hint.show(ui, theme);
+    });
+}
+
+fn head_text(theme: &Theme, title: &str) -> egui::RichText {
+    let size = theme.font_size_micro;
+    egui::RichText::new(title.to_uppercase())
+        .size(size.value())
+        .family(crate::label_font_family())
+        .extra_letter_spacing(theme.letter_spacing_caps(size).value())
+        .color(theme.text_muted().to_egui())
 }
 
 /// 왼쪽은 남은 폭을 쓰고 오른쪽 버튼은 제 폭만 쓰는 한 줄. 둘 다 세로 가운데에 놓는다. `height`와 `width`는 왼쪽 내용의

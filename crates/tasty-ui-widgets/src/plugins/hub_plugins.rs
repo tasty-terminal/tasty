@@ -320,6 +320,7 @@ pub fn hub_plugins(
     let list = HubListView {
         heading: view.heading,
         labels: view.labels.list,
+        settings_note: false,
         content: view.content,
         empty_glyph: tasty_icons::PLUG,
         pager: view.pager,

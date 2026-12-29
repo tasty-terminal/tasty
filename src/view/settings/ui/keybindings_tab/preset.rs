@@ -89,7 +89,11 @@ pub(super) fn draw_preset_subtab(
                     ))
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = th.spacing_sm.value();
-                        intro_note(ui, th, t("settings.keybindings.select_preset_label"));
+                        tasty_ui_widgets::settings_info_note(
+                            ui,
+                            th,
+                            t("settings.keybindings.select_preset_label"),
+                        );
                         let items: Vec<ListCtrlItem<'_>> = names
                             .iter()
                             .enumerate()
@@ -127,7 +131,7 @@ pub(super) fn draw_preset_subtab(
                                 &[&changed.to_string(), &total.to_string()],
                             )
                         };
-                        intro_note(ui, th, &note);
+                        diff_note(ui, th, &note);
                         draw_preset_diff_table(ui, th, keybindings, preset, name, general);
                     });
             },
@@ -148,8 +152,8 @@ pub(super) fn draw_preset_subtab(
     }
 }
 
-/// 안내문 — jsx `<p>` 전사: caption(muted), line-height ui, max-width measure-md.
-fn intro_note(ui: &mut egui::Ui, th: &Theme, text: &str) {
+/// 고른 프리셋의 비교 결과 줄 — caption(muted), line-height ui, max-width measure-md.
+fn diff_note(ui: &mut egui::Ui, th: &Theme, text: &str) {
     ui.scope(|ui| {
         ui.set_max_width(th.measure_md.value());
         ui.label(

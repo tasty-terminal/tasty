@@ -16,6 +16,7 @@ use tasty_ui_widgets::{
     settings_stack_row, vspace,
 };
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::modifier_label;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
@@ -85,6 +86,25 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         });
     });
 
+    let views: Vec<_> = ["en", "ko", "ja", "zh-Hans"]
+        .into_iter()
+        .flat_map(|lang| {
+            [
+                HelpView::of(
+                    lang,
+                    "settings.keybindings.explorer_drag_flip_modifier_label",
+                    "settings.keybindings.explorer_drag_flip_modifier_hint",
+                ),
+                HelpView::of(
+                    lang,
+                    "settings.keybindings.alt_key_label",
+                    "settings.keybindings.alt_key_desc",
+                ),
+            ]
+        })
+        .collect();
+    help_views(ui, theme, "keybinding_help", &views);
+
     spec::meta(
         ui,
         theme,
@@ -96,7 +116,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("gap", "16 label → first slot"),
             (
                 "hint",
-                "HelpHint inside the label column, after the last word",
+                "HelpHint inside the label column, after the label; a wrapped label keeps it after its block, centered on the row",
             ),
             (
                 "long label",
@@ -112,11 +132,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "drag flip row",
-                "General · after the entries · modifier Select field-width-md · caption · default first",
+                "General · after the entries · modifier Select field-width-md · description in the HelpHint · default first",
             ),
             (
                 "switch modifier row",
-                "Tab / Workspace / Category subtab · first row · plain Select field-width-md · no caption · modifier combos, a config value not in the list, then Individual",
+                "Tab / Workspace / Category subtab · first row · plain Select field-width-md · no description · modifier combos, a config value not in the list, then Individual",
             ),
         ],
         &[
@@ -161,7 +181,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
 /// General 서브탭 끝의 탐색기 드래그 반전 modifier 행.
 pub(in super::super) fn drag_flip_row() -> SettingsRow<'static> {
     SettingsRow::new(t("settings.keybindings.explorer_drag_flip_modifier_label"))
-        .caption(t("settings.keybindings.explorer_drag_flip_modifier_hint"))
+        .hint(t("settings.keybindings.explorer_drag_flip_modifier_hint"))
 }
 
 pub(in super::super) fn drag_flip(
@@ -187,7 +207,7 @@ pub(in super::super) fn drag_flip(
     });
 }
 
-/// Workspace 서브탭의 전환 수식키 행과 그 아래 슬롯 행 둘. 수식키 행은 캡션 없는 Select다.
+/// Workspace 서브탭의 전환 수식키 행과 그 아래 슬롯 행 둘. 수식키 행은 설명 없는 Select다.
 fn switch_modifier_section(ui: &mut egui::Ui, theme: &Theme) {
     let axis = SwitchAxis::Workspace;
     let label = t(axis.modifier_label_key());
@@ -268,7 +288,7 @@ pub(in super::super) fn row(
         label_col: col,
         row_h: theme.kb_record_height(),
         label,
-        hint,
+        hint: hint.map(Into::into),
         align_top: true,
     };
     settings_stack_row(ui, theme, frame, |ui| {

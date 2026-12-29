@@ -3,7 +3,7 @@ use tasty_settings::link_handlers::LinkHandler;
 
 pub(super) fn draw(ui: &mut egui::Ui, rules: &mut Vec<LinkHandler>) {
     let th = crate::theme::theme();
-    ui.label(t("settings.terminal.links_help"));
+    settings_info_note(ui, &th, t("settings.terminal.links_help"));
     let mut remove = None;
     for (i, rule) in rules.iter_mut().enumerate() {
         ui.push_id(("link_handler", i), |ui| {

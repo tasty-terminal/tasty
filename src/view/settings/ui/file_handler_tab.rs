@@ -164,11 +164,11 @@ pub(crate) fn draw_file_handler_tab(
     }
 }
 
-/// Sub-tab 상단 intro 블록: 본문 paragraph(wrap) + bullet 리스트.
+/// Sub-tab 상단 intro 블록: 공통 설명의 정보 안내 줄 + bullet 리스트.
 pub(super) fn draw_intro_block(ui: &mut egui::Ui, body_key: &str, bullet_keys: &[&str]) {
     let th = crate::theme::theme();
     vspace(ui, th.spacing_xs);
-    ui.add(egui::Label::new(t(body_key)).wrap());
+    tasty_ui_widgets::settings_info_note(ui, &th, t(body_key));
     vspace(ui, th.spacing_xs);
     for key in bullet_keys {
         ui.add(egui::Label::new(format!("• {}", t(key))).wrap());

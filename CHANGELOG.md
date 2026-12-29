@@ -38,6 +38,7 @@
 
 ### Changed
 
+- 설정 창에서 항목 하나의 설명은 라벨 옆 [도움말 아이콘](docs/features/settings/index.md#설명-자리)에 마우스를 올려 읽는다. 전에는 항목 아래에 늘 보이는 글이었다. 웹훅 외부 수신과 OSC 52 읽기 허용은 경고 아이콘이다. 메뉴 전체에 공통인 설명은 항목들 앞에 정보 아이콘과 함께 보이고, 오류·범위·측정값·예시는 전처럼 그 자리에 보인다.
 - Windows와 Linux X11에서 원하는 모니터에 마우스를 옮겨 직접 드래그해 캡처한다. [연속 캡처](docs/features/clipboard/index.md#연속-캡처와-대기열-붙여넣기)도 단건과 같은 영역 선택기를 쓴다. 한 화면을 여러 번 잘라 쓰려면 ‘고정 화면에서 연속 캡처 시작’을 선택한다.
 - (BREAK) `pty.write`·`pty.read`·`pty.wait`·`pty.kill` 응답과 `pty.list` 항목이 PTY ID를 [`pty_id`](docs/features/headless-pty/index.md#인터페이스)로 싣는다. 전에는 `id`였고 `pty.spawn`만 `pty_id`였다. 이 응답이나 `tasty pty` 출력의 `id`를 읽는 스크립트와 플러그인은 필드 이름을 바꿔야 한다. 요청 인자 `id`와 `--id`는 그대로다.
 - 모든 `tasty` 명령의 `--help`가 [출력 형식](docs/dev-guide/cli-structure.md#출력-절)과 ID가 든 필드를 알려 준다. `-h`는 전과 같이 짧다. `tasty debug` 아래 명령과 플러그인이 추가한 명령은 빠진다.

@@ -1,35 +1,21 @@
-//! OSC 52 클립보드 읽기 설정 아래에 표시하는 공용 경고 위젯 예제.
+//! 조건이 맞을 때만 나오는 경고 상자 예제. 설정 행의 고정 주의는 이 상자가 아니라 경고 도움말이다.
 //! 아이콘은 호출자가 전달하고 경고색·여백·글꼴은 Theme에서 읽는다.
 
 use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::{switch, warning_callout};
+use tasty_ui_widgets::warning_callout;
 
 use crate::catalog::icons;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 
-/// 본체 allow_clipboard_read_notice의 영어 문구.
+/// 다른 Tasty 가 예산을 설정해 도는 동안 장비 예산 페이지에 나오는 문구.
 fn notice() -> &'static str {
-    crate::i18n::t("settings.terminal.allow_clipboard_read_notice")
+    crate::i18n::t("settings.budget.other_instance")
 }
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Solo, |ui| {
         ui.scope(|ui| {
             ui.set_max_width(theme.measure_md.value());
-            ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
-
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("Allow clipboard read (OSC 52)")
-                        .size(theme.font_size_body.value())
-                        .color(theme.text_secondary().to_egui()),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let mut on = false;
-                    switch(ui, theme, &mut on, None, true);
-                });
-            });
-
             warning_callout(ui, theme, notice(), &|ui, rect, c| {
                 icons::ALERT_TRIANGLE
                     .image(rect.height(), c)
@@ -42,8 +28,11 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         &[
-            ("lives in", "Settings › Terminal › TUI"),
-            ("anchor", "directly under the OSC 52 toggle"),
+            ("lives in", "Settings › Misc › Resource budget"),
+            (
+                "shown",
+                "only while another Tasty on this machine has a budget set",
+            ),
             ("leading", "alertTriangle glyph (injected)"),
             ("body", "caption · wraps in the box width"),
             ("border", "1px · accent-warning × tint-border-alpha"),
@@ -75,9 +64,8 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::do_(
         ui,
         theme,
-        "Reach for a warning callout when a toggle grants a standing capability whose risk \
-         isn't obvious from its label — the bordered tint binds the caution to the control \
-         right above it, unlike a loose colored line of text.",
+        "Reach for a warning callout when a condition on this machine needs attention now. A \
+         caution that always holds for one setting is the HelpHint warning tone after its label.",
     );
 
     spec::note(

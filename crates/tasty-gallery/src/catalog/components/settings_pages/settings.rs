@@ -432,7 +432,7 @@ fn vsep(ui: &mut egui::Ui, theme: &Theme, mid_h: f32) {
     );
 }
 
-/// 시안 콘텐츠: Theme preset 캡션, 테마 카드 두 장, 안내 한 줄.
+/// 시안 콘텐츠: Theme preset 머리글, 정보 안내 줄, 테마 카드 두 장.
 fn content(ui: &mut egui::Ui, theme: &Theme, h: f32) {
     let w = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(w, h.max(0.0)), egui::Sense::hover());
@@ -443,6 +443,11 @@ fn content(ui: &mut egui::Ui, theme: &Theme, h: f32) {
     );
     inner.spacing_mut().item_spacing.y = CONTENT_GAP.value();
     mono(&mut inner, theme, "Theme preset");
+    tasty_ui_widgets::settings_info_note(
+        &mut inner,
+        theme,
+        crate::i18n::t("settings.appearance.theme.hint"),
+    );
     let cw = (inner.available_width() - CARD_GAP.value()) * 0.5;
     inner.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = CARD_GAP.value();
@@ -464,11 +469,6 @@ fn content(ui: &mut egui::Ui, theme: &Theme, h: f32) {
             &preset_swatches(&crate::host_shell::latte_theme()),
         );
     });
-    note(
-        &mut inner,
-        theme,
-        "Selecting a preset resets all surface colors.",
-    );
 }
 
 /// 갤러리 전용 컨트롤 어휘 — 본체 Appearance·General 의 행 컨트롤.

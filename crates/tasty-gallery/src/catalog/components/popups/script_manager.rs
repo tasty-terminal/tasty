@@ -5,7 +5,7 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     Button, ButtonVariant, CenterState, IconButton, IconButtonVariant, kbd,
-    script_trigger_add_control, script_trigger_menu, script_trigger_menu_frame,
+    script_trigger_add_control, script_trigger_menu, script_trigger_menu_frame, settings_info_note,
 };
 
 use crate::catalog::icons;
@@ -176,22 +176,19 @@ fn header(ui: &mut egui::Ui, theme: &Theme) {
             egui::vec2(left_w, 0.0),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                ui.spacing_mut().item_spacing.y = ROW_LINE_GAP.value();
+                ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
                 ui.label(
                     egui::RichText::new("Scripts")
                         .size(theme.font_size_max.value())
                         .strong()
                         .color(theme.text_primary().to_egui()),
                 );
-                ui.set_max_width(theme.measure_md.value().min(left_w));
-                ui.label(
-                    egui::RichText::new(
-                        "Register and manage Lua scripts you can run with a shortcut. \
-                         Binding a trigger is done in Keybindings; each script is verified \
-                         against the SHA recorded when it was added.",
-                    )
-                    .size(theme.font_size_caption.value())
-                    .color(theme.text_muted().to_egui()),
+                settings_info_note(
+                    ui,
+                    theme,
+                    "Register and manage Lua scripts you can run with a shortcut. \
+                     Binding a trigger is done in Keybindings; each script is verified \
+                     against the SHA recorded when it was added.",
                 );
             },
         );

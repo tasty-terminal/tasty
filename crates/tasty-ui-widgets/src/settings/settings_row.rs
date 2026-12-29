@@ -1,4 +1,7 @@
-//! 설정 서브탭의 행 격자. 라벨 열 · gap · 컨트롤과, 한 행에 딸린 caption 이나 경고 callout.
+//! 설정 서브탭의 행 격자. 라벨 열 · gap · 컨트롤과, 페이지·섹션 공통 설명을 담는 정보 안내 줄.
+//!
+//! 한 행의 고정 설명은 주의 사항까지 라벨 뒤 도움말에 넣는다. 행은 아래에 설명을 받지 않는다. 행 아래에는
+//! 바뀔 때 바로 읽어야 하는 줄(오류, 값 예시, 잰 값)만 호출하는 쪽이 그린다.
 //!
 //! 라벨 열은 서브탭에서 가장 긴 라벨에 맞추고 `settings-label-width` … `settings-label-max-width`
 //! 로 clamp 한다. 열보다 긴 라벨은 열 안에서 줄을 바꾼다. 열 폭은 egui 가 자식 영역을 내용 폭으로
@@ -11,19 +14,9 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
 use crate::controls::field_error::{FieldErrorLine, paint_field_error_line, paint_row_line};
-use crate::controls::help_hint::HelpHint;
-use crate::controls::icon_button::IconPainter;
+use crate::controls::help_hint::{HelpHint, HelpHintTone, RowHint};
 use crate::controls::tooltip::TooltipPlacement;
-use crate::controls::warning_callout::warning_callout;
 use crate::settings::settings_row_stack::{StackRow, row_is_stacked, settings_stack_row};
-
-/// 행 바로 아래에 붙는 내용.
-#[derive(Clone, Copy)]
-enum Below<'a> {
-    None,
-    Caption(&'a str),
-    Warning(&'a str, IconPainter<'a>),
-}
 
 /// 컨트롤 아래 줄의 글자 색.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,34 +38,26 @@ pub struct RowLine<'a> {
 #[derive(Clone, Copy)]
 pub struct SettingsRow<'a> {
     label: &'a str,
-    hint: Option<&'a str>,
-    below: Below<'a>,
+    hint: Option<RowHint<'a>>,
 }
 
 impl<'a> SettingsRow<'a> {
     pub fn new(label: &'a str) -> Self {
-        Self {
-            label,
-            hint: None,
-            below: Below::None,
-        }
+        Self { label, hint: None }
     }
 
-    /// 라벨 뒤 물음표 도움말. 아래 caption 과 같은 내용을 두 번 쓰지 않는다.
+    /// 라벨 뒤 물음표 도움말. 이 행의 고정 설명이다.
     pub fn hint(mut self, text: &'a str) -> Self {
-        self.hint = Some(text);
+        self.hint = Some(text.into());
         self
     }
 
-    /// 행 아래 muted 설명.
-    pub fn caption(mut self, text: &'a str) -> Self {
-        self.below = Below::Caption(text);
-        self
-    }
-
-    /// 행 아래 항상 보이는 경고 callout.
-    pub fn warning(mut self, text: &'a str, paint_icon: IconPainter<'a>) -> Self {
-        self.below = Below::Warning(text, paint_icon);
+    /// 라벨 뒤 경고 삼각형 도움말. 켜면 위험이 따르는 설정의 설명이다.
+    pub fn warning_hint(mut self, text: &'a str) -> Self {
+        self.hint = Some(RowHint {
+            text,
+            tone: HelpHintTone::Warning,
+        });
         self
     }
 
@@ -82,7 +67,7 @@ impl<'a> SettingsRow<'a> {
         LogicalPx(text) + hint_width(theme, self.hint.is_some())
     }
 
-    /// 라벨 칸만 그린다. 컨트롤 줄을 직접 짜는 행(override 행 등)이 쓴다. caption 은 그리지 않는다.
+    /// 라벨 칸만 그린다. 컨트롤 줄을 직접 짜는 행(override 행 등)이 쓴다.
     pub fn show_label(
         &self,
         ui: &mut egui::Ui,
@@ -166,8 +151,7 @@ impl<'a> SettingsRow<'a> {
         .response
     }
 
-    /// 행을 그린다. caption·callout 이 있으면 행과 `settings-row-caption-gap` 만큼 띄운다.
-    /// 쌓임 상태는 부모 Ui id 와 라벨로 기억한다.
+    /// 행을 그린다. 쌓임 상태는 부모 Ui id 와 라벨로 기억한다.
     pub fn show(
         self,
         ui: &mut egui::Ui,
@@ -176,6 +160,7 @@ impl<'a> SettingsRow<'a> {
         control: impl FnOnce(&mut egui::Ui),
     ) -> egui::Response {
         ui.scope(|ui| {
+            // 컨트롤이 제 아래에 그리는 범위 줄이 이 간격을 물려받는다.
             ui.spacing_mut().item_spacing.y = theme.settings_row_caption_gap().value();
             let row = StackRow {
                 id: ui.scope_id().with(("settings_row", self.label)),
@@ -186,16 +171,6 @@ impl<'a> SettingsRow<'a> {
                 align_top: false,
             };
             settings_stack_row(ui, theme, row, control);
-            match self.below {
-                Below::None => {}
-                Below::Caption(text) => settings_row_caption(ui, theme, text),
-                Below::Warning(text, paint_icon) => {
-                    ui.scope(|ui| {
-                        ui.set_max_width(below_width(ui, theme));
-                        warning_callout(ui, theme, text, paint_icon);
-                    });
-                }
-            }
         })
         .response
     }
@@ -218,14 +193,15 @@ pub fn settings_label_column<'a>(
 }
 
 /// 라벨 열 한 칸. 폭 `label_col` 을 그대로 차지하고, 라벨은 그 안에서 줄을 바꾸며 행 높이
-/// `row_h` 안에서 세로 가운데에 놓인다. 행을 직접 짜는 화면(단축키 탭 등)도 이 칸을 쓴다.
+/// `row_h` 안에서 세로 가운데에 놓인다. 도움말은 한 줄 라벨이면 글자 바로 뒤에, 줄을 바꾼 라벨이면 글 덩어리
+/// 뒤인 열 끝에 두고 칸의 세로 가운데에 맞춘다. 행을 직접 짜는 화면(단축키 탭 등)도 이 칸을 쓴다.
 pub fn settings_label_cell(
     ui: &mut egui::Ui,
     theme: &Theme,
     label_col: LogicalPx,
     row_h: LogicalPx,
     label: &str,
-    hint: Option<&str>,
+    hint: Option<RowHint<'_>>,
 ) -> egui::Response {
     let hint_w = hint_width(theme, hint.is_some());
     let galley = label_galley(ui, theme, label, (label_col - hint_w).value().max(1.0));
@@ -237,18 +213,25 @@ pub fn settings_label_cell(
         egui::pos2(rect.left(), rect.center().y - text_size.y / 2.0),
         text_size,
     );
-    let last_row = galley.rows.last().map(|r| r.rect());
+    let wrapped = galley.rows.len() > 1;
     // `put` 은 부모 커서를 그 rect 뒤로 옮겨 열 폭을 되돌린다. 자리는 위에서 할당했으므로
     // 글자와 도움말은 커서와 무관한 자식 Ui 에 놓는다.
     let mut text_ui = ui.new_child(egui::UiBuilder::new().max_rect(text_rect));
     text_ui.add(egui::Label::new(galley));
-    if let (Some(text), Some(last)) = (hint, last_row) {
+    if let Some(hint) = hint {
         let glyph = theme.icon_glyph_size_sm.value();
-        let x = text_rect.left() + last.right() + theme.help_hint_gap().value();
-        let y = text_rect.top() + last.center().y - glyph / 2.0;
-        let hint_rect = egui::Rect::from_min_size(egui::pos2(x, y), egui::vec2(glyph, glyph));
+        let x = if wrapped {
+            rect.right() - glyph
+        } else {
+            text_rect.right() + theme.help_hint_gap().value()
+        };
+        let hint_rect = egui::Rect::from_min_size(
+            egui::pos2(x, rect.center().y - glyph / 2.0),
+            egui::vec2(glyph, glyph),
+        );
         let mut hint_ui = ui.new_child(egui::UiBuilder::new().max_rect(hint_rect));
-        HelpHint::new(text)
+        HelpHint::new(hint.text)
+            .tone(hint.tone)
             .placement(TooltipPlacement::Bottom)
             .show(&mut hint_ui, theme);
     }
@@ -262,14 +245,14 @@ pub fn settings_label_gap(ui: &mut egui::Ui, theme: &Theme) {
     ui.add_space((theme.settings_label_gap().value() - auto).max(0.0));
 }
 
-/// 행 아래 caption·callout 의 줄바꿈 폭. `measure-md` 를 넘지 않고, 남은 폭이 더 좁으면 그 폭에서
+/// 행 아래 줄과 안내 줄의 줄바꿈 폭. `measure-md` 를 넘지 않고, 남은 폭이 더 좁으면 그 폭에서
 /// 줄을 바꾼다. 고정 `measure-md` 로 두면 좁은 창에서 글이 오른쪽 끝에서 잘린다.
 fn below_width(ui: &egui::Ui, theme: &Theme) -> f32 {
     theme.measure_md.value().min(ui.available_width())
 }
 
-/// 한 행에 딸린 설명. 행 왼쪽 끝에서 시작하고 `measure-md` 폭(남은 폭이 더 좁으면 그 폭)에서 줄을 바꾼다.
-/// 행과의 간격은 호출하는 쪽의 세로 간격이 정한다([`SettingsRow::caption`] 은 `settings-row-caption-gap`).
+/// 그 자리에 남는 muted 줄(빈 상태 등). 고정 설명에는 쓰지 않는다. 행 왼쪽 끝에서 시작하고 `measure-md` 폭(남은 폭이 더 좁으면 그 폭)에서 줄을 바꾼다.
+/// 앞 내용과의 간격은 호출하는 쪽의 세로 간격이 정한다.
 pub fn settings_row_caption(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     ui.scope(|ui| {
         ui.set_max_width(below_width(ui, theme));
@@ -284,10 +267,11 @@ pub fn settings_row_caption(ui: &mut egui::Ui, theme: &Theme, text: &str) {
     });
 }
 
-/// 서브탭 맨 위, 행들 위에 한 번 두는 중립 안내. info 글리프와 caption 본문이며 `measure-md`
+/// 페이지나 섹션 전체에 공통인 설명. 그것이 덮는 행들 앞(페이지 맨 위나 섹션 머리글 바로 아래)에 둔다.
+/// 저장한 값이 언제 적용되는지 알리는 줄도 그 하나다. info 글리프와 caption 본문이며 `measure-md`
 /// (남은 폭이 더 좁으면 그 폭)에서 줄을 바꾸고 말줄임하지 않는다. 경고가 아니라 사실 안내라
 /// 경고색·상자를 쓰지 않는다. 글리프는 본문 첫 줄 높이의 가운데에 둔다.
-pub fn settings_apply_note(ui: &mut egui::Ui, theme: &Theme, text: &str) -> egui::Response {
+pub fn settings_info_note(ui: &mut egui::Ui, theme: &Theme, text: &str) -> egui::Response {
     let glyph = theme.icon_glyph_size_sm.value();
     let gap = theme.settings_apply_note_gap().value();
     let caption = theme.font_size_caption.value();
@@ -332,7 +316,7 @@ pub(crate) fn label_cell_height(
     theme: &Theme,
     label_col: LogicalPx,
     label: &str,
-    hint: Option<&str>,
+    hint: Option<RowHint<'_>>,
 ) -> LogicalPx {
     let wrap = (label_col - hint_width(theme, hint.is_some()))
         .value()
@@ -364,7 +348,7 @@ mod tests {
                     .show(ctx, |ui| {
                         ui.set_width(width);
                         ui.set_max_width(width);
-                        used = settings_apply_note(ui, &theme, text).rect;
+                        used = settings_info_note(ui, &theme, text).rect;
                     });
             });
             out.textures_delta.clear();
@@ -383,9 +367,9 @@ mod tests {
         (used, inks)
     }
 
-    /// 안내는 measure-md(또는 더 좁은 남은 폭) 안에서 줄을 바꾸고, 글자는 apply-note 잉크다.
+    /// 안내는 measure-md(또는 더 좁은 남은 폭) 안에서 줄을 바꾸고, 글자는 settings-apply-note 잉크다.
     #[test]
-    fn the_apply_note_wraps_inside_the_measure_and_uses_the_note_ink() {
+    fn the_info_note_wraps_inside_the_measure_and_uses_the_note_ink() {
         let theme = tasty_themes::mocha_fallback();
         let text = "Saved changes apply to terminals you open afterward. Terminals that are already open don't change right away.";
         let measure = theme.measure_md.value();

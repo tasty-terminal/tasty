@@ -308,7 +308,7 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/overlays-windows/index.jsx` "“+ New workspace” row — the escape from a dead-end remote" | `remote-workspace-attach-new-row` | 아래 remote_attach 절 `RaNewWsRow` 행 |
 | `gallery/overlays-windows/index.jsx` "Gestures & folder targets — the six open branches" | `filepicker-gesture-table` | [파일 피커](#파일-피커-overlays) |
 | `gallery/overlays-windows/index.jsx` "Settings · General › Remote transfer — 5th L2 subtab" | `settings-remote-transfer` | [Remote transfer](#settings--general--remote-transfer) |
-| `gallery/overlays-windows/index.jsx` "General › General — row grid, row captions, webhook row" | `settings-general-row-grid` | [행 격자와 웹훅 외부 수신 행](#settings--general--general--행-격자와-웹훅-외부-수신-행) |
+| `gallery/overlays-windows/index.jsx` "General › General — row grid, row descriptions, webhook row" | `settings-general-row-grid` | [행 격자와 웹훅 외부 수신 행](#settings--general--general--행-격자와-웹훅-외부-수신-행) |
 | `gallery/overlays-windows/index.jsx` "FileHandler › File Extension Mapping — order + Add" | `settings-file-extension-mapping` | [Handler 하위 탭](#settings--handler-하위-탭) |
 | `gallery/overlays-windows/index.jsx` "Status table, one action per row, one request button" | `settings-macos-permissions` | [Permissions (macOS)](#settings--general--permissions-macos) |
 | `gallery/overlays-windows/index.jsx` "Copy fingerprint · Add plugin that can't be added" | `plugins-window` · `plugin-add-hint-slot` | [plugins window](#overlays--plugins-window) |
@@ -559,7 +559,8 @@ specimen 간 중복 chrome 을 한 곳으로 모은 카탈로그 헬퍼 (`crates
 | `feedback/Spinner` | `Spinner`(size/color, 모션은 `Theme` 이 결정 · reduced_motion 은 override) | `prim_spinner` |
 | `feedback/CenterState` · `gallery/components/index.jsx` `CenterStateG`(Section `centerstate`) | `CenterState` / `CenterStateVariant` / `CenterStateOutput` / `CENTER_STATE_ERROR_GLYPH` (loading·empty·error, 글리프 24 · 제목 · 보조 줄 슬롯 항상 예약, 받은 영역 안 세로 가운데, 오류 글리프 alertTriangle 부품 소유, 선택 액션은 가운데 정렬 밖 보조 슬롯 아래 `center-state-action-gap`, 높이 없는 호스트는 대칭 자연 높이 — 액션이 있으면 위아래 48) | `prim_center_state` (Components `CenterState — empty · loading · error` 의 `center-state` · `center-state-action` · `center-state-unsized` spec) |
 | `feedback/Tooltip` | `Tooltip`(text/placement/id_source · `placement_top_then_bottom` · 탭 스트립 규칙 `placement_clear_of_native` · painter 전용 호출부의 `show_in`) · 호버 지연 `tooltip_hover_delay_elapsed` | `prim_help_hint` · convert(잘린 제목) |
-| `feedback/HelpHint` | `HelpHint`(text/placement/open/id_source) — `(?)` 글리프 painter 직접 드로잉 + `Tooltip` 조합. `open`은 글리프가 클립 안에 보일 때만 버블을 띄운다 | `prim_help_hint` |
+| `feedback/HelpHint`(`tone="warning"` 포함) | `HelpHint`(text/paragraph/tone/placement/open/id_source) — `(?)` 글리프 painter 직접 드로잉(경고 tone 은 `alertTriangle`, 모든 상태 `help-hint-warning-color`) + `Tooltip` 조합. 본문의 백틱 구간은 `ui-code-bg-on-raised` code run 이다. `open`은 글리프가 클립 안에 보일 때만 버블을 띄운다 | `prim_help_hint` |
+| `gallery/parts/settings-help.jsx` `HelpViews`(열린 말풍선 견본) | 견본 전용 | `components/settings_pages/help_views.rs::help_views` — 설정 견본 페이지들이 자기 행의 설명을 붙인다 |
 | `navigation/MenuItem` | `menu_item` / `menu_separator`(`.tasty-menu-sep`, 색 `menu-separator` → border-strong. 모든 메뉴 구분선이 같은 색이다)(글자 `menu-item-fg`, 호버·선택 `menu-item-fg-hover`, 키보드 활성 행의 아이콘·단축키·danger 라벨 `menu-item-part-fg-active`. 넘친 라벨은 끝 말줄임). 포인터 없이 호버 모습을 보이는 상태 견본은 `menu_item_with_hover`(마지막 인자 `hovered`)로 같은 호버 배경·글자를 그린다 — Foundations 떠 있는 메뉴와 파일 피커 경로 `…` 메뉴의 첫 행. `selected` 는 `menu_option` / `menu_option_icon` / `menu_option_value`(선택 목록의 옵션 행 — 공용 Select, 본체 egui ComboBox 열린 목록, macOS 수식키 표시 목록): 글자 `menu-item-selected-fg` + 오른쪽 끝 `check`(`menu-item-check-size` 14 · `menu-item-check-fg`), 채움 없음. 옵션 행은 라벨을 줄이지 않는 폭(행 패딩 · 아이콘 · 라벨 · 체크 자리)만큼 목록의 최소 폭을 넓혀 열린 목록이 트리거 폭에 묶이지 않는다 — 갤러리 `menu-item-selected`(Mocha·Latte) | `prim_nav` |
 | `navigation/TreeRow` | `tree_row` | `prim_nav` |
 | `navigation/Tab` | `horizontal_tab_bar_with_arrows`(기존) | `prim_layout_shell` (Components `Layout shell widgets`) |
@@ -623,7 +624,7 @@ Layouts 의 `widgets/layout_2depth.rs`(`twodepth`)는 이 미러가 아니라 �
 | `SettingsWindow`(container, 824×472) · 갤러리 `SettingsFrame`(620×380) | `draw_settings_panel` | `draw` | 본체 창 크기는 `settings-window-width`/`-height`(1100×700)다. 갤러리는 시안 갤러리처럼 620×380 전시 크기로 그린다 |
 | L1 top tabs (underline) | `draw_l1_tab_band` | `l1_band` / `l1_tab` | 밑줄 스타일을 별도 탭 구현으로 복제하지 않는다. **공유 위젯을 쓰지 않는다** — 양쪽 다 자기 `Frame` 으로 밴드를 그린다. 좌측 타이틀·세로 구분선이 탭과 같은 줄에 들어가야 해서 탭만 담는 컨테이너에 안 맞는다 |
 | L2 sidebar(필터+리스트, 200) | `draw_l2_sidebar` | `l2_sidebar` / `l2_item` | 필터 Input + sub-section 리스트. 본체 200, 갤러리는 시안 전시 크기 168 이고 공유 위젯을 쓰지 않는다 — 본체는 모달 셸이 소유하는 `SidePanel`(오른쪽 1px vline), 갤러리는 `Frame`. `tasty_ui_widgets::two_depth_layout_filtered` 는 콘텐츠 안에 놓이는 둥근 테두리 패널(`SUB_TAB_PANEL_WIDTH` 150)이라 **다른 idiom** 이다 |
-| `Row`(라벨 열 + 컨트롤) · `RowCaption` | `tasty_ui_widgets::SettingsRow` — 열 폭 `settings_label_column`(서브탭 최장 라벨을 `settings-label-width` 150 … `settings-label-max-width` 240 으로 clamp, 넘치면 열 안 줄바꿈), 행을 직접 짜는 화면은 `settings_label_cell` + `settings_label_gap`. 컨트롤이 라벨 옆에 들어가지 않으면 행마다 쌓는다(`settings_stack_row` — 라벨 전폭, 컨트롤은 행 시작 x 에 `settings-row-stack-gap`, 되돌릴 때 `settings-row-stack-hysteresis` 여유. 갤러리 `settings-general-grid` 끝의 시안 b12 "Settings rows at narrow widths" 창 폭 700 · 520 · 420 견본) | `row`(`settings-controls`) · 각 서브탭 specimen 의 `SettingsRow` | gap 16(`settings-label-gap`)·min-h 32(`--tasty-settings-row-min-height`)·라벨 본문 크기 text-secondary. `hint` 있는 행은 라벨 뒤 `HelpHint`(placement Bottom, gap `help-hint-gap`)를 라벨 열 안에 둔다 — 아래 caption 과 중복 금지. 행에 딸린 caption·callout 은 행 아래 `settings-row-caption-gap`(4)·`measure-md`(남은 폭이 더 좁으면 그 폭에서 줄바꿈). 본체 적용: General 의 모든 서브탭 · Terminal(General·TUI·Mouse Capture·Performance) · Appearance(General 글꼴 격자·합자·배경 투명도, 글꼴 override, plugin 기여 페이지) · Misc › Task pipeline · Misc › Anomaly detection · Keybindings General ~ Scripts(같은 150 … 240 clamp 를 서브탭의 엔트리·quick-switch 라벨 또는 스크립트 이름으로 잰다, 행은 `settings_stack_row`(`align_top`)로 그린다 — 갤러리 `settings-keybinding-rows`) |
+| `Row`(라벨 열 + 컨트롤) · `RowCaption` | `tasty_ui_widgets::SettingsRow` — 열 폭 `settings_label_column`(서브탭 최장 라벨을 `settings-label-width` 150 … `settings-label-max-width` 240 으로 clamp, 넘치면 열 안 줄바꿈), 행을 직접 짜는 화면은 `settings_label_cell` + `settings_label_gap`. 컨트롤이 라벨 옆에 들어가지 않으면 행마다 쌓는다(`settings_stack_row` — 라벨 전폭, 컨트롤은 행 시작 x 에 `settings-row-stack-gap`, 되돌릴 때 `settings-row-stack-hysteresis` 여유. 갤러리 `settings-general-grid` 끝의 시안 b12 "Settings rows at narrow widths" 창 폭 700 · 520 · 420 견본) | `row`(`settings-controls`) · 각 서브탭 specimen 의 `SettingsRow` | gap 16(`settings-label-gap`)·min-h 32(`--tasty-settings-row-min-height`)·라벨 본문 크기 text-secondary. `hint` 있는 행은 라벨 뒤 `HelpHint`(placement Bottom, gap `help-hint-gap`)를 라벨 열 안에 둔다. 위험한 설정은 `warning_hint` 다. 고정 설명을 행 아래에 두지 않고, 공통 설명은 행들 앞 `settings_info_note` 다. `RowCaption` 은 값 예시처럼 그 자리에 남는 줄에만 쓴다. 본체 적용: General 의 모든 서브탭 · Terminal(General·TUI·Mouse Capture·Performance) · Appearance(General 글꼴 격자·합자·배경 투명도, 글꼴 override, plugin 기여 페이지) · Misc › Task pipeline · Misc › Anomaly detection · Keybindings General ~ Scripts(같은 150 … 240 clamp 를 서브탭의 엔트리·quick-switch 라벨 또는 스크립트 이름으로 잰다, 행은 `settings_stack_row`(`align_top`)로 그린다 — 갤러리 `settings-keybinding-rows`) |
 | `KeyRow`(Keybindings General ~ Scripts 녹화 버튼 행) | `keybindings_tab/entries.rs` `draw_keybinding_entries` · `quick_switch.rs` `draw_quick_switch_section` · `entries_scripts.rs` `draw_script_bindings` | `settings_keybinding_rows` (`settings-keybinding-rows` spec) | 라벨 열은 위 `Row` 와 같은 규칙(`settings_label_cell` 높이 = 버튼 높이). 녹화 버튼 `kb-record-width`(→ `kb-ie-slot-min-width` 140, 글자가 길면 넓어진다) × `kb-record-height`(→ `kb-ie-slot-height` 24), mono caption 글자, 채움 surface-raised, 1px `kb-record-border`(→ border-default) 테두리(Import / Export 녹화 슬롯과 같은 모양). 호버하면 채움은 그대로 두고 테두리만 `kb-record-border-hover`(→ border-strong)다. 추가(+) 버튼 `kb-record-add-width`(→ size-32)는 채움 없이 테두리와 text-muted plus 아이콘(icon-size-sm)만 그린다. 바인딩이 없는 행은 + 없이 140 폭 None 슬롯 하나(채움 없음, caption 글자 `kb-record-empty-fg` → text-muted)이고 누르면 첫 바인딩을 녹화한다. quick-switch 슬롯과 스크립트 바인딩의 빈 슬롯도 같은 None 슬롯이다. 세 모양은 공용 `tasty_ui_widgets::kb_record_slot` 이 그린다. quick-switch 수식키 행(Tab·Workspace·Category)은 공용 `select`(폭 `field-width-md`, 트리거 28)이고 caption 이 없다 — 갤러리 `settings-keybinding-rows` 둘째 무대(Workspace 서브탭 수식키 행 + 슬롯 행 둘). quick-switch의 각 행은 고정 녹화 슬롯 하나이며 추가(+) 버튼이 없다. 일반 바인딩 행은 기존 추가(+) 버튼을 유지한다. 행 안 버튼 사이·줄바꿈된 버튼 줄 사이 `space-xs`, 행 사이 `kb-row-gap`(→ space-sm 8), 구분선 없음. quick-switch 수식키 행과 첫 슬롯 행 사이도 `kb-row-gap` 이다. 회귀 검사 `keybindings_tab/entries_tests.rs` · `quick_switch.rs` `select_row` |
 | "Settings · control metrics" Spec(단축키 행 · 드래그 반전 modifier · font combo · 열린 Select) | `keybindings_tab/entries.rs` `draw_keybinding_entries` · `keybindings_tab/drag_flip.rs` `draw` | `settings_control_metrics` (`settings-control-metrics` spec, Mocha·Latte) | 무대는 본체 General 서브탭의 실제 세 필드(Open file picker · Command palette · Toggle left sidebar)와 기본 바인딩, 구분선, 드래그 반전 행이다. 행·슬롯·반전 행 그리기는 `settings_keybinding_rows` 와 공유한다. 시안 무대의 Category switch modifier 행은 본체에서 Workspace 서브탭에 있어 넣지 않고, 반전 행은 본체처럼 General 엔트리 끝에 둔다. font combo(SearchableSelect, `font-combo-*` 는 `select-search-*` 별칭)·열린 Select 는 무대 없이 meta·토큰 칩으로만 적는다 |
 | `Mono`(섹션 헤딩) | — | `mono` | micro(10)·uppercase·text-muted |
@@ -667,7 +668,7 @@ form-control 폭: `field-width-{xs,color,md,range,lg,xl}` = 90/110/160/180/200/3
 | `Color scheme:` `Select` | `draw_plugin_select` | `select`(width `field_width_md`) | follow/light/dark |
 | `Allow remote content:` `Switch` | `draw_plugin_toggle` | `switch`(28×16) off | |
 | `Sandbox scripts:` `Switch` | `draw_plugin_toggle` | `switch`(28×16) on | |
-| `Note` | Note 라벨 | caption · text-muted | |
+| `SettingsNote`(머리글 아래, 첫 행 앞) | 없음 — 매니페스트에 페이지 설명 필드가 없다 | `settings_info_note` | |
 
 관계 규칙(디자인 `overlays-windows/settings-relation.jsx` 의 `plugin-settings-rules-rows`·`plugin-settings-rules-save`) ↔
 갤러리 `components/settings_pages/plugin_settings_rules.rs::draw_rows`·`draw_save`(같은 이름의 specimen). 공용 위젯은
@@ -677,6 +678,7 @@ form-control 폭: `field-width-{xs,color,md,range,lg,xl}` = 90/110/160/180/200/3
 | 디자인 jsx | 본체 함수 | 갤러리 미러 | 비고 |
 |---|---|---|---|
 | `RelationRow` 의 줄 | `plugin_setting_row` → `SettingsRow::show_with_lines` | `page_rows` | 규칙 문장 `accent-danger-raised`, 창 밖 줄 `text-secondary` |
+| 항목의 `description`(라벨 뒤 `HelpHint`) · "the item declares a description and breaks a rule · HelpHint open" 견본(`HintOpenFrame`) | 없음 | 없음 | 매니페스트 `SettingsItemDecl` 에 설명 필드가 없다 |
 | `Mark` | `plugin_rules::paint_mark`(L1·L2) | `l1_band`·`l2_sidebar` | `icon-size-xs`, 선택된 L2 위는 `accent-danger-on-active` |
 | 푸터 `role="alert"` | `plugin_rules::draw_footer_notice` | `footer` | Cancel 왼쪽, Show ghost sm |
 | `plugin-settings-rules-notifications`(`RelationNoticeSpec`) | `plugin_settings_notice::PluginSettingsNotices` → `plugin_failure_notice::post_plugin_notice`(기존 알림 항목) | 없음 | 새 형상 없음. warning 레벨, 문구 키 5개(`plugin_notice.settings_changed_title`·`_body`·`_item`, `plugin_notice.settings_mismatch_title`·`_body`) |
@@ -780,8 +782,8 @@ Spec 설명 문장의 `--webhook-port`도 같은 위젯으로 그린다. 세 번
 
 ## warning-callout (Components)
 
-디자인 `ui_kits/terminal/overlays/settings_window.jsx` `WarnCallout` (OSC 52 클립보드 읽기 ·
-웹훅 외부 수신 행의 경고 박스) ↔ 위젯 `crates/tasty-ui-widgets/src/controls/warning_callout.rs::warning_callout`
+디자인 `ui_kits/terminal/overlays/settings_budget.jsx` `BudgetWarn` (다른 Tasty 가 예산을 설정해 도는 동안만
+나오는 경고 박스. 설정 행의 고정 주의는 `HelpHint tone="warning"` 이다) ↔ 위젯 `crates/tasty-ui-widgets/src/controls/warning_callout.rs::warning_callout`
 ↔ 갤러리 `catalog/widgets/warning_callout.rs::draw` (Components › `Warning callout`).
 아이콘 + caption 을 보더 + 틴트 배경으로 감싼 bordered callout.
 
@@ -895,7 +897,7 @@ markdown 본 spec 은 Column · Solo · Wrap 세 무대이고, 제목 단계 견
 
 | 디자인 컴포넌트 | 본체 draw | 갤러리 specimen | 핵심 토큰 |
 |---|---|---|---|
-| `ScriptManager` (헤더+add card+list/empty) | `view/settings/ui/tabs/misc.rs::draw_scripts_subtab` | `catalog/components/script_manager.rs::draw`(list와 empty를 한 Spec에 나란히, `frame(empty)`) | 제목 `font-size-max`/semibold · 설명 caption `text-muted`/`measure-md` |
+| `ScriptManager` (헤더+add card+list/empty) | `view/settings/ui/tabs/misc.rs::draw_scripts_subtab` | `catalog/components/script_manager.rs::draw`(list와 empty를 한 Spec에 나란히, `frame(empty)`) | 제목 `font-size-max`/semibold · 설명은 정보 안내 줄(`settings_info_note`), 제목과의 간격 `space-xs` |
 | `ScriptRow` (glyph/name/path/kbd/actions) | `draw_script_row` | specimen 내 `Row` | 행 하단 `separator` 보더 · name 13/600 `text-primary` |
 | `ScriptChangedBadge` | inline | inline | `accent-warning` color-mix(40% border/12% bg) · `font-label` `font-size-micro`(10) + warn glyph 12 |
 | `TriggerRow` (Auto-run) | `draw_trigger_row` / `trigger_chip` | `trigger_row` / `trigger_chip` | "Auto-run:" caption `text-muted` · 칩 높이 16 · 안쪽 여백 0 `space-xs` · `border-default` · mono `font-size-micro` `text-secondary` + close 12 `text-muted` · Add trigger… 는 본체와 갤러리 모두 공용 `script_trigger_add_control`(`crates/tasty-ui-widgets/src/settings/script_trigger.rs`): 점선 `border-default`(`border_dash` 4 / `border_dash_gap` 4, 곧은 변만, 모서리 실선) + chevronDown 12, `text-muted`. 메뉴가 열려 있으면 `overlay-active` 채움, 모든 이벤트가 걸려 있으면 숨기지 않고 disabled(`state-disabled-fg`, 툴팁 `settings.scripts.trigger_all_bound`). 남은 이벤트 메뉴는 `script_trigger_menu` — 폭 하한 `trigger_menu_min_width()` 200, `trigger_menu_max_height()` 220 넘으면 스크롤, 행은 `menu_item_height()` · 좌우 `space-sm` · mono micro `text-secondary`(hover `overlay-hover` · `text-primary`). 본체는 `popup_below_widget` + `with_popover_frame` 안에, 갤러리는 펼친 모습을 `script_trigger_menu_frame`(menu-bg · menu-border · menu-radius · shadow-popover · `popup_content_margin()`) 안에 그린다 |
@@ -998,9 +1000,9 @@ L1 "File Handler" 를 **Handler** 로 일반화(내부 key `FileHandler` 유지)
 | 디자인 컴포넌트 | 본체 draw | 갤러리 specimen | 핵심 토큰 |
 |---|---|---|---|
 | `ExtensionMapping` (File Extension Mapping) | `view/settings/ui/file_handler_tab/extension_mapping.rs` | `catalog/components/settings_handler.rs::draw_extension_mapping` (Mocha·Latte 짝 여섯 — 빈 입력·`.toml` · custom+missing · 긴 번역 문구 · Save 전 대기 · 대기+긴 번역 문구, 시안처럼 세 Stage, 패널 바깥 폭 `--tasty-size-360`) | 위 mono `Input` + Add(`Button` secondary sm — 입력이 비었거나 그 확장자를 지원하는 detector가 없으면 disabled, Enter도 추가) · 확장자 머리줄(본체 `group_header`, 갤러리 `ext_group_header`): 위·아래 `space-xs`, 안쪽 최소 높이 `button-height-sm`, `.ext` mono `font-size-caption` `text-secondary`(미설치면 `text-disabled` + `tag_disabled` "not installed" + 아래 `separator`) · 오른쪽 끝 ghost `Button` sm — 사용자 순서가 있으면 Reset(툴팁), 미설치면 Remove · Save 전 대기(시안 `pendingRemove`·`pendingReset`): 누른 버튼 자리에 Undo, `tag_disabled` "reset on save"/"removed on save", Remove 대기는 `.ext` 취소선(색 `text-disabled` 유지) — 본체는 `extension_priority_pending` 에 누르기 전 초안 값을 맡겨 Undo 가 그 확장자만 되돌린다 · detector 행: 순번 mono caption `text-muted`(폭 `space-lg`) + 이름 `font-size-body` `text-secondary` + ▲▼ `IconButton` sm `chevronUp`/`chevronDown` · row `settings-row-min-height` + 하단 `separator` · ▲는 맨 위 행, ▼는 마지막 후보에서 disabled(숨기지 않음) · 비후보(꺼짐·미설치) 행은 이름 `text-disabled` + `tag_disabled` "off" + ▲▼ 모두 disabled |
-| `FileDetectorsPane` (`ui_kits/terminal/overlays/file_handlers.jsx`) | `view/settings/ui/file_handler_tab/detectors.rs` | `catalog/components/settings_file_handlers.rs::draw_detectors` (Mocha·Latte 짝 — 목록 · 빈 카드 · 검증 오류 · 여러 출처 · 좁은 열 접힘 · 사용자 기여 삭제 · 기존 id patch 네 가지 + patch 대기 · 추가/삭제 대기 · 빈 목록 · 독일어 좁은 열 · 좁은 열 대기 행 셋(markdown·notebook 사용자 기여 삭제, log 사용자 규칙 추가)과 같은 행의 넓은 열) | 공용 `tasty_ui_widgets::fh_*`(`file_handler_form.rs`) — 머리 `fh_intro`(caption `text-muted`, 설명 열 `measure-md`, 출처 불릿 key mono `text-secondary`, Add Button secondary sm plus 글리프 — 설명 열이 `primitive.size-240` 보다 좁아지면 아래로) · 행 `fh_row`(위아래 `space-sm` 좌우 `space-xs`, 1줄 `button-height-sm` · id mono body · 출처 Tag(plugin 은 agent variant) · 대기 기본 Tag · Switch · 끝 칸. 1줄이 좁으면 `fh_fit_step` 순서로 줄인다 — id 가 말줄임될 때만 ① 여러 출처 Tag 를 "N sources" 하나로 접고 ② 대기 Tag 를 1줄 아래 자기 줄(`tag_disabled_truncated`, 말줄임 + 툴팁)로 내린 뒤 ③ id 를 하한 min(`file-handler-id-min-width`, id 폭)까지 말줄임한다. 단계마다 밟을 때의 폭을 행별로 기억해 그 폭으로 돌아와야 되돌린다. Switch · 끝 칸 · `prio` 는 줄지 않는다 Remove/Undo ghost sm 또는 자물쇠 `icon-size-sm` `glyph-dim`, 2줄 mono `font-size-term-sm` `file-handler-summary-fg`, 사용자 조각 취소선 `file-handler-summary-removed-fg`, 하단 `separator`) · 카드 `fh_card`(`file-handler-form-bg` · `file-handler-form-border` · `file-handler-form-padding` · `file-handler-form-row-gap`, 제목 `font-label` micro caps `file-handler-form-label-fg`, Cancel ghost `Ground::Raised`, 카드 안 Input · Select 는 모두 `Ground::Raised`) · 필드 `fh_field`(라벨 `settings-label-width` + `settings-label-gap`, 카드가 라벨+gap+`field-width-lg` 보다 좁으면 아래로) · 아래 줄 `fh_line`(오류 alertCircle `file-handler-form-error-fg` > 안내 info `file-handler-form-info-fg` > caption `file-handler-form-caption-fg`) · 빈 목록 `fh_empty`(`settings-row-min-height`, `file-handler-empty-fg`) |
+| `FileDetectorsPane` (`ui_kits/terminal/overlays/file_handlers.jsx`) | `view/settings/ui/file_handler_tab/detectors.rs` | `catalog/components/settings_file_handlers.rs::draw_detectors` (Mocha·Latte 짝 — 목록 · 빈 카드 · 검증 오류 · 여러 출처 · 좁은 열 접힘 · 사용자 기여 삭제 · 기존 id patch 네 가지 + patch 대기 · 추가/삭제 대기 · 빈 목록 · 독일어 좁은 열 · 좁은 열 대기 행 셋(markdown·notebook 사용자 기여 삭제, log 사용자 규칙 추가)과 같은 행의 넓은 열) | 공용 `tasty_ui_widgets::fh_*`(`file_handler_form.rs`) — 머리 `fh_intro`(설명은 정보 안내 줄 `settings_info_note`, 설명 열 `measure-md`, 출처 불릿 key mono `text-secondary`, Add Button secondary sm plus 글리프 — 설명 열이 `primitive.size-240` 보다 좁아지면 아래로) · 행 `fh_row`(위아래 `space-sm` 좌우 `space-xs`, 1줄 `button-height-sm` · id mono body · 출처 Tag(plugin 은 agent variant) · 대기 기본 Tag · Switch · 끝 칸. 1줄이 좁으면 `fh_fit_step` 순서로 줄인다 — id 가 말줄임될 때만 ① 여러 출처 Tag 를 "N sources" 하나로 접고 ② 대기 Tag 를 1줄 아래 자기 줄(`tag_disabled_truncated`, 말줄임 + 툴팁)로 내린 뒤 ③ id 를 하한 min(`file-handler-id-min-width`, id 폭)까지 말줄임한다. 단계마다 밟을 때의 폭을 행별로 기억해 그 폭으로 돌아와야 되돌린다. Switch · 끝 칸 · `prio` 는 줄지 않는다 Remove/Undo ghost sm 또는 자물쇠 `icon-size-sm` `glyph-dim`, 2줄 mono `font-size-term-sm` `file-handler-summary-fg`, 사용자 조각 취소선 `file-handler-summary-removed-fg`, 하단 `separator`) · 카드 `fh_card`(`file-handler-form-bg` · `file-handler-form-border` · `file-handler-form-padding` · `file-handler-form-row-gap`, 제목 `font-label` micro caps `file-handler-form-label-fg`, Cancel ghost `Ground::Raised`, 카드 안 Input · Select 는 모두 `Ground::Raised`) · 필드 `fh_field`(라벨 `settings-label-width` + `settings-label-gap`, 카드가 라벨+gap+`field-width-lg` 보다 좁으면 아래로) · 아래 줄 `fh_line`(오류 alertCircle `file-handler-form-error-fg` > 안내 info `file-handler-form-info-fg` > caption `file-handler-form-caption-fg`) · 빈 목록 `fh_empty`(`settings-row-min-height`, `file-handler-empty-fg`) |
 | `FileHandlersPane` (같은 파일) | `view/settings/ui/file_handler_tab/handlers.rs` | `::draw_file_handlers` (목록 · 실행 순서 tie 장면과 독일어 좁은 열 · 빈 카드 · raised 카드 상태(Input 넷 · Select 셋 · ghost Cancel, 오류 줄) · 검증 오류 · 동작 종류 셋 · 같은 이름 교체 · 대기 · 빈 목록 · 독일어 · 좁은 열) | 위 공용 부품 + `prio N` `font-label` micro `file-handler-prio-fg` · 목록은 실행 순서(`tasty_file_handler::run_order_key` — priority → owner user > plugin > host → id) · Detector `select_or_placeholder_on` 폭 `file-handler-select-width` · Action `select_on` 폭 `file-handler-kind-width` · Priority Input 폭 `file-handler-priority-width` · 오류 줄 `file-handler-form-error-fg`(→ `accent-danger-raised`) |
-| `HookHandlers` (intro+add card+list) | `view/settings/ui/file_handler_tab/hook_handlers.rs::draw_hook_handlers` | `::draw_hook_handlers` · 열린 add 카드 Mocha·Latte 고정 예제 `::draw_hook_add_card_raised` | intro caption 11 `text-muted`/`measure-md` · add card `surface-raised`+`border-strong`+`radius`, 라벨폭 100, 라벨 `text-secondary-raised` · Input `Ground::Raised` · Cancel ghost `Ground::Raised`(File Handlers 카드와 같은 raised 처리) |
+| `HookHandlers` (intro+add card+list) | `view/settings/ui/file_handler_tab/hook_handlers.rs::draw_hook_handlers` | `::draw_hook_handlers` · 열린 add 카드 Mocha·Latte 고정 예제 `::draw_hook_add_card_raised` | intro 정보 안내 줄 `settings_info_note`(Add handler 왼쪽, `measure-md`) · add card `surface-raised`+`border-strong`+`radius`, 라벨폭 100, 라벨 `text-secondary-raised` · Input `Ground::Raised` · Cancel ghost `Ground::Raised`(File Handlers 카드와 같은 raised 처리) |
 | `HookRow` (2줄 행) | `hook_handlers.rs::draw_hook_row` | specimen 내 `draw_hook_row` | id mono 13/600 `text-primary` · origin `Tag`(`host` · `you` · plugin id = `agent` variant) · `prio N` `font-label` `font-size-micro` · 우측 끝은 user 행이면 휴지통 IconButton, 아니면 **자물쇠 글리프**(`glyph-dim` + tooltip) · 꺼진 행은 불투명도 없이 id만 `text-muted` · 하단 `separator` · Shell cmd 라벨폭 74/`font-size-caption` + mono `Input`(IpcSequence 는 mono `font-size-term-sm` `text-secondary` 한 줄 요약 — 갤러리 `HookOverrideG` 행도 같다) |
 
 **전사 노트**:
@@ -1058,7 +1060,8 @@ General L1의 마지막 L2 서브탭이다. 디자인은 원격 킷의
 | `PermStatus`(글리프 `icon-size-sm` + 단어, 간격 `perm-status-gap`) | `PermState::{Granted,Missing,Unknown,NotObservable}` → `perm-*-fg` 색과 글리프 check / alertCircle / helpCircle / eyeOff | 동 |
 | `Button primary`(Request all permissions) | `Button::Primary/Md`, 요청 중 `enabled(false)` | 동 |
 | FDA 행 `Button secondary sm`(Open System Settings) | `Button::Secondary/Sm` → `open_full_disk_access_settings()` | 동(열지 않고 그리기만) |
-| `mpNote`(설명 줄) | caption · `line-height-ui` · `text-muted` · `measure-xl`에서 줄바꿈. 요청 중에는 스피너 + `text-secondary` 진행 문구로 교체 | 동 |
+| 감지 안내(정본 `SettingsNote`) | 표 앞의 `settings_info_note` | 동 |
+| `mpNote`(요청 버튼 아래 설명 줄) | caption · `line-height-ui` · `text-muted` · `measure-xl`에서 줄바꿈. 요청 중에는 스피너 + `text-secondary` 진행 문구로 교체 | 동 |
 | `Tag`("debug", 손쉬운 사용 행) | debug 빌드에서만 행을 넣음 | E 시나리오 |
 | `InfoModalShell`(440 × 140..360, 본문 스크롤, 버튼 줄 위 스크롤 경계) | `src/adapters/ui/notices/info_modal.rs::draw_info_modal` → `tasty_ui_widgets::info_modal` | `components/popups/info_modal.rs::draw` (`info-modal` spec) |
 | `PermissionNoticeModal`(강조 표기가 있는 본문) | 같은 셸, `InfoModal.emphasis = true` | `components/popups/info_modal.rs::draw_permissions` (`info-modal-permissions` spec) |
@@ -1087,17 +1090,17 @@ regular이며, 디자인은 이 색 근사를 받아들였다. 명령은 [ui-cod
 ## Settings › General › General — 행 격자와 웹훅 외부 수신 행
 
 General L1 의 첫 L2 "General". 디자인: `ui_kits/terminal/overlays/settings_window.jsx`(General/General 의
-`Row` · `RowCaption` · `WarnCallout`) · `gallery/overlays-windows/index.jsx` "General › General — row grid, row captions, webhook row" spec.
+`Row` 와 라벨 뒤 `HelpHint`) · `gallery/overlays-windows/index.jsx` "General › General — row grid, row descriptions, webhook row" spec.
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
 | `Row`(라벨 열 · gap 16 · 컨트롤) | `src/view/settings/ui/tabs/general.rs::draw_general_tab` — 행마다 `tasty_ui_widgets::SettingsRow`, 열 폭은 `settings_label_column` | `components/settings_pages/settings_general_grid.rs::draw` (`settings` 섹션 `settings-general-row-grid` spec) — Restore layout · Close behavior · Wheel scroll distance · Language · 웹훅 다섯 행 |
-| `RowCaption`(Wheel scroll distance · Language) | 같은 함수 — `SettingsRow::caption` 로 휠 거리 설명과 언어 재시작 안내를 각 행 아래에 | 동 |
-| `WarnCallout`(웹훅 행) | 같은 함수 — `SettingsRow::warning` 이 `measure_md` 폭 안에서 `warning_callout` 을 그린다 | 동 |
+| 행 설명(`HelpHint`) | 같은 함수 — `SettingsRow::hint` | 동(열린 말풍선은 `help_views`) |
+| 웹훅 행의 `HelpHint tone="warning"` | 같은 함수 — `SettingsRow::warning_hint` | 동 |
 
 **전사 노트**:
 - 라벨 열: 서브탭의 가장 긴 라벨 폭을 `settings-label-width`(150) … `settings-label-max-width`(240)로 clamp 한다. 더 긴 라벨은 열 안에서 줄을 바꾼다(en·ja 웹훅 라벨). 열은 언어마다 그 화면을 그릴 때 잰다. 라벨은 본문 크기 `text-secondary` 다.
-- 행 아래 caption 과 callout 은 행과 `settings-row-caption-gap`(4) 만큼 떨어지고 폭은 `measure-md` 까지다. 창이 그보다 좁으면 남은 폭에서 줄을 바꾼다. callout 은 스위치 상태와 관계없이 항상 그린다. caption 글자는 `font-size-caption` · `text-muted` 다(언어 재시작 안내도 같은 caption 이다).
+- 행 아래에 남는 줄은 시각 형식의 예시 하나다. 행과 `settings-row-caption-gap`(4) 만큼 떨어지고 폭은 `measure-md` 까지이며, 창이 그보다 좁으면 남은 폭에서 줄을 바꾼다.
 - 행 사이는 `settings-row-gap`(12)이다. 섹션 헤딩·행·행 사이 구분선이 한 세로 흐름에 있는 서브탭(Remote transfer · Task pipeline)은 그 셋 사이도 모두 이 간격이다.
 - 토큰: `settings-label-width` · `settings-label-max-width` · `settings-label-gap` · `settings-row-gap` · `settings-row-caption-gap` · `settings-row-min-height` · `measure-md` · `accent-warning` · `accent-warning-raised`.
 
@@ -1108,7 +1111,7 @@ General L1 의 4번째 L2 "Overlay" 의 한 행. 디자인: `gallery/parts/overl
 
 | 디자인 jsx 컴포넌트 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| `ToastDragValue`(설정 숫자 모양) | `src/view/settings/ui/tabs/overlay.rs::draw_overlay_tab` → `number::number_field`(`NumberSpec::int(1.0, 10.0).step(0.5).decimals(1)`, 단위 `s`) — mono `Input` `field_width_xs`(90) · 오른쪽 정렬 · 단위 caption text-muted · 확정(blur/↵) 때 범위 제한과 0.5 눈금 · 범위 밖이면 danger 테두리와 범위 한 줄 | `components/settings_pages/settings_number.rs::draw_toast_duration`(`settings-overlay-toast-duration` spec) — 평소 `2.0` · 범위 밖 `14` 두 상태와 Meta. 편집 중 상태는 공용 `Input` 의 포커스 테두리라 갤러리에서는 칸을 눌렀을 때 보인다. `SettingsGeneralOverlayFrame` 창 틀 전체는 옮기지 않았다 |
+| `ToastDragValue`(설정 숫자 모양) | `src/view/settings/ui/tabs/overlay.rs::draw_overlay_tab` → `number::number_field`(`NumberSpec::int(1.0, 10.0).step(0.5).decimals(1)`, 단위 `s`) — mono `Input` `field_width_xs`(90) · 오른쪽 정렬 · 단위 caption text-muted · 확정(blur/↵) 때 범위 제한과 0.5 눈금 · 범위 밖이면 danger 테두리와 범위 한 줄 · 설명은 라벨 뒤 HelpHint(`SettingsRow::hint`) | `components/settings_pages/settings_number.rs::draw_toast_duration`(`settings-overlay-toast-duration` spec) — 같은 `SettingsRow::hint` 행으로 평소 `2.0` · 범위 밖 `14` 두 상태, 연 말풍선(`help_views`)과 Meta. 편집 중 상태는 공용 `Input` 의 포커스 테두리라 갤러리에서는 칸을 눌렀을 때 보인다. `SettingsGeneralOverlayFrame` 창 틀 전체는 옮기지 않았다 |
 
 ## Settings › General › Remote transfer
 
@@ -1124,12 +1127,12 @@ General L1 에 5번째 L2 서브탭 "Remote transfer" 추가 — 원격 mirror �
 | `Row`(Save folder) | `SettingsRow` + right_to_left(Browse→Input) | `SettingsRow` |
 | `Input block mono` + `Button secondary sm folder`(Browse…) | `Input::mono` + `Button::Secondary/Sm/FOLDER` + View-local Tasty Folder chooser | 동(선택 화면은 filepicker-folder-mode 견본) |
 | `Row`(Maximum size) + `Input mono width90` + 정적 `MiB` | `SettingsRow` + `number::number_field`(`NumberSpec{suffix: Some("MiB")}`). 입력 칸과 단위는 감싸는 가로 줄이라, 남은 폭에 단위가 들어가지 않으면 단위가 입력 칸 아래 줄로 내려간다(모든 `number_field` 공통) | `SettingsRow` + 동 |
-| `Note`(행별 muted 설명) | `SettingsRow::caption` | `SettingsRow::caption` |
+| 행 설명(`HelpHint`) | `SettingsRow::hint` | `SettingsRow::hint` |
 | 행 사이 `borderTop separator` | `row_separator`(`th.separator` hline) | `separator_line` |
 
 **전사 노트**:
 - 행은 설정 공용 행 격자다(라벨 열 = 가장 긴 라벨을 150 … 240 으로 clamp, gap 16, 행 높이
-  `settings_row_min_height`(32), 설명은 행 아래 caption). 콘텐츠 wrapper 패딩은 공유 `tab_content_frame`(space-lg)
+  `settings_row_min_height`(32), 설명은 라벨 뒤 도움말). 콘텐츠 wrapper 패딩은 공유 `tab_content_frame`(space-lg)
   가 제공(형제 탭 관례 — 재패딩 안 함).
 - 최대 크기 입력은 정수 칸이라 값에 맞춰 자라며 하한이 `number-field-min-width`(→ `field_width_xs` 90)다(아래 Performance 절의 공용 규칙). 시안도 같은 토큰을 쓴다.
 
@@ -1149,13 +1152,13 @@ General L1 의 6번째 L2 서브탭이다(Remote transfer 다음, macOS 전용 D
 |---|---|---|
 | `SettingsRemoteAttachFrame`(콘텐츠 컬럼) | `src/view/settings/ui/tabs/remote_attach.rs::draw_remote_attach_tab` | `components/settings_pages/settings_remote_attach.rs::draw` (`settings` 섹션 `settings-remote-attach` spec) |
 | 헤딩 "Attach connections" | `settings.remote_attach.section`, `font-label` micro uppercase muted, `letter-spacing-caps` | 동(같은 토큰) |
-| 행 + 설명 | `SettingsRow` + `SettingsRow::caption` | 동 |
+| 행 + 설명 | `SettingsRow` + `SettingsRow::hint` | 동 |
 | `Input block mono`(오른쪽 정렬) + 정적 `font-label` `s` | `number::integer_field`(`NumberSpec::int` 에 각 행의 범위 `HEARTBEAT_TIMEOUT_SECS_RANGE` 10~600 · `RECONNECT_TIMEOUT_SECS_RANGE` 0~3600, `suffix`, `settings.number.unit_s`). 칸과 단위 사이는 `number-field-unit-gap` | `seconds_control`(같은 `Input`·토큰) |
 | 범위 밖 `role="status"` 줄 | 공용 숫자 칸의 기본 danger 문장 `settings.number.range_between`. `range_note` 없음. 칸 아래 `space-xs` | 동 |
 
 **전사 노트**:
 
-- 설명은 행 전체의 폭을 쓰는 caption 이며 `measure-md` 에서 줄을 바꾼다.
+- 두 행의 고정 설명은 라벨 뒤 HelpHint 다(`SettingsRow::hint`). 말풍선은 `tooltip-max-width` 에서 줄을 바꾸며, 갤러리는 연 모습을 `help_views` 로 함께 보인다.
 - 갤러리는 본체 미의존이라 host 함수를 직접 부르지 않고 같은 위젯·토큰으로 미러한다. 시안처럼 Mocha·Latte 의 평소·`5` 입력·`1000` 입력, ko·ja, 좁은 폭의 쌓인 행을 나란히 둔다. 시안은 쌓인 행을 `stacked` 속성으로 강제하고 칸 폭이 320 이지만, 앱 행은 남은 폭으로 쌓임을 정해 320 에서는 쌓이지 않으므로 갤러리 칸은 280 이다. 시안의 창 틀(`SettingsRemoteFrameShell`)과 L2 목록은 옮기지 않았다.
 - **별도 Theme 필드 없음** — 기존 접근자와 기존 위젯만 쓴다. i18n 6키(`settings.tab.remote_attach` + `settings.remote_attach.{section,heartbeat_timeout,heartbeat_timeout_desc,reconnect_window,reconnect_window_desc}`), 재사용 2키(`settings.number.unit_s`, `settings.number.range_between`).
 
@@ -1183,7 +1186,7 @@ Misc L1 의 마지막 L2 서브탭 "Resource budget" — 장비 예산(CPU·메�
 | `BudgetSubtab` (안내 · 경고 상자 · 두 구획) | `src/view/settings/ui/tabs/budget.rs::draw_budget_tab`. 잰 값은 App 이 창을 열 때 `budget_settings::facts` 로 읽어 `SettingsView::set_budget_facts` 로 넣는다 | `components/settings_pages/settings_budget.rs` 의 `draw`·`draw_values`·`draw_bounds`·`draw_other_instance`·`draw_sessions`·`draw_narrow` (`settings-budget*` spec 여섯) |
 | `BField` + `Measured` + `Line` (칸 · 칸 뒤의 말 · 읽기 전용 줄 · 범위 줄 · 0 경고 줄) | 공용 `tasty_ui_widgets::budget_field`. 읽기와 확정은 `budget.rs::{look, settle, field}` 가 `tasty_agent::budget::units::read_field` 로 한다 | 같은 `budget_field`. 읽기는 kit `parseCpu`·`parseMem` 과 같은 규칙의 `settings_budget.rs::read` |
 | `BRow` (행마다의 쌓임 규칙) | 공용 `SettingsRow::show` | 같은 `SettingsRow::show` |
-| 안내 · `BudgetWarn` | 공용 `settings_apply_note` · `warning_callout` | 같은 두 함수 |
+| 안내(페이지 맨 위, 세션 섹션 머리글 아래) · `BudgetWarn` | 공용 `settings_info_note` · `warning_callout` | 같은 두 함수 |
 
 **디자인과 구현의 차이**
 
@@ -1204,12 +1207,12 @@ Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 
 | Spec 의 콘텐츠 컬럼(헤딩 REPORT LIMITS `font-label` micro uppercase muted) | `src/view/settings/ui/tabs/task_pipeline.rs::draw_task_pipeline_tab` | `components/settings_pages/settings_task_pipeline.rs::draw` (`settings` 섹션 `settings-task-pipeline` spec) — Mocha 기본 짝 · Latte 범위 밖 짝 |
 | 숫자 행 두 개(mono Input, 값에 맞춰 자라고 하한 `number-field-min-width` 90, 오른쪽 정렬 + 정적 `B`) | `SettingsRow` + `number::integer_field`(`NumberSpec{suffix: Some("B")}`), 두 칸의 범위가 서로의 현재 값으로 좁혀진다(`tasty_settings::REPORT_*_BYTES_RANGE`) | `SettingsRow` + `bytes_control`(같은 범위 상수) |
 | 범위 줄(범위 밖일 때만, `accent-danger`, caption) | `number_field` 의 범위 줄 | `bytes_control` 의 범위 줄 |
-| 행별 muted 설명 · 행 사이 separator | `SettingsRow::caption` · `row_separator`(Remote transfer 와 공유) | `SettingsRow::caption` · `separator_line` |
+| 행 설명(`HelpHint`) · 행 사이 separator | `SettingsRow::hint` · `row_separator`(Remote transfer 와 공유) | `SettingsRow::hint` · `separator_line` |
 
 **전사 노트**:
 - 헤딩·행·구분선 사이는 모두 `settings-row-gap`(12)이고 라벨 열은 다른 설정 행과 같은 150 … 240 clamp, 라벨 → 컨트롤 `settings-label-gap` 16 이다.
 - 값은 그룹 구분 없는 원시 바이트이며 KiB 로 바꾸지 않는다.
-- 범위 줄의 자리: 모든 숫자 칸이 공유하는 `number_field` 구조대로 입력칸 아래(컨트롤 칸 안, 라벨 열 + 라벨 간격만큼 들어간 자리), 설명 caption 위다. 시안 Task pipeline·Numbers in settings 예제도 같은 자리다. 갤러리 Numbers in settings·토스트 표시 시간 예제(`settings_number.rs` `range_line`)는 입력칸 왼쪽 끝에서 시작한다.
+- 범위 줄의 자리: 모든 숫자 칸이 공유하는 `number_field` 구조대로 입력칸 아래(컨트롤 칸 안, 라벨 열 + 라벨 간격만큼 들어간 자리)다. 시안 Task pipeline·Numbers in settings 예제도 같은 자리다. 갤러리 Numbers in settings·토스트 표시 시간 예제(`settings_number.rs` `range_line`)는 입력칸 왼쪽 끝에서 시작한다.
 
 ## Settings › Misc › Anomaly detection
 
@@ -1218,13 +1221,13 @@ Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 
 | 디자인 구성 | 본체 | 갤러리 |
 |---|---|---|
 | info 안내 · 세 섹션 · 아홉 행 | `settings_anomaly` 공용 view와 `tabs/anomaly_detection.rs` | `settings_anomaly_detection`의 같은 공용 view |
-| 헤딩 `font-label` micro uppercase muted · 알림 caption 끝 내부명 mono secondary | `AnomalySection` props, 번역된 사람 이름과 caption | 같은 props 구조 |
+| 헤딩 `font-label` micro uppercase muted · 스위치 행 도움말 끝 내부명 code run | `AnomalySection` props, 번역된 사람 이름과 caption | 같은 props 구조 |
 | 숫자 여섯 칸 · 단위 · 범위와 확정값 안내 | `number::integer_field`, i128 편집, tasty-settings의 여섯 범위 상수 | mono Input과 동일 범위 상수, Enter/blur 확정 |
 | responsive 행 | `SettingsRow`와 `settings_label_column`, `settings_stack_row`의 자연 폭 판정과 기존 히스테리시스 | 같은 함수, 수동 stacked 플래그 없음 |
 
-스위치 caption은 실제 Ui 폭을 measure-md와 남은 폭 중 작은 값으로 제한한 뒤 줄을 바꾼다. 내부명은 한 번만 mono secondary로 그린다. 좁은 견본은 영어 SlowLoop 1→2, 한국어 기본 상태, 일본어 CallBurst 5→10을 보여 준다. 견본 액자의 폭은 영어·일본어 320, 한국어 440의 이름 있는 LogicalPx 전시 치수다. 대응하는 Theme 프레임 역할이 없어 같은 숫자의 다른 역할 토큰으로 대체하지 않는다.
+스위치 행의 도움말은 섹션 설명과 내부명을 한 문장으로 잇고 내부명은 code run으로 그린다. 좁은 견본은 영어 SlowLoop 1→2, 한국어 기본 상태, 일본어 CallBurst 5→10을 보여 준다. 견본 액자의 폭은 영어·일본어 320, 한국어 440의 이름 있는 LogicalPx 전시 치수다. 대응하는 Theme 프레임 역할이 없어 같은 숫자의 다른 역할 토큰으로 대체하지 않는다.
 
-안내→섹션과 섹션 사이는 space-xl, 섹션 안은 settings-row-gap이다. 숫자 행 사이는 separator, 설명은 settings-row-caption-gap과 measure-md를 따른다. 범위 줄은 number-field-note-fg이며 입력칸 아래에 범위·확정값을 함께 보여준다. 갤러리도 본체와 같은 `tasty_i18n::fill_args`로 번역 템플릿의 최솟값·최댓값·확정값을 채운다. 기본 알림은 on/off/on이다. 알림을 꺼도 숫자는 보통 잉크로 편집 가능하다. SlowLoop는 응답 지연이 아닌 동일 호출 반복 횟수다. 각 caption에 기본값을 적고 별도의 복원 버튼은 두지 않는다. 저장은 다음 판정에 적용하며 기존 관측 이력을 초기화하지 않는다.
+안내→섹션과 섹션 사이는 space-xl, 섹션 안은 settings-row-gap이다. 숫자 행 사이는 separator다. 숫자 행의 고정 설명은 기본값까지 라벨 뒤 HelpHint에 있고 입력칸 아래에는 범위·확정값 줄만 있다. 범위 줄은 number-field-note-fg이며 입력칸 아래에 범위·확정값을 함께 보여준다. 갤러리도 본체와 같은 `tasty_i18n::fill_args`로 번역 템플릿의 최솟값·최댓값·확정값을 채운다. 기본 알림은 on/off/on이다. 알림을 꺼도 숫자는 보통 잉크로 편집 가능하다. SlowLoop는 응답 지연이 아닌 동일 호출 반복 횟수다. 기본값은 각 숫자 행의 도움말에 적고 별도의 복원 버튼은 두지 않는다. 저장은 다음 판정에 적용하며 기존 관측 이력을 초기화하지 않는다.
 
 ## Settings › Terminal › Performance
 
@@ -1233,7 +1236,7 @@ Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 
 
 | 구성 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| 적용 시점 안내(탭 맨 위 한 번, info 글리프 `icon-size-sm` `settings-apply-note-glyph` + caption `settings-apply-note-fg`, 간격 `settings-apply-note-gap` 8, `measure-md` 에서 줄바꿈·말줄임 없음) | `tasty_ui_widgets::settings_apply_note` | 같은 함수 |
+| 적용 시점 안내(정본 `SettingsNote`, 탭 맨 위 한 번, info 글리프 `icon-size-sm` `settings-apply-note-glyph` + caption `settings-apply-note-fg`, 간격 `settings-apply-note-gap` 8, `measure-md` 에서 줄바꿈·말줄임 없음) | `tasty_ui_widgets::settings_info_note` | 같은 함수 |
 | 스위치 두 행(PTY 선택 폴링 · 스크롤백 디스크 스왑) | `src/view/settings/ui/tabs/performance.rs::draw_performance_tab` — `SettingsRow::hint` + `tasty_ui_widgets::switch` | `components/settings_pages/settings_performance.rs::draw` — 기본값 · 스왑 끔 · -1 · 큰 설정 값 · 좁은 폭 360, Mocha·Latte |
 | 디스크 보관 줄 수(mono Input, 값에 맞춰 자람, 왼쪽 정렬, 칸 뒤 단위 `settings.number.unit_lines`, -1 이면 단위 자리에 `settings.performance.no_limit`) | `number::integer_field`(`NumberSpec::int(-1, 100000000)` + `align(Left)` · `unit` · `no_limit` · `range_note`, 디스크 스왑이 꺼져 있으면 `enabled(false)`) | `lines_control`(같은 범위·단위·비활성 조건) |
 | 범위 줄(범위 밖일 때만, caption `number-field-note-fg`, `measure-md` 에서 줄바꿈, 칸 줄과 space-xs) — 문구 `settings.performance.disk_lines_range` | `tasty_ui_widgets::number_field_note` | 같은 함수 |
@@ -1259,11 +1262,11 @@ Misc L1 의 두 번째 L2 서브탭 "Task pipeline" — 작업 그래프 report 
 
 ## Settings › Terminal › Frame rate
 
-출력·입력 다시 그리기 상한 두 행과 캡션이다. 디자인 시안은 `gallery/overlays-windows/settings-frame-rate.jsx`(`#framerate`)와 `ui_kits/terminal/overlays/settings_window.jsx` 의 Frame rate 본문이다. 갤러리 spec id 는 시안 Spec id 와 같고(`terminal-frame-rate-two-redraw-caps`, `terminal-frame-rate-choice-list-by-monitor`, `terminal-frame-rate-saved-above-monitor`, `terminal-frame-rate-languages-and-narrow`) `settings-performance-number` 뒤에 온다.
+출력·입력 다시 그리기 상한 두 행과 그 앞의 공통 정보 안내 줄이다. 디자인 시안은 `gallery/overlays-windows/settings-frame-rate.jsx`(`#framerate`)와 `ui_kits/terminal/overlays/settings_window.jsx` 의 Frame rate 본문이다. 갤러리 spec id 는 시안 Spec id 와 같고(`terminal-frame-rate-two-redraw-caps`, `terminal-frame-rate-choice-list-by-monitor`, `terminal-frame-rate-saved-above-monitor`, `terminal-frame-rate-languages-and-narrow`) `settings-performance-number` 뒤에 온다.
 
 | 구성 | 본체 함수 | 갤러리 항목 |
 |---|---|---|
-| 섹션 본문: 두 행(출력 · 입력, `SettingsRow::hint`, Select `field-width-lg`)과 그 아래 캡션(caption `text-muted`, `measure-md`) | `src/view/settings/ui/tabs/frame_rate.rs::draw_frame_rate_tab` — 번역 문구·모니터 조회·draft 값만 넘기고 `tasty_ui_widgets::frame_rate_section` 을 부른다 | `components/settings_pages/settings_frame_rate.rs::page_frame` — 같은 `frame_rate_section`·같은 번역 키. 견본 틀(`bg-panel`, `border-frame`)은 갤러리 것 |
+| 섹션 본문: 두 행(출력 · 입력, `SettingsRow::hint`, Select `field-width-lg`)과 그 앞의 공통 안내 줄(`settings_info_note`, 첫 행과 `space-md`) | `src/view/settings/ui/tabs/frame_rate.rs::draw_frame_rate_tab` — 번역 문구·모니터 조회·draft 값만 넘기고 `tasty_ui_widgets::frame_rate_section` 을 부른다 | `components/settings_pages/settings_frame_rate.rs::page_frame` — 같은 `frame_rate_section`·같은 번역 키. 견본 틀(`bg-panel`, `border-frame`)은 갤러리 것 |
 | 선택지와 표기(가장 빠른 모니터 이하 + Match monitor, 범위 밖 저장 값은 Match monitor 앞 숫자 순서 자리에 `settings.frame_rate.fps_above_monitor`) | `tasty_settings::redraw_fps_rows`(`redraw_fps_options` + `RedrawFpsLabel::text`) | 같은 함수 |
 | 열린 목록(팝오버 틀, 최소 트리거 폭, 가장 긴 행에 맞춰 넓어짐) | `tasty_ui_widgets::select` 팝업 → `select_list` | `open_list` — `select_list` + `select_list_width`, 틀은 popup 과 같은 `menu-bg` · `menu-border` · `menu-radius` · `shadow-popover` · `popup-content-margin` |
 | 열린 HelpHint(8개 언어·행 조합) | `SettingsRow::hint` 의 `HelpHint` | `hint_open` — `HelpHint::open(true)`, 틀 폭 size-480, 라벨은 `tooltip-max-width` 의 반만큼 안쪽 |

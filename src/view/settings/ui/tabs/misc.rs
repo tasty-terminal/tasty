@@ -134,19 +134,14 @@ pub fn draw_scripts_subtab(
                 st.confirm_id = None;
             }
             ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
-                ui.spacing_mut().item_spacing.y = STRUCT_GAP_2.value();
+                ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
                 ui.label(
                     egui::RichText::new(t("settings.misc.scripts"))
                         .size(th.font_size_max.value())
                         .strong()
                         .color(th.text_primary()),
                 );
-                ui.set_max_width(th.measure_md.value());
-                ui.label(
-                    egui::RichText::new(t("settings.scripts.description"))
-                        .size(th.font_size_caption.value())
-                        .color(th.text_muted()),
-                );
+                tasty_ui_widgets::settings_info_note(ui, &th, t("settings.scripts.description"));
             });
         });
     });

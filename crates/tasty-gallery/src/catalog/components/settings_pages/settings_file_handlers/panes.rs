@@ -202,11 +202,8 @@ pub(super) fn det_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut DetSt
                 ui,
                 th,
                 l.id,
-                FhLine::pick(
-                    if tried { err_id } else { None },
-                    info.as_deref(),
-                    Some(l.det_id_hint),
-                ),
+                Some(l.det_id_hint),
+                FhLine::pick(if tried { err_id } else { None }, info.as_deref(), None),
                 |ui| {
                     Input::new()
                         .ground(Ground::Raised)
@@ -216,7 +213,7 @@ pub(super) fn det_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut DetSt
                         .show(ui, th, &mut st.id);
                 },
             );
-            fh_field(ui, th, l.ext, FhLine::Caption(l.ext_hint), |ui| {
+            fh_field(ui, th, l.ext, Some(l.ext_hint), FhLine::None, |ui| {
                 Input::new()
                     .ground(Ground::Raised)
                     .mono(true)
@@ -224,7 +221,7 @@ pub(super) fn det_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut DetSt
                     .invalid(tried && err_rules.is_some())
                     .show(ui, th, &mut st.ext);
             });
-            fh_field(ui, th, l.glob, FhLine::None, |ui| {
+            fh_field(ui, th, l.glob, None, FhLine::None, |ui| {
                 Input::new()
                     .ground(Ground::Raised)
                     .mono(true)
@@ -447,6 +444,7 @@ pub(super) fn hdl_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut HdlSt
             ui,
             th,
             l.short,
+            None,
             FhLine::pick(shown(err_short), info.as_deref(), Some(&saved)),
             |ui| {
                 Input::new()
@@ -457,7 +455,7 @@ pub(super) fn hdl_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut HdlSt
                     .show(ui, th, &mut st.short);
             },
         );
-        fh_field(ui, th, l.detector, FhLine::None, |ui| {
+        fh_field(ui, th, l.detector, None, FhLine::None, |ui| {
             let names: Vec<&str> = dets.iter().map(String::as_str).collect();
             let w = th
                 .file_handler_select_width()
@@ -479,7 +477,8 @@ pub(super) fn hdl_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut HdlSt
             ui,
             th,
             l.priority,
-            FhLine::pick(shown(err_prio), None, Some(l.prio_hint)),
+            Some(l.prio_hint),
+            FhLine::pick(shown(err_prio), None, None),
             |ui| {
                 Input::new()
                     .ground(Ground::Raised)
@@ -495,7 +494,7 @@ pub(super) fn hdl_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut HdlSt
         } else {
             FhLine::None
         };
-        fh_field(ui, th, l.action, caption, |ui| {
+        fh_field(ui, th, l.action, None, caption, |ui| {
             let w = th
                 .file_handler_kind_width()
                 .min(LogicalPx(ui.available_width()))
@@ -513,14 +512,14 @@ pub(super) fn hdl_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut HdlSt
         });
         match st.kind {
             0 => {
-                fh_field(ui, th, l.surface, FhLine::None, |ui| {
+                fh_field(ui, th, l.surface, None, FhLine::None, |ui| {
                     Input::new()
                         .ground(Ground::Raised)
                         .mono(true)
                         .placeholder("markdown_view")
                         .show(ui, th, &mut st.surface);
                 });
-                fh_field(ui, th, l.param, FhLine::Caption(l.param_hint), |ui| {
+                fh_field(ui, th, l.param, Some(l.param_hint), FhLine::None, |ui| {
                     Input::new()
                         .ground(Ground::Raised)
                         .mono(true)
@@ -534,6 +533,7 @@ pub(super) fn hdl_card(ui: &mut egui::Ui, th: &Theme, l: &FhCopy, st: &mut HdlSt
                     ui,
                     th,
                     l.method,
+                    None,
                     FhLine::pick(shown(err_method), None, None),
                     |ui| {
                         Input::new()

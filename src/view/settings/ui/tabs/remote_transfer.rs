@@ -25,9 +25,9 @@ pub fn draw_remote_transfer_tab(ui: &mut egui::Ui, settings: &mut Settings) -> b
 
     let rows = [
         SettingsRow::new(t("settings.remote_transfer.dir"))
-            .caption(t("settings.remote_transfer.dir_desc")),
+            .hint(t("settings.remote_transfer.dir_desc")),
         SettingsRow::new(t("settings.remote_transfer.max_capacity"))
-            .caption(t("settings.remote_transfer.max_capacity_desc")),
+            .hint(t("settings.remote_transfer.max_capacity_desc")),
     ];
     let col = settings_label_column(ui, &th, &rows);
     let [dir_row, capacity_row] = rows;

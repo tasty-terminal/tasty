@@ -288,8 +288,10 @@ fn colors_intro() -> &'static str {
     crate::i18n::t("settings.appearance.colors.intro")
 }
 
-/// Colors 헤더 한 줄 — 설명 + 오른쪽 Reset all. 본체 `draw_appearance_colors` 헤더와 같은 배치다.
+/// Colors 머리 — 공통 안내 줄과 그 아래 오른쪽 Reset all. 본체 `draw_appearance_colors` 헤더와 같은 배치다.
 fn colors_header(ui: &mut egui::Ui, th: &Theme, changed: usize) {
+    tasty_ui_widgets::settings_info_note(ui, th, colors_intro());
+    ui.add_space(th.spacing_xs.value());
     ui.horizontal(|ui| {
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let label = if changed > 0 {
@@ -302,16 +304,6 @@ fn colors_header(ui: &mut egui::Ui, th: &Theme, changed: usize) {
                 .size(ControlSize::Sm)
                 .enabled(changed > 0)
                 .show(ui, th);
-            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(colors_intro())
-                            .small()
-                            .color(egui::Color32::from(th.text_muted())),
-                    )
-                    .wrap(),
-                );
-            });
         });
     });
 }
@@ -362,7 +354,10 @@ pub fn draw_header(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         &[
-            ("intro", "caption · text-muted · wraps"),
+            (
+                "intro",
+                "info note above the Reset all line · settings-apply-note-* · measure-md",
+            ),
             ("action", "Button ghost sm · right"),
             ("label", "Reset all · Reset all (N) with N overrides"),
             ("no override", "disabled — disabled ink, no box"),

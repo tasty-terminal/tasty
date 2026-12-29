@@ -5,9 +5,11 @@ use std::cell::RefCell;
 
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::Input;
+use tasty_ui_widgets::{Input, SettingsRow, settings_label_column};
 
+use super::help_views::{HelpView, help_views};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
+use crate::i18n::t;
 
 /// 디자인 specimen 의 행 폭(`width: 420`).
 const ROW_WIDTH: LogicalPx = LogicalPx(420.0);
@@ -99,6 +101,7 @@ thread_local! {
 pub fn draw_toast_duration(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         ui.vertical(|ui| {
+            ui.set_max_width(ROW_WIDTH.value());
             ui.spacing_mut().item_spacing.y = theme.spacing_md.value();
             TOAST_BUFS.with(|b| {
                 let bufs = &mut *b.borrow_mut();
@@ -106,11 +109,20 @@ pub fn draw_toast_duration(ui: &mut egui::Ui, theme: &Theme) {
                     .iter()
                     .enumerate()
                 {
-                    toast_row(ui, theme, caption, &mut bufs[i]);
+                    // 두 행의 라벨이 같아 행과 도움말의 ID를 상태로 가른다.
+                    ui.push_id(i, |ui| toast_row(ui, theme, caption, &mut bufs[i]));
                 }
             });
         });
     });
+    let views = ["en", "ko"].map(|lang| {
+        HelpView::of(
+            lang,
+            "settings.overlay.toast_duration",
+            "settings.overlay.toast_duration_desc",
+        )
+    });
+    help_views(ui, theme, "toast_help", &views);
     spec::meta(
         ui,
         theme,
@@ -129,7 +141,7 @@ pub fn draw_toast_duration(ui: &mut egui::Ui, theme: &Theme) {
                 "out of range",
                 "danger border + \"Between 1.0 and 10.0.\" line",
             ),
-            ("hint", "muted line below the grid"),
+            ("description", "HelpHint after the label"),
         ],
         &[
             TokenChip::without_color("field-width-xs", "field width 90"),
@@ -153,7 +165,8 @@ pub fn draw_toast_duration(ui: &mut egui::Ui, theme: &Theme) {
     );
 }
 
-/// 토스트 표시 시간 한 행 — 상태 캡션 + (라벨 · 필드 · 단위 s) + (범위 밖이면) 한 줄.
+/// 토스트 표시 시간 한 행 — 상태 캡션 + (라벨과 도움말 · 필드 · 단위 s) + (범위 밖이면) 한 줄.
+/// 본체 `draw_overlay_tab`과 같은 [`SettingsRow`]다.
 fn toast_row(ui: &mut egui::Ui, theme: &Theme, caption: &str, buf: &mut String) {
     let settled = buf
         .trim()
@@ -168,7 +181,6 @@ fn toast_row(ui: &mut egui::Ui, theme: &Theme, caption: &str, buf: &mut String) 
             )
         })
         .and_then(|(s, v)| (s != v).then_some(s));
-    let mut input_left = None;
     ui.vertical(|ui| {
         ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
         ui.label(
@@ -176,33 +188,44 @@ fn toast_row(ui: &mut egui::Ui, theme: &Theme, caption: &str, buf: &mut String) 
                 .size(theme.font_size_caption.value())
                 .color(theme.text_muted().to_egui()),
         );
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
-            ui.label(egui::RichText::new("Toast duration").color(theme.text_secondary().to_egui()));
-            let field = Input::new()
-                .mono(true)
-                .align(egui::Align::RIGHT)
-                .width(theme.field_width_xs.value())
-                .invalid(settled.is_some())
-                .show(ui, theme, buf);
-            input_left = Some(field.rect.left());
-            ui.label(
-                egui::RichText::new("s")
-                    .size(theme.font_size_caption.value())
-                    .color(theme.text_muted().to_egui()),
-            );
+        let row = SettingsRow::new(t("settings.overlay.toast_duration"))
+            .hint(t("settings.overlay.toast_duration_desc"));
+        let col = settings_label_column(ui, theme, [&row]);
+        row.show(ui, theme, col, |ui| {
+            ui.vertical(|ui| toast_control(ui, theme, buf, settled));
         });
-        if let Some(settled) = settled {
-            range_line(
-                ui,
-                theme,
-                input_left,
-                format!(
-                    "Between {TOAST_SECS_MIN:.1} and {TOAST_SECS_MAX:.1}. Commits as {settled:.1}."
-                ),
-            );
-        }
     });
+}
+
+/// 필드와 단위 s, 범위 밖이면 그 아래 한 줄.
+fn toast_control(ui: &mut egui::Ui, theme: &Theme, buf: &mut String, settled: Option<f64>) {
+    ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
+    let mut input_left = None;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+        let field = Input::new()
+            .mono(true)
+            .align(egui::Align::RIGHT)
+            .width(theme.field_width_xs.value())
+            .invalid(settled.is_some())
+            .show(ui, theme, buf);
+        input_left = Some(field.rect.left());
+        ui.label(
+            egui::RichText::new("s")
+                .size(theme.font_size_caption.value())
+                .color(theme.text_muted().to_egui()),
+        );
+    });
+    if let Some(settled) = settled {
+        range_line(
+            ui,
+            theme,
+            input_left,
+            format!(
+                "Between {TOAST_SECS_MIN:.1} and {TOAST_SECS_MAX:.1}. Commits as {settled:.1}."
+            ),
+        );
+    }
 }
 
 /// 한 행 — 상태 캡션 + (라벨 · 필드 · 단위) + (범위 밖이면) 한 줄.

@@ -127,7 +127,7 @@ thread_local! {
     ]);
 }
 
-fn themes(theme: &Theme) -> [(&'static str, Theme); 2] {
+pub(super) fn themes(theme: &Theme) -> [(&'static str, Theme); 2] {
     let with_zoom =
         |base: Theme| Theme::with_colors_and_zoom(base.to_colors(), base.is_light, theme.ui_zoom);
     [
@@ -162,7 +162,7 @@ fn theme_panel(ui: &mut egui::Ui, th: &Theme, name: &str, add: impl FnOnce(&mut 
 }
 
 /// 시안 `FrCase` — micro 캡션 아래 견본 하나.
-fn case(ui: &mut egui::Ui, th: &Theme, label: &str, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn case(ui: &mut egui::Ui, th: &Theme, label: &str, add: impl FnOnce(&mut egui::Ui)) {
     wrap_item(ui, |ui| {
         ui.spacing_mut().item_spacing.y = th.spacing_xs.value();
         ui.label(
@@ -305,7 +305,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         &[
             (
                 "place",
-                "Terminal L2, last section after Performance · no heading above the rows (the L2 entry names the section, as for Performance) · no apply note",
+                "Terminal L2, last section after Performance · no heading above the rows (the L2 entry names the section, as for Performance)",
             ),
             (
                 "rows",
@@ -316,21 +316,25 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "the shared Select · width field-width-lg 200 · height select-height",
             ),
             (
-                "caption",
-                "one, under the input row · caption text-muted · wraps at measure-md",
+                "shared description",
+                "info note above both rows · settings-apply-note-* · wraps at measure-md · gap space-md to the first row",
             ),
             ("defaults", "output 30 fps · input 60 fps"),
             ("applies", "on save, to every open window (no restart)"),
             (
                 "not added",
-                "no apply note · no per-window applied value · no restart hint",
+                "nothing about timing in the note · no per-window applied value · no restart hint",
             ),
         ],
         &[
             TokenChip::without_color("field-width-lg", "Select width (200)"),
             TokenChip::without_color("select-height", "trigger height"),
             TokenChip::without_color("settings-label-width", "label column"),
-            TokenChip::new("text-muted", "caption ink", theme.text_muted().to_egui()),
+            TokenChip::new(
+                "settings-apply-note-fg",
+                "note ink",
+                theme.settings_apply_note_fg().to_egui(),
+            ),
         ],
     );
 }
@@ -498,7 +502,7 @@ pub fn specs() -> Vec<crate::catalog::Spec> {
             id: "terminal-frame-rate-two-redraw-caps",
             title: "Terminal › Frame rate — two redraw caps, one choice list",
             when: Some(
-                "output and input caps in their own section after Performance · Select at field-width-lg · one muted caption · no apply note · HelpHints open (en / ko / ja / zh-Hans)",
+                "output and input caps in their own section after Performance · Select at field-width-lg · one shared info note ahead of the rows · no apply note · HelpHints open (en / ko / ja / zh-Hans)",
             ),
             draw,
         },
@@ -528,7 +532,7 @@ pub fn specs() -> Vec<crate::catalog::Spec> {
 }
 
 /// 시안 stage·FrPair 의 줄바꿈 줄(gap space-lg, align-items flex-start). 높이가 다른 견본도 위에 맞춘다.
-fn wrap_row(ui: &mut egui::Ui, th: &Theme, add: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn wrap_row(ui: &mut egui::Ui, th: &Theme, add: impl FnOnce(&mut egui::Ui)) {
     ui.with_layout(
         egui::Layout::left_to_right(egui::Align::Min).with_main_wrap(true),
         |ui| {

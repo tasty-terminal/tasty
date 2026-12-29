@@ -8,10 +8,10 @@ pub fn draw_accessibility_tab(ui: &mut egui::Ui, settings: &mut Settings) {
 
     let rows = [
         SettingsRow::new(t("settings.accessibility.reduced_motion"))
-            .caption(t("settings.accessibility.reduced_motion_desc")),
+            .hint(t("settings.accessibility.reduced_motion_desc")),
         // Modifier 키 홀드 시 단축키 안내 오버레이 표시 토글.
         SettingsRow::new(t("settings.accessibility.modifier_hint"))
-            .caption(t("settings.accessibility.modifier_hint_desc")),
+            .hint(t("settings.accessibility.modifier_hint_desc")),
     ];
     let col = settings_label_column(ui, &th, &rows);
     let [reduced_motion, modifier_hint] = rows;
