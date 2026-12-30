@@ -13,6 +13,7 @@ pub mod detail;
 pub mod edges;
 pub mod input;
 pub mod node;
+pub mod output_cut;
 pub mod phase;
 pub mod routes;
 pub mod rows;
@@ -349,6 +350,12 @@ pub struct Node {
     pub wait_closed: Option<input::Closed>,
     /// 예산 게이트가 미룬 Ready task 의 이유.
     pub budget: Option<budget::Budget>,
+    /// 남긴 출력. 없으면 자리표시 글을 그린다.
+    pub out: Option<String>,
+    /// 버린 출력의 바이트 수. 두 스트림의 합이다.
+    pub out_dropped: u64,
+    /// 출력을 통째로 버려 남긴 것이 없다.
+    pub out_emptied: bool,
 }
 
 impl Node {
@@ -373,6 +380,9 @@ impl Node {
             wait: None,
             wait_closed: None,
             budget: None,
+            out: None,
+            out_dropped: 0,
+            out_emptied: false,
         }
     }
 

@@ -135,6 +135,7 @@ const SYSTEM: &[Entry] = &[
     (SETTINGS, "settings", "Settings window"),
     (PLUG, "plug", "Plugins"),
     (USER, "user", "Accounts"),
+    (NETWORK, "network", "Network window"),
     (ROCKET, "rocket", "getting started / launch"),
     (THEME, "theme", "theme toggle (Mocha / Latte)"),
     (SUN, "sun", "empty state / no settings"),

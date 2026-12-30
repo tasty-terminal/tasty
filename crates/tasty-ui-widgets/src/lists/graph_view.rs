@@ -25,8 +25,9 @@ pub use chrome::{
     draw_zoom_cluster, paint_graph_minimap, paint_lod_chip, zoom_cluster_rect, zoom_cluster_size,
 };
 pub use frame::{
-    GraphDrawerSplit, GraphFrame, drawer_body, drawer_heading, drawer_mono_row, drawer_prose_block,
-    drawer_row, drawer_section, drawer_text_block, graph_with_drawer, paint_drawer_divider,
+    GraphDrawerSplit, GraphFrame, drawer_body, drawer_heading, drawer_log_block, drawer_mono_row,
+    drawer_output_cut, drawer_prose_block, drawer_row, drawer_section, drawer_text_block,
+    drop_size, graph_with_drawer, paint_drawer_divider,
 };
 pub use job_frame::{JobFrameView, paint_job_frame, run_layout_config};
 pub use model::{

@@ -1539,7 +1539,8 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 (상태 어휘 · 노드 카드 · 러너 배지 · 크롬 · 빈 상태) + `workflow_surfaces.jsx` (캔버스 · 노드
 상세 · 풀탭 서피스 · 워크스페이스 popup) ↔ 본체 `src/adapters/ui/surface/workflow_graph/` +
 `src/adapters/ui/popup/kinds/workflow_list.rs` ↔ 갤러리 `catalog/components/workflow/` (Layouts 페이지
-`workflow-graph` · `workflow-phase` · `workflow-jobs` · `workflow-input` · `workflow-budget` · `workflow-shell` · `workflow-list` 일곱 섹션).
+`workflow-graph` · `workflow-phase` · `workflow-jobs` · `workflow-input` · `workflow-budget` · `workflow-shell` · `workflow-output-cut` · `workflow-list` 여덟 섹션).
+버린 출력 한 줄은 디자인 `gallery/workflow/output-cut.jsx` + `workflow_run_copy.js` 에서 왔다.
 예산 대기는 디자인 `gallery/workflow/budget-wait.jsx` + `budget_copy.js` 에서 왔다.
 실행의 job 층과 답 대기 출처는 디자인 `gallery/workflow/run-jobs.jsx` + `workflow_run_copy.js` 에서 왔다.
 부분 실패 rollup(`◒`·`workflow-status-partially-failed*`·필터 5번째),
@@ -1565,7 +1566,8 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | LOD 힌트 칩 | 공통 `graph_paint_lod_chip` (캔버스 안) | 같은 함수 (공통 캔버스 안) |
 | `WorkflowEmpty` | surface `chrome::draw_empty`, 목록 popup `popup/workflow_list.rs::draw_empty` → 공용 `tasty_ui_widgets::paint_workflow_empty` | `workflow/chrome.rs::paint_empty` → 같은 `paint_workflow_empty` (`workflow-states` spec — surface는 포커스·비포커스 바탕 두 장, 사라진 workflow 한 장, popup·search·filter 변형은 `bg-panel` 위 세 장. 글리프는 모두 `glyph-dim`. 모두 본체 문구 키) |
 | 없음(시안에 없는 안내 줄) | 목록 popup `popup/workflow_list.rs::draw_list` → 공용 `tasty_ui_widgets::workflow_notices` | `workflow/window.rs::list_view` → 같은 함수 (`workflow-window` spec 의 둘째 장) |
-| `WorkflowDetail` / `DetailRow` / `LogBlock` | 틀은 공통 `graph_with_drawer` + `drawer_body`, 내용은 `detail::draw_detail` (`drawer_row` / `drawer_text_block`) | 틀은 같은 `drawer_body` + `paint_drawer_divider`, 내용은 `workflow/detail.rs::draw_body` (`workflow-detail` spec) |
+| `WorkflowDetail` / `DetailRow` / `LogBlock` | 틀은 공통 `graph_with_drawer` + `drawer_body`, 내용은 `detail::draw_detail` (`drawer_row` / `drawer_text_block` / `drawer_log_block`) | 틀은 같은 `drawer_body` + `paint_drawer_divider`, 내용은 `workflow/detail.rs::draw_body` (`workflow-detail` spec) |
+| `OutputBlock` / `OutputCut` / `dropSize` (버린 출력) | `detail::draw_detail` 의 출력 블록 → 공용 `drawer_log_block` · `drawer_output_cut` · `drop_size` | `workflow/detail.rs::output_block` + 같은 `drawer_output_cut` · `drop_size`, 표본은 `workflow/output_cut.rs` (`output-cut-drawer` · `output-cut-themes` · `output-cut-languages` · `output-cut-amounts` spec) |
 | `WorkflowSurface` | `render::draw_workflow_graph` + `WorkflowChrome::Surface` (헤더는 `chrome::draw_header`) | `workflow/surface.rs::paint` (`workflow-surface` spec). `focused`를 넘기면 캔버스가 `surface_bed`를 쓰고, 워크스페이스 팝업은 `workflow-canvas-bg`를 유지한다 |
 | `WorkflowWindow` 디테일 back bar actions | `chrome::draw_detail_backbar_actions` (줌 클러스터 + 러너 배지) | `workflow/window.rs::detail_view` (`workflow-window-detail` spec) |
 | `runLayout()` / `routeJobs()` (실행 배치와 job 선 경로) | `tasty_dag_layout::layout_run` (공통 `GraphView` 가 `GraphData::run_shape` 로 부른다) | 같은 crate 직접 호출 |

@@ -108,6 +108,52 @@ fn click(ctx: &egui::Context, view: &mut WorkflowGraphView, at: Pos2) -> Option<
     frame(ctx, view, vec![button(at, false)]).0
 }
 
+/// 남긴 출력과 버린 양을 가진 노드의 상세에 그려진 글.
+fn output_texts(tail: Option<&str>, dropped: Option<u64>) -> Vec<String> {
+    crate::i18n::init("en");
+    let mut data = chain("drawer", &[("build", WorkflowStatus::Succeeded)]);
+    let node = &mut data.current.as_mut().unwrap().nodes[0];
+    node.output_tail = tail.map(str::to_string);
+    node.output_dropped = dropped;
+    let mut view = WorkflowGraphView::default();
+    view.source.data = Some(data);
+    view.canvas.selected = Some("build".to_string());
+    let ctx = tasty_egui_theme::new_context();
+    // 로더가 없으면 아이콘 자리에 대체 글자가 그려진다.
+    egui_extras::install_image_loaders(&ctx);
+    let (_, texts) = frame(&ctx, &mut view, Vec::new());
+    texts.into_iter().map(|(text, _)| text).collect()
+}
+
+const SOME_DROPPED: &str = "Some output (1.2 MiB total) was dropped.";
+const ALL_DROPPED: &str = "All output (1.2 MiB) was dropped.";
+const DROPPED: u64 = 1_258_291;
+
+fn has(texts: &[String], text: &str) -> bool {
+    texts.iter().any(|t| t == text)
+}
+
+#[test]
+fn the_detail_says_how_much_output_was_dropped() {
+    let cut = output_texts(Some("the end"), Some(DROPPED));
+    assert!(has(&cut, "Output") && has(&cut, SOME_DROPPED) && has(&cut, "the end"));
+    assert!(!has(&cut, ALL_DROPPED));
+
+    let whole = output_texts(Some("the end"), None);
+    assert!(has(&whole, "Output") && has(&whole, "the end"));
+    assert!(!whole.iter().any(|text| text.contains("dropped")));
+}
+
+#[test]
+fn output_that_was_dropped_whole_still_has_its_block() {
+    let texts = output_texts(None, Some(DROPPED));
+    let header = texts.iter().position(|t| t == "Output").expect("header");
+    assert_eq!(texts[header + 1..], [ALL_DROPPED], "no log below the line");
+
+    let silent = output_texts(None, None);
+    assert!(!has(&silent, "Output"));
+}
+
 #[test]
 fn clicking_a_dependency_row_moves_the_selection_to_that_node() {
     crate::i18n::init("en");

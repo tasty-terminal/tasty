@@ -434,7 +434,7 @@ fn closed_waits() -> [Node; 3] {
 }
 
 /// 상세 본문 여럿을 나란히. 시안의 `Panels`.
-fn panels(ui: &mut egui::Ui, theme: &Theme, nodes: Vec<Node>, height: f32) {
+pub(super) fn panels(ui: &mut egui::Ui, theme: &Theme, nodes: Vec<Node>, height: f32) {
     spec::stage(ui, theme, StageVariant::Tight, |ui| {
         egui::ScrollArea::horizontal()
             .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)

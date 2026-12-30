@@ -1910,6 +1910,20 @@ pub fn pages() -> Vec<Page> {
                     ],
                 ),
                 section(
+                    "workflow-output-cut",
+                    "Workflows · dropped output",
+                    specs!{
+                        "output-cut-drawer", "Drawer — nothing dropped, part dropped, all dropped, both streams dropped", components::viewers::workflow::output_cut::draw_drawer =>
+                            Some("머리글과 로그 사이 한 줄 · 남긴 출력이 없으면 로그와 복사 버튼도 없다");
+                        "output-cut-themes", "The Output block in Mocha and Latte", components::viewers::workflow::output_cut::draw_themes =>
+                            Some("네 경우를 두 테마의 상세 바탕에서");
+                        "output-cut-languages", "The line in the four languages", components::viewers::workflow::output_cut::draw_languages =>
+                            Some("언어마다 상세 폭 안에서 줄을 바꾼다");
+                        "output-cut-amounts", "The dropped amount", components::viewers::workflow::output_cut::draw_amounts =>
+                            Some("1024 단위 · 1024 미만은 바이트 그대로 · 그 위는 소수 한 자리");
+                    },
+                ),
+                section(
                     "workflow-list",
                     "Workflows · list rows & workspace popup",
                     specs!{

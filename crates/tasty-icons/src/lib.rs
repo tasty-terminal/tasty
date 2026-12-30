@@ -475,6 +475,12 @@ stroke_icon!(
     "user",
     r#"<circle cx="12" cy="7.5" r="4"/><path d="M4 21a8 6 0 0 1 16 0"/>"#
 );
+// Network 창(design `network`).
+stroke_icon!(
+    NETWORK,
+    "network",
+    r#"<circle cx="12" cy="5" r="3"/><circle cx="5" cy="19" r="3"/><circle cx="19" cy="19" r="3"/><path d="M12 8v4M5 16v-4h14v4"/>"#
+);
 // 앱이 모르는 toolbar 항목(design `unknownItem`, 설정에 손으로 적은 id).
 stroke_icon!(
     UNKNOWN_ITEM,

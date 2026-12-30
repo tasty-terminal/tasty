@@ -254,6 +254,51 @@ pub fn drawer_mono_row(ui: &mut egui::Ui, theme: &Theme, label: &str, value: &st
     });
 }
 
+/// 버린 출력의 양. 1024 미만은 바이트 그대로, 그 위는 소수 한 자리 KiB·MiB·GiB다.
+/// 가운데 값은 올린다. 반올림해 1024.0이 되는 값은 다음 단위로 올리고 GiB에서 멈춘다.
+/// 단위는 번역하지 않는다.
+pub fn drop_size(bytes: u64) -> String {
+    if bytes < 1024 {
+        return format!("{bytes} B");
+    }
+    let tenths = |unit: u128| (u128::from(bytes) * 10 + unit / 2) / unit;
+    let mut unit = 1024;
+    let mut name = "KiB";
+    for next in ["MiB", "GiB"] {
+        if tenths(unit) < 10240 {
+            break;
+        }
+        unit *= 1024;
+        name = next;
+    }
+    let shown = tenths(unit);
+    format!("{}.{} {name}", shown / 10, shown % 10)
+}
+
+/// 버린 출력을 알리는 한 줄. 정보 아이콘은 첫 줄 높이의 가운데에 두고 글은 폭에 맞춰 줄을 바꾼다.
+pub fn drawer_output_cut(ui: &mut egui::Ui, theme: &Theme, text: &str) {
+    let line_height = theme.font_size_caption.value() * theme.line_height_ui;
+    let icon = theme.icon_glyph_size_sm.value();
+    ui.horizontal_top(|ui| {
+        ui.spacing_mut().item_spacing.x = theme.workflow_detail_cut_gap().value();
+        let (slot, _) = ui.allocate_exact_size(egui::vec2(icon, line_height), egui::Sense::hover());
+        let glyph = egui::Rect::from_center_size(slot.center(), egui::Vec2::splat(icon));
+        tasty_icons::INFO
+            .image(icon, theme.workflow_detail_cut_glyph().to_egui())
+            .paint_at(ui, glyph);
+        ui.add(
+            egui::Label::new(
+                egui::RichText::new(text)
+                    .size(theme.font_size_caption.value())
+                    .line_height(Some(line_height))
+                    .color(theme.workflow_detail_cut_fg().to_egui()),
+            )
+            .selectable(false)
+            .wrap(),
+        );
+    });
+}
+
 /// 높이를 넘으면 스크롤하는 텍스트 블록. `copy_tooltip`이 있으면 복사 버튼도 표시한다.
 pub fn drawer_text_block(
     ui: &mut egui::Ui,
@@ -263,7 +308,21 @@ pub fn drawer_text_block(
     max_h: LogicalPx,
     copy_tooltip: Option<&str>,
 ) {
-    if let Some(tooltip) = copy_tooltip {
+    drawer_log_block(ui, theme, label, Some(body), None, max_h, copy_tooltip);
+}
+
+/// 출력 블록. `cut`은 머리글과 로그 사이, 스크롤 영역 밖에 두는 버린 출력 한 줄이다.
+/// `body`가 없으면 복사 버튼과 로그 없이 머리글과 그 한 줄만 그린다. 줄 사이 간격은 [`drawer_body`]가 정한다.
+pub fn drawer_log_block(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    label: &str,
+    body: Option<&str>,
+    cut: Option<&str>,
+    max_h: LogicalPx,
+    copy_tooltip: Option<&str>,
+) {
+    if let (Some(body), Some(tooltip)) = (body, copy_tooltip) {
         ui.horizontal(|ui| {
             drawer_section(ui, theme, label);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -282,6 +341,10 @@ pub fn drawer_text_block(
     } else {
         drawer_section(ui, theme, label);
     }
+    if let Some(cut) = cut {
+        drawer_output_cut(ui, theme, cut);
+    }
+    let Some(body) = body else { return };
     egui::Frame::NONE
         .fill(theme.workflow_detail_log_bg().to_egui())
         .inner_margin(margin_all(theme.spacing_xs))
@@ -437,6 +500,113 @@ mod tests {
             assert!(used.right() <= right + 0.5, "{} > {right}", used.right());
             assert!(used.height() > short * 3.0, "the long value did not wrap");
         }
+    }
+
+    /// 정본 `dropSize`와 같은 표기.
+    #[test]
+    fn drop_size_counts_in_1024_with_one_decimal() {
+        const KIB: f64 = 1024.0;
+        let bytes = |n: f64| n.round() as u64;
+        for (amount, shown) in [
+            (9, "9 B"),
+            (1023, "1023 B"),
+            (1024, "1.0 KiB"),
+            (1280, "1.3 KiB"),
+            (1792, "1.8 KiB"),
+            (1024 * 1024 + 256 * 1024, "1.3 MiB"),
+            (bytes(64.2 * KIB), "64.2 KiB"),
+            (bytes(1.2 * KIB * KIB), "1.2 MiB"),
+            (bytes(381.5 * KIB * KIB), "381.5 MiB"),
+            (bytes(2.4 * KIB * KIB * KIB), "2.4 GiB"),
+            (1024 * 1024 - 1, "1.0 MiB"),
+            (1024 * 1024 * 1024 - 1, "1.0 GiB"),
+            (5000 * 1024 * 1024 * 1024, "5000.0 GiB"),
+        ] {
+            assert_eq!(drop_size(amount), shown, "{amount}");
+        }
+    }
+
+    /// 출력 블록 하나를 그려 (글과 자리, 로그 바탕, 이미지 수)를 돌려준다.
+    fn log_block_shapes(
+        theme: &Theme,
+        body: Option<&str>,
+        cut: Option<&str>,
+    ) -> (Vec<(String, egui::Rect)>, Vec<egui::Rect>, usize) {
+        fn walk(
+            shape: &egui::Shape,
+            log_bg: egui::Color32,
+            out: &mut (Vec<(String, egui::Rect)>, Vec<egui::Rect>, usize),
+        ) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, log_bg, out)),
+                egui::Shape::Text(text) => out.0.push((
+                    text.galley.text().to_owned(),
+                    text.galley.rect.translate(text.pos.to_vec2()),
+                )),
+                egui::Shape::Rect(rect) if rect.brush.is_some() => out.2 += 1,
+                egui::Shape::Rect(rect) if rect.fill == log_bg => out.1.push(rect.rect),
+                _ => {}
+            }
+        }
+        let ctx = tasty_egui_theme::new_context();
+        egui_extras::install_image_loaders(&ctx);
+        let size = egui::vec2(theme.graph_drawer_width().value(), 400.0);
+        let mut found = (Vec::new(), Vec::new(), 0);
+        // 아이콘 텍스처는 첫 프레임에 올라간다.
+        for _ in 0..3 {
+            let raw = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            };
+            let mut out = ctx.run_pass(raw, |ctx| {
+                ctx.root_ui(|root_ui| {
+                    egui::CentralPanel::default()
+                        .frame(egui::Frame::NONE)
+                        .show(root_ui, |ui| {
+                            drawer_body(ui, theme, |ui| {
+                                let max = theme.workflow_detail_out_max_height();
+                                drawer_log_block(ui, theme, "Output", body, cut, max, Some("Copy"));
+                            });
+                        });
+                });
+            });
+            out.textures_delta.clear();
+            found = (Vec::new(), Vec::new(), 0);
+            let log_bg = theme.workflow_detail_log_bg().to_egui();
+            for clipped in &out.shapes {
+                walk(&clipped.shape, log_bg, &mut found);
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn the_dropped_line_sits_between_the_header_and_the_log() {
+        let theme = tasty_themes::mocha_fallback();
+        let cut = "Some output (1.2 MiB total) was dropped.";
+        let (texts, logs, icons) = log_block_shapes(&theme, Some("last line"), Some(cut));
+        let at = |text: &str| texts.iter().find(|(t, _)| t == text).expect(text).1;
+        let gap = theme.spacing_xs.value();
+        assert_eq!(logs.len(), 1);
+        assert!((logs[0].top() - at(cut).bottom() - gap).abs() < 0.6);
+        assert!(at("Output").bottom() < at(cut).top());
+        assert!(logs[0].contains_rect(at("last line")));
+        assert_eq!(icons, 2, "the copy button and the info icon");
+    }
+
+    #[test]
+    fn output_with_nothing_kept_has_no_log_and_no_copy_button() {
+        let theme = tasty_themes::mocha_fallback();
+        let cut = "All output (381.5 MiB) was dropped.";
+        let (texts, logs, icons) = log_block_shapes(&theme, None, Some(cut));
+        let texts: Vec<&str> = texts.iter().map(|(t, _)| t.as_str()).collect();
+        assert_eq!(texts, ["Output", cut]);
+        assert!(logs.is_empty());
+        assert_eq!(icons, 1, "only the info icon");
+
+        let (texts, logs, icons) = log_block_shapes(&theme, Some("whole"), None);
+        assert_eq!(texts.len(), 2);
+        assert_eq!((logs.len(), icons), (1, 1));
     }
 
     /// 팝업의 그래프는 surface가 아니므로 포커스를 보이지 않는다. 탭 surface만 바탕 쌍을 읽는다.

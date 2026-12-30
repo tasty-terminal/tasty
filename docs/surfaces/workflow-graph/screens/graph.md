@@ -25,7 +25,7 @@ tasty split --level surface --surface <SID> --type workflow_graph
 |------|------|
 | 헤더 | workflow 선택(목록이 2 개 이상일 때만 드롭다운) · job 진척(`{done} / {total} jobs done · {n} not started · open\|closed`. `font-label` caption 글꼴, `workflow-header-count-fg` 색) · 러너 배지 · 재개 힌트 · 새로고침 |
 | 캔버스 | 점 격자 배경(탭 surface는 포커스 바탕 쌍, 팝업은 `workflow-canvas-bg`) · job 틀과 job 선 · 노드 카드 · 직교 엣지 · LOD 칩(좌하단) · 미니맵 + 줌 클러스터(`− % + \| fit dir`, 우하단) |
-| 상세 | 선택 노드의 이름 · 닫기 · 상태 + 종류 태그 · (입력 대기면) 알림 · 질문 · 선택지 · 기한 · 답 명령 + 복사, 세션이 있으면 세션 열기 버튼 · (알 수 없음이면) 이유 · 실패정책/시작/소요/대기 시간/실행 시간/미측정 시간(있을 때)/종료코드/작업 실행 ID · 명령/의존(개수)/에러/출력(에러·출력은 복사 버튼) |
+| 상세 | 선택 노드의 이름 · 닫기 · 상태 + 종류 태그 · (입력 대기면) 알림 · 질문 · 선택지 · 기한 · 답 명령 + 복사, 세션이 있으면 세션 열기 버튼 · (알 수 없음이면) 이유 · 실패정책/시작/소요/대기 시간/실행 시간/미측정 시간(있을 때)/종료코드/작업 실행 ID · 명령/의존(개수)/에러/출력(에러·출력은 복사 버튼. 버린 출력이 있으면 머리글 아래 한 줄, 남긴 출력이 없으면 그 한 줄만 있고 복사 버튼이 없다) |
 
 - **노드**는 실행의 자리 하나다. 자리 상태는 다음 모양을 쓴다. `pending` 은 waiting, `requesting` 과 task 실행이 아직
   시작하지 않은 `requested` 는 ready, 그 밖의 `requested` 는 running 이고 `succeeded`·`failed`·`cancelled`·`skipped`·`unknown` 은 이름이 같은 모양이다.
@@ -77,6 +77,13 @@ tasty split --level surface --surface <SID> --type workflow_graph
   다시 실행하거나 취소해야 그래프가 이어진다는 안내를 둔다. 구역 캡션(명령 · 의존(Depends on · 개수) · Why unknown ·
   에러 · 출력)은 번역 문구의 대소문자를 그대로 쓰고 caption 크기(11)로 그린다. 실패정책·시작·소요·대기 시간·실행 시간·미측정 시간·종료코드·작업 실행 ID
   행과 명령·에러·출력 본문도 caption 크기다. 작업 실행 ID 값은 mono 이며 선택해 복사할 수 있다. 의존성 줄의 관계 라벨은 micro 크기다. 상세는 캔버스 오른쪽에서 288px 폭으로 겹쳐 열린다. 캔버스 폭이 480px 미만이면 전체를 덮는다. 제목과 닫기 버튼은 본문을 스크롤해도 남는다.
+- **버린 출력**: 버린 출력이 있으면 출력 머리글과 로그 사이에 정보 아이콘과 한 줄로 버린 양을 보인다.
+  로그의 스크롤 밖에 있어 로그를 내려도 남는다. 일부를 버렸으면 "Some output ({양} total) was dropped.",
+  통째로 버렸으면 "All output ({양}) was dropped." 이고, 뒤의 경우에는 로그와 복사 버튼 없이 머리글과 그 한 줄만 있다.
+  양은 표준 출력과 표준 오류에서 버린 바이트의 합이며 1024 단위로 B·KiB·MiB·GiB 를 쓴다. 정확한 바이트 수는
+  `tasty agent task-get` 이 보인다. 다른 머신의 workflow 를 받아 올 때는 답이 한 프레임에 들도록 남은 출력을 큰 것부터
+  통째로 더 비울 수 있고, 그 양이 버린 양에 더해진다. 그때 상세는 그 머신의 `tasty agent task-get` 보다 큰 양을
+  보이거나, `task-get` 에는 끝부분이 남아 있어도 "All output ({양}) was dropped." 를 보일 수 있다.
 
 ## 상호작용
 

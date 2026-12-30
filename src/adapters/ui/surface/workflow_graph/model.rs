@@ -204,6 +204,8 @@ pub struct WorkflowNodeData {
     pub error_tail: Option<String>,
     /// 표준 출력 tail.
     pub output_tail: Option<String>,
+    /// 버린 출력의 바이트 수. 두 스트림의 합이다. `output_tail` 없이 이것만 있으면 남긴 출력이 없다.
+    pub output_dropped: Option<u64>,
     /// 이 노드로 **들어오는** 엣지 — `(상대 노드 인덱스, 관계)`. 상세 패널의
     /// 의존성 행이 그대로 쓴다(클릭하면 그 노드로 선택 점프).
     pub incoming: Vec<(usize, WorkflowRelation)>,
@@ -719,8 +721,17 @@ fn node_data(
             .filter(|e| !e.is_empty()),
         output_tail: match together {
             Some(one) => one.output_tail.clone(),
-            None => card.and_then(|c| c.output_tail.clone().or_else(|| c.output.clone())),
+            // 출력을 버렸으면 후처리한 출력값으로 대신하지 않는다. 남긴 로그로 보이기 때문이다.
+            None => card.and_then(|c| match c.output_dropped {
+                Some(bytes) if bytes > 0 => c.output_tail.clone(),
+                _ => c.output_tail.clone().or_else(|| c.output.clone()),
+            }),
         },
+        output_dropped: match together {
+            Some(one) => one.output_dropped,
+            None => card.and_then(|c| c.output_dropped),
+        }
+        .filter(|bytes| *bytes > 0),
         incoming,
         skip: slot.skip.as_ref().map(NodeSkip::from_reason),
         phase: running.then(|| NodePhase::of(slot, card)).flatten(),
@@ -1165,12 +1176,13 @@ mod tests {
             exit_code: None,
             error_tail: None,
             output_tail: Some(format!("{text} said")),
-            output_dropped: None,
+            output_dropped: (text == "check").then_some(7),
         };
         let shared = TaskRunCard {
             command_kind: "custom".into(),
             command_text: "ipc: machines.run".into(),
             error_tail: Some("the entrusted run failed".into()),
+            output_dropped: Some(99),
             together: [("a".into(), one("make")), ("b".into(), one("check"))].into(),
             ..card("tr-1", TaskState::Succeeded)
         };
@@ -1204,6 +1216,55 @@ mod tests {
         let why = Some("Run exited with code 3");
         assert_eq!(shown(1), (Some("run"), Some("check"), Some(3), why));
         assert_eq!(g.nodes[1].output_tail.as_deref(), Some("check said"));
+        assert_eq!(g.nodes[0].output_dropped, None);
+        assert_eq!(g.nodes[1].output_dropped, Some(7));
+    }
+
+    /// 버린 출력의 양은 남긴 출력이 없어도 노드에 온다. 0 은 버린 것이 없는 것이다.
+    #[test]
+    fn the_dropped_output_of_the_card_reaches_the_node() {
+        let node = |tail: Option<&str>, dropped| {
+            let shown = TaskRunCard {
+                output_tail: tail.map(str::to_string),
+                output_dropped: dropped,
+                ..card("tr-1", TaskState::Succeeded)
+            };
+            let slots = vec![slot("build", Some("tr-1"))];
+            let run = run("r1", vec![("the-job", slots)]);
+            let node = build_graph(&run, &cards(vec![shown]), &TaskDefs::new())
+                .nodes
+                .remove(0);
+            (node.output_tail, node.output_dropped)
+        };
+        let tail = || Some("end".to_string());
+        assert_eq!(node(Some("end"), Some(7)), (tail(), Some(7)));
+        assert_eq!(node(Some("end"), None), (tail(), None));
+        assert_eq!(node(Some("end"), Some(0)), (tail(), None));
+        assert_eq!(node(None, Some(7)), (None, Some(7)));
+    }
+
+    /// 후처리한 출력값은 버린 출력이 없을 때만 남긴 로그를 대신한다.
+    #[test]
+    fn the_output_value_does_not_stand_in_for_a_dropped_log() {
+        let node = |tail: Option<&str>, dropped| {
+            let shown = TaskRunCard {
+                output_tail: tail.map(str::to_string),
+                output: Some("value".to_string()),
+                output_dropped: dropped,
+                ..card("tr-1", TaskState::Succeeded)
+            };
+            let slots = vec![slot("build", Some("tr-1"))];
+            let run = run("r1", vec![("the-job", slots)]);
+            let node = build_graph(&run, &cards(vec![shown]), &TaskDefs::new())
+                .nodes
+                .remove(0);
+            (node.output_tail, node.output_dropped)
+        };
+        let text = |s: &str| Some(s.to_string());
+        assert_eq!(node(None, Some(7)), (None, Some(7)));
+        assert_eq!(node(None, None), (text("value"), None));
+        assert_eq!(node(None, Some(0)), (text("value"), None));
+        assert_eq!(node(Some("end"), Some(7)), (text("end"), Some(7)));
     }
 
     /// 요청하기 전에 실패한 자리는 task 실행이 없으므로 자리의 오류를 보인다.

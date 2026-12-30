@@ -10,7 +10,7 @@
 | 뷰 상태 | `graph_view/state.rs` | `GraphView`: 배율, 이동, 선택한 노드 식별자, 자동 맞춤 키, 레이아웃 캐시. 시간과 조회 주기는 모른다 |
 | 캔버스 | `graph_view/canvas.rs` | `draw_graph_canvas`: 점 격자, 직교 간선, 화살촉, 카드 자리, 선택 링, 이동·배율·선택 입력, 호버 툴팁 |
 | 조작 도구 | `graph_view/chrome.rs` | 줌 클러스터, 미니맵, LOD 칩. 버튼은 `GraphChromeAction`을 돌려주고 적용은 호출자가 한다 |
-| 틀과 Drawer | `graph_view/frame.rs` | `GraphFrame`(탭 surface 또는 popup), `graph_with_drawer`(폭 288의 오버레이, 480 미만에서 전체 폭), `drawer_body`와 상세 행 함수 |
+| 틀과 Drawer | `graph_view/frame.rs` | `GraphFrame`(탭 surface 또는 popup), `graph_with_drawer`(폭 288의 오버레이, 480 미만에서 전체 폭), `drawer_body`와 상세 행 함수, 버린 출력 한 줄(`drawer_output_cut`)과 그 양의 표기(`drop_size`) |
 | workflow 카드 | `graph_view/workflow_card.rs` | `WorkflowStatus`, 상태 색, `paint_workflow_card`. 카드 문구는 `WorkflowCardView`로 받는다 |
 
 카드 내용, 간선 잉크, 흐림 판정은 `GraphPainter`가 정한다. 본체 workflow는 `src/adapters/ui/surface/workflow_graph/canvas.rs`의 `WorkflowPainter`, 갤러리는 `catalog/components/workflow/canvas.rs`의 `SamplePainter`를 쓴다.

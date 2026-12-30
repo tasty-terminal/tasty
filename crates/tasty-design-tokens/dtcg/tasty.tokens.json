@@ -5403,6 +5403,122 @@
       "$type": "color",
       "$value": "{component.plugins-header-glyph}"
     },
+    "network-window-width": {
+      "$type": "dimension",
+      "$value": "{component.plugins-window-width}"
+    },
+    "network-window-height": {
+      "$type": "dimension",
+      "$value": "{component.plugins-window-height}"
+    },
+    "network-window-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-640}"
+    },
+    "network-window-min-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-360}"
+    },
+    "network-narrow-below": {
+      "$type": "dimension",
+      "$value": "{primitive.size-560}"
+    },
+    "network-header-height": {
+      "$type": "dimension",
+      "$value": "{component.plugins-header-height}"
+    },
+    "network-header-pad-left": {
+      "$type": "dimension",
+      "$value": "{component.plugins-header-pad-left}"
+    },
+    "network-header-pad-right": {
+      "$type": "dimension",
+      "$value": "{component.plugins-header-pad-right}"
+    },
+    "network-header-glyph": {
+      "$type": "color",
+      "$value": "{component.plugins-header-glyph}"
+    },
+    "network-list-width": {
+      "$type": "dimension",
+      "$value": "{component.plugins-list-width}"
+    },
+    "network-list-focus-ring": {
+      "$type": "color",
+      "$value": "{semantic.accent-primary-raised}"
+    },
+    "network-list-focus-ring-hover": {
+      "$type": "color",
+      "$value": "{semantic.accent-primary-on-active}"
+    },
+    "network-canvas-min-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-240}"
+    },
+    "network-layer-gap": {
+      "$type": "dimension",
+      "$value": "{primitive.size-48}"
+    },
+    "network-edge-flow": {
+      "$type": "color",
+      "$value": "{component.workflow-edge-depends}"
+    },
+    "network-edge-link": {
+      "$type": "color",
+      "$value": "{component.workflow-edge-dim}"
+    },
+    "network-edge-failed": {
+      "$type": "color",
+      "$value": "{semantic.accent-danger}"
+    },
+    "network-edge-dash": {
+      "$type": "dimension",
+      "$value": "{semantic.border-dash}"
+    },
+    "network-edge-dash-gap": {
+      "$type": "dimension",
+      "$value": "{semantic.border-dash-gap}"
+    },
+    "network-bar-over": {
+      "$type": "color",
+      "$value": "{semantic.accent-danger}"
+    },
+    "network-legend-line-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-32}"
+    },
+    "network-detail-label-max-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-96}"
+    },
+    "network-alert-text-basis": {
+      "$type": "dimension",
+      "$value": "{primitive.size-240}"
+    },
+    "network-axis-label-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-48}"
+    },
+    "network-live-specimen-tools-room": {
+      "$type": "dimension",
+      "$value": "{primitive.size-80}"
+    },
+    "network-live-specimen-tools-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-160}"
+    },
+    "network-header-specimen-height": {
+      "$type": "dimension",
+      "$value": "{primitive.size-80}"
+    },
+    "network-header-specimen-narrow-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-240}"
+    },
+    "network-theme-specimen-basis": {
+      "$type": "dimension",
+      "$value": "{primitive.size-240}"
+    },
     "account-popup-width": {
       "$type": "dimension",
       "$value": "{primitive.size-440}"
@@ -6406,6 +6522,18 @@
     "workflow-detail-out-max-height": {
       "$type": "dimension",
       "$value": "{primitive.size-112}"
+    },
+    "workflow-detail-cut-fg": {
+      "$type": "color",
+      "$value": "{semantic.text-secondary}"
+    },
+    "workflow-detail-cut-glyph": {
+      "$type": "color",
+      "$value": "{semantic.text-muted}"
+    },
+    "workflow-detail-cut-gap": {
+      "$type": "dimension",
+      "$value": "{semantic.space-xs}"
     },
     "workflow-row-height": {
       "$type": "dimension",

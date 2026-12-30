@@ -1387,6 +1387,70 @@ pub mod narrow {
     pub const WINDOW_SPECIMEN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_400;
 }
 
+pub mod network {
+    use tasty_type_geometry::length::LogicalPx;
+
+    /// `component.network-alert-text-basis` → `{primitive.size-240}` = 240px
+    pub const ALERT_TEXT_BASIS: LogicalPx = crate::generated::primitive::SIZE_240;
+
+    /// `component.network-axis-label-min-width` → `{primitive.size-48}` = 48px
+    pub const AXIS_LABEL_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_48;
+
+    /// `component.network-canvas-min-height` → `{primitive.size-240}` = 240px
+    pub const CANVAS_MIN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_240;
+
+    /// `component.network-detail-label-max-width` → `{primitive.size-96}` = 96px
+    pub const DETAIL_LABEL_MAX_WIDTH: LogicalPx = crate::generated::primitive::SIZE_96;
+
+    /// `component.network-edge-dash` → `{semantic.border-dash}` = 4px
+    pub const EDGE_DASH: LogicalPx = crate::generated::semantic::BORDER_DASH;
+
+    /// `component.network-edge-dash-gap` → `{semantic.border-dash-gap}` = 4px
+    pub const EDGE_DASH_GAP: LogicalPx = crate::generated::semantic::BORDER_DASH_GAP;
+
+    /// `component.network-header-height` → `{component.plugins-header-height}` = 48px
+    pub const HEADER_HEIGHT: LogicalPx = super::plugins::HEADER_HEIGHT;
+
+    /// `component.network-header-specimen-height` → `{primitive.size-80}` = 80px
+    pub const HEADER_SPECIMEN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_80;
+
+    /// `component.network-header-specimen-narrow-width` → `{primitive.size-240}` = 240px
+    pub const HEADER_SPECIMEN_NARROW_WIDTH: LogicalPx = crate::generated::primitive::SIZE_240;
+
+    /// `component.network-layer-gap` → `{primitive.size-48}` = 48px
+    pub const LAYER_GAP: LogicalPx = crate::generated::primitive::SIZE_48;
+
+    /// `component.network-legend-line-width` → `{primitive.size-32}` = 32px
+    pub const LEGEND_LINE_WIDTH: LogicalPx = crate::generated::primitive::SIZE_32;
+
+    /// `component.network-list-width` → `{component.plugins-list-width}` = 240px
+    pub const LIST_WIDTH: LogicalPx = super::plugins_list::WIDTH;
+
+    /// `component.network-live-specimen-tools-room` → `{primitive.size-80}` = 80px
+    pub const LIVE_SPECIMEN_TOOLS_ROOM: LogicalPx = crate::generated::primitive::SIZE_80;
+
+    /// `component.network-live-specimen-tools-width` → `{primitive.size-160}` = 160px
+    pub const LIVE_SPECIMEN_TOOLS_WIDTH: LogicalPx = crate::generated::primitive::SIZE_160;
+
+    /// `component.network-narrow-below` → `{primitive.size-560}` = 560px
+    pub const NARROW_BELOW: LogicalPx = crate::generated::primitive::SIZE_560;
+
+    /// `component.network-theme-specimen-basis` → `{primitive.size-240}` = 240px
+    pub const THEME_SPECIMEN_BASIS: LogicalPx = crate::generated::primitive::SIZE_240;
+
+    /// `component.network-window-height` → `{component.plugins-window-height}` = 560px
+    pub const WINDOW_HEIGHT: LogicalPx = super::plugins::WINDOW_HEIGHT;
+
+    /// `component.network-window-min-height` → `{primitive.size-360}` = 360px
+    pub const WINDOW_MIN_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_360;
+
+    /// `component.network-window-min-width` → `{primitive.size-640}` = 640px
+    pub const WINDOW_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_640;
+
+    /// `component.network-window-width` → `{component.plugins-window-width}` = 880px
+    pub const WINDOW_WIDTH: LogicalPx = super::plugins::WINDOW_WIDTH;
+}
+
 pub mod notice {
     use tasty_type_geometry::length::LogicalPx;
 
@@ -2549,6 +2613,9 @@ pub mod workflow {
 
     /// `component.workflow-cycle-height` → `{semantic.control-height}` = 28px
     pub const CYCLE_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT;
+
+    /// `component.workflow-detail-cut-gap` → `{semantic.space-xs}` = 4px
+    pub const DETAIL_CUT_GAP: LogicalPx = crate::generated::semantic::SPACE_XS;
 
     /// `component.workflow-detail-log-max-height` → `{primitive.size-160}` = 160px
     pub const DETAIL_LOG_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_160;

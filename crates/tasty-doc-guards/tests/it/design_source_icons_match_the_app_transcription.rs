@@ -91,6 +91,7 @@ const PAIRS: &[(&str, &str)] = &[
     ("settings", "settings"),
     ("plug", "plug"),
     ("user", "user"),
+    ("network", "network"),
     ("unknownItem", "unknown_item"),
     ("rocket", "rocket"),
     ("command", "command"),

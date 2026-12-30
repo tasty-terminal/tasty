@@ -8,7 +8,7 @@ use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, IconButton, TagVarian
 
 use super::{Graph, Rel, Status};
 use crate::catalog::spec::{self, StageVariant, TokenChip};
-use crate::i18n::t;
+use crate::i18n::{current_language, t, t_lang_fill};
 
 pub(super) fn caption(theme: &Theme) -> f32 {
     theme.font_size_caption.value()
@@ -53,6 +53,8 @@ pub(super) fn code_block(
                     egui::ScrollArea::vertical()
                         .id_salt(id)
                         .max_height(h)
+                        // 줄바꿈 줄의 낮은 칸에 놓여도 넘치는 글은 상한 높이까지 보인다.
+                        .min_scrolled_height(h)
                         .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
                         .show(ui, body);
                 }
@@ -61,18 +63,24 @@ pub(super) fn code_block(
         });
 }
 
-/// 라벨 + 복사 버튼 + 스크롤 블록 (`LogBlock`).
+/// 라벨 + 복사 버튼 + 스크롤 블록 (`LogBlock`). `cut` 은 라벨과 로그 사이의 버린 출력 한 줄이고,
+/// `text` 가 없으면 복사 버튼과 로그를 그리지 않는다.
 fn log_block(
     ui: &mut egui::Ui,
     theme: &Theme,
     id: (&str, &str),
     label: &str,
-    text: &str,
+    text: Option<&str>,
+    cut: Option<&str>,
     max_h: f32,
 ) {
+    ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
         block_label(ui, theme, label);
+        if text.is_none() {
+            return;
+        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             IconButton::new()
                 .size(ControlSize::Sm)
@@ -81,8 +89,49 @@ fn log_block(
                 });
         });
     });
-    ui.add_space(theme.spacing_xs.value());
-    code_block(ui, theme, id, text, Some(max_h));
+    if let Some(cut) = cut {
+        tasty_ui_widgets::drawer_output_cut(ui, theme, cut);
+    }
+    if let Some(text) = text {
+        code_block(ui, theme, id, text, Some(max_h));
+    }
+}
+
+/// 버린 출력 한 줄의 문구. `lang` 은 문구의 언어다.
+pub(super) fn output_cut_text(lang: &str, dropped: u64, emptied: bool) -> String {
+    let key = if emptied {
+        "workflow.detail.output_emptied"
+    } else {
+        "workflow.detail.output_truncated"
+    };
+    t_lang_fill(lang, key, None, &[&tasty_ui_widgets::drop_size(dropped)])
+}
+
+/// 시안 `OutputBlock` — 출력의 끝부분과, 버린 것이 있으면 그 한 줄.
+pub(super) fn output_block(ui: &mut egui::Ui, theme: &Theme, node: &super::Node, lang: &str) {
+    let text = (!node.out_emptied).then(|| {
+        node.out.clone().unwrap_or_else(|| {
+            let state = if node.status == Status::Running {
+                "streaming"
+            } else {
+                "last 200 lines retained"
+            };
+            format!("$ {}\n… {state}", node.cmd)
+        })
+    });
+    let cut =
+        (node.out_dropped > 0).then(|| output_cut_text(lang, node.out_dropped, node.out_emptied));
+    ui.vertical(|ui| {
+        log_block(
+            ui,
+            theme,
+            ("workflow_detail_out", node.id.as_str()),
+            "Output tail",
+            text.as_deref(),
+            cut.as_deref(),
+            theme.workflow_detail_out_max_height().value(),
+        );
+    });
 }
 
 /// 의존 한 줄 — 글리프 + 이름 + 관계 라벨. 클릭하면 그 task 로 선택이 옮겨간다.
@@ -360,31 +409,14 @@ pub fn draw_body(ui: &mut egui::Ui, theme: &Theme, graph: &Graph, id: &str) -> O
                 theme,
                 ("workflow_detail_err", node.id.as_str()),
                 "Error",
-                err,
+                Some(err),
+                None,
                 theme.workflow_detail_log_max_height().value(),
             );
         });
     }
     if has_process && !matches!(node.status, Status::Waiting | Status::Ready) {
-        let tail = format!(
-            "$ {}\n… {}",
-            node.cmd,
-            if node.status == Status::Running {
-                "streaming"
-            } else {
-                "last 200 lines retained"
-            }
-        );
-        ui.vertical(|ui| {
-            log_block(
-                ui,
-                theme,
-                ("workflow_detail_out", node.id.as_str()),
-                "Output tail",
-                &tail,
-                theme.workflow_detail_out_max_height().value(),
-            );
-        });
+        output_block(ui, theme, node, current_language());
     }
     jump
 }
@@ -417,7 +449,7 @@ pub fn draw_docked(
             .max_rect(rect)
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
-    child.set_clip_rect(rect);
+    child.shrink_clip_rect(rect);
     let title = graph
         .node(id)
         .map(|n| n.name.as_str())
@@ -462,7 +494,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("panel", "288 wide · 12 padding"),
             ("narrow", "full canvas width below 480"),
             ("error tail", "max 160, scrolls, copy button"),
-            ("output tail", "max 112, scrolls"),
+            (
+                "output tail",
+                "max 112, scrolls · dropped output is one line above it",
+            ),
             ("deps", "22px rows, click to jump"),
         ],
         &[

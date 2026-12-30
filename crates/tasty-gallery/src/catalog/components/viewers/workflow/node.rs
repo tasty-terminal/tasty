@@ -139,6 +139,9 @@ pub(super) fn sample(status: Status, name: &str, dur: Option<&str>) -> Node {
         wait: None,
         wait_closed: None,
         budget: None,
+        out: None,
+        out_dropped: 0,
+        out_emptied: false,
     };
     n.kind = Kind::Run;
     n

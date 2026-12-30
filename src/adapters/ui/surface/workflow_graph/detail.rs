@@ -2,8 +2,9 @@
 
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Button, ButtonVariant, ControlSize, TagVariant, drawer_body, drawer_mono_row,
-    drawer_row as row, drawer_section as section, drawer_text_block, margin_all, tag, vspace,
+    Button, ButtonVariant, ControlSize, TagVariant, drawer_body, drawer_log_block, drawer_mono_row,
+    drawer_row as row, drawer_section as section, drawer_text_block, drop_size, margin_all, tag,
+    vspace,
 };
 use tasty_workflow_runtime::view::FailurePolicy;
 
@@ -175,13 +176,22 @@ pub fn draw_detail(
                 Some(t("workflow.detail.copy")),
             );
         }
-        if let Some(out) = &node.output_tail {
+        if node.output_tail.is_some() || node.output_dropped.is_some() {
+            let cut = node.output_dropped.map(|bytes| {
+                let amount = drop_size(bytes);
+                if node.output_tail.is_some() {
+                    t_fmt("workflow.detail.output_truncated", &amount)
+                } else {
+                    t_fmt("workflow.detail.output_emptied", &amount)
+                }
+            });
             vspace(ui, theme.spacing_sm);
-            drawer_text_block(
+            drawer_log_block(
                 ui,
                 theme,
                 t("workflow.detail.output"),
-                out,
+                node.output_tail.as_deref(),
+                cut.as_deref(),
                 theme.workflow_detail_out_max_height(),
                 Some(t("workflow.detail.copy")),
             );
