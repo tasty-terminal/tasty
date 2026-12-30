@@ -55,6 +55,7 @@ fn piece(host: &Host, key: &str) -> String {
         request_key: Some(key.to_string()),
         request_digest: None,
         created_by_surface: None,
+        answering: Default::default(),
         local: true,
     };
     let submitted = wait_engine(|done| own.engine.submit(submission, done));

@@ -160,6 +160,8 @@ mod agent;
 mod complete;
 #[cfg(test)]
 pub(super) use complete::FAIL_COMPLETION_PUT;
+mod handoff;
+pub use handoff::HandoffOutcome;
 mod input_wait;
 pub use input_wait::{
     AnswerOutcome, AnswerRefusal, AnswerRequest, DeclareOutcome, DeclareRefusal, DeclareRequest,

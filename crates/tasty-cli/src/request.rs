@@ -1289,6 +1289,26 @@ mod tests {
     }
 
     #[test]
+    fn agent_task_handoff_sends_the_wait_and_reason() {
+        let request = command_to_request(&cmd_from(&[
+            "tasty",
+            "agent",
+            "task-handoff",
+            "--id",
+            "tr-a",
+            "--wait-id",
+            "1.1",
+            "--reason",
+            "need approval",
+        ]));
+        assert_eq!(request.method, "agent.task_handoff");
+        assert_eq!(
+            request.params,
+            serde_json::json!({"id":"tr-a","wait_id":"1.1","reason":"need approval"})
+        );
+    }
+
+    #[test]
     fn agent_task_questions_sends_the_workspace_only_when_given() {
         let questions = ["tasty", "agent", "task-questions"];
         let request = command_to_request(&cmd_from(&questions));

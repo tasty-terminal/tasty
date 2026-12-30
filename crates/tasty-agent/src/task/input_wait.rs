@@ -40,6 +40,25 @@ impl WaitSource {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandoffReason {
+    NoSession,
+    Timeout,
+    HandedOver,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Handoff {
+    pub reason: HandoffReason,
+    pub role: String,
+    pub at: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<Responder>,
+}
+
 /// 열려 있는 대기.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct InputWait {
@@ -52,6 +71,8 @@ pub struct InputWait {
     /// 답을 받는 기한(Unix epoch ms). 없으면 기한이 없다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deadline_ms: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff: Option<Handoff>,
 }
 
 /// 대기가 닫힌 이유.
@@ -124,6 +145,7 @@ pub fn open(
         prompt,
         choices,
         opened_at: now_ms,
+        handoff: None,
         deadline_ms: timeout_ms.map(|t| now_ms.saturating_add(t)),
     });
     id
@@ -223,6 +245,9 @@ pub fn awaiting_view(task: &super::Task, now_ms: u64) -> Option<Value> {
             "wait_id": wait.wait_id,
             "answer_command": answer_command(task, wait),
         });
+        if let Some(handoff) = &wait.handoff {
+            view["handoff"] = json!(handoff);
+        }
         if let Some(choices) = &wait.choices {
             view["choices"] = json!(choices);
         }
@@ -276,6 +301,14 @@ pub fn answer_command(task: &super::Task, wait: &InputWait) -> String {
     };
     format!(
         "tasty agent task-answer --id {} --wait-id {} {answer}",
+        shell_word(&task.id),
+        wait.wait_id
+    )
+}
+
+pub fn handoff_command(task: &super::Task, wait: &InputWait) -> String {
+    format!(
+        "tasty agent task-handoff --id {} --wait-id {} --reason <reason>",
         shell_word(&task.id),
         wait.wait_id
     )

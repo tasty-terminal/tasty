@@ -70,6 +70,7 @@ pub struct StartOptions {
     pub created_by_surface: Option<u32>,
     /// 정의가 선언하지 않았어도 이 머신에서만 돌린다.
     pub local: bool,
+    pub answering: crate::Answering,
 }
 
 #[derive(Debug, PartialEq)]
@@ -125,6 +126,7 @@ impl<'a> Engine<'a> {
                 }
                 run.run_id = id;
             }
+            run.answering = options.answering;
             run.request_key = options.request_key;
             run.request_digest = options.request_digest;
             run.created_by_surface = options.created_by_surface;

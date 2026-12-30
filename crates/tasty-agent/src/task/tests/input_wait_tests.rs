@@ -784,3 +784,55 @@ fn a_question_keeps_its_key_while_it_is_open_and_the_next_one_has_another() {
     let distinct: std::collections::BTreeSet<_> = seen.iter().collect();
     assert_eq!(distinct.len(), 4, "{seen:?}");
 }
+
+#[test]
+fn only_the_first_handoff_of_an_open_wait_is_recorded() {
+    use input_wait::{Handoff, HandoffReason, InputWait};
+    let (_td, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    ask(&mut store, None);
+    start(&mut store, "ask", 10);
+    let old = get(&store, "ask").attempt.unwrap().input_wait.unwrap();
+    let value = json!(old);
+    assert!(value.get("handoff").is_none());
+    assert_eq!(serde_json::from_value::<InputWait>(value).unwrap(), old);
+    let give = |store: &mut TaskStore, id: &str, at| {
+        store
+            .hand_over_input(
+                1,
+                &"ask".into(),
+                id,
+                Handoff {
+                    reason: HandoffReason::Timeout,
+                    role: "review".into(),
+                    at,
+                    note: None,
+                    by: None,
+                },
+                at,
+            )
+            .unwrap()
+    };
+    assert!(matches!(
+        give(&mut store, "2.1", 11),
+        HandoffOutcome::NotWaiting
+    ));
+    assert!(matches!(
+        give(&mut store, "1.1", 12),
+        HandoffOutcome::Changed(_)
+    ));
+    assert!(matches!(
+        give(&mut store, "1.1", 13),
+        HandoffOutcome::Already
+    ));
+    let view = input_wait::awaiting_view(&get(&store, "ask"), 13).unwrap();
+    assert_eq!(
+        view["handoff"],
+        json!({"reason":"timeout","role":"review","at":12})
+    );
+    answer(&mut store, "ask", choice("1.1", "pass"), 14);
+    assert!(matches!(
+        give(&mut store, "1.1", 15),
+        HandoffOutcome::WaitClosed
+    ));
+}

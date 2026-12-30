@@ -2050,6 +2050,9 @@ vi_copy_macro_replay_failed = "매크로 재생 실패(빈 레지스터 또는 �
 vi_copy_needs_terminal = "복사 모드는 터미널에서만 사용할 수 있습니다"
 
 [task_question_notice]
+timeout = "{} 역할이 정한 시간 안에 답하지 않았습니다."
+no_session = "{} 역할의 세션을 사용할 수 없습니다."
+handed_over = "{} 역할이 질문을 사용자에게 넘겼습니다. {}"
 title = "작업이 답을 기다립니다"
 provider_body = "{}: 세션이 자기 화면에서 묻고 있습니다. 세션을 열어 답하세요."
 
@@ -7692,6 +7695,12 @@ help = "pool_element 타입의 입력 하나를 `NAME=POOL` 로 준다. 그 입�
 [cli.help._root.agent.workflow-submit.arg.element_inputs]
 help = "pool_element 타입의 입력 하나를 `NAME=POOL/ELEMENT` 로 준다. 터미널이 `pool-acquire` 로 받아 둔 요소다. 그 입력을 읽는 작업이 요소의 주인이 된다. 입력이 여럿이면 옵션을 반복한다"
 
+[cli.help._root.agent.workflow-submit.arg.answerer]
+help = "역할을 로컬 에이전트 세션에 연결합니다. 여러 역할을 지정하려면 반복하세요"
+
+[cli.help._root.agent.workflow-submit.arg.answer_handoff_ms]
+help = "답이 없을 때 사용자에게 질문을 넘길 때까지 기다리는 시간(밀리초, 기본값 600000)"
+
 [cli.help._root.agent.workflow-submit.arg.best_effort]
 help = "Tasty 가 데이터를 메모리에만 두고 있을 때에도 실행을 받는다. 그 실행은 Tasty 를 끝내면 사라진다"
 
@@ -7722,6 +7731,12 @@ help = "pool_element 타입의 입력 하나를 `NAME=POOL` 로 준다. 그 입�
 
 [cli.help._root.agent.workflow-run.arg.element_inputs]
 help = "pool_element 타입의 입력 하나를 `NAME=POOL/ELEMENT` 로 준다. 터미널이 `pool-acquire` 로 받아 둔 요소다. 그 입력을 읽는 작업이 요소의 주인이 된다. 입력이 여럿이면 옵션을 반복한다"
+
+[cli.help._root.agent.workflow-run.arg.answerer]
+help = "역할을 로컬 에이전트 세션에 연결합니다. 여러 역할을 지정하려면 반복하세요"
+
+[cli.help._root.agent.workflow-run.arg.answer_handoff_ms]
+help = "답이 없을 때 사용자에게 질문을 넘길 때까지 기다리는 시간(밀리초, 기본값 600000)"
 
 [cli.help._root.agent.workflow-run.arg.best_effort]
 help = "Tasty 가 데이터를 메모리에만 두고 있을 때에도 실행을 받는다. 그 실행은 Tasty 를 끝내면 사라진다"
@@ -7888,6 +7903,19 @@ help = "지시에 적힌 회차 토큰. 다른 토큰으로 낸 제출은 거절
 
 [cli.help._root.agent.task-submit.arg.output]
 help = "결과 JSON. 인라인 JSON 또는 `@path/to/file.json`"
+
+[cli.help._root.agent.task-handoff]
+about = "열린 작업 질문을 이유와 함께 사용자에게 넘깁니다"
+long = "열린 작업 질문을 이유와 함께 사용자에게 넘깁니다.\n\n출력: `id`, `wait_id`, `handed_over`가 있는 JSON 객체입니다."
+
+[cli.help._root.agent.task-handoff.arg.id]
+help = "작업 실행 ID"
+
+[cli.help._root.agent.task-handoff.arg.wait_id]
+help = "`task-get`에 나오는 대기 ID"
+
+[cli.help._root.agent.task-handoff.arg.reason]
+help = "사용자가 답해야 하는 이유"
 
 [cli.help._root.agent.task-answer]
 about = "작업의 열린 입력 대기에 답합니다. `human_input` 작업은 답을 출력으로 삼아 끝납니다. 열린 대기와 그 id, 선택지는 `task-get` 에 나옵니다. 대기는 답을 하나만 받고, 두 번째 답은 기록된 답과 함께 거절됩니다"

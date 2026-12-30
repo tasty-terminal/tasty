@@ -48,8 +48,12 @@ impl Host {
 
     /// 러너의 tick 처럼 그 workspace 의 끝나지 않은 실행을 읽어 견주고, 알린 사건을 꺼낸다.
     fn tick(&self, workspace: u32) -> Vec<AgentEvent> {
+        self.tick_at(workspace, 50)
+    }
+
+    fn tick_at(&self, workspace: u32, now: u64) -> Vec<AgentEvent> {
         let open = self.store(|s| s.list_open_in(workspace, &HashSet::new()));
-        reconcile(&self.ctx, workspace, &open.expect("the open runs"), 50);
+        reconcile(&self.ctx, workspace, &open.expect("the open runs"), now);
         self.scope.event_queue().take_pending().0
     }
 
@@ -119,6 +123,7 @@ fn a_question_is_told_once_when_it_opens_and_once_when_it_closes() {
     assert_eq!(events.len(), 1);
     let (run_id, key, question) = opened(&events[0]);
     assert_eq!((run_id, key), ("tr-a", "1.1"));
+    assert_eq!(question["owner"], json!({"kind":"user"}));
     assert_eq!(question["workspace_id"], 1);
     assert_eq!(question["awaiting_input"]["prompt"], "Ship it?");
     assert_eq!(question.get("workflow_run_id"), None);
@@ -167,6 +172,7 @@ fn a_question_of_another_workspace_stays_as_it_was() {
 fn a_session_that_asks_on_its_own_screen_is_told_too() {
     tasty_test_support::namespace_owners::publish_fixture();
     let host = Host::new();
+    host.service.set_question_place(Arc::new(Assigned(true)));
     let session = json!({"kind": "existing", "surface_id": 7});
     host.start(
         1,
@@ -186,12 +192,17 @@ fn a_session_that_asks_on_its_own_screen_is_told_too() {
     set(Some(5));
     let events = host.tick(1);
     let (_, key, question) = opened(&events[0]);
+    assert_eq!(question["owner"]["kind"], "user");
     assert_eq!(key, "provider:1:5");
     assert_eq!(question["surface_id"], 7);
     assert_eq!(question["awaiting_input"]["source"], "provider");
 
     set(None);
     assert_eq!(host.tick(1), [closed("tr-a", "provider:1:5")]);
+
+    // 같은 세션이 직접 선언한 대기는 자신이 답할 수 없으므로 바로 넘긴다.
+    assert!(host.declare("tr-a", "Approve?"));
+    expect_handoff(&host, 50, "no_session");
 }
 
 /// 정한 자리를 그대로 돌려준다.
@@ -202,6 +213,7 @@ impl QuestionPlace for Fixed {
         Some(Place {
             workflow_run_id: "wr-1".into(),
             job: Some("build".into()),
+            answerer: None,
         })
     }
 }
@@ -215,4 +227,167 @@ fn the_event_names_the_workflow_place_of_the_task() {
     let question = opened(&events[0]).2;
     assert_eq!(question["workflow_run_id"], "wr-1");
     assert_eq!(question["job"], "build");
+}
+
+use crate::runner_host::scripted_ipc::{self, Step};
+
+struct Assigned(bool);
+
+impl QuestionPlace for Assigned {
+    fn place(&self, _: &dyn MemoryStorage, _: &str) -> Option<Place> {
+        Some(Place {
+            workflow_run_id: "wr".into(),
+            job: None,
+            answerer: Some(Answerer {
+                role: "qa".into(),
+                session: self.0.then(|| AnswerSession {
+                    provider: "claude".into(),
+                    surface_id: 7,
+                }),
+                handoff_after_ms: 100,
+            }),
+        })
+    }
+}
+
+fn assigned(bound: bool) -> Host {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let host = Host::new();
+    host.service.set_question_place(Arc::new(Assigned(bound)));
+    host.start(1, "tr-a", asks());
+    host
+}
+
+fn expect_handoff(host: &Host, now: u64, reason: &str) {
+    let events = host.tick_at(1, now);
+    assert_eq!(events.len(), 1);
+    let view = opened(&events[0]).2;
+    assert_eq!(view["owner"], json!({"kind":"user"}));
+    assert_eq!(view["awaiting_input"]["handoff"]["reason"], reason);
+    assert!(host.tick_at(1, now + 1).is_empty());
+    host.answer("tr-a", "1.1");
+    assert_eq!(host.tick_at(1, now + 2), [closed("tr-a", "1.1")]);
+}
+
+#[test]
+fn only_an_idle_answerer_is_told_once_and_there_is_no_notice_to_close() {
+    let host = assigned(true);
+    let idle = || Step::answer(json!({"state":"idle"}));
+    let tell = Step::Reply(Box::new(|cmd| {
+        assert_eq!(cmd.request.method, "claude.tell");
+        assert_eq!(cmd.request.params["surface_id"], 7);
+        let body = cmd.request.params["message"].as_str().unwrap();
+        for text in [
+            "qa",
+            "Ship it?",
+            "task-answer --id tr-a --wait-id 1.1",
+            "task-handoff",
+            "1200",
+        ] {
+            assert!(body.contains(text), "{body}");
+        }
+        json!({})
+    }));
+    let script = scripted_ipc::install(
+        &host.ctx,
+        vec![Step::answer(json!({"state":"busy"})), idle(), tell, idle()],
+        false,
+    );
+    for now in 1100..1103 {
+        assert!(host.tick_at(1, now).is_empty());
+    }
+    script.assert_all_steps_used();
+    host.answer("tr-a", "1.1");
+    assert!(host.tick(1).is_empty());
+}
+
+#[test]
+fn missing_and_exited_sessions_handoff_once_and_timeout_starts_at_open() {
+    expect_handoff(&assigned(false), 1100, "no_session");
+    let host = assigned(true);
+    let script = scripted_ipc::install(
+        &host.ctx,
+        vec![Step::answer(json!({"state":"exited"}))],
+        false,
+    );
+    expect_handoff(&host, 1100, "no_session");
+    script.assert_all_steps_used();
+    let host = assigned(true);
+    let script = scripted_ipc::install(&host.ctx, vec![Step::answer(json!({}))], true);
+    assert!(host.tick_at(1, 1199).is_empty());
+    expect_handoff(&host, 1200, "timeout");
+    script.assert_all_steps_used();
+}
+
+#[test]
+fn a_manual_handoff_is_announced_on_the_next_tick() {
+    use tasty_agent::task::input_wait::{Handoff, HandoffReason};
+    let host = assigned(true);
+    let script = scripted_ipc::install(&host.ctx, vec![Step::answer(json!({}))], true);
+    assert!(host.tick_at(1, 1100).is_empty());
+    let handoff = Handoff {
+        role: "qa".into(),
+        reason: HandoffReason::HandedOver,
+        at: 1101,
+        note: Some("needs approval".into()),
+        by: Some(Responder::Agent {
+            id: "claude_s7".into(),
+        }),
+    };
+    host.store(|s| s.hand_over_input(1, &"tr-a".into(), "1.1", handoff, 1101))
+        .unwrap();
+    expect_handoff(&host, 1102, "handed_over");
+    script.assert_all_steps_used();
+}
+
+#[cfg(unix)]
+#[test]
+fn queued_requests_retry_and_a_definitive_tell_error_hands_off() {
+    let host = assigned(true);
+    let script = scripted_ipc::install(
+        &host.ctx,
+        vec![
+            Step::ExpiredBeforeRun,
+            Step::Error(-32004, "no session".into()),
+        ],
+        true,
+    );
+    assert!(host.tick_at(1, 1100).is_empty());
+    expect_handoff(&host, 1101, "no_session");
+    script.assert_all_steps_used();
+}
+
+#[test]
+fn a_late_tell_is_not_repeated_and_exit_after_delivery_hands_off() {
+    let mut host = assigned(true);
+    host.ctx.host_dispatch_timeout = std::time::Duration::from_millis(100);
+    let idle = || Step::answer(json!({"state": "idle"}));
+    let script = scripted_ipc::install(
+        &host.ctx,
+        vec![
+            idle(),
+            Step::Hold,
+            idle(),
+            Step::answer(json!({"state":"exited"})),
+        ],
+        false,
+    );
+    assert!(host.tick_at(1, 1100).is_empty());
+    assert_eq!(script.rx.try_recv().unwrap().request.method, "claude.tell");
+    assert!(host.tick_at(1, 1101).is_empty());
+    expect_handoff(&host, 1102, "no_session");
+    script.assert_all_steps_used();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_missing_surface_rejected_by_the_provider_is_not_retried() {
+    let host = assigned(true);
+    let script = scripted_ipc::install(
+        &host.ctx,
+        vec![Step::Error(-32602, "no live surface 7".into())],
+        false,
+    );
+    expect_handoff(&host, 1100, "no_session");
+    script.assert_all_steps_used();
 }

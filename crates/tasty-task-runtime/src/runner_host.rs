@@ -721,7 +721,7 @@ mod budget_gate_writer_tests;
 
 #[cfg(test)]
 #[path = "runner_host/tests/scripted_ipc_tests.rs"]
-mod scripted_ipc;
+pub(crate) mod scripted_ipc;
 
 #[cfg(test)]
 // 이유: 시험의 반환값 무시는 허용하되 제품 코드의 검사는 유지한다.

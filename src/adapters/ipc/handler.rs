@@ -999,6 +999,9 @@ fn route_engine_handler(
             agent::handle_task_set_result(core, engine, caller, id, &request.params)
         }
         "agent.task_answer" => agent::handle_task_answer(core, engine, caller, id, &request.params),
+        "agent.task_handoff" => {
+            agent::handle_task_handoff(core, engine, caller, id, &request.params)
+        }
         "agent.task_await_input" => {
             agent::handle_task_await_input(core, engine, caller, id, &request.params)
         }

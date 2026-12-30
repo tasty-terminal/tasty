@@ -26,7 +26,8 @@ use tasty_network_nodes::intake::{Accepting, DECLINES_NEW};
 use tasty_network_nodes::submit::{self, HandError, HandedOver, Stand, Submissions};
 use tasty_task_runtime::task_runs::{Admission, HoldRefused};
 use tasty_workflow::{
-    DefinitionError, Error, Prepared, Refusal, SaveError, SlotState, TaskRuns, Template, Work,
+    Answering, DefinitionError, Error, Prepared, Refusal, SaveError, SlotState, TaskRuns, Template,
+    Work,
 };
 use tasty_workflow_runtime::read::{self, Made};
 use tasty_workflow_runtime::view::WorkflowRun;
@@ -73,6 +74,7 @@ pub(crate) struct Origin {
     pub from_below: bool,
     /// 넘긴 제출을 손으로 로컬 실행으로 바꿨다. 그 실행을 만드는 쪽만 적는다.
     pub taken_here: bool,
+    pub answering: Option<Answering>,
 }
 
 /// 바로 받을 수 있을 때만 받는 실행의 판정.
@@ -86,7 +88,15 @@ enum Verdict {
 /// 요청의 해시. 정의는 task 를 id 로 가리키지 않는 것([`Submitter::whole`])이다. 머신마다 저장된 task 가 달라도
 /// 같은 요청이면 같다.
 pub(super) fn digest(workflow: &Value, inputs: &Value) -> String {
-    version_id(&json!({ "workflow": workflow, "inputs": inputs }))
+    submission_digest(workflow, inputs, None)
+}
+
+fn submission_digest(workflow: &Value, inputs: &Value, answering: Option<&Answering>) -> String {
+    let mut request = json!({ "workflow": workflow, "inputs": inputs });
+    if let Some(answering) = answering {
+        request["answering"] = json!(answering);
+    }
+    version_id(&request)
 }
 
 /// job 과 그 자리 id.
@@ -181,6 +191,7 @@ impl Submitter {
             caller,
             from_below: true,
             taken_here: false,
+            answering: None,
         };
         Ok(match self.decide(workflow, inputs, origin)? {
             Outcome::Started(started) => Outcome::Started(started.run_id),
@@ -203,6 +214,19 @@ impl Submitter {
     }
 
     fn decide(&self, workflow: &Value, inputs: &Value, origin: Origin) -> Result<Outcome, Error> {
+        // 네트워크 정의 검사가 로컬 task 를 먼저 거절하기 전에 제출 인자의 위치를 알려 준다.
+        if let Some(answering) = &origin.answering {
+            if origin.from_below || (!origin.taken_here && workflow["local"] != true) {
+                return Err(invalid(
+                    "answerers require a workflow running on this machine",
+                    "/answerers",
+                ));
+            }
+            for (role, session) in &answering.sessions {
+                tasty_agent::task::agent::check_provider(&session.provider)
+                    .map_err(|e| invalid(e, &format!("/answerers/{role}/provider")))?;
+            }
+        }
         let entrusted = self.entrusted(&origin)?;
         let prepared = if entrusted {
             Prepared::entrusted(workflow, inputs, &self.own.tasks)?
@@ -215,10 +239,22 @@ impl Submitter {
             return Err(invalid(message, "/inputs"));
         }
         let tries = only_tries(&prepared, &|task| self.own.tasks.tries(task))?;
+        let here = prepared.template().local || origin.taken_here;
+        let mut warnings = prepared.warnings().to_vec();
+        if let Some(role) = &prepared.template().answerer
+            && !origin
+                .answering
+                .as_ref()
+                .is_some_and(|a| a.sessions.contains_key(role))
+        {
+            warnings.push(format!(
+                "No session is bound to answerer '{role}'. Questions go to the user."
+            ));
+        }
         let started = |run_id| Started {
             run_id,
             name: prepared.template().name.clone(),
-            warnings: prepared.warnings().to_vec(),
+            warnings,
             jobs: jobs(prepared.template()),
         };
         if let Some((key, run)) = self.local_run(prepared.template(), &origin)? {
@@ -226,7 +262,6 @@ impl Submitter {
             let run_id = self.run_of_taken(key, &digest(&whole, inputs), run)?;
             return Ok(Outcome::Started(started(run_id)));
         }
-        let here = prepared.template().local || origin.taken_here;
         if here {
             check_installed(prepared.template(), &|task| self.own.tasks.content(task))?;
         } else {
@@ -246,7 +281,11 @@ impl Submitter {
             }
         }
         let request_digest = match &origin.request_key {
-            Some(_) => Some(digest(&self.whole(workflow, prepared.template())?, inputs)),
+            Some(_) => Some(submission_digest(
+                &self.whole(workflow, prepared.template())?,
+                inputs,
+                origin.answering.as_ref(),
+            )),
             None => None,
         };
         // 실행을 만들기 직전에 문을 지나고 접수가 정해질 때까지 쥔다. 임시 거부를 켠 답은 이것을 기다리고,
@@ -296,6 +335,7 @@ impl Submitter {
             request_digest,
             created_by_surface: origin.surface,
             local: here,
+            answering: origin.answering.unwrap_or_default(),
         };
         let submitted = wait_engine(|done| self.own.engine.submit(submission, done));
         let stored = match submitted {

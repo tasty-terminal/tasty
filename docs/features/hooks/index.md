@@ -197,7 +197,7 @@ surface 무관 — `condition` 으로 트리거:
   자동 삭제되지 않고, 다시 생기면 재감지한다. 이전 실행이 남아 있는 동안의 변경은 바로 실행하지 않고
   모아 두었다가 이전 실행이 끝난 뒤의 틱에서 함께 감지한다(판정은 `GlobalHookManager::tick`). 파일 하나만 지원 — 디렉토리 경로도
   `metadata`가 mtime을 반환하므로 동작은 하지만 공식 지원 범위 밖이다.
-- `task-question` — task 가 답을 기다리기 시작할 때마다 실행한다. 틱이 아니라 그 사건이 실행하고, 질문마다
+- `task-question` — 사용자 몫으로 질문이 열리거나 agent 가 맡은 질문이 사용자에게 넘어올 때만 실행한다. 질문마다
   따로 제출하므로 이전 실행이 남아 있어도 건너뛰지 않는다. 명령은 `TASTY_HOOK_EVENT=task-question` 과
   `TASTY_HOOK_SOURCE=hook`, 그리고 질문의 값을 환경 변수로 받는다: `TASTY_HOOK_RUN_ID`·
   `TASTY_HOOK_WORKSPACE_ID`·`TASTY_HOOK_NAME`·`TASTY_HOOK_AWAITING_INPUT`(JSON)과, 있을 때만

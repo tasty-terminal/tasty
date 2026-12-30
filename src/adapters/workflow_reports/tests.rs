@@ -562,6 +562,7 @@ mod lost_ends {
             request_key: Some("k".into()),
             request_digest: None,
             created_by_surface: None,
+            answering: Default::default(),
             local: false,
         };
         wait(|done| service.submit(submission, done)).unwrap();

@@ -23,6 +23,7 @@ pub struct Definition {
     pub version: Option<String>,
     /// 제출받은 머신에서만 돈다. 그 머신에 묶인 값과 연결을 쓸 수 있다.
     pub local: bool,
+    pub answerer: Option<String>,
     /// 실행 입력 선언이 참조하는 이름 있는 타입.
     pub types: BTreeMap<String, TypeSchema>,
     /// 실행 입력의 선언(이름 → object 필드 선언).
@@ -105,6 +106,7 @@ const TOP_KEYS: &[&str] = &[
     "name",
     "version",
     "local",
+    "answerer",
     "types",
     "inputs",
     "jobs",
@@ -214,10 +216,15 @@ impl Definition {
                 "/contract_version",
             ));
         }
+        let answerer = top.optional::<String>("answerer")?;
+        if let Some(role) = &answerer {
+            crate::plan::check_answerer(role).map_err(|e| DefinitionError::new(e, "/answerer"))?;
+        }
         let jobs: Vec<Value> = top.required("jobs")?;
         Ok(Self {
             name: top.optional("name")?.flatten(),
             version: top.optional("version")?.flatten(),
+            answerer,
             local: top.optional("local")?.unwrap_or_default(),
             types: top.table("types")?,
             inputs: top.optional("inputs")?.unwrap_or_default(),

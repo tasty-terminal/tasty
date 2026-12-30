@@ -262,6 +262,7 @@ impl World {
             request_key: key.map(str::to_string),
             request_digest: key.map(|key| format!("digest of {key}")),
             created_by_surface: Some(3),
+            answering: Default::default(),
             local: false,
         }
     }

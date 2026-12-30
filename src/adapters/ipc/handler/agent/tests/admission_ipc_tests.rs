@@ -128,6 +128,7 @@ pub(super) fn submitting(
         caller,
         from_below: false,
         taken_here: false,
+        answering: None,
     };
     std::thread::spawn(move || submitter.submit(&workflow, &inputs, origin))
 }

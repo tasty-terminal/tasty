@@ -297,6 +297,27 @@ pub fn input_instructions(task_id: &str, attempt_id: &str, token: &str) -> Strin
     )
 }
 
+/// 답을 맡은 세션에 보내는 질문.
+pub fn question_message(
+    task: &super::Task,
+    wait: &super::input_wait::InputWait,
+    role: &str,
+    handoff_after_ms: u64,
+) -> String {
+    use super::input_wait::{answer_command, handoff_command};
+    let question = serde_json::json!({"prompt": wait.prompt, "choices": wait.choices});
+    format!(
+        "You are answering as {role} for task {} (run {}).\nQuestion (JSON): {question}\n\
+         Answer with:\n  {}\nOr hand it to the user now with a reason:\n  {}\n\
+         Automatic handoff to the user at {} (Unix epoch ms).",
+        task.name,
+        task.id,
+        answer_command(task, wait),
+        handoff_command(task, wait),
+        wait.opened_at.saturating_add(handoff_after_ms)
+    )
+}
+
 /// 답을 받은 회차의 다음 턴에 보내는 지시의 머리. 답은 JSON 그대로 싣는다.
 pub fn answer_message(wait_id: &str, answer: &serde_json::Value) -> String {
     let body = serde_json::to_string_pretty(answer).unwrap_or_else(|_| answer.to_string());

@@ -165,6 +165,8 @@ impl<'b> Batch<'b> {
             inputs: inputs.values,
             unfilled: inputs.unfilled,
             local,
+            answerer: template.answerer,
+            answering: Default::default(),
             held_by: HeldBy::ThisMachine,
             state: RunState::Open,
             finished_at: None,

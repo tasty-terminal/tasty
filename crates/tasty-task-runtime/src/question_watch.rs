@@ -4,6 +4,8 @@
 //! 쓰는 자리마다 알리지 않고 커밋된 레코드를 여기 한 곳에서 견준다. 그래서 알림은 한 tick 늦을 수 있고,
 //! 러너가 멈춰 있는 동안의 변화는 다시 돌 때 알린다.
 
+mod assign;
+
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard};
@@ -16,6 +18,27 @@ use tasty_memory::MemoryStorage;
 use crate::event_feed::AgentEvent;
 use crate::runner_host::RunnerContext;
 
+pub const DEFAULT_ANSWER_HANDOFF_MS: u64 = 600_000;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AnswerSession {
+    pub provider: String,
+    pub surface_id: u32,
+}
+
+impl AnswerSession {
+    pub(crate) fn id(&self) -> String {
+        format!("{}_s{}", self.provider, self.surface_id)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answerer {
+    pub role: String,
+    pub session: Option<AnswerSession>,
+    pub handoff_after_ms: u64,
+}
+
 static QUESTION_WATCH_POISONED: AtomicBool = AtomicBool::new(false);
 
 /// task 실행이 든 workflow 자리.
@@ -24,6 +47,7 @@ pub struct Place {
     pub workflow_run_id: String,
     /// 그 자리가 속한 job 의 id.
     pub job: Option<String>,
+    pub answerer: Option<Answerer>,
 }
 
 /// task 실행의 workflow 자리를 읽는 쪽. 호스트가 넣는다.
@@ -32,11 +56,37 @@ pub trait QuestionPlace: Send + Sync {
     fn place(&self, mem: &dyn MemoryStorage, task_run: &str) -> Option<Place>;
 }
 
+enum Owner<'a> {
+    User,
+    Unbound(&'a str),
+    Agent(&'a Answerer, &'a AnswerSession),
+}
+
+fn owner_of<'a>(task: &Task, place: Option<&'a Place>) -> Owner<'a> {
+    let Some(wait) = task.attempt.as_ref().and_then(|a| a.input_wait.as_ref()) else {
+        return Owner::User;
+    };
+    let Some(answerer) = place.and_then(|p| p.answerer.as_ref()) else {
+        return Owner::User;
+    };
+    match &answerer.session {
+        _ if wait.handoff.is_some() => Owner::User,
+        None => Owner::Unbound(&answerer.role),
+        Some(session) => Owner::Agent(answerer, session),
+    }
+}
+
 /// [`question_view`] 의 보기에 workflow 자리를 더한다. 목록 조회와 사건이 같은 모양을 내게 함께 쓴다.
-pub fn with_place(mut view: Value, place: Option<Place>) -> Value {
+pub fn with_place(task: &Task, mut view: Value, place: Option<&Place>) -> Value {
+    view["owner"] = match owner_of(task, place) {
+        Owner::User | Owner::Unbound(_) => json!({"kind":"user"}),
+        Owner::Agent(answerer, session) => json!({
+            "kind":"agent", "role":answerer.role, "id":session.id(), "surface_id":session.surface_id
+        }),
+    };
     if let Some(place) = place {
         view["workflow_run_id"] = json!(place.workflow_run_id);
-        if let Some(job) = place.job {
+        if let Some(job) = &place.job {
             view["job"] = json!(job);
         }
     }
@@ -50,6 +100,9 @@ pub(crate) struct QuestionWatch(Mutex<HashMap<TaskId, Told>>);
 struct Told {
     workspace_id: u32,
     key: String,
+    announced: bool,
+    delivered: bool,
+    place: Option<Place>,
 }
 
 impl QuestionWatch {
@@ -74,26 +127,37 @@ pub(crate) fn reconcile(ctx: &RunnerContext, workspace_id: u32, snapshot: &[Task
             return true;
         }
         if open.get(run_id).is_some_and(|(key, _)| *key == told.key) {
-            open.remove(run_id);
+            if told.announced {
+                open.remove(run_id);
+            }
             return true;
         }
-        hub.announce(AgentEvent::QuestionClosed {
-            run_id: run_id.clone(),
-            key: told.key.clone(),
-        });
+        if told.announced {
+            hub.announce(AgentEvent::QuestionClosed {
+                run_id: run_id.clone(),
+                key: told.key.clone(),
+            });
+        }
         false
     });
     for (run_id, (key, task)) in open {
-        let Some(view) = question_view(task, now_ms) else {
-            continue;
-        };
-        let question = with_place(view, place_of(ctx, run_id));
-        hub.announce(AgentEvent::QuestionOpened {
-            run_id: run_id.clone(),
-            key: key.clone(),
-            question,
+        // 같은 workspace 는 한 러너만 맡는다. 저장소나 provider 응답을 기다리는 동안 허브를 잠그지 않는다.
+        let previous = hub.questions.told().remove(run_id);
+        let mut told = previous.unwrap_or_else(|| Told {
+            workspace_id,
+            key,
+            announced: false,
+            delivered: false,
+            place: place_of(ctx, run_id),
         });
-        let told = Told { workspace_id, key };
+        if let Some(question) = assign::for_user(ctx, task, &mut told, now_ms) {
+            hub.announce(AgentEvent::QuestionOpened {
+                run_id: run_id.clone(),
+                key: told.key.clone(),
+                question,
+            });
+            told.announced = true;
+        }
         hub.questions.told().insert(run_id.clone(), told);
     }
 }

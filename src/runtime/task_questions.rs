@@ -5,7 +5,9 @@ use serde_json::Value;
 use tasty_agent::TaskStore;
 use tasty_agent::task::input_wait::question_view;
 use tasty_memory::MemoryStorage;
-use tasty_task_runtime::question_watch::with_place;
+use tasty_task_runtime::question_watch::{
+    AnswerSession, Answerer, DEFAULT_ANSWER_HANDOFF_MS, with_place,
+};
 use tasty_task_runtime::{Place, QuestionPlace};
 use tasty_workflow_runtime::read;
 
@@ -19,6 +21,21 @@ impl QuestionPlace for WorkflowPlaces {
                 return Ok(None);
             };
             let run = read::run(mem, &slot.run_id)?;
+            let answerer = run.as_ref().and_then(|run| {
+                let role = run.answerer.clone()?;
+                let session = run.answering.sessions.get(&role).map(|s| AnswerSession {
+                    provider: s.provider.clone(),
+                    surface_id: s.surface_id,
+                });
+                Some(Answerer {
+                    role,
+                    session,
+                    handoff_after_ms: run
+                        .answering
+                        .handoff_after_ms
+                        .unwrap_or(DEFAULT_ANSWER_HANDOFF_MS),
+                })
+            });
             let job = run.into_iter().flat_map(|run| run.jobs).find_map(|job| {
                 let holds = job.slots.iter().any(|one| one.id == slot.slot_id);
                 holds.then_some(job.id)
@@ -26,6 +43,7 @@ impl QuestionPlace for WorkflowPlaces {
             Ok(Some(Place {
                 workflow_run_id: slot.run_id,
                 job,
+                answerer,
             }))
         });
         found.unwrap_or_else(|error| {
@@ -47,7 +65,10 @@ pub(crate) fn read_open(
         .filter_map(|task| {
             let view = question_view(task, now_ms)?;
             let since = view["awaiting_input"]["since"].as_u64().unwrap_or(0);
-            Some((since, with_place(view, WorkflowPlaces.place(mem, &task.id))))
+            Some((
+                since,
+                with_place(task, view, WorkflowPlaces.place(mem, &task.id).as_ref()),
+            ))
         })
         .collect();
     // 목록은 실행 id 순으로 오므로 같은 때에 열린 것은 그 순서를 지킨다.

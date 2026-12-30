@@ -137,7 +137,19 @@ fn body_of(question: &Value) -> String {
     if shown.len() < prompt.len() {
         shown.push('…');
     }
-    format!("{name}: {shown}\n{command}")
+    let handoff = &asked["handoff"];
+    let role = handoff["role"].as_str().unwrap_or_default();
+    let reason = match handoff["reason"].as_str() {
+        Some("timeout") => t_fmt("task_question_notice.timeout", role),
+        Some("no_session") => t_fmt("task_question_notice.no_session", role),
+        Some("handed_over") => crate::i18n::t_fmt2(
+            "task_question_notice.handed_over",
+            role,
+            handoff["note"].as_str().unwrap_or_default(),
+        ),
+        _ => return format!("{name}: {shown}\n{command}"),
+    };
+    format!("{name}: {shown}\n{reason}\n{command}")
 }
 
 #[cfg(test)]

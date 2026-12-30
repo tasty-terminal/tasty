@@ -4,11 +4,12 @@ use serde_json::{Map, Value, json};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::{JsonRpcRequest, JsonRpcResponse};
 use tasty_network_nodes::submit::FROM_BELOW;
-use tasty_workflow::CancelCause;
+use tasty_workflow::{Answering, CancelCause};
 
 use super::super::memory::mark_durability;
 use super::super::pipeline::deferred::CallerWatch;
 use super::super::pipeline::idempotency;
+use super::super::pipeline::params::read_int;
 use super::engine_call::{refused_at, reply_engine, reply_in_thread};
 use super::reject_workspace;
 use crate::adapters::ipc::handler::caller_surface_id;
@@ -26,6 +27,10 @@ pub fn handle_workflow_submit(
     let params = &request.params;
     let Some(workflow) = params.get("workflow").cloned() else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'workflow'");
+    };
+    let answering = match read_answering(request, &id) {
+        Ok(value) => value,
+        Err(error) => return error,
     };
     let inputs = params.get("inputs").cloned().unwrap_or(Value::Null);
     if request.method == "agent.workflow_validate" {
@@ -51,7 +56,8 @@ pub fn handle_workflow_submit(
             return JsonRpcResponse::invalid_params(id, why);
         }
     }
-    let (submitter, origin) = (Submitter::new(core), origin(request));
+    let (submitter, mut origin) = (Submitter::new(core), origin(request));
+    origin.answering = answering;
     let (request_key, caller) = (origin.request_key.clone(), origin.caller.clone());
     let response = reply_in_thread(
         core,
@@ -72,6 +78,56 @@ pub fn handle_workflow_submit(
     );
     core.memory_replies().watch_parked(caller);
     response
+}
+
+fn read_answering(
+    request: &JsonRpcRequest,
+    id: &Value,
+) -> Result<Option<Answering>, JsonRpcResponse> {
+    let params = &request.params;
+    let sessions = params.get("answerers");
+    let delay = params.get("answer_handoff_ms");
+    if sessions.is_none() && delay.is_none() {
+        return Ok(None);
+    }
+    let invalid = |at: &str, message: String| {
+        JsonRpcResponse::error_with_data(id.clone(), -32602, message, json!({"location": at}))
+    };
+    if request.method == "agent.workflow_validate" || params.get(FROM_BELOW).is_some() {
+        return Err(invalid(
+            "/answerers",
+            "Only a local submission accepts answerer options".into(),
+        ));
+    }
+    let mut answering = Answering::default();
+    if let Some(sessions) = sessions {
+        let table = sessions
+            .as_object()
+            .ok_or_else(|| invalid("/answerers", "Expected a role to session map".into()))?;
+        for (role, value) in table {
+            tasty_workflow::check_answerer(role).map_err(|why| invalid("/answerers", why))?;
+            let location = format!("/answerers/{role}");
+            if !value.is_object() {
+                return Err(invalid(
+                    &location,
+                    "Expected an object with provider and surface_id".into(),
+                ));
+            }
+            let session = serde_json::from_value(value.clone())
+                .map_err(|e| invalid(&location, e.to_string()))?;
+            answering.sessions.insert(role.clone(), session);
+        }
+    }
+    if delay.is_some() {
+        let Ok(Some(ms @ 1..)) = read_int::<u64>(params, "answer_handoff_ms") else {
+            return Err(invalid(
+                "/answer_handoff_ms",
+                "Expected a positive integer in milliseconds".into(),
+            ));
+        };
+        answering.handoff_after_ms = Some(ms);
+    }
+    Ok(Some(answering))
 }
 
 /// 넘긴 제출을 로컬 실행으로 바꾼 뒤에는, 그 전에 같은 키로 보관한 답(넘겼다는 답이나 거절)이 맞지 않는다. 버려서
@@ -147,6 +203,7 @@ pub(super) fn origin(request: &JsonRpcRequest) -> Origin {
         caller: CallerWatch::of(request),
         from_below: false,
         taken_here: false,
+        answering: None,
     }
 }
 

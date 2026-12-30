@@ -6,8 +6,8 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tasty_workflow::{
-    CancelCause, Child, Failure, JobState, NotStarted, Parent, PinnedTask, Produced, RanOn,
-    RunState, SkipReason, SlotState, StartWhen,
+    Answering, CancelCause, Child, Failure, JobState, NotStarted, Parent, PinnedTask, Produced,
+    RanOn, RunState, SkipReason, SlotState, StartWhen,
 };
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -17,6 +17,10 @@ pub struct WorkflowRun {
     pub name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answerer: Option<String>,
+    #[serde(default, skip_serializing_if = "Answering::is_empty")]
+    pub answering: Answering,
     pub state: RunState,
     pub created_at: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]

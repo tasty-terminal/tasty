@@ -54,7 +54,7 @@ surface 수(`needs_input_count`·`completion_count`)를 보여준다. 자세한 
 
 ### task 질문 알림
 
-task 가 답을 기다리기 시작하면 정보 알림을 질문마다 하나씩 남긴다. 본문은 task 이름과 질문의 앞 200자, 답하는 명령이다. agent 세션이 자기 화면에서 묻는 질문은 내용을 알 수 없어 세션을 열어 답하라고 적는다. 질문이 닫히면 그 알림은 읽음이 된다.
+사용자 몫으로 질문이 열리면 정보 알림을 한 번 남긴다. agent가 맡은 질문은 사용자에게 넘어올 때만 알리고 본문에 넘어온 이유를 더한다. 본문은 task 이름과 질문의 앞 200자, 답하는 명령이다. agent 세션이 자기 화면에서 묻는 질문은 내용을 알 수 없어 세션을 열어 답하라고 적는다. 질문이 닫히면 그 알림은 읽음이 된다.
 
 알림은 묻는 agent 세션이 열려 있으면 그 surface 에, 아니면 task 의 workspace 에 속한다. 둘 다 없으면 호스트 출처로 남는다. 서로 다른 질문은 합치지 않는다. GUI `notification.created` 의 `source` 는 `task-question` 이다. 알리는 시점과 재시작 뒤의 동작은 [agent-runner — 입력 대기](../../dev-guide/agent-runner.md#입력-대기)를 따른다.
 

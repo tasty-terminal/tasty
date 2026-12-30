@@ -69,14 +69,19 @@ pub(super) fn agent_command_to_method_params(
             ("agent.workflow_list", p)
         }
         WorkflowSubmit {
-            dry_run, file, run, ..
-        } => workflow_submit(*dry_run, Source::File(file), run),
+            dry_run,
+            file,
+            run,
+            questions,
+            ..
+        } => workflow_submit(*dry_run, Source::File(file), run, questions),
         WorkflowRun {
             dry_run,
             definition,
             run,
+            questions,
             ..
-        } => workflow_submit(*dry_run, Source::Stored(definition), run),
+        } => workflow_submit(*dry_run, Source::Stored(definition), run, questions),
         WorkflowDefSave { .. } | WorkflowDefList | WorkflowDefDelete { .. } => {
             unreachable!("workflow-def commands run locally")
         }
@@ -152,6 +157,14 @@ pub(super) fn agent_command_to_method_params(
                 "token": token,
                 "output": parse_inline_or_file_json(output, "--output"),
             }),
+        ),
+        TaskHandoff {
+            id,
+            wait_id,
+            reason,
+        } => (
+            "agent.task_handoff",
+            serde_json::json!({"id":id,"wait_id":wait_id,"reason":reason}),
         ),
         TaskAnswer {
             id,

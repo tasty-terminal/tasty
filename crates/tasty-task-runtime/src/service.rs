@@ -339,6 +339,15 @@ impl TaskService {
         }
     }
 
+    pub(crate) fn question_place(&self, mem: &dyn MemoryStorage, id: &str) -> Option<crate::Place> {
+        self.runner_registry
+            .host()
+            .waker_hub
+            .question_place
+            .get()?
+            .place(mem, id)
+    }
+
     /// 열린 질문에 실을 workflow 자리를 읽는 쪽. 러너보다 먼저 한 번 정한다.
     pub fn set_question_place(&self, place: Arc<dyn crate::QuestionPlace>) {
         let hub = &self.runner_registry.host().waker_hub;

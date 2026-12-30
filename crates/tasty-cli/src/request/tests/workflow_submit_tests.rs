@@ -177,3 +177,33 @@ fn best_effort_goes_beside_the_definition() {
     assert_eq!(r.params["durability"], "best_effort");
     assert_eq!(r.params["workflow"], plain.params["workflow"]);
 }
+
+#[test]
+fn answerers_are_bound_on_submission_only() {
+    let _guard = super::SURFACE_ENV_LOCK.lock().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join_local("run.json");
+    std::fs::write(&path, "{}").unwrap();
+    let args = [
+        "tasty",
+        "agent",
+        "workflow-submit",
+        path.to_str().unwrap(),
+        "--answerer",
+        "qa=claude:2",
+        "--answerer",
+        "editor=codex:9",
+        "--answer-handoff-ms",
+        "1900",
+    ];
+    let params = req(&args).params;
+    assert_eq!(
+        params["answerers"],
+        serde_json::json!({"qa":{"provider":"claude","surface_id":2},"editor":{"provider":"codex","surface_id":9}})
+    );
+    assert_eq!(params["answer_handoff_ms"], 1900);
+    assert!(Cli::try_parse_from([&args[..], &["--dry-run"]].concat()).is_err());
+    for bad in ["bad", "role=codex:x", "qa=:23"] {
+        assert!(Cli::try_parse_from([&args[..5], &[bad]].concat()).is_err());
+    }
+}

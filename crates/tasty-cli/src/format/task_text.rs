@@ -75,6 +75,15 @@ fn questions_at(result: &Value, now_ms: u64) -> Vec<String> {
     lines
 }
 
+fn handoff_line(handoff: &Value) -> Option<String> {
+    let reason = text(handoff, "reason")?;
+    let role = text(handoff, "role")?;
+    let note = text(handoff, "note")
+        .map(|s| format!(" ({s})"))
+        .unwrap_or_default();
+    Some(format!("handoff from {role}: {reason}{note}"))
+}
+
 fn question_lines(question: &Value, now_ms: u64) -> Vec<String> {
     let asked = &question["awaiting_input"];
     let since = asked["since"].as_u64().unwrap_or(now_ms);
@@ -83,12 +92,17 @@ fn question_lines(question: &Value, now_ms: u64) -> Vec<String> {
         (Some(run), None) => format!("  [{run}]"),
         (None, _) => String::new(),
     };
+    let owner = match text(&question["owner"], "role") {
+        Some(role) => format!("agent {role}"),
+        None => "user".to_string(),
+    };
     let mut lines = vec![format!(
-        "{}  {}{place}  waiting {}",
+        "{}  {}{place}  {owner}  waiting {}",
         text(question, "run_id").unwrap_or("?"),
         text(question, "name").unwrap_or("?"),
         waited(now_ms.saturating_sub(since))
     )];
+    lines.extend(handoff_line(&asked["handoff"]).map(|line| format!("  {line}")));
     let prompt = text(asked, "prompt").unwrap_or_default();
     lines.extend(prompt.lines().map(|line| format!("  {line}")));
     for choice in asked["choices"].as_array().into_iter().flatten() {
@@ -304,6 +318,7 @@ fn input_lines(card: &Value, now_ms: u64) -> Vec<String> {
             format!("deadline: {deadline}")
         }
     }));
+    lines.extend(handoff_line(&card["input_wait"]["handoff"]));
     lines.extend(text(card, "answer_command").map(|command| format!("answer with: {command}")));
     lines
 }
@@ -324,11 +339,11 @@ mod tests {
     #[test]
     fn open_questions_show_what_is_asked_and_how_to_answer() {
         let run = json!({"run_id": "tr-1", "name": "review", "workflow_run_id": "wr-1",
-            "job": "ship", "awaiting_input": {"source": "node", "prompt": "Ship it?\nThe diff is small.",
+            "job": "ship", "owner":{"kind":"agent","role":"qa"}, "awaiting_input": {"source": "node", "prompt": "Ship it?\nThe diff is small.",
                 "since": 1_000, "choices": [{"key": "pass", "label": "Ship"}, {"key": "revise"}],
                 "answer_command": "tasty agent task-answer --id tr-1"}});
         let free = json!({"run_id": "tr-2", "name": "build", "awaiting_input": {"source": "declared",
-            "prompt": "Which one?", "since": 1_000, "deadline_ms": 191_000,
+            "handoff":{"role":"qa","reason":"handed_over","note":"ask owner"}, "prompt": "Which one?", "since": 1_000, "deadline_ms": 191_000,
             "answer_command": "tasty agent task-answer --id tr-2"}});
         let provider = json!({"run_id": "tr-3", "name": "fix", "surface_id": 7,
             "awaiting_input": {"source": "provider", "since": 100_000}});
@@ -336,17 +351,18 @@ mod tests {
         assert_eq!(
             shown,
             [
-                "tr-1  review  [wr-1/ship]  waiting 2m 10s",
+                "tr-1  review  [wr-1/ship]  agent qa  waiting 2m 10s",
                 "  Ship it?",
                 "  The diff is small.",
                 "  - pass — Ship",
                 "  - revise",
                 "  answer with: tasty agent task-answer --id tr-1",
-                "tr-2  build  waiting 2m 10s",
+                "tr-2  build  user  waiting 2m 10s",
+                "  handoff from qa: handed_over (ask owner)",
                 "  Which one?",
                 "  deadline in 1m 0s",
                 "  answer with: tasty agent task-answer --id tr-2",
-                "tr-3  fix  waiting 31s",
+                "tr-3  fix  user  waiting 31s",
                 "  answer in the session (surface 7)",
             ]
         );

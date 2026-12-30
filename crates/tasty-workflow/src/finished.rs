@@ -116,6 +116,8 @@ pub fn keep_finished(
         inputs: inputs.values,
         unfilled: inputs.unfilled,
         local: false,
+        answerer: None,
+        answering: Default::default(),
         held_by: HeldBy::ThisMachine,
         state: RunState::Finished,
         finished_at: Some(finished.finished_at),

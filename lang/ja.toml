@@ -2050,6 +2050,9 @@ vi_copy_macro_replay_failed = "マクロ再生に失敗しました (空のレ�
 vi_copy_needs_terminal = "コピーモードはターミナルでのみ使用できます"
 
 [task_question_notice]
+timeout = "{} 担当が時間内に回答しませんでした。"
+no_session = "{} 担当のセッションを利用できません。"
+handed_over = "{} 担当から質問が引き継がれました。{}"
 title = "タスクが回答を待っています"
 provider_body = "{}: セッションが自分の画面で質問しています。セッションを開いて回答してください。"
 
@@ -7690,6 +7693,12 @@ help = "pool_element 型の入力を `NAME=POOL` で 1 つ指定する。その�
 [cli.help._root.agent.workflow-submit.arg.element_inputs]
 help = "pool_element 型の入力を `NAME=POOL/ELEMENT` で 1 つ指定する。端末が `pool-acquire` で受け取っておいた要素である。その入力を読むタスクが要素の持ち主になる。入力が複数ならオプションを繰り返す"
 
+[cli.help._root.agent.workflow-submit.arg.answerer]
+help = "役割をローカルのエージェントセッションに割り当てます。複数の役割には繰り返し指定します"
+
+[cli.help._root.agent.workflow-submit.arg.answer_handoff_ms]
+help = "回答がない質問をユーザーに引き継ぐまでの時間（ミリ秒、既定値 600000）"
+
 [cli.help._root.agent.workflow-submit.arg.best_effort]
 help = "Tasty がデータをメモリだけに置いているときも実行を受け付ける。その実行は Tasty を終了すると失われる"
 
@@ -7720,6 +7729,12 @@ help = "pool_element 型の入力を `NAME=POOL` で 1 つ指定する。その�
 
 [cli.help._root.agent.workflow-run.arg.element_inputs]
 help = "pool_element 型の入力を `NAME=POOL/ELEMENT` で 1 つ指定する。端末が `pool-acquire` で受け取っておいた要素である。その入力を読むタスクが要素の持ち主になる。入力が複数ならオプションを繰り返す"
+
+[cli.help._root.agent.workflow-run.arg.answerer]
+help = "役割をローカルのエージェントセッションに割り当てます。複数の役割には繰り返し指定します"
+
+[cli.help._root.agent.workflow-run.arg.answer_handoff_ms]
+help = "回答がない質問をユーザーに引き継ぐまでの時間（ミリ秒、既定値 600000）"
 
 [cli.help._root.agent.workflow-run.arg.best_effort]
 help = "Tasty がデータをメモリだけに置いているときも実行を受け付ける。その実行は Tasty を終了すると失われる"
@@ -7886,6 +7901,19 @@ help = "指示に書かれた試行トークン。別のトークンでの提出
 
 [cli.help._root.agent.task-submit.arg.output]
 help = "結果 JSON。インライン JSON または `@path/to/file.json`"
+
+[cli.help._root.agent.task-handoff]
+about = "未回答のタスクの質問を理由とともにユーザーに引き継ぎます"
+long = "未回答のタスクの質問を理由とともにユーザーに引き継ぎます。\n\n出力: `id`、`wait_id`、`handed_over` を含む JSON オブジェクトです。"
+
+[cli.help._root.agent.task-handoff.arg.id]
+help = "タスク実行 ID"
+
+[cli.help._root.agent.task-handoff.arg.wait_id]
+help = "`task-get` に表示される待機 ID"
+
+[cli.help._root.agent.task-handoff.arg.reason]
+help = "ユーザーの回答が必要な理由"
 
 [cli.help._root.agent.task-answer]
 about = "タスクの開いている入力待ちに回答します。`human_input` タスクは回答を出力として終わります。開いている待ちとその id、選択肢は `task-get` に出ます。待ちが受け取る回答は一つで、二つ目は記録済みの回答とともに拒否されます"

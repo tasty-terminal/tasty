@@ -2057,6 +2057,9 @@ vi_copy_macro_replay_failed = "宏回放失败（寄存器为空或达到递归�
 vi_copy_needs_terminal = "复制模式仅可在终端中使用"
 
 [task_question_notice]
+timeout = "{} 角色未在规定时间内回答。"
+no_session = "{} 角色的会话不可用。"
+handed_over = "{} 角色已将问题转交给您。{}"
 title = "任务正在等待回答"
 provider_body = "{}：会话正在自己的界面中提问。请打开会话回答。"
 
@@ -7978,6 +7981,12 @@ help = "以 `NAME=POOL` 给出一个 pool_element 类型的输入。读取该输
 [cli.help._root.agent.workflow-submit.arg.element_inputs]
 help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
 
+[cli.help._root.agent.workflow-submit.arg.answerer]
+help = "将角色绑定到本地智能体会话。可重复指定多个角色"
+
+[cli.help._root.agent.workflow-submit.arg.answer_handoff_ms]
+help = "将未回答的问题转交给用户前的等待时间（毫秒，默认为 600000）"
+
 [cli.help._root.agent.workflow-submit.arg.best_effort]
 help = "即使 Tasty 只在内存中保存数据，也接受此运行。Tasty 退出后该运行会丢失"
 
@@ -8008,6 +8017,12 @@ help = "以 `NAME=POOL` 给出一个 pool_element 类型的输入。读取该输
 
 [cli.help._root.agent.workflow-run.arg.element_inputs]
 help = "以 `NAME=POOL/ELEMENT` 给出一个 pool_element 类型的输入，即终端用 `pool-acquire` 取得的元素。读取该输入的任务成为元素的所有者。多个输入时重复此选项"
+
+[cli.help._root.agent.workflow-run.arg.answerer]
+help = "将角色绑定到本地智能体会话。可重复指定多个角色"
+
+[cli.help._root.agent.workflow-run.arg.answer_handoff_ms]
+help = "将未回答的问题转交给用户前的等待时间（毫秒，默认为 600000）"
 
 [cli.help._root.agent.workflow-run.arg.best_effort]
 help = "即使 Tasty 只在内存中保存数据，也接受此运行。Tasty 退出后该运行会丢失"
@@ -8179,6 +8194,19 @@ help = "指令中指定的尝试令牌；使用其他令牌的提交会被拒绝
 
 [cli.help._root.agent.task-submit.arg.output]
 help = "结果 JSON。接受内联 JSON 或 `@path/to/file.json`"
+
+[cli.help._root.agent.task-handoff]
+about = "将待回答的任务问题和原因一起转交给用户"
+long = "将待回答的任务问题和原因一起转交给用户。\n\n输出: 包含 `id`、`wait_id` 和 `handed_over` 的 JSON 对象。"
+
+[cli.help._root.agent.task-handoff.arg.id]
+help = "任务运行 ID"
+
+[cli.help._root.agent.task-handoff.arg.wait_id]
+help = "`task-get` 显示的等待 ID"
+
+[cli.help._root.agent.task-handoff.arg.reason]
+help = "需要用户回答的原因"
 
 [cli.help._root.agent.task-answer]
 about = "回答任务当前打开的输入等待。`human_input` 任务以该回答作为输出并结束。`task-get` 会显示打开的等待、其 ID 和选项。一个等待只接受一个回答；第二个回答会被拒绝，并附上已记录的回答"

@@ -199,6 +199,11 @@ impl Batch<'_> {
         for (i, inputs) in checked.into_iter().enumerate() {
             let local = local || call.template.local;
             let mut child = self.new_run(call.template.clone(), inputs, local)?;
+            let parent = &self.view(run_id)?.run;
+            child.answering = parent.answering.clone();
+            if child.answerer.is_none() {
+                child.answerer.clone_from(&parent.answerer);
+            }
             child.parent = Some(Parent {
                 run_id: run_id.to_string(),
                 slot_id: slot_id.to_string(),

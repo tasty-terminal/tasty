@@ -119,6 +119,8 @@ pub(crate) fn run_of(run_id: &str, jobs: Vec<JobView>) -> WorkflowRun {
         finished_at: None,
         request_key: None,
         created_by_surface: None,
+        answerer: None,
+        answering: Default::default(),
         inputs: serde_json::Value::Null,
         jobs,
         edges: Vec::new(),

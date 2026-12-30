@@ -23,6 +23,13 @@ use crate::runner_thread::RunnerStatus;
 use crate::task_waker::TaskWakerHub;
 use crate::{TaskScope, TaskService};
 
+/// 세션에서 온 요청인지는 호출자 종류로 정한다. agent id 의 접두사는 자유롭게 정할 수 있다.
+#[derive(Clone)]
+pub enum HandoffCaller {
+    Trusted(tasty_agent::task::input_wait::Responder),
+    Session(String),
+}
+
 /// commit 뒤에 실행할 일. 본문이 다시 실행되면 이전 실행의 효과는 버려진다.
 #[derive(Default)]
 #[must_use = "effects must be applied after the commit"]
@@ -136,6 +143,65 @@ impl<'a> TaskTx<'a> {
         self.track(scope, workspace_id, false);
         self.store()
             .answer_input(workspace_id, task_id, request, now_ms)
+    }
+
+    /// 역할과 세션을 대기를 쓰는 저장소에서 확인한다. 사용자와 플러그인은 세션에 묶이지 않는다.
+    pub fn task_hand_over_input(
+        &mut self,
+        scope: &TaskScope,
+        task_id: &TaskId,
+        wait_id: &str,
+        caller: HandoffCaller,
+        reason: &str,
+        now_ms: u64,
+    ) -> Result<Result<bool, &'static str>, AgentError> {
+        use tasty_agent::task::input_wait::{Handoff, HandoffReason, Responder};
+        use tasty_agent::task::{HandoffOutcome, WaitStatus, wait_status};
+
+        let (task, _) = TaskStore::locate(self.mem, task_id)?
+            .ok_or_else(|| AgentError::TaskNotFound(task_id.clone()))?;
+        match wait_status(&task, wait_id) {
+            WaitStatus::Open => {}
+            WaitStatus::Closed(_) => return Ok(Err("wait_closed")),
+            WaitStatus::Superseded => return Ok(Err("not_waiting")),
+        }
+        let Some(answerer) = self
+            .svc
+            .question_place(self.mem, task_id)
+            .and_then(|p| p.answerer)
+        else {
+            return Ok(Err("not_assigned"));
+        };
+        let Some(session) = answerer.session else {
+            return Ok(Ok(false));
+        };
+        let by = match caller {
+            HandoffCaller::Trusted(by) => by,
+            HandoffCaller::Session(id) if id == session.id() => Responder::Agent { id },
+            HandoffCaller::Session(_) => return Ok(Err("not_the_answerer")),
+        };
+        let handoff = Handoff {
+            reason: HandoffReason::HandedOver,
+            role: answerer.role,
+            at: now_ms,
+            note: Some(reason.into()),
+            by: Some(by),
+        };
+        self.track(scope, task.workspace_id, false);
+        Ok(
+            match self.store().hand_over_input(
+                task.workspace_id,
+                task_id,
+                wait_id,
+                handoff,
+                now_ms,
+            )? {
+                HandoffOutcome::Changed(_) => Ok(true),
+                HandoffOutcome::Already => Ok(false),
+                HandoffOutcome::NotWaiting => Err("not_waiting"),
+                HandoffOutcome::WaitClosed => Err("wait_closed"),
+            },
+        )
     }
 
     /// 실행 중인 task 의 지금 회차에 입력 대기를 연다.

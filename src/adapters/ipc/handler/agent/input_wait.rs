@@ -137,6 +137,56 @@ pub fn handle_task_answer(
     )
 }
 
+/// 답할 세션이 사용자에게 질문을 넘긴다. 대기와 기한은 유지한다.
+pub fn handle_task_handoff(
+    core: &AppServices,
+    engine: &mut EngineMut<'_>,
+    caller: &CallerContext,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
+    let task_id = match task_id_param(params, &id) {
+        Ok(task) => task,
+        Err(e) => return e,
+    };
+    let wait_id = match required_str(params, "wait_id", &id) {
+        Ok(wait) => wait.to_owned(),
+        Err(e) => return e,
+    };
+    let reason = match required_str(params, "reason", &id) {
+        Ok(reason) if !reason.trim().is_empty() => reason.to_owned(),
+        _ => return JsonRpcResponse::invalid_params(id, "Give a non-empty reason for the handoff"),
+    };
+    use tasty_task_runtime::HandoffCaller;
+    let by = match caller {
+        CallerContext::Agent { agent_id, .. } => HandoffCaller::Session(agent_id.clone()),
+        _ => HandoffCaller::Trusted(responder(caller).0),
+    };
+    let scope = engine.task_scope.clone();
+    let (task, wait) = (task_id.clone(), wait_id.clone());
+    reply_task(
+        core,
+        id,
+        params,
+        move |tx| tx.task_hand_over_input(&scope, &task, &wait, by.clone(), &reason, now_ms()),
+        move |core, id, outcome| match outcome {
+            Ok(handed_over) => mark_durability(
+                core,
+                JsonRpcResponse::success(
+                    id,
+                    json!({"id":task_id, "wait_id":wait_id, "handed_over":handed_over}),
+                ),
+            ),
+            Err(reason) => JsonRpcResponse::error_with_data(
+                id,
+                AGENT_ANSWER_REFUSED,
+                format!("Cannot hand over wait {wait_id} of task {task_id}: {reason}"),
+                json!({"reason":reason,"task_id":task_id,"wait_id":wait_id}),
+            ),
+        },
+    )
+}
+
 /// `agent.task_await_input` — 실행 중인 task 가 지금 회차에 입력 대기를 연다.
 /// run task 는 `{address, prompt, choices?, timeout_ms?}`(`address` 는 러너가 자식에게 준
 /// `TASTY_TASK_INPUT` 값), agent task 는 `{id, attempt_id, token, prompt, …}`(지시에

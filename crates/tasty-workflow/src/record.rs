@@ -44,6 +44,27 @@ pub enum HeldBy {
     ThisMachine,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnswerSession {
+    pub provider: String,
+    pub surface_id: u32,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Answering {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub sessions: BTreeMap<String, AnswerSession>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub handoff_after_ms: Option<u64>,
+}
+
+impl Answering {
+    pub fn is_empty(&self) -> bool {
+        self.sessions.is_empty() && self.handoff_after_ms.is_none()
+    }
+}
+
 /// 실행 하나. 제출 때 고정한 구조와 실행 입력을 모두 싣는다.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -72,6 +93,10 @@ pub struct RunRecord {
     /// 제출한 머신에서만 도는가.
     #[serde(default)]
     pub local: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answerer: Option<String>,
+    #[serde(default, skip_serializing_if = "Answering::is_empty")]
+    pub answering: Answering,
     #[serde(default)]
     pub held_by: HeldBy,
     pub state: RunState,

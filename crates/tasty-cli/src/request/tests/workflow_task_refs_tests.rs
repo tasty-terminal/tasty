@@ -73,7 +73,15 @@ fn workflow_run_sends_the_stored_definition_and_changes_no_file() {
     let stored = home.read(&["workflows", "review", "1.json"]);
     let checked = req(&["tasty", "agent", "workflow-run", "review", "--dry-run"]);
     assert_eq!(checked.method, "agent.workflow_validate");
-    let sent = req(&["tasty", "agent", "workflow-run", "review"]);
+    let sent = req(&[
+        "tasty",
+        "agent",
+        "workflow-run",
+        "review",
+        "--answerer",
+        "qa=codex:7",
+    ]);
+    assert_eq!(sent.params["answerers"]["qa"]["surface_id"], 7);
     assert_eq!(sent.method, "agent.workflow_submit");
     assert_eq!(sent.params["workflow"], stored);
     assert_eq!(checked.params["workflow"], stored);

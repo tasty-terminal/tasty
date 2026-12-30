@@ -55,6 +55,7 @@ pub struct Submission {
     pub created_by_surface: Option<u32>,
     /// 정의가 `local` 이 아니어도 모든 task 를 이 머신에서 돌린다.
     pub local: bool,
+    pub answering: tasty_workflow::Answering,
 }
 
 /// 다른 머신에서 끝난 실행의 기록.
@@ -447,6 +448,7 @@ impl Worker {
             request_digest: submission.request_digest,
             created_by_surface: submission.created_by_surface,
             local: submission.local,
+            answering: submission.answering,
         };
         let submitted = self.with_engine(|e| e.start(submission.prepared, options))?;
         self.changed(&RunChange {

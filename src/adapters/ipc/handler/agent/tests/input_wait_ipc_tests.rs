@@ -385,3 +385,124 @@ fn the_open_questions_name_the_workflow_place_and_leave_when_answered() {
         json!({"total": 0, "questions": []})
     );
 }
+
+fn assigned_params() -> Value {
+    json!({"workflow":{"contract_version":2, "local":true, "answerer":"review", "jobs":[
+        {"id":"main","graph":{"tasks":[{"id":"ask","task":{"command":choices()}}]}}
+    ]}, "answerers":{"review":{"provider":"claude","surface_id":9}}, "answer_handoff_ms":321})
+}
+
+fn assigned_wait() -> (Host, String) {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let mut host = Host::new();
+    let submitted = host.ok("agent.workflow_submit", assigned_params());
+    let id = submitted["run_id"].as_str().unwrap();
+    let run = host.run(id);
+    assert_eq!(run.answerer.as_deref(), Some("review"));
+    assert_eq!(run.answering.handoff_after_ms, Some(321));
+    let task = host.requested(id, "ask");
+    host.start(&task);
+    (host, task)
+}
+
+#[test]
+fn an_assigned_session_answers_through_the_normal_answer_path() {
+    let (mut host, task) = assigned_wait();
+    let list = host.ok("agent.task_questions", json!({}));
+    assert_eq!(
+        list["questions"][0]["owner"],
+        json!({"kind":"agent","role":"review","id":"claude_s9","surface_id":9})
+    );
+    let params = json!({"id":task,"wait_id":"1.1","choice":"pass"});
+    ok(host.send(&session("claude_s9"), "agent.task_answer", params, None));
+    assert_eq!(
+        closed(&host, &task)["by"],
+        json!({"kind":"agent","id":"claude_s9"})
+    );
+}
+
+#[test]
+fn handoff_checks_the_session_and_preserves_the_first_reason() {
+    let (mut host, task) = assigned_wait();
+    let method = "agent.task_handoff";
+    let mut params = json!({"id":task,"wait_id":"1.1","reason":" "});
+    assert_eq!(host.refused(method, params.clone()).0, -32602);
+    params["reason"] = json!("needs a signature");
+    for other in ["claude_s8", "codex_s9", "plugin:other"] {
+        let (code, data) = refused(host.send(&session(other), method, params.clone(), None));
+        assert_eq!(code, -32025);
+        assert_eq!(data["reason"], "not_the_answerer");
+    }
+    let sent = ok(host.send(&session("claude_s9"), method, params.clone(), None));
+    assert_eq!(sent["handed_over"], true);
+    params["reason"] = json!("again");
+    assert_eq!(host.ok(method, params.clone())["handed_over"], false);
+    let list = host.ok("agent.task_questions", json!({}));
+    let question = &list["questions"][0];
+    assert_eq!(question["owner"], json!({"kind":"user"}));
+    let handoff = &question["awaiting_input"]["handoff"];
+    assert_eq!(handoff["reason"], "handed_over");
+    assert_eq!(handoff["role"], "review");
+    assert_eq!(handoff["note"], "needs a signature");
+    assert_eq!(handoff["by"], json!({"kind":"agent","id":"claude_s9"}));
+    ok(answer(&mut host, &task, "1.1", json!({"choice":"pass"})));
+    assert_eq!(
+        host.refused(method, params.clone()).1["reason"],
+        "wait_closed"
+    );
+    let (mut host, plain) = waiting(choices());
+    params["id"] = json!(plain);
+    assert_eq!(
+        host.refused(method, params.clone()).1["reason"],
+        "not_assigned"
+    );
+    params["wait_id"] = json!("1.9");
+    assert_eq!(host.refused(method, params).1["reason"], "not_waiting");
+}
+
+#[test]
+fn only_local_submissions_bind_answerers_and_the_delay_must_be_positive() {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let mut host = Host::new();
+    let method = "agent.workflow_submit";
+    let mut from_below = assigned_params();
+    from_below["from_below"] = json!("key");
+    assert_eq!(host.refused(method, from_below).0, -32602);
+    let mut remote = assigned_params();
+    remote["workflow"]["local"] = json!(false);
+    let (code, data) = host.refused(method, remote);
+    assert_eq!(code, -32602);
+    assert_eq!(data["location"], "/answerers");
+    for bad in [
+        json!(null),
+        json!([]),
+        json!({"review":["claude",9]}),
+        json!({"review":{"provider":"claude","surface_id":"9"}}),
+        json!({"review":{"surface_id":9}}),
+        json!({"Review":{"provider":"claude","surface_id":9}}),
+        json!({"review":{"provider":"missing","surface_id":1}}),
+    ] {
+        let mut params = assigned_params();
+        params["answerers"] = bad;
+        assert_eq!(host.refused(method, params).0, -32602);
+    }
+    let mut params = assigned_params();
+    assert_eq!(
+        host.refused("agent.workflow_validate", params.clone()).0,
+        -32602
+    );
+    for delay in [json!(0), json!(-1), json!(1.5), json!("1"), json!(null)] {
+        params["answer_handoff_ms"] = delay;
+        let (code, data) = host.refused(method, params.clone());
+        assert_eq!(code, -32602);
+        assert_eq!(data["location"], "/answer_handoff_ms");
+    }
+    let unbound = host.ok(method, json!({"workflow":params["workflow"]}));
+    assert!(
+        unbound["warnings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|w| w.as_str().unwrap().contains("review"))
+    );
+}

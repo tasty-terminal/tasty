@@ -51,6 +51,31 @@ pub struct RunInputs {
     pub best_effort: bool,
 }
 
+#[derive(Args, Debug, Default)]
+pub struct QuestionOptions {
+    /// Bind a role to a local agent session. Repeat for more roles.
+    #[arg(long, value_name = "ROLE=PROVIDER:SURFACE", value_parser = parse_answerer, conflicts_with = "dry_run")]
+    pub answerer: Vec<(String, serde_json::Value)>,
+    /// Hand unanswered questions to the user after this many milliseconds (default 600000).
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..), conflicts_with = "dry_run")]
+    pub answer_handoff_ms: Option<u64>,
+}
+
+fn parse_answerer(arg: &str) -> Result<(String, serde_json::Value), String> {
+    let (role, session) = split_input(arg)?;
+    let (provider, surface) = session
+        .split_once(':')
+        .filter(|(name, _)| !name.is_empty())
+        .ok_or("expected ROLE=PROVIDER:SURFACE")?;
+    let surface_id = surface
+        .parse::<u32>()
+        .map_err(|_| "expected a numeric surface ID")?;
+    Ok((
+        role.to_owned(),
+        serde_json::json!({"provider":provider,"surface_id":surface_id}),
+    ))
+}
+
 // task 실행이 가질 수 있는 상태.
 const TASK_RUN_STATES: [&str; 6] = [
     "ready",
@@ -230,6 +255,8 @@ pub enum AgentCommands {
         #[arg(long)]
         request_key: Option<String>,
         #[command(flatten)]
+        questions: QuestionOptions,
+        #[command(flatten)]
         run: RunInputs,
     },
     /// Run a saved workflow definition. Works like `workflow-submit` with the
@@ -250,6 +277,8 @@ pub enum AgentCommands {
         /// Request key sent with the submission, as in `workflow-submit`.
         #[arg(long)]
         request_key: Option<String>,
+        #[command(flatten)]
+        questions: QuestionOptions,
         #[command(flatten)]
         run: RunInputs,
     },
@@ -467,6 +496,20 @@ pub enum AgentCommands {
         /// Result JSON. Accepts inline JSON or `@path/to/file.json`.
         #[arg(long)]
         output: String,
+    },
+    /// Hand an open task question to the user with a reason.
+    ///
+    /// Output: JSON object with `id`, `wait_id` and `handed_over`.
+    TaskHandoff {
+        /// Task run ID.
+        #[arg(long)]
+        id: String,
+        /// Wait ID shown by `task-get`.
+        #[arg(long)]
+        wait_id: String,
+        /// Why the user should answer.
+        #[arg(long)]
+        reason: String,
     },
     /// Answer a task's open input wait. A `human_input` task finishes with the
     /// answer as its output. `task-get` shows the open wait, its id and the choices.

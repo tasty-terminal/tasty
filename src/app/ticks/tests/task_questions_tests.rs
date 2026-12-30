@@ -156,3 +156,14 @@ fn questions_wait_for_an_engine_and_other_events_pass_through() {
     assert_eq!((host.posted, host.fired), (1, 1));
     assert_eq!(host.read, [1]);
 }
+
+#[test]
+fn the_notice_includes_the_role_and_the_reason_for_handoff() {
+    let mut question = asks("Proceed?");
+    question["awaiting_input"]["handoff"] =
+        json!({"role":"review","reason":"handed_over","note":"needs signature"});
+    let body = body_of(&question);
+    assert!(
+        body.contains("review") && body.contains("needs signature") && body.contains("task-answer")
+    );
+}

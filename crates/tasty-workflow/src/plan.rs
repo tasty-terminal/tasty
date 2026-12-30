@@ -40,6 +40,8 @@ pub struct Template {
     /// 제출받은 머신에서만 돈다. 하위 정의에 없어도 부르는 실행이 그렇다면 함께 그렇다.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub local: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answerer: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub types: BTreeMap<String, TypeSchema>,
     #[serde(default, skip_serializing_if = "Map::is_empty")]
@@ -198,6 +200,7 @@ fn plan_template(
         name: definition.name.clone(),
         version: definition.version.clone(),
         local: definition.local,
+        answerer: definition.answerer.clone(),
         types: definition.types.clone(),
         inputs: definition.inputs.clone(),
         jobs: jobs.into_iter().flatten().collect(),
@@ -513,6 +516,10 @@ fn check_jobs(jobs: &[JobDef]) -> Checked<Vec<usize>> {
         ));
     }
     job_order(jobs)
+}
+
+pub fn check_answerer(role: &str) -> std::result::Result<(), String> {
+    check_id("answerer", role, MAX_JOB_ID_LEN, "_-")
 }
 
 fn check_id(what: &str, id: &str, max: usize, extra: &str) -> std::result::Result<(), String> {

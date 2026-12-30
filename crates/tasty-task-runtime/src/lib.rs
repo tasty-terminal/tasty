@@ -45,5 +45,5 @@ pub use runner_host::supervised::test_child;
 pub use runner_thread::{RunnerRegistry, RunnerStatus, RunnerStopObservation, RunnerStopReceipt};
 pub use service::{TaskAwaiter, TaskScope, TaskService};
 pub use store_call::FromBlocked;
-pub use task_tx::{TaskEffects, TaskTx};
+pub use task_tx::{HandoffCaller, TaskEffects, TaskTx};
 pub use terminal_recovery::TerminalRecovery;

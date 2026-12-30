@@ -4,7 +4,7 @@
 //! 한다. 이름으로 가리킨 하위 정의만 보관함에서 읽어 그 자리에 넣는다.
 
 use super::{put_caller_surface, with_element_inputs};
-use crate::commands::agent::RunInputs;
+use crate::commands::agent::{QuestionOptions, RunInputs};
 
 /// 제출할 정의가 어디에 있는가.
 #[derive(Clone, Copy)]
@@ -20,6 +20,7 @@ pub(super) fn workflow_submit(
     dry_run: bool,
     source: Source<'_>,
     run: &RunInputs,
+    questions: &QuestionOptions,
 ) -> (&'static str, serde_json::Value) {
     let mut workflow = match source {
         Source::File(file) => read_json_file(file),
@@ -30,6 +31,12 @@ pub(super) fn workflow_submit(
     }
     let mut p = serde_json::json!({ "workflow": workflow });
     put_run_inputs(&mut p, run);
+    if !questions.answerer.is_empty() {
+        p["answerers"] = questions.answerer.iter().cloned().collect();
+    }
+    if let Some(ms) = questions.answer_handoff_ms {
+        p["answer_handoff_ms"] = ms.into();
+    }
     put_caller_surface(&mut p);
     let method = if dry_run {
         "agent.workflow_validate"

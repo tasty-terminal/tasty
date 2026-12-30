@@ -49,11 +49,13 @@ workflow 정의는 어떤 task가 어떤 값을 주고받는지 정한다. Tasty
 
 | 자리 | 키 |
 |---|---|
-| 최상위 | `contract_version`(2), `name`, `version`, `local`([제출한 머신에서만 실행](#로컬-실행과-네트워크-제출)), `types`, `inputs`, `tasks`(아래), `jobs` |
+| 최상위 | `contract_version`(2), `name`, `version`, `local`([제출한 머신에서만 실행](#로컬-실행과-네트워크-제출)), `answerer`, `types`, `inputs`, `tasks`(아래), `jobs` |
 | job | `id`(`[a-z0-9_-]` 1~64자), `needs`, `start_when`(`all_succeeded` 기본, `all_finished`), `graph`(`tasks` 하나), `result`(이름 → `{from_task, read?, pointer?}`) |
 | 자리 | `id`(128자 이하), `task` 또는 `call` 가운데 하나, `depends_on`, `same_machine_as`([같은 머신 연결](#같은-머신-연결)), `on_failure`, `bindings`, `transitions` |
 
 모르는 키는 그 위치와 함께 거절한다. 자리 id는 실행 안에서 겹치지 않아야 한다. 자리의 참조(`depends_on`, `from_task`, 전이, fallback)는 같은 job의 자리만 가리키고, 다른 job의 값은 `needs`에 적은 job의 `from_job`으로만 받는다. 한 실행의 자리는 1000개까지다. 순환이 있는 정의는 거절한다.
+
+**질문에 답할 역할.** `answerer`는 실행 전체의 질문을 받을 역할 이름이다. job id와 같은 소문자 영문·숫자·밑줄·붙임표로 1~64자를 쓴다. 하위 정의가 생략하면 부모 역할을 물려받는다. 역할이 없으면 사용자가 답한다. 이 머신에서만 도는 실행을 제출할 때 `answerers`에 역할별 세션을 묶는다. [입력 대기](../../dev-guide/agent-runner.md#입력-대기)에 전달과 넘김 규칙이 있다.
 
 **task를 정의에 직접 적기.** 자리의 `task`에 id 대신 task의 내용을 적거나, 최상위 `tasks: {"<이름>": {…}}`에 내용을 두고 자리에서 `"use": "<이름>"`으로 가리킬 수 있다. 제출하거나 저장할 때 Tasty가 그 내용을 먼저 [task 정의](../../dev-guide/agent-runner.md)로 저장하고 자리에는 id만 남긴다. id는 내용에서 만들므로 같은 내용은 한 번만 저장된다. 내용에는 자리의 키(`id`, `depends_on`, `same_machine_as`, `bindings`, `on_failure`, `transitions`)를 적을 수 없다.
 

@@ -54,7 +54,7 @@ pub use finished::{FinishedRun, KeepOptions, RanOn, keep_finished, received_sinc
 pub use given::{Given, Outcome};
 pub use key_index::index_request_keys;
 pub use network::Shared;
-pub use plan::{Call, Job, Plan, Slot, Template, Work, plan};
+pub use plan::{Call, Job, Plan, Slot, Template, Work, check_answerer, plan};
 pub use ports::{
     BundleRequest, BundleTask, ElementFrom, Host, PinnedTask, Place, Refused, RunRequest, RunStore,
     SaveError, TaskContract, TaskRunReport, TaskRunState, TaskRuns, Unavailable, Write,
@@ -65,9 +65,9 @@ pub use read::{
     slot_of,
 };
 pub use record::{
-    Blocking, BundleRecord, BundleState, CancelCause, Child, HeldBy, JobRecord, JobState,
-    NotStarted, Parent, Produced, RunRecord, RunState, RunView, SkipReason, SlotRecord, SlotReport,
-    SlotState,
+    AnswerSession, Answering, Blocking, BundleRecord, BundleState, CancelCause, Child, HeldBy,
+    JobRecord, JobState, NotStarted, Parent, Produced, RunRecord, RunState, RunView, SkipReason,
+    SlotRecord, SlotReport, SlotState,
 };
 pub use resolve::SlotInput;
 pub use runners::Runners;

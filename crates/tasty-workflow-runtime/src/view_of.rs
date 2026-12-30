@@ -20,6 +20,8 @@ impl WorkflowRun {
             name: run.name.clone(),
             version: run.version.clone(),
             state: run.state,
+            answerer: run.answerer.clone(),
+            answering: run.answering.clone(),
             created_at: run.created_at,
             finished_at: run.finished_at,
             request_key: run.request_key.clone(),

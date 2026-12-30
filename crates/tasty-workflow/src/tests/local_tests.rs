@@ -199,3 +199,45 @@ fn a_task_that_runs_alone_keeps_its_declaration() {
     assert_eq!(stored(true)["local"], json!(true));
     assert_eq!(stored(false).get("local"), None);
 }
+
+#[test]
+fn answerer_is_optional_and_children_can_override_the_inherited_role() {
+    let mut w = World::new();
+    let run = w.graph(vec![plain("a")]);
+    let value = json!(w.view(&run).run);
+    assert!(value.get("answerer").is_none() && value.get("answering").is_none());
+    for role in [json!(""), json!("Review"), json!("x".repeat(65)), json!(3)] {
+        let mut definition = one_job(vec![plain("a")]);
+        definition["answerer"] = role;
+        assert_eq!(w.refused(definition).location, "/answerer");
+    }
+    let mut leaf = one_job(vec![plain("a")]);
+    leaf["answerer"] = json!("editor");
+    let mut outer = local(calling(calling(leaf)));
+    outer["answerer"] = json!("qa-1");
+    let prepared = Prepared::read(&outer, &Value::Null, &w.tasks).unwrap();
+    let answering = Answering {
+        sessions: [(
+            "qa-1".into(),
+            AnswerSession {
+                provider: "codex".into(),
+                surface_id: 42,
+            },
+        )]
+        .into(),
+        handoff_after_ms: Some(1200),
+    };
+    let options = StartOptions {
+        answering: answering.clone(),
+        ..Default::default()
+    };
+    let mut id = w.engine().start(prepared, options).unwrap().run_id;
+    for role in ["qa-1", "qa-1", "editor"] {
+        let run = w.view(&id).run;
+        assert_eq!(run.answerer.as_deref(), Some(role));
+        assert_eq!(run.answering, answering);
+        if let Some(child) = run.children.first() {
+            id.clone_from(&child.run_id);
+        }
+    }
+}

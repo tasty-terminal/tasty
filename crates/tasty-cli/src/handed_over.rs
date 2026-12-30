@@ -9,7 +9,8 @@ const WITH_DEFINITION: [&str; 2] = ["submission", "local_run"];
 /// 제출의 답이 넘김 대기면 그 안내. 표준 출력의 JSON은 그대로 두고 표준 오류에 쓴다. 제출한 머신이
 /// 네트워크에 속해 있지 않으면 경고를 더한다.
 pub(crate) fn notice(answer: &Value) -> Option<String> {
-    answer.get("handed_over")?;
+    // task-handoff 의 handed_over 는 성공 여부를 담은 bool 이다.
+    answer.get("handed_over")?.as_object()?;
     let key = answer["request_key"].as_str().unwrap_or_default();
     let mut lines = vec![t_fmt("cli.handed_over.waiting", key)];
     if answer["in_network"] == json!(false) {
@@ -69,6 +70,13 @@ mod tests {
     fn handed(in_network: bool) -> Value {
         json!({"handed_over": {"origin": "ab", "seq": 3}, "in_network": in_network,
             "request_key": "k-1", "name": "build", "warnings": [], "jobs": []})
+    }
+
+    #[test]
+    fn handing_a_question_to_the_user_is_not_a_network_submission() {
+        for changed in [true, false] {
+            assert_eq!(notice(&json!({"handed_over": changed})), None);
+        }
     }
 
     #[test]

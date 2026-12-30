@@ -2101,6 +2101,9 @@ vi_copy_macro_replay_failed = "Macro replay failed (empty register or recursion 
 vi_copy_needs_terminal = "Copy mode works only in a terminal"
 
 [task_question_notice]
+timeout = "The {} role did not answer in time."
+no_session = "The session for {} is unavailable."
+handed_over = "The {} role passed this question to you. {}"
 title = "A task is waiting for an answer"
 provider_body = "{}: the session is asking on its own screen. Open it to answer."
 
@@ -7785,6 +7788,12 @@ help = "An input of type pool_element as `NAME=POOL`: the task that reads it tak
 [cli.help._root.agent.workflow-submit.arg.element_inputs]
 help = "An input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
 
+[cli.help._root.agent.workflow-submit.arg.answerer]
+help = "Bind a role to a local agent session. Repeat for more roles"
+
+[cli.help._root.agent.workflow-submit.arg.answer_handoff_ms]
+help = "Hand unanswered questions to the user after this many milliseconds (default 600000)"
+
 [cli.help._root.agent.workflow-submit.arg.best_effort]
 help = "Accept the run even while Tasty keeps its data only in memory. The run is then lost when Tasty exits"
 
@@ -7815,6 +7824,12 @@ help = "An input of type pool_element as `NAME=POOL`: the task that reads it tak
 
 [cli.help._root.agent.workflow-run.arg.element_inputs]
 help = "An input of type pool_element as `NAME=POOL/ELEMENT`: an element a terminal took with `pool-acquire`. The task that reads it becomes its owner. Repeat for more inputs"
+
+[cli.help._root.agent.workflow-run.arg.answerer]
+help = "Bind a role to a local agent session. Repeat for more roles"
+
+[cli.help._root.agent.workflow-run.arg.answer_handoff_ms]
+help = "Hand unanswered questions to the user after this many milliseconds (default 600000)"
 
 [cli.help._root.agent.workflow-run.arg.best_effort]
 help = "Accept the run even while Tasty keeps its data only in memory. The run is then lost when Tasty exits"
@@ -7981,6 +7996,19 @@ help = "Attempt token the instruction named; a submission with another token is 
 
 [cli.help._root.agent.task-submit.arg.output]
 help = "Result JSON. Accepts inline JSON or `@path/to/file.json`"
+
+[cli.help._root.agent.task-handoff]
+about = "Hand an open task question to the user with a reason"
+long = "Hand an open task question to the user with a reason.\n\nOutput: JSON object with `id`, `wait_id` and `handed_over`."
+
+[cli.help._root.agent.task-handoff.arg.id]
+help = "Task run ID"
+
+[cli.help._root.agent.task-handoff.arg.wait_id]
+help = "Wait ID shown by `task-get`"
+
+[cli.help._root.agent.task-handoff.arg.reason]
+help = "Why the user should answer"
 
 [cli.help._root.agent.task-answer]
 about = "Answer a task's open input wait. A `human_input` task finishes with the answer as its output. `task-get` shows the open wait, its id and the choices. A wait takes one answer; a second one is rejected with the recorded answer"

@@ -22,6 +22,7 @@
 ### Added
 
 - [첫 실행 마법사](docs/features/settings/index.md#첫-실행-설정)에서 **공식 플러그인 모두 설치**를 누르면 동봉되거나 이미 설치된 항목을 제외한 공식 플러그인을 GitHub 최신 릴리스에서 한꺼번에 받는다.
+- 로컬 workflow를 제출할 때 [질문에 답할 에이전트 세션](docs/features/agent-collaboration/index.md)을 지정할 수 있다. 세션이 없거나 답이 늦으면 사용자에게 알린다. 담당 에이전트는 `task-handoff`로 이유와 함께 바로 넘길 수 있다.
 - 도구 메뉴의 [포트…](docs/features/listening-ports/index.md)를 열면 즐겨찾기가 먼저 보인다. 서버를 켜기 전에 번호로 등록하고 열림과 닫힘을 확인할 수 있다. Tasty에서 동작 중인 포트와 전체 포트는 각각 별도 탭에서 본다.
 - [터미널 링크](docs/features/terminal-link/index.md#스킴별-링크-핸들러)를 스킴, 워크스페이스, 카테고리에 따라 기본 앱이나 지정한 프로그램으로 열거나 주소만 복사할 수 있다. 링크를 누를 때마다 앱을 고를 수도 있다.
 - 플러그인이 등록한 계정 관리 페이지를 한 창에서 여는 [계정 창](docs/features/plugin-system/index.md#계정-창)이 생겼다. 도구 모음의 계정 항목이나 명령 `open_accounts`(기본 단축키 없음)로 연다. 도구 모음을 고친 적이 있으면 설정 › 외관 › 도구 모음에서 항목을 더한다.
