@@ -71,6 +71,7 @@ pub(crate) struct Screen {
     /// 기다리는 저장의 표시 revision과 그 앞에 제출돼 있던 설정. 저장에 실패하면 이 설정으로 되돌린다.
     submitted: Option<(u64, Option<Settings>)>,
     error: Option<String>,
+    save_error: Option<String>,
     bundle: Option<Bundle>,
     loading: Option<(PluginJob, Receiver<JobEvent>)>,
     /// 6단계가 보이는 Tasty Hub의 공식 플러그인.
@@ -136,6 +137,7 @@ impl Screen {
             wait: None,
             submitted: None,
             error: None,
+            save_error: None,
             bundle: None,
             loading: None,
             official: plugins::HubStep::new(plugins::default_hub()),
@@ -187,8 +189,14 @@ impl Screen {
         self.advance(Some(services), wake)
     }
     pub fn reopen(ctx: &egui::Context, base: Settings) -> Self {
-        ctx.request_repaint();
-        Self::new(WizardOrigin::Reopen, base)
+        let screen = Self::new(WizardOrigin::Reopen, base);
+        if let Some(hub) = &screen.hub {
+            hub.resume_wizard(&screen.wizard.preview().appearance, ctx);
+        }
+        screen
+    }
+    pub(crate) fn refuse_save(&mut self, reason: &str) {
+        self.save_error = Some(t_fmt("setup.save_failed", reason));
     }
     #[cfg(test)]
     pub(crate) fn hub_for_test(&mut self) -> &mut HubThemes {
@@ -210,6 +218,27 @@ impl Screen {
             self.wizard.next();
         }
         self.action = SetupAction::Next;
+    }
+    #[cfg(test)]
+    pub(crate) fn install_for_test(&mut self, id: &str) {
+        self.wizard
+            .record_effect(ExternalEffect::PluginsInstalled(vec![id.into()]));
+    }
+    #[cfg(test)]
+    pub(crate) fn language_for_test(&mut self, language: &str) {
+        self.wizard
+            .edit(super::wizard::SetupEdit::Language(language.into()))
+            .expect("edit language");
+        tasty_i18n::preview_language(language);
+    }
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn installing_for_test(&mut self) -> impl FnOnce() + use<> {
+        while self.wizard.step() != SetupStep::Plugins {
+            self.wizard.next();
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        self.loading = Some((PluginJob::Install, rx));
+        move || drop(tx)
     }
     pub fn advance_reopened(&mut self, ctx: &egui::Context) -> Option<Box<Settings>> {
         let ctx = ctx.clone();
@@ -276,7 +305,7 @@ impl Screen {
                 if let (Some((revision, before)), Some(services)) = (submitted, services) {
                     services.settings_saves_mut().withdraw(revision, before);
                 }
-                self.error = Some(t_fmt("setup.save_failed", &e));
+                self.refuse_save(&e);
             }
             CommitOutcome::Stale => {}
         }
@@ -314,6 +343,7 @@ impl Screen {
             return None;
         }
         self.error = None;
+        self.save_error = None;
         if let Some(index) = self.reviewing {
             match action {
                 SetupAction::Back => self.reviewing = index.checked_sub(1),
@@ -363,7 +393,7 @@ impl Screen {
                     let Some(services) = services else {
                         let preview = self.wizard.preview();
                         if let Err(err) = preview.validate_runtime() {
-                            self.error = Some(t_fmt("setup.save_failed", &err));
+                            self.refuse_save(&err);
                             return None;
                         }
                         return Some(Box::new(preview));
@@ -384,7 +414,7 @@ impl Screen {
                             self.submitted = owner.submitted;
                         }
                         Err(CommitError::Invalid(reason) | CommitError::Rejected(reason)) => {
-                            self.error = Some(t_fmt("setup.save_failed", &reason))
+                            self.refuse_save(&reason)
                         }
                         Err(CommitError::Busy) => {}
                     }

@@ -29,6 +29,7 @@ headless는 로컬 ViewRegistry나 attach client를 만들지 않는다. 실행 
 View (sealed trait, : sealed::Sealed + std::any::Any)
 ├── ModalView         (supertrait)
 │   ├── SettingsView   (설정 모달)
+│   ├── SetupWizardView (다시 연 설정 마법사 모달)
 │   ├── QuitView       (종료 확인 모달)
 │   ├── PluginsView    (plugin 매니저 모달)
 │   └── AccountsView   (계정 모달)
@@ -68,7 +69,7 @@ IPC와 CLI에는 이 전환을 두지 않는다([포커스 정책](../design/pol
 
 ## 모달 (Modal modality)
 
-프로세스 전역 최대 1개. 설정창·종료 다이얼로그가 대표.
+설정, 설정 마법사, 플러그인, 계정, 종료 확인 중 프로세스 전역에서 하나만 열린다. 도구 메뉴에서 다시 연 마법사의 debug 종류 이름은 `setup_wizard`다. [첫 실행 마법사](boot-sequence.md)는 메인 창을 만들기 전에 열리므로 모달로 등록하지 않는다.
 
 - Modal View 가 열리면 `set_active_modal` 로 ID·종류를 세우고, 닫히면 `take_active_modal` 로 비운다(`src/app/modal.rs`).
 - 이벤트 디스패처는 다른 modeless View 에 `modal_active: true` 를 전달하고, 각 View 의 입력 핸들러가 이때 입력을 차단한다(Resized/RedrawRequested/ModifiersChanged/Focused 만 허용).
@@ -144,7 +145,7 @@ engine의 존재 여부는 창 관계와 parked 관계를 함께 확인한다. �
 ## 윈도우 간 GPU·통신
 
 - 각 View는 자기 wgpu surface, 파이프라인, 글리프 아틀라스와 egui 컨텍스트를 가진다(`ViewBase.gpu`). surface 형식과 표시 방식도 창마다 고른다. wgpu instance와 첫 창의 surface로 고른 adapter는 `App`이 한 번 만들어 나눠 쓴다.
-- wgpu device와 queue는 열린 창들이 나눠 쓴다(`src/gfx/gpu/shared_device.rs`). 첫 창, 새 창, 설정·종료 확인 모달, 플러그인 창이 모두 같은 길로 받는다. device 생성은 드라이버가 돌려줄 때까지 창 스레드를 세우므로, 쓰고 있는 device가 있으면 새 창은 만들지 않고 받는다.
+- wgpu device와 queue는 열린 창들이 나눠 쓴다(`src/gfx/gpu/shared_device.rs`). 첫 창, 새 창, 설정·마법사·종료 확인 모달, 플러그인 창이 모두 같은 길로 받는다. device 생성은 드라이버가 돌려줄 때까지 창 스레드를 세우므로, 쓰고 있는 device가 있으면 새 창은 만들지 않고 받는다.
   - 소유자는 창이다. `App`은 약한 참조만 가지므로 마지막 창이 닫히면 device와 그 메모리를 돌려주고, 다음 창이 새로 만든다.
   - 창을 닫으면 그 창의 버퍼와 텍스처를 놓은 뒤 빈 제출로 끝난 제출의 자원을 한 번 거둔다. 닫을 때 GPU가 아직 끝내지 않은 제출의 자원은 다음 제출이나 회수 때 돌아온다. Vulkan은 surface를 놓을 때 device가 유휴가 되기를 기다리므로 닫는 즉시 돌아온다.
   - 창의 surface를 구성하거나 크기를 바꾸거나 놓을 때 그 device의 앞선 제출이 끝나기를 기다린다. device가 하나이므로 다른 창의 제출도 기다린다.

@@ -26,7 +26,7 @@ Surface 종류(kind)마다의 명세는 제공 주체와 관계없이 [`surfaces
 | [sidebar](sidebar/index.md) — 사이드바 (MainView 좌측 또는 우측 패널) | 로컬 사용자 | [화면](sidebar/index.md#화면) · 드래그 삽입선과 재정렬 |
 | [top-bottom-bars](top-bottom-bars/index.md) — 상단바·하단바 (MainView 위·아래 변의 위젯 한 줄) | 로컬 사용자 | [화면](top-bottom-bars/index.md#화면) |
 | [tools-menu](tools-menu/index.md) — 도구 메뉴 (사이드바 도구 버튼) | 로컬 사용자 | [메뉴](tools-menu/index.md#화면) |
-| [settings](settings/index.md) — 설정 창 (사이드바 설정 버튼) | 로컬 사용자 | [창](settings/screens/settings.md) |
+| [settings](settings/index.md) — 설정 창과 [설정 마법사](settings/index.md#첫-실행-설정) | 로컬 사용자 | [창](settings/screens/settings.md) |
 | [plugin-system](plugin-system/index.md) — 플러그인 관리 (시작 시 번들 업데이트 · 설치 패키지 활성/비활성 · 사이드바 플러그인 버튼) | 로컬 사용자 · AI Agent | [창](plugin-system/index.md#화면) |
 | [command-palette](command-palette/index.md) — 명령 팔레트 (도구 메뉴 항목) | 로컬 사용자 | [화면](command-palette/index.md#화면) |
 | [fullscreen-stage](../design/systems/fullscreen-stage.md#기능-명세--상태--인터페이스--acceptance-criteria) — 전체화면 무대 (창 전체를 독점하는 독립 표면 · 기획은 design 시스템 문서의 절) | 로컬 사용자 | 없음 (무대 자체가 화면) |

@@ -92,6 +92,10 @@ shell_missing_windows = "No file at the configured shell path: {}. Set the path 
 title = "Could not open a new window"
 body = "The new window could not be opened. Your other windows keep running. Cause: {}"
 
+[window_error.setup_wizard]
+title = "Could not open the setup wizard"
+body = "The setup wizard could not be opened. Your other windows keep running. Cause: {}"
+
 [window_error.settings]
 title = "Could not open Settings"
 body = "The settings window could not be opened. Your other windows keep running. Cause: {}"
@@ -9270,8 +9274,6 @@ finish = "Finish"
 start = "Start Tasty"
 try_again = "Try again"
 tools_menu_item = "Setup…"
-settings_label = "First-run setup:"
-settings_button = "Run setup again"
 
 [plugin_auth]
 updates = "Plugin updates"

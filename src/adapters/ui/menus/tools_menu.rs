@@ -36,7 +36,7 @@ struct BuiltinTool {
 pub(crate) enum BuiltinAction {
     /// 일반 popup 열기.
     Popup(&'static str),
-    /// 별도 winit 윈도우 열기. 현재 사용처는 PresetView 하나.
+    /// 별도 winit 윈도우 열기.
     Window(WindowKind),
     /// workspace 스코프 popup 열기. 스코프는 정의가 아니라 **여는 시점**의 활성
     /// workspace 로 정해지므로 `Popup` 과 분기가 다르다 — 이 창은 그 workspace
@@ -52,7 +52,7 @@ pub(crate) enum BuiltinAction {
 
 impl BuiltinAction {
     /// `tool.invoked`로 공개하는 도구 ID. 팝업을 여는 도구는 그 팝업의 ID다.
-    fn tool_id(self) -> &'static str {
+    pub(crate) fn tool_id(self) -> &'static str {
         match self {
             Self::Popup(id) | Self::WorkspacePopup(id) => id,
             Self::Window(WindowKind::Preset) => "preset",
@@ -180,7 +180,7 @@ impl ToolChoice {
                 crate::adapters::ui::menus::file_open_tool::open(state, engine)
             }
             Self::Builtin(BuiltinAction::Window(WindowKind::Setup)) => {
-                state.dialogs.pending_open_setup = true;
+                state.dialogs.pending_open_setup_wizard = true;
                 true
             }
             Self::Builtin(BuiltinAction::Window(WindowKind::Preset)) => {

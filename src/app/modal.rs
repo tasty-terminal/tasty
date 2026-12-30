@@ -7,6 +7,7 @@ pub(crate) mod plugins;
 pub(crate) mod preset;
 pub(crate) mod quit;
 pub(crate) mod settings;
+pub(crate) mod setup_wizard;
 pub(crate) mod shake;
 
 use winit::window::WindowId;
@@ -52,17 +53,24 @@ impl App {
     }
 
     pub(crate) fn close_active_modal(&mut self) {
-        // 푸터 Save 로 닫히려는 설정 창은 꺼내기 전에 저장 후보를 판정한다. 관계 규칙이 어긋나면 창을 그대로
+        // 설정 창의 저장과 마법사의 완료는 꺼내기 전에 저장 후보를 판정한다. 관계 규칙이 어긋나면 창을 그대로
         // 두고 아무것도 적용하지 않는다.
         let check = self.settings_save_check();
         if !allow_modal_close(check.as_ref(), |blocked| {
-            if let Some(settings_modal) = self
+            if let Some(modal) = self
                 .view
                 .active_modal_id()
                 .and_then(|id| self.view.views.get_mut(&id))
-                .and_then(|v| v.as_any_mut().downcast_mut::<view::SettingsView>())
             {
-                settings_modal.refuse_save(blocked);
+                if let Some(settings) = modal.as_any_mut().downcast_mut::<view::SettingsView>() {
+                    settings.refuse_save(blocked);
+                } else if let Some(wizard) =
+                    modal.as_any_mut().downcast_mut::<view::SetupWizardView>()
+                {
+                    wizard.refuse_save(&crate::settings_ui::plugin_rules::save_blocked_message(
+                        blocked.items.len(),
+                    ));
+                }
             }
         }) {
             return;
@@ -73,36 +81,40 @@ impl App {
         let Some(mut modal) = self.view.views.remove(&active.id) else {
             return;
         };
-        if let Some(settings_modal) = modal.as_any_mut().downcast_mut::<view::SettingsView>() {
+        let origin = crate::intent::IntentOrigin::User {
+            source: crate::core::origin::UserSource::Menu(
+                crate::app::settings::font_rejection::SETTINGS_SAVE_MENU,
+            ),
+        };
+        // 판정에 쓴 병합 결과를 그대로 저장한다.
+        let checked = check.map(|check| {
+            if !check.conflicts.is_empty() {
+                tracing::warn!(
+                    fields = ?check.conflicts,
+                    "settings changed elsewhere while the window was open"
+                );
+            }
+            check.settings
+        });
+        if let Some(wizard) = modal.as_any_mut().downcast_mut::<view::SetupWizardView>() {
+            if let Some(settings) = checked {
+                let done = crate::app::settings::settings_change::SettingsDone::for_setup(
+                    wizard.take_installs(),
+                );
+                self.cascade_settings_updated(settings, &origin, done);
+            } else {
+                wizard.cancel();
+            }
+        } else if let Some(settings_modal) = modal.as_any_mut().downcast_mut::<view::SettingsView>()
+        {
             self.state.share_notices.window_closed();
             self.state.hub_account.window_closed();
-            // 창이 열린 동안 다른 경로가 바꾼 설정을 저장이 되돌리지 않도록 필드 단위로 병합한다. 푸터 Save 면
-            // 판정한 후보를 그대로 쓴다(검사한 값 = 적용한 값).
-            let new_settings = match check {
-                Some(check) => {
-                    if !check.conflicts.is_empty() {
-                        tracing::warn!(
-                            fields = ?check.conflicts,
-                            "settings save: settings changed elsewhere while the window was open; each listed field either kept the window's value or is a color dropped because another theme was saved"
-                        );
-                    }
-                    check.settings
-                }
-                None => settings_modal.settings.clone(),
-            };
             let plugin_draft = settings_modal.take_plugin_shortcut_draft();
             // Only footer Save returns execution edits; Cancel leaves application services unchanged.
-            let mut execution_edits = settings_modal.take_execution_edits();
-
-            if let Some(edits) = &mut execution_edits {
-                let origin =
-                    crate::app::command::DomainIntent::UpdateSettings(new_settings.clone())
-                        .from_user_menu(crate::app::settings::font_rejection::SETTINGS_SAVE_MENU)
-                        .origin;
-                let completion = crate::app::settings::settings_change::SettingsDone::for_setup(
-                    std::mem::take(&mut edits.setup_installs),
-                );
-                self.cascade_settings_updated(new_settings, &origin, completion);
+            let execution_edits = settings_modal.take_execution_edits();
+            if execution_edits.is_some() {
+                let settings = checked.unwrap_or_else(|| settings_modal.settings.clone());
+                self.cascade_settings_updated(settings, &origin, None);
             }
 
             for main in self.main_windows_iter_mut() {
@@ -126,25 +138,33 @@ impl App {
         }
     }
 
-    /// 활성 모달이 푸터 Save 로 닫히려는 설정 창이면 저장 후보(열 때 값·창 편집본·지금 엔진 값의 병합)와 그
-    /// 관계 규칙 판정. 엔진이 없으면 편집본이 후보다.
+    /// 설정 창의 저장과 마법사의 완료 모두 열 때 값·편집본·지금 엔진 값을 병합한 뒤 관계 규칙을 판정한다.
     fn settings_save_check(&self) -> Option<crate::settings_ui::plugin_rules::SaveCheck> {
-        let settings_modal = self
-            .view
-            .active_modal_id()
-            .and_then(|id| self.view.views.get(&id))
-            .and_then(|v| v.as_any().downcast_ref::<view::SettingsView>())
-            .filter(|v| v.closing_with_save())?;
+        let modal = self.view.views.get(&self.view.active_modal_id()?)?.as_any();
+        let (opened, edited, pages) =
+            if let Some(wizard) = modal.downcast_ref::<view::SetupWizardView>() {
+                (
+                    wizard.opened_settings(),
+                    wizard.finishing()?,
+                    wizard.pages(),
+                )
+            } else {
+                let settings = modal
+                    .downcast_ref::<view::SettingsView>()
+                    .filter(|v| v.closing_with_save())?;
+                (
+                    settings.opened_settings(),
+                    &settings.settings,
+                    settings.plugin_settings_pages(),
+                )
+            };
         let current = self
             .engines()
             .windowed_and_parked()
             .next()
             .map(|engine| &engine.runtime.settings);
         Some(crate::settings_ui::plugin_rules::check_save(
-            settings_modal.opened_settings(),
-            &settings_modal.settings,
-            current,
-            settings_modal.plugin_settings_pages(),
+            opened, edited, current, pages,
         ))
     }
 }

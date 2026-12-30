@@ -92,6 +92,10 @@ shell_missing_windows = "設定したシェルのパスにファイルがあり�
 title = "新しいウィンドウを開けません"
 body = "新しいウィンドウを開けませんでした。他のウィンドウの作業はそのまま続行します。原因: {}"
 
+[window_error.setup_wizard]
+title = "セットアップウィザードを開けません"
+body = "セットアップウィザードを開けませんでした。他のウィンドウの作業はそのまま続行します。原因: {}"
+
 [window_error.settings]
 title = "設定ウィンドウを開けません"
 body = "設定ウィンドウを開けませんでした。他のウィンドウの作業はそのまま続行します。原因: {}"
@@ -9171,8 +9175,6 @@ finish = "完了"
 start = "Tasty を開始"
 try_again = "再試行"
 tools_menu_item = "セットアップ…"
-settings_label = "初回セットアップ："
-settings_button = "セットアップを再実行"
 
 [plugin_auth]
 updates = "プラグインの更新"

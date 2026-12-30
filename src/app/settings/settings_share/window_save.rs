@@ -53,7 +53,6 @@ enum Step {
 const NOTHING_SAVED: SavedParts = SavedParts {
     settings: false,
     categories: false,
-    installs: false,
     shortcuts: false,
     files: false,
     hooks: false,
@@ -184,7 +183,6 @@ impl App {
                 }
                 let saved = SavedParts {
                     settings: true,
-                    installs: true,
                     categories: true,
                     shortcuts: shortcut.is_ok(),
                     files: registry_saved.files.is_ok(),
@@ -247,9 +245,7 @@ impl App {
     /// 창 아래의 저장처럼 먼저 적용하고 저장한다. 저장하지 못하면 토스트가 알린다.
     fn apply_like_the_footer(&mut self, save: &mut WindowSave) {
         self.put_on_current(save);
-        let installs = std::mem::take(&mut save.edits.setup_installs);
-        let done = settings_change::SettingsDone::for_setup(installs);
-        self.cascade_settings_updated(save.settings.clone(), &window_origin(), done);
+        self.cascade_settings_updated(save.settings.clone(), &window_origin(), None);
         if save.edits.clear_scrollback {
             self.clear_stored_scrollback();
         }
@@ -276,9 +272,6 @@ impl App {
             return Step::Next(save);
         }
         let reset = self.apply_written_settings(save.settings.clone(), &window_origin());
-        for id in &save.edits.setup_installs {
-            self.register_setup_install(id.clone());
-        }
         if save.edits.clear_scrollback {
             self.clear_stored_scrollback();
         }
@@ -327,10 +320,8 @@ impl App {
     /// 다른 설정은 저장하고 적용했지만 카테고리를 끄지 못했다. 끄는 편집만 남긴다.
     fn window_reset_failed(&mut self, mut save: WindowSave, error: String) -> Step {
         if self.settings_view_mut(save.window).is_some() {
-            // 설치한 플러그인은 설정을 적용할 때 이미 등록했다.
             let saved = SavedParts {
                 settings: true,
-                installs: true,
                 ..NOTHING_SAVED
             };
             self.settle_window_save(save.window, saved, Some(error));

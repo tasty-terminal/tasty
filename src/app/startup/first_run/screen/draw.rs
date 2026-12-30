@@ -62,6 +62,7 @@ fn pointer_held(ctx: &egui::Context) -> bool {
 }
 
 impl Screen {
+    #[cfg(test)]
     pub fn draw(&mut self, ui: &mut Ui) {
         let th = self.window_theme(ui.ctx(), &crate::theme::theme());
         self.draw_polled(ui, &th);
@@ -77,7 +78,7 @@ impl Screen {
     /// Hub 작업을 거두지 않고 `th`로 그린다. 그리는 사이에 끝난 작업은 다음 프레임이 거둔다.
     pub(crate) fn draw_polled(&mut self, ui: &mut Ui, th: &Theme) {
         self.pointer_held = pointer_held(ui.ctx());
-        // tooltip과 드롭다운 안쪽은 ctx 스타일을 읽는다. 설정 창에 남지 않도록 끝에서 되돌린다.
+        // tooltip과 드롭다운 안쪽은 ctx 스타일을 읽는다. 다른 위젯에 남지 않도록 끝에서 되돌린다.
         let ctx = ui.ctx().clone();
         let host_style = ctx.global_style();
         if self.reviewing.is_none() {
@@ -86,23 +87,7 @@ impl Screen {
         let area = ui.available_rect_before_wrap();
         let rect =
             egui::Rect::from_center_size(area.center(), setup_wizard_size(th).min(area.size()));
-        if self.wizard.origin() == WizardOrigin::Reopen {
-            // 패널 바깥은 설정 창의 바탕이다.
-            ui.painter()
-                .rect_filled(area, 0.0, crate::theme::theme().scrim().to_egui());
-            let frame = egui::Frame::new()
-                .fill(th.bg_panel().to_egui())
-                .stroke(egui::Stroke::new(
-                    th.border_width.value(),
-                    th.border_frame().to_egui(),
-                ))
-                .corner_radius(th.corner_radius.value())
-                .shadow(th.shadow_modal().to_egui());
-            ui.painter().add(frame.paint(rect));
-        } else {
-            // 창이 곧 패널이라 패널의 테두리·모서리·그림자가 없다.
-            ui.painter().rect_filled(area, 0.0, th.bg_panel().to_egui());
-        }
+        ui.painter().rect_filled(area, 0.0, th.bg_panel().to_egui());
         let mut panel = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(rect)
@@ -129,6 +114,13 @@ impl Screen {
             .wizard
             .is_pending()
             .then(|| PluginStatus::Working(t("setup.saving")));
+        let save_error = self.save_error.clone();
+        let save_status = saving.or_else(|| {
+            save_error.as_deref().map(|text| PluginStatus::Line {
+                tone: tasty_ui_widgets::StatusTone::Danger,
+                text,
+            })
+        });
         let primary = if let Some(primary) = shown.primary {
             primary
         } else if step == SetupStep::Done {
@@ -163,7 +155,7 @@ impl Screen {
             retry: shown.retry.then(|| t("setup.try_again")),
             pinned: match &shown.pinned {
                 Some(pinned) => Some(pinned.view()),
-                None => saving.map(SetupPinned::Status),
+                None => save_status.map(SetupPinned::Status),
             },
             busy: self.close_locked(),
             can_advance: can_advance && review_valid,
@@ -1555,7 +1547,7 @@ require=[{item="online",equals=true}]
                 assert!(screen.drive(&mut services).is_none(), "{case}");
                 crate::intent::headless::settle_settings_saves(&mut services);
                 assert!(screen.drive(&mut services).is_none(), "{case}");
-                assert!(screen.error.is_some() && !screen.busy(), "{case}");
+                assert!(screen.save_error.is_some() && !screen.busy(), "{case}");
                 assert!(
                     services.latest_settings().is_none(),
                     "{case}: a failed save must not stay as the submitted settings"
@@ -1632,7 +1624,7 @@ require=[{item="online",equals=true}]
         assert!(later.is_removing(&settings.appearance.theme));
     }
 
-    /// 고른 테마는 마법사에만 쓰고, 설정 창이 이어 쓰는 egui 스타일과 앱 테마는 그대로 둔다.
+    /// 고른 테마는 마법사에만 쓰고, 같은 창에서 이어 쓰는 egui 스타일과 앱 테마는 그대로 둔다.
     #[test]
     fn drawing_a_picked_theme_leaves_the_host_style_and_the_app_theme_alone() {
         fn fills(shape: &egui::Shape, out: &mut Vec<egui::Color32>) {

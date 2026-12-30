@@ -465,9 +465,7 @@ fn device_check(typed: &str, saved: &str) -> HubDeviceCheck {
 impl SettingsUiState {
     /// Tasty Hub 페이지가 보이는지.
     pub(super) fn shows_hub_page(&self) -> bool {
-        self.setup.is_none()
-            && self.active_tab == SettingsTab::General
-            && self.general_sub_tab == GeneralSubTab::TastyHub
+        self.active_tab == SettingsTab::General && self.general_sub_tab == GeneralSubTab::TastyHub
     }
 
     /// 끝난 일 가운데 이 창이 토스트로 알릴 것.

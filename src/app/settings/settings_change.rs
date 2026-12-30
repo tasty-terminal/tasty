@@ -248,7 +248,7 @@ impl SettingsOutcome {
 #[derive(Clone)]
 pub(crate) struct SettingsDone {
     #[cfg(feature = "gui")]
-    setup_installs: Vec<String>,
+    installed_plugins: Vec<String>,
     tx: SyncSender<SettingsOutcome>,
     wake: Arc<dyn Fn() + Send + Sync>,
     /// 원 요청에 이미 답한 접수의 결과. 받는 쪽이 없으므로 자체 로그 없이 끝나는 결과를 여기서 남긴다.
@@ -284,10 +284,10 @@ impl SettingsDone {
         Some(Self::detached("reopened plugin setup").with_setup(ids))
     }
 
-    /// 저장이 끝나면 다시 연 첫 설정에서 설치한 플러그인도 등록한다.
+    /// 저장이 끝나면 다시 연 마법사에서 설치한 플러그인도 등록한다.
     #[cfg(feature = "gui")]
     pub(crate) fn with_setup(mut self, ids: Vec<String>) -> Self {
-        self.setup_installs = ids;
+        self.installed_plugins = ids;
         self
     }
 
@@ -297,7 +297,7 @@ impl SettingsDone {
         Self {
             tx,
             #[cfg(feature = "gui")]
-            setup_installs: Vec::new(),
+            installed_plugins: Vec::new(),
             wake: Arc::new(|| {}),
             detached: Some(Arc::new(DetachedResult {
                 what,
@@ -372,7 +372,7 @@ pub(crate) fn pair(wake: Arc<dyn Fn() + Send + Sync>) -> (SettingsDone, Settings
         SettingsDone {
             tx,
             #[cfg(feature = "gui")]
-            setup_installs: Vec::new(),
+            installed_plugins: Vec::new(),
             wake,
             detached: None,
         },
@@ -397,7 +397,7 @@ impl crate::app::App {
         }
         if let Some(done) = done {
             if saved.is_ok() {
-                for id in &done.setup_installs {
+                for id in &done.installed_plugins {
                     self.register_setup_install(id.clone());
                 }
             }

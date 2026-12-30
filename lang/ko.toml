@@ -92,6 +92,10 @@ shell_missing_windows = "설정한 셸 경로에 파일이 없습니다: {}. 설
 title = "새 윈도우를 열 수 없음"
 body = "새 윈도우를 열지 못했습니다. 다른 윈도우의 작업은 유지됩니다. 원인: {}"
 
+[window_error.setup_wizard]
+title = "설정 마법사를 열 수 없음"
+body = "설정 마법사를 열지 못했습니다. 다른 윈도우의 작업은 유지됩니다. 원인: {}"
+
 [window_error.settings]
 title = "설정 윈도우를 열 수 없음"
 body = "설정 윈도우를 열지 못했습니다. 다른 윈도우의 작업은 유지됩니다. 원인: {}"
@@ -9173,8 +9177,6 @@ finish = "완료"
 start = "Tasty 시작"
 try_again = "다시 시도"
 tools_menu_item = "설정 마법사…"
-settings_label = "초기 설정:"
-settings_button = "설정 다시 실행"
 
 [plugin_auth]
 updates = "플러그인 업데이트"

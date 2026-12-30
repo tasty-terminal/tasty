@@ -13,7 +13,7 @@ use winit::window::WindowId;
 use super::*;
 use crate::app::hub_account::SlotMake;
 use crate::app::journal::settings_conform_pending_tests::{parked_app, parked_settings};
-use crate::app::plugins::plugin_settings_conform::test_support::{self as plugin, ID, gui};
+use crate::app::plugins::plugin_settings_conform::test_support::{ID, gui};
 use crate::app::settings::settings_slot_save::SlotMaking;
 use crate::plugin::registry_state::ShortcutOverride;
 use crate::runtime::engine::registries::file_rules::FileRules;
@@ -24,7 +24,7 @@ use crate::test_support::rerun_alone;
 pub(crate) struct Rig<'a> {
     pub(crate) app: &'a mut App,
     pub(crate) home: PathBuf,
-    active: &'a ActiveEventLoop,
+    pub(crate) active: &'a ActiveEventLoop,
 }
 
 /// 카테고리가 켜진 journal 엔진 하나와 설정 창이 있는 앱으로 `body`를 부른다.
@@ -402,9 +402,6 @@ fn only_what_was_not_saved_stays_an_edit() {
             rig.edit_language(language);
             rig.edit_shortcut(&key);
             rig.edit_extension(&format!("zzz{at}"));
-            rig.view()
-                .edits_for_test()
-                .add_setup_install_for_test("com.example.none");
             let blocked = Blocked::new(rig.home.join_local(file));
             rig.save_then(ShareNext::ChooseSource);
             rig.settle();
@@ -428,11 +425,6 @@ fn only_what_was_not_saved_stays_an_edit() {
             assert_eq!(
                 edits.extension_priority_draft.is_none(),
                 !settings_failed && file != "file-handlers.toml",
-                "{file}"
-            );
-            assert_eq!(
-                edits.setup_installs_for_test().is_empty(),
-                !settings_failed,
                 "{file}"
             );
             let left: &[&str] = [
@@ -1050,9 +1042,6 @@ fn turning_categories_off_is_not_done_when_a_newer_change_replaces_it() {
             .draft_for_test()
             .general
             .workspace_categories_enabled = false;
-        rig.view()
-            .edits_for_test()
-            .add_setup_install_for_test("com.example.none");
         rig.save_then(ShareNext::ChooseSource);
         rig.until("the reset", |app| app.journal.has_pending_settings());
         let mut newer = parked_settings(rig.app);
@@ -1072,7 +1061,6 @@ fn turning_categories_off_is_not_done_when_a_newer_change_replaces_it() {
         let view = rig.view();
         assert!(view.edited_for_test() && view.share_for_test().asks_for_test());
         assert!(!view.edits_for_test().chooses_a_file_for_test());
-        assert!(view.edits_for_test().setup_installs_for_test().is_empty());
         let mut left = view.draft_for_test().clone();
         assert!(!left.general.workspace_categories_enabled);
         left.general.workspace_categories_enabled = true;
@@ -1253,28 +1241,5 @@ fn stored_scrollback_is_cleared_by_the_file_writer() {
                 rig.open();
             }
         }
-    });
-}
-
-/// 다시 연 첫 설정에서 설치한 플러그인은 창을 닫지 않는 저장이 끝나도 등록된다.
-#[test]
-fn plugins_installed_by_the_reopened_setup_are_registered() {
-    if rerun_alone(
-        module_path!(),
-        "plugins_installed_by_the_reopened_setup_are_registered",
-    ) {
-        return;
-    }
-    with_window(|rig| {
-        let dir = plugin::install_in_home(&rig.home, 10, true);
-        plugin::approve_in_home(&rig.home, &dir);
-        rig.edit_language("ko");
-        rig.view().edits_for_test().add_setup_install_for_test(ID);
-        rig.save_then(ShareNext::Import);
-        rig.until("the registration", |app| {
-            let manager = app.plugin_manager.as_ref().expect("manager");
-            manager.packages().iter().any(|p| p.manifest.id == ID)
-        });
-        gui::shut_down(rig.app);
     });
 }

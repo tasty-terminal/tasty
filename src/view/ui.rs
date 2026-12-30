@@ -2,7 +2,7 @@
 //!
 //! ```text
 //! View (sealed trait)
-//! ├── ModalView (supertrait)  — Settings, Quit, Plugins
+//! ├── ModalView (supertrait)  — Settings, SetupWizard, Quit, Plugins, Accounts
 //! ├── MainView                — 사이드바/워크스페이스 호스팅 (View + Sealed 직접 구현)
 //! └── PresetView               — Modeless 에디터 (View + Sealed 직접 구현)
 //! ```

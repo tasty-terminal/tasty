@@ -14,6 +14,7 @@ pub(crate) mod plugins;
 pub(crate) mod preset;
 pub(crate) mod quit;
 pub(crate) mod settings;
+pub(crate) mod setup_wizard;
 pub(crate) mod sync_hold;
 pub(crate) mod ui;
 pub(crate) mod window_input;
@@ -27,6 +28,7 @@ pub(crate) use preset::PresetView;
 pub(crate) use quit::QuitView;
 pub(crate) use repaint::{RepaintSource, install_redraw_caps};
 pub(crate) use settings::SettingsView;
+pub(crate) use setup_wizard::SetupWizardView;
 pub(crate) use tasty_view::{key_event, repaint, state};
 
 use std::collections::{HashMap, HashSet};
@@ -46,7 +48,7 @@ pub(crate) fn unbox_main(w: Box<dyn ui::View>) -> Option<Box<MainView>> {
     any.downcast::<MainView>().ok()
 }
 
-/// 자체 키 처리를 가진 egui 전용 창(설정·종료 확인·Preset·Plugins·계정)이 다시 그리기 전에 부른다. 편집 키
+/// 자체 키 처리를 가진 egui 전용 창(설정·마법사·종료 확인·Preset·Plugins·계정)이 다시 그리기 전에 부른다. 편집 키
 /// 판정이 보류했다 푼 이벤트를 받은 순서대로 `handle`(egui와 창 자체 처리)에 다시 준다. 원래 키는 판정한
 /// 편집으로 한 번만 넘기고, 보류 중에 온 이벤트는 그 도착 시각으로 판정부터 다시 거친다. 창이 닫히면 그 결과를
 /// 돌려준다.
@@ -98,6 +100,7 @@ pub(crate) struct ViewCtx<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ModalKind {
     Settings,
+    SetupWizard,
     Plugins,
     Accounts,
     Quit,
@@ -109,6 +112,7 @@ impl ModalKind {
     pub(crate) fn as_str(self) -> &'static str {
         match self {
             Self::Settings => "settings",
+            Self::SetupWizard => "setup_wizard",
             Self::Plugins => "plugins",
             Self::Accounts => "accounts",
             Self::Quit => "quit",

@@ -562,17 +562,22 @@ mod tests {
 
     #[test]
     fn an_open_modal_fills_all_three_fields() {
-        let mut resp = ui_state_without_modal();
-        let active = ActiveModal {
-            id: WindowId::from(7u64),
-            kind: ModalKind::Plugins,
-        };
-        fill_active_modal(Some(active), &mut resp);
-        let result = resp.result.expect("성공 응답");
-        assert_eq!(result["modal_open"], true);
-        assert_eq!(result["active_modal_id"], 7);
-        assert_eq!(result["active_modal_kind"], "plugins");
-        assert_eq!(result["workspace_count"], 1);
+        for (kind, name) in [
+            (ModalKind::Plugins, "plugins"),
+            (ModalKind::SetupWizard, "setup_wizard"),
+        ] {
+            let mut resp = ui_state_without_modal();
+            let active = ActiveModal {
+                id: WindowId::from(7u64),
+                kind,
+            };
+            fill_active_modal(Some(active), &mut resp);
+            let result = resp.result.expect("성공 응답");
+            assert_eq!(result["modal_open"], true);
+            assert_eq!(result["active_modal_id"], 7);
+            assert_eq!(result["active_modal_kind"], name);
+            assert_eq!(result["workspace_count"], 1);
+        }
     }
 
     #[test]

@@ -92,6 +92,10 @@ shell_missing_windows = "配置的 Shell 路径下没有文件：{}。请在设�
 title = "无法打开新窗口"
 body = "无法打开新窗口。其他窗口继续运行。原因：{}"
 
+[window_error.setup_wizard]
+title = "无法打开设置向导"
+body = "无法打开设置向导。其他窗口继续运行。原因：{}"
+
 [window_error.settings]
 title = "无法打开设置"
 body = "无法打开设置窗口。其他窗口继续运行。原因：{}"
@@ -9552,8 +9556,6 @@ finish = "完成"
 start = "启动 Tasty"
 try_again = "重试"
 tools_menu_item = "打开设置向导…"
-settings_label = "初始设置："
-settings_button = "重新运行设置向导"
 
 [plugin_auth]
 updates = "插件更新"

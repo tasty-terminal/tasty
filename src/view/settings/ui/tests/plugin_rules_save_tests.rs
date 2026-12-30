@@ -19,7 +19,7 @@ const SCREEN: egui::Rect = egui::Rect {
     max: egui::pos2(900.0, 640.0),
 };
 
-pub(in crate::view::settings::ui) fn page() -> SettingsPageContribute {
+pub(crate) fn page() -> SettingsPageContribute {
     let option = |value: &str| SelectOptionDecl {
         value: value.into(),
         label_key: format!("probe.option.{value}"),

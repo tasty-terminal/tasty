@@ -635,6 +635,7 @@ enum Finish {
     Reopen,
     Saving,
     ReopenSaving,
+    ReopenFailed,
     Failed,
 }
 
@@ -698,9 +699,12 @@ fn summary(ui: &mut egui::Ui, th: &Theme, state: Finish) {
 }
 
 fn step_seven(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>, state: Finish) {
-    let failed = t_fmt("setup.save_failed", "No space left on device");
+    let failed = t_fmt("setup.save_failed", "the settings file changed on disk");
     let mut view = panel(6, t("setup.finish_title"), t("setup.finish_sub"));
-    if matches!(state, Finish::Reopen | Finish::ReopenSaving) {
+    if matches!(
+        state,
+        Finish::Reopen | Finish::ReopenSaving | Finish::ReopenFailed
+    ) {
         view.quit = t("setup.cancel");
         view.primary = t("setup.finish");
     } else {
@@ -711,7 +715,7 @@ fn step_seven(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>, state: 
         Finish::Saving | Finish::ReopenSaving => Some(SetupPinned::Status(PluginStatus::Working(
             t("setup.saving"),
         ))),
-        Finish::Failed => Some(SetupPinned::Status(PluginStatus::Line {
+        Finish::Failed | Finish::ReopenFailed => Some(SetupPinned::Status(PluginStatus::Line {
             tone: StatusTone::Danger,
             text: &failed,
         })),
@@ -733,6 +737,7 @@ pub fn draw_finish(ui: &mut egui::Ui, theme: &Theme) {
             ("reopened", Finish::Reopen),
             ("saving", Finish::Saving),
             ("the save failed", Finish::Failed),
+            ("reopened, the save failed", Finish::ReopenFailed),
         ],
         |ui, th, state| step_seven(ui, th, None, state),
     );

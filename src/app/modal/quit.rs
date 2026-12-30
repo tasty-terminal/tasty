@@ -26,6 +26,15 @@ impl App {
         if self.quit_before_boot(event_loop) {
             return;
         }
+        if self
+            .view
+            .active_modal_id()
+            .and_then(|id| self.view.views.get(&id))
+            .and_then(|v| v.as_any().downcast_ref::<crate::view::SetupWizardView>())
+            .is_some_and(crate::view::SetupWizardView::close_locked)
+        {
+            return;
+        }
         let quit_modal_open = self
             .view
             .active_modal_id()

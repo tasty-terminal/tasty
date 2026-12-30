@@ -312,15 +312,6 @@ impl SettingsView {
     }
 
     /// Plugins 서브탭에서 표시할 plugin command snapshot을 주입한다.
-    pub(crate) fn open_setup(&mut self) {
-        self.settings_ui_state.setup_only = true;
-        self.settings_ui_state.setup =
-            Some(Box::new(crate::app::startup::first_run::Screen::reopen(
-                &self.base.gpu.egui_ctx,
-                self.settings.clone(),
-            )));
-    }
-
     pub fn set_plugin_shortcuts(&mut self, snapshot: PluginShortcutSnapshot) {
         self.settings_ui_state.plugin_shortcuts = snapshot;
     }
@@ -485,7 +476,7 @@ impl View for SettingsView {
         let mut titlebar_close = false;
         let window = &self.base.winit;
         let ui_state = &mut self.settings_ui_state;
-        let mut full_output = self
+        let full_output = self
             .base
             .gpu
             .run_window_pass(window, ui_state, |ctx, pass| {
@@ -533,15 +524,6 @@ impl View for SettingsView {
             });
 
         self.settings = settings;
-        if titlebar_close && let Some(setup) = &mut self.settings_ui_state.setup {
-            if setup.busy() {
-                self.base
-                    .gpu
-                    .skip_egui_textures(&mut full_output.textures_delta);
-                return;
-            }
-            setup.cancel();
-        }
         self.close.panel_result(action, titlebar_close);
         self.settle_share();
         for (message, kind) in self.settings_ui_state.share.take_toasts() {
@@ -614,7 +596,7 @@ pub(crate) fn is_left_press(event: &WindowEvent) -> bool {
     )
 }
 
-/// 제목 줄을 그린 뒤 같은 패스의 패널을 그린다. 제목 줄 닫기는 기다리던 Save와 마법사 완료를 거둔다.
+/// 제목 줄을 그린 뒤 같은 패스의 패널을 그린다. 제목 줄 닫기는 기다리던 Save를 거둔다.
 /// 한 프레임의 패스가 여럿이면 버튼을 누른 패스의 결과가 `action`에 남는다. 다시 그리는 패스에는 입력이 없다.
 fn draw_panel(
     ctx: &egui::Context,
@@ -777,12 +759,6 @@ impl SettingsView {
         let is_recording = self.settings_ui_state.is_recording();
         match event {
             WindowEvent::CloseRequested => {
-                if let Some(setup) = &mut self.settings_ui_state.setup {
-                    if setup.busy() {
-                        return ViewAction::None;
-                    }
-                    setup.cancel();
-                }
                 self.close.should_close = true;
                 return ViewAction::Close;
             }
@@ -818,17 +794,6 @@ impl SettingsView {
             WindowEvent::KeyboardInput { ref event, .. } => {
                 use winit::event::ElementState;
 
-                if self.settings_ui_state.setup.is_some()
-                    && event.state == ElementState::Pressed
-                    && event.logical_key
-                        == winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape)
-                {
-                    if let Some(screen) = self.settings_ui_state.setup.as_mut() {
-                        screen.escape();
-                        self.mark_dirty();
-                    }
-                    return ViewAction::None;
-                }
                 // 모달은 자체 키 이벤트를 받으므로 설정 열기 단축키로 여기서 닫는다.
                 // 단축키 녹화 중에는 키를 소비하지 않는다.
                 // Escape는 텍스트 편집 취소와 충돌하므로 별도 닫기 키로 처리하지 않는다.

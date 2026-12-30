@@ -310,6 +310,7 @@ fn start_plugin_manager(mgr: &mut plugin::PluginManager) {
 pub(crate) enum WindowCreationTarget {
     NewWindow,
     Settings,
+    SetupWizard,
     Plugins,
     Accounts,
 }
@@ -319,6 +320,7 @@ impl WindowCreationTarget {
         match self {
             Self::NewWindow => "window_error.new_window.title",
             Self::Settings => "window_error.settings.title",
+            Self::SetupWizard => "window_error.setup_wizard.title",
             Self::Plugins => "window_error.plugins.title",
             Self::Accounts => "window_error.accounts.title",
         }
@@ -328,6 +330,7 @@ impl WindowCreationTarget {
         match self {
             Self::NewWindow => "window_error.new_window.body",
             Self::Settings => "window_error.settings.body",
+            Self::SetupWizard => "window_error.setup_wizard.body",
             Self::Plugins => "window_error.plugins.body",
             Self::Accounts => "window_error.accounts.body",
         }
@@ -503,7 +506,7 @@ impl App {
     }
 
     /// macOS 최소화와 GPU 오류: 플러그인 창을 닫고, 나머지 창을 모두 없애며 MainView 상태만 park한다. 모달 View는
-    /// park하지 않고 버린다.
+    /// park하지 않고 버린다. 설정 마법사는 버리기 전에 취소한다.
     pub(crate) fn park_all_windows(&mut self) {
         // 플러그인 창은 복원하지 않으므로 park하지 않는다. 먼저 닫아야 등록·주인 관계가 남지 않고, 새 창이
         // 이어받을 parked engine에 플러그인 engine이 섞이지 않는다.
@@ -515,6 +518,7 @@ impl App {
         {
             self.close_account_pages(pages);
         }
+        self.cancel_setup_wizard();
         let drained: Vec<_> = self.view.views.drain().collect();
         for (wid, w) in drained {
             self.view.forget_closed_window(wid);

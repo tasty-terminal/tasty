@@ -60,7 +60,7 @@ impl SetupStep {
 pub(crate) enum WizardOrigin {
     /// 설정 파일이 없는 부팅. 런타임 engine이 아직 없다.
     FirstRun,
-    /// 메뉴·설정에서 다시 열었다. 실행 중인 런타임이 있다.
+    /// 도구 메뉴에서 다시 열었다. 실행 중인 런타임이 있다.
     Reopen,
 }
 

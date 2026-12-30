@@ -24,7 +24,6 @@ pub(crate) enum RegistryEdit {
 }
 #[derive(Default)]
 pub(crate) struct SettingsEdits {
-    pub(crate) setup_installs: Vec<String>,
     pub(crate) registry: Vec<RegistryEdit>,
     pub(crate) clear_scrollback: bool,
 }

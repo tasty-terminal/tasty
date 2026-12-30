@@ -5,7 +5,7 @@
 use crate::runtime::engine::engine_access::EngineMut;
 use serde_json::json;
 
-use crate::adapters::ui::menus::tools_menu::ToolRun;
+use crate::adapters::ui::menus::tools_menu::{BuiltinAction, ToolChoice, ToolRun, WindowKind};
 use crate::plugin::manifest::ToolAction;
 use crate::plugin::tool_registry::ToolSource;
 use crate::state::RequestContext;
@@ -66,6 +66,13 @@ pub fn handle_invoke(
     let Some(key) = params.get("key").and_then(|v| v.as_str()) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'key' parameter");
     };
+    let setup = BuiltinAction::Window(WindowKind::Setup);
+    if key == setup.tool_id() {
+        let read = engine.read();
+        let target = state.command_target(&read);
+        ToolChoice::Builtin(setup).apply(state, &read, &target);
+        return JsonRpcResponse::success(id, json!({"invoked": key}));
+    }
     let Some(item) = state.tool_registry.find(key) else {
         return JsonRpcResponse::error(id, -32602, format!("tool item '{key}' not found"));
     };
@@ -107,6 +114,22 @@ mod tests {
     use super::handle_invoke;
     use crate::plugin::manifest::ToolAction;
     use crate::plugin::tool_registry::{ToolItem, ToolSource};
+
+    #[test]
+    fn setup_invokes_the_builtin_wizard_without_a_plugin() {
+        let (mut state, mut session) = crate::state::tests::test_mirror_state();
+        let response = handle_invoke(
+            &mut state,
+            &mut session.borrow_mut(),
+            serde_json::json!(1),
+            &serde_json::json!({"key":"setup"}),
+        );
+        assert_eq!(
+            response.result,
+            Some(serde_json::json!({"invoked":"setup"}))
+        );
+        assert!(state.dialogs.pending_open_setup_wizard);
+    }
 
     const SURFACE_POPUP: &str = "com.example.viewer/confirm";
 

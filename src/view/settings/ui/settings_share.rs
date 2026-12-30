@@ -671,8 +671,7 @@ impl SettingsUiState {
 
     /// 가져오기 / 내보내기 페이지가 보이는지.
     fn shows_share_page(&self) -> bool {
-        self.setup.is_none()
-            && self.active_tab == SettingsTab::General
+        self.active_tab == SettingsTab::General
             && self.general_sub_tab == GeneralSubTab::ImportExport
     }
 
@@ -724,7 +723,6 @@ impl SettingsUiState {
         if matches!(end, ExportEnd::Exists)
             && !self.file_chooser.is_pending()
             && self.share.asking.is_none()
-            && self.setup.is_none()
         {
             if self.share.screen == Screen::Home {
                 self.share.go(Screen::Export);

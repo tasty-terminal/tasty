@@ -1665,11 +1665,11 @@ Enter는 확정, 더블클릭/오른쪽 화살표는 진입, 재클릭/빈 곳 �
 
 ## 첫 실행 구성 마법사
 
-tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardWindow, WizardPanel, LanguageBody는 Chrome 페이지의 `setup-wizard-frame`에서 확인한다. 갤러리의 `components/settings_pages/setup_window.rs`가 창 틀(테두리, 모서리, Linux 제목 줄)을 그리고 그 안에 공용 `tasty_ui_widgets::setup_wizard`를 연다. 앱의 창은 `src/app/startup/setup_window.rs`다. 왼쪽 단계 목록은 진행 상태만 표시한다. 오른쪽 본문만 스크롤하고 하단 버튼과 승인 대기 문구는 본문 밖에 둔다.
+tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardWindow, WizardPanel, LanguageBody는 Chrome 페이지의 `setup-wizard-frame`에서 확인한다. 갤러리의 `components/settings_pages/setup_window.rs`가 창 틀(테두리, 모서리, Linux 제목 줄)을 그리고 그 안에 공용 `tasty_ui_widgets::setup_wizard`를 연다. 첫 실행 창은 `src/app/startup/setup_window.rs`, 다시 연 창은 `src/view/setup_wizard.rs`다. 디자인의 `setup-finish-reopen-failed`는 `setup-wizard-finish`의 다시 연 마법사 저장 실패 표본이다. 취소와 완료 버튼 위에 오류 줄을 보인다. 왼쪽 단계 목록은 진행 상태만 표시한다. 오른쪽 본문만 스크롤하고 하단 버튼과 승인 대기 문구는 본문 밖에 둔다.
 
 디자인과 다른 점은 다음과 같다.
 
-- 도구 메뉴와 설정에서 다시 연 마법사는 전용 창이 아니라 연 창 위의 카드다. 첫 실행만 전용 창이다.
+- 다시 연 마법사는 저장 전 검사에서 막히면 오류 줄을 보인다. 검사를 통과하면 디스크 저장 결과를 기다리지 않고 닫는다. 그 뒤의 저장 실패는 메인 창 토스트로 알린다.
 - Linux에서 창 테두리 1px과 둥근 모서리를 그리지 않는다. 앱의 설정창과 같다.
 - OS가 제목 줄을 그리면 바쁜 동안에도 닫기 버튼의 모양이 바뀌지 않는다. 누르면 무시한다.
 - 디자인의 `setup-window-linux-titlebar`는 제목 줄을 단축키 단계 위에 보이지만 갤러리는 언어 단계 위에 보인다. 갤러리에 단축키 단계 본문 표본이 없다.

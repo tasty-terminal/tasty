@@ -5,11 +5,11 @@ use std::sync::Arc;
 use crate::app::App;
 use crate::view;
 
-struct SettingsInitData {
-    settings: crate::settings::Settings,
+pub(super) struct SettingsInitData {
+    pub(super) settings: crate::settings::Settings,
     file_format: Arc<crate::file::format::FileFormatRegistry>,
     file_handler: Arc<crate::file::handler::FileHandlerRegistry>,
-    plugin_pages: Vec<tasty_host_plugin::SettingsPageEntry>,
+    pub(super) plugin_pages: Vec<tasty_host_plugin::SettingsPageEntry>,
 }
 
 /// 설정창의 inner·최소 크기(논리). settings-window-width × settings-window-height이고, 앱이 제목 줄을 그리면
@@ -38,14 +38,6 @@ pub(crate) fn settings_chrome_size() -> view::settings::ChromeSize {
 
 impl App {
     pub(crate) fn open_settings_modal(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
-        self.open_settings_with_setup(event_loop, false);
-    }
-
-    pub(crate) fn open_settings_with_setup(
-        &mut self,
-        event_loop: &winit::event_loop::ActiveEventLoop,
-        setup: bool,
-    ) {
         if self.view.is_modal_active() {
             return;
         }
@@ -132,9 +124,6 @@ impl App {
             &self.live_session_processes(),
         ));
         self.apply_pending_tab_overrides(&mut modal);
-        if setup {
-            modal.open_setup();
-        }
         crate::view::ui::present_first_frame(&mut modal);
         self.open_modal(
             Box::new(modal),
@@ -243,7 +232,7 @@ impl App {
             .collect()
     }
 
-    fn resolve_settings_init_data(&self) -> SettingsInitData {
+    pub(super) fn resolve_settings_init_data(&self) -> SettingsInitData {
         let settings = if let Some((_, engine)) = self.focused_pair() {
             engine.runtime.settings.clone()
         } else {

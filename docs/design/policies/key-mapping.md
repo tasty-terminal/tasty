@@ -209,7 +209,7 @@ Tasty가 소비한다. 설정되지 않았거나 동작하지 못했으면 원�
 ### host egui 입력칸
 
 메인 창에서 키의 수신자가 host egui 노드(host 팝업·모달·HTML 주소 띠·전체화면 무대)인 키와 egui로 그리는 탐색기
-surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창, 셸 경로 설정·부팅 오류·홈 사용 중 화면이 대상이다. 판정은 egui-winit이 키를
+surface의 입력칸(주소·이름), 설정·설정 마법사·Preset·Plugins·종료 확인 창, 셸 경로 설정·부팅 오류·홈 사용 중 화면이 대상이다. 판정은 egui-winit이 키를
 자기 기본 편집으로 바꾸기 전에 한다(`src/gfx/gpu/edit_keys.rs`). egui-winit의 기본 키 변환은 걷어내지 않는다.
 
 - 바인딩이 없으면 `NoBinding`이다. egui-winit 기본 키(Ctrl/⌘+C·X·V 등)는 바인딩에서 지워도 egui 입력의 원래 동작을 한다.
@@ -256,7 +256,7 @@ surface의 입력칸(주소·이름), 설정·Preset·Plugins·종료 확인 창
   기다리던 키도 같은 조건에서 키 시점부터 1초가 지나면 재생한다. 프레임이 오지 않는지는 winit의 최소화·표시 여부로
   본다. Wayland처럼 답하지 않는 환경과 가려진 창은 그리는 창으로 본다.
 - 재생은 창마다 다르다. 키를 egui에만 주는 창(셸 경로 설정·부팅 오류·홈 사용 중 화면)은 그 창의 GPU 상태가 다음
-  프레임 입력을 가져가기 전에 egui-winit에 넘긴다. 자체 키 처리를 가진 보조 창(설정·Preset·Plugins·종료 확인)은 다음
+  프레임 입력을 가져가기 전에 egui-winit에 넘긴다. 자체 키 처리를 가진 보조 창(설정·설정 마법사·Preset·Plugins·종료 확인)은 다음
   그리기 전에 그 창이 egui와 자체 처리에 넘긴다. 메인 창은 App이 다음 그리기 전에 그 창의 평소 이벤트 경로로 넘겨
   egui-winit과 Tasty 단축키가 받는다.
 - 보조 창은 공통 흐름(`src/view/judged_event.rs`)으로만 egui에 넘긴다.
@@ -522,7 +522,7 @@ Tasty는 합성 키를 사용자 입력으로 처리하지 않는다. 예를 들
 입력 처리에는 두 경로가 있다.
 
 - **직접 해석**: `WindowEvent::KeyboardInput`을 읽어 단축키·PTY·녹화로 전달한다. X11에서는 차단 전 합성 `F4`로 탭 이름 변경이 열리고, `Escape`를 누른 채 종료 확인창으로 옮기면 창이 닫혔다. 차단 뒤에는 두 현상이 발생하지 않았고 직접 누른 키는 동작했다.
-- **egui 전달**: `handle_egui_event`로 이벤트를 넘긴다. `MainView`·`SettingsView`·`PresetView`·`PluginsView`·`AccountsView`·`QuitView` 여섯 View가 사용하며 PresetView·PluginsView는 이 경로만 사용한다. `KeyboardInput` 패턴 검색만으로는 찾을 수 없다.
+- **egui 전달**: `handle_egui_event`로 이벤트를 넘긴다. `MainView`·`SettingsView`·`SetupWizardView`·`PresetView`·`PluginsView`·`AccountsView`·`QuitView` 일곱 View가 사용하며 PresetView·PluginsView는 이 경로만 사용한다. `KeyboardInput` 패턴 검색만으로는 찾을 수 없다.
 
 확인한 egui-winit 0.37.0은 합성 `Pressed`를 자체적으로 버리지만 `Released`는 버리지 않는다. 따라서 합성 `Enter`가 egui의 종료 확인 버튼을 누르는 현상은 재현되지 않았다. 다만 이는 의존성의 구현 세부이며 위젯 포커스가 안전을 보장하는 것은 아니다. Tasty는 두 이벤트 모두 자기 진입부에서 차단한다.
 

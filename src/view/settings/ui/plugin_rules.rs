@@ -512,6 +512,15 @@ pub(super) fn footer_notice_height(
     })
 }
 
+/// 설정 창과 마법사에서 같은 항목 수와 사유를 보인다.
+pub(crate) fn save_blocked_message(count: usize) -> String {
+    t_count(
+        "settings.relation.save_blocked",
+        count as u64,
+        &[&count.to_string()],
+    )
+}
+
 /// 푸터에 보일 알림을 만들어 넘긴다. 보일 것이 없으면 부르지 않는다.
 fn with_footer_notice<R>(
     ui_state: &SettingsUiState,
@@ -520,12 +529,7 @@ fn with_footer_notice<R>(
     if !ui_state.relation.notice || ui_state.relation.notice_items.is_empty() {
         return None;
     }
-    let count = ui_state.relation.notice_items.len();
-    let message = t_count(
-        "settings.relation.save_blocked",
-        count as u64,
-        &[&count.to_string()],
-    );
+    let message = save_blocked_message(ui_state.relation.notice_items.len());
     let any_outside = ui_state.relation.notice_outside;
     Some(read(&tasty_ui_widgets::SaveBlockedNotice {
         message: &message,
@@ -589,7 +593,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "tests/plugin_rules_save_tests.rs"]
-pub(super) mod save_tests;
+pub(crate) mod save_tests;
 
 #[cfg(test)]
 #[path = "tests/plugin_rules_nan_tests.rs"]

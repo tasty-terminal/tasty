@@ -75,7 +75,7 @@
 
 ### View 내부 (→ hierarchy.md, `design/systems/`)
 
-- **Modal** — 전역 1개, 활성 시 입력 차단하는 View 의 한 형태(별개 엔티티 아님). `SettingsView`/`QuitView`/`PluginsView`/`AccountsView`.
+- **Modal** — 전역 1개, 활성 시 입력 차단하는 View 의 한 형태(별개 엔티티 아님). `SettingsView`/`SetupWizardView`/`QuitView`/`PluginsView`/`AccountsView`.
 - **Popup** — View 내부 가상 창(타이틀바+콘텐츠, 드래그·z-order). 스코프 가짐. 상세 [`design/systems/popup.md`](../design/systems/popup.md).
 - **Toast** — View 안에 잠깐 표시하는 알림. 포인터가 카드 위에 있는 동안은 사라지지 않는다. 포커스를 받거나 입력을 소비하지 않는다. 사용자 행동에서만 표시하며, 예외로 attach mirror의 끊김·손실·구조 전달 실패를 알릴 수 있다. 에이전트 IPC로 직접 표시하지 않는다([토스트](../design/systems/toast.md)).
 - **Banner** — parent 영역 상단의 안내와 조치 버튼. 포커스는 받지 않지만 마우스 입력을 처리한다. TTL·z-order를 사용하며 scope마다 하나를 표시하고 최대 5개를 대기시킨다. 사용자 행동에서만 표시하고 에이전트 IPC로 표시하지 않는다([배너](../design/systems/banner.md)).

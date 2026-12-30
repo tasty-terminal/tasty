@@ -10,7 +10,7 @@ use crate::ipc::protocol::JsonRpcResponse;
 use crate::ipc::server::{IpcCommand, send_response};
 use crate::view::ui::View as _;
 
-/// 요청한 범위. 메인 창이 아닌 창(Settings·Preset·Plugins)은 창 범위만 그린다.
+/// 요청한 범위. 메인 창이 아닌 창(Settings·SetupWizard·Preset·Plugins·Accounts·Quit)은 창 범위만 그린다.
 enum RequestedScope {
     Window,
     Workspace(u32),

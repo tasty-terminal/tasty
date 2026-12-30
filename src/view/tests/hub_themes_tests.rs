@@ -299,8 +299,8 @@ fn another_change_drops_the_selection_kept_from_a_removal() {
     assert!(themes.selection_before_removal("ocean").is_none());
 }
 
-/// 마법사에서 시작한 제거가 마법사를 닫은 뒤 끝나면 설정 창이 맡는다. 그사이 설정 창에서 고른 지운 테마는 설정 초안의
-/// 앞선 테마로 돌아간다. 테마 목록이 프로세스 전역이라 혼자 돈다.
+/// 설정 창이 마법사가 남긴 제거를 넘겨받는다. 제거 중 고른 테마가 사라지면 넘겨받을 때의 설정 초안으로
+/// 테마와 색을 되돌린다. 테마 목록이 프로세스 전역이라 혼자 돈다.
 #[test]
 fn the_settings_window_takes_over_a_removal_left_by_the_wizard() {
     if crate::test_support::rerun_alone(
@@ -332,29 +332,29 @@ fn the_settings_window_takes_over_a_removal_left_by_the_wizard() {
     assert_eq!(draft.theme_overrides, before.theme_overrides);
 }
 
-/// 설정 창에서 시작한 설치는 마법사가 거둬도 설정 창의 것이다. 마법사는 받은 테마를 고르지 않고, 설정 창은 마법사가
-/// 닫힌 뒤에 같은 결과를 본다. 실패는 시작한 화면에만 보인다.
+/// 같은 `Changes`를 쓰는 두 영역은 결과를 한 번씩 받는다. 거두는 순서와 관계없이 설치를 시작한 쪽은
+/// `Installed`를, 다른 쪽은 `InstalledElsewhere`를 받는다. 실패 사유는 시작한 쪽에만 남는다.
 #[test]
 fn a_change_ends_once_in_each_window_and_belongs_to_the_one_that_started_it() {
     let _home = tasty_test_support::IsolatedHome::new();
-    let mut settings = HubThemes::new("mocha").expect("hub area");
-    let mut wizard = HubThemes::new("mocha").expect("hub area");
-    settings.end_change(Ok(Finished::Installed("ocean".into())));
+    let mut first = HubThemes::new("mocha").expect("hub area");
+    let mut second = HubThemes::new("mocha").expect("hub area");
+    first.end_change(Ok(Finished::Installed("ocean".into())));
     let elsewhere = Finished::InstalledElsewhere("ocean".into());
-    assert_eq!(wizard.poll(), Some(elsewhere.clone()));
-    assert_eq!(wizard.poll(), None);
-    assert_eq!(settings.poll(), Some(Finished::Installed("ocean".into())));
-    assert_eq!(settings.poll(), None);
+    assert_eq!(second.poll(), Some(elsewhere.clone()));
+    assert_eq!(second.poll(), None);
+    assert_eq!(first.poll(), Some(Finished::Installed("ocean".into())));
+    assert_eq!(first.poll(), None);
 
-    wizard.end_change(Ok(Finished::Installed("ocean".into())));
-    assert_eq!(wizard.poll(), Some(Finished::Installed("ocean".into())));
-    assert_eq!(settings.poll(), Some(elsewhere));
+    second.end_change(Ok(Finished::Installed("ocean".into())));
+    assert_eq!(second.poll(), Some(Finished::Installed("ocean".into())));
+    assert_eq!(first.poll(), Some(elsewhere));
 
-    settings.end_change(Err(HubError::Mismatch));
-    assert_eq!(wizard.poll(), Some(Finished::Failed));
-    assert!(!wizard.change_failed());
-    assert_eq!(settings.poll(), Some(Finished::Failed));
-    assert!(settings.change_failed());
+    first.end_change(Err(HubError::Mismatch));
+    assert_eq!(second.poll(), Some(Finished::Failed));
+    assert!(!second.change_failed());
+    assert_eq!(first.poll(), Some(Finished::Failed));
+    assert!(first.change_failed());
 
     // 나중에 연 화면은 앞서 끝난 작업을 보지 않는다.
     let mut later = HubThemes::new("mocha").expect("hub area");
@@ -410,8 +410,8 @@ fn a_removal_left_by_a_closed_window_wakes_the_window_opened_later() {
     assert!(first_wakes.try_recv().is_err());
 }
 
-/// 저장된 테마가 ocean이고 초안이 latte인 설정 창에서 연 마법사는 둘 다 쓰고 있는 테마로 보인다. 설정을 취소하면
-/// ocean으로 돌아간다.
+/// 같은 `Changes`를 쓰는 두 영역에서 먼저 연 쪽의 테마가 저장된 테마다.
+/// 나중에 연 마법사는 저장된 테마와 자신을 열 때 쓰던 테마를 모두 제거 대상에서 뺀다.
 #[test]
 fn the_wizard_does_not_offer_to_remove_the_saved_theme() {
     crate::i18n::init("en");
@@ -444,15 +444,15 @@ fn the_wizard_does_not_offer_to_remove_the_saved_theme() {
             .iter()
             .any(|text| text == t("hub.themes.in_use"))
     };
-    let settings = open("ocean");
+    let first = open("ocean");
     let mut wizard = open("latte");
     assert!(!removable(&mut wizard, "ocean"), "the saved theme");
-    assert!(!removable(&mut wizard, "latte"), "the theme of the draft");
+    assert!(!removable(&mut wizard, "latte"), "the initial theme");
     assert!(removable(&mut wizard, "dune"), "a theme nobody uses");
 
-    // 설정 창을 닫고 dune을 저장한 뒤 다시 연 것과 같다.
-    drop((settings, wizard));
-    let _settings = open("dune");
+    // 두 영역을 모두 닫으면 다음에 처음 연 영역의 테마가 저장된 테마가 된다.
+    drop((first, wizard));
+    let _first = open("dune");
     let mut wizard = open("latte");
     assert!(!removable(&mut wizard, "dune"), "the theme saved later");
     assert!(removable(&mut wizard, "ocean"), "the theme saved before");

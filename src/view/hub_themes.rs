@@ -1,8 +1,8 @@
 //! Tasty Hub의 테마를 찾고 받는 영역의 상태. 설정 창의 Theme 섹션과 첫 실행 마법사가 함께 쓴다.
 //!
 //! 네트워크와 파일 작업은 작업 스레드에서 하고 결과는 그리기 전에 거둔다. 사용자가 찾기를 누르기
-//! 전에는 접속하지 않는다. 목록 읽기와 설치·제거는 서로 기다리지 않으며 설치·제거는 한 번에 하나다. 설정 창과 그 안에서
-//! 연 마법사는 설치·제거를 함께 보고, 화면을 닫은 뒤에도 끝나지 않은 것은 다음에 여는 화면이 이어받는다([`Changes`]).
+//! 전에는 접속하지 않는다. 목록 읽기와 설치·제거는 서로 기다리지 않으며 설치·제거는 한 번에 하나다. 설정 창이나 마법사 창을
+//! 닫은 뒤에도 끝나지 않은 것은 다음에 여는 창이 이어받는다([`Changes`]).
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -119,9 +119,7 @@ struct Done {
     outcome: Result<Finished, Rc<HubError>>,
 }
 
-/// 같은 테마 폴더를 쓰는 화면들이 함께 보는 설치·제거. 설정 창 안에서 마법사를 열면 두 화면이 함께 있고 한 번에 하나만
-/// 그려진다. 그려지는 화면이 결과를 거두면 다른 화면도 다음에 그릴 때 같은 결과를 본다. 화면이 모두 닫혀도 진행 중인
-/// 작업을 다음에 여는 화면이 알도록 남는다.
+/// 같은 테마 폴더를 쓰는 설정 창과 마법사의 설치·제거. 창을 닫아도 다음에 여는 창이 이어받도록 작업을 남긴다.
 struct Changes {
     dir: PathBuf,
     /// 열린 화면이 없을 때 연 화면이 쓰던 테마. 설정 창에서는 저장된 테마이고, 설정을 취소하면 이 테마로 돌아간다.
@@ -352,14 +350,25 @@ impl HubThemes {
         removal.is_some_and(|removal| removal.theme_id == theme)
     }
 
-    /// 닫힌 마법사나 닫힌 설정 창이 시작한 작업을 이 설정 창이 맡는다. 끝나면 이 창을 다시 그리고, 제거라면 되돌릴
-    /// 선택은 닫힌 화면이 아니라 이 설정 초안의 것이다.
+    /// 닫힌 마법사나 닫힌 설정 창이 시작한 작업을 새로 연 창이 맡는다. 끝나면 이 창을 다시 그리고, 제거라면 되돌릴
+    /// 선택은 닫힌 화면이 아니라 새 창의 것이다.
     pub(crate) fn take_over(&self, draft: &AppearanceSettings, ctx: &egui::Context) {
+        self.resume(draft, ctx, true);
+    }
+
+    /// 앞 창에서 시작한 설치가 끝나도 마법사에서 새로 고른 테마를 덮지 않는다.
+    pub(crate) fn resume_wizard(&self, opened: &AppearanceSettings, ctx: &egui::Context) {
+        self.resume(opened, ctx, false);
+    }
+
+    fn resume(&self, draft: &AppearanceSettings, ctx: &egui::Context, adopt_install: bool) {
         let mut changes = self.changes.borrow_mut();
         let Some(running) = changes.running.as_mut().filter(|it| it.owner != self.id) else {
             return;
         };
-        running.owner = self.id;
+        if adopt_install || running.removal.is_some() {
+            running.owner = self.id;
+        }
         running.screen.set(ctx);
         if let Some(removal) = &mut running.removal {
             removal.before = draft.clone();

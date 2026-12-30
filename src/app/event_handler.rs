@@ -712,9 +712,9 @@ impl ApplicationHandler<AppEvent> for App {
         self.poll_os_opens();
         let setup = self
             .main_windows_iter_mut()
-            .any(|main| std::mem::take(&mut main.state.dialogs.pending_open_setup));
+            .any(|main| std::mem::take(&mut main.state.dialogs.pending_open_setup_wizard));
         if setup {
-            self.open_settings_with_setup(event_loop, true);
+            self.open_setup_wizard_modal(event_loop);
         }
         self.move_slot
             .reconcile(self.engines.graph_sessions().map(|s| &s.core_state));
@@ -1372,13 +1372,15 @@ impl App {
                 .downcast_mut::<crate::view::SettingsView>()
             {
                 settings.set_bar_badges(bar_badges);
+                #[cfg(target_os = "linux")]
+                settings.set_input_replayed(self.publication_inputs.replaying);
             }
             #[cfg(target_os = "linux")]
-            if let Some(settings) = modal
+            if let Some(wizard) = modal
                 .as_any_mut()
-                .downcast_mut::<crate::view::SettingsView>()
+                .downcast_mut::<crate::view::SetupWizardView>()
             {
-                settings.set_input_replayed(self.publication_inputs.replaying);
+                wizard.set_input_replayed(self.publication_inputs.replaying);
             }
             let mut ctx = ViewCtx {
                 modal_active: false,

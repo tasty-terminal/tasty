@@ -152,7 +152,7 @@
   - **Ports** — 포트 팝업의 즐겨찾기 탭을 연다. → [`features/listening-ports/`](../listening-ports/index.md)
   - **Remote connections** — 원격 접속 도구를 연다. → [`features/remote-profiles/`](../remote-profiles/index.md)
   - **Presets** — 레이아웃 프리셋 창을 연다. → [`features/layout-presets/`](../layout-presets/index.md)
-  - **Setup** — 설정 마법사 창을 연다. → [`features/settings/`](../settings/index.md#첫-실행-설정)
+  - **Setup** — 첫 실행과 같은 고정 크기의 전용 창에서 설정 마법사를 다시 연다. → [`features/settings/`](../settings/index.md#첫-실행-설정)
   - **Tutorial** — 튜토리얼 토픽 popup 을 연다. → [`features/tutorial/`](../tutorial/index.md)
   - **Workflows** — 활성 워크스페이스의 workflow 목록 popup 을 연다. → [`features/agent-collaboration/`](../agent-collaboration/index.md)
   - **Open child graph** — 명령 대상 surface 의 자식 그래프 popup 을 연다. → [`features/child-terminal/`](../child-terminal/index.md#자식-그래프)

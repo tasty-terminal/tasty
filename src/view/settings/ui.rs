@@ -12,7 +12,7 @@ mod tabs;
 mod waiting_save;
 
 pub(crate) use crate::view::file_chooser;
-use crate::view::hub_themes::{HubThemes, apply_wizard_theme};
+use crate::view::hub_themes::HubThemes;
 pub(crate) use tabs::{BarBadges, BudgetFacts, SessionAverage, install_monitor_probe};
 
 use crate::runtime::file_catalog::FormatCatalog as FileFormatRegistry;
@@ -218,9 +218,6 @@ enum SettingsTab {
 
 /// Persistent state for the settings UI between frames.
 pub struct SettingsUiState {
-    pub(super) setup: Option<Box<crate::app::startup::first_run::Screen>>,
-    pub(super) setup_only: bool,
-    setup_installs: Vec<String>,
     /// 창을 닫지 않고 저장하는 중인 편집.
     submitted: Option<SubmittedEdits>,
     active_tab: SettingsTab,
@@ -511,9 +508,6 @@ impl SettingsUiState {
         popups.register_def(&settings_hub::question_popup_def(), 1.0);
         file_chooser::register(&mut popups);
         Self {
-            setup: None,
-            setup_only: false,
-            setup_installs: Vec::new(),
             submitted: None,
             active_tab: SettingsTab::General,
             draft: None,
@@ -716,7 +710,7 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
     if ui_state.draft.is_none() {
         ui_state.draft = Some(settings.clone());
         ui_state.hub_themes = HubThemes::new(&settings.appearance.theme);
-        // 앞서 닫힌 화면이 남긴 제거는 이 창이 맡는다. 마법사만 여는 창도 이 초안의 테마로 되돌린다.
+        // 앞서 닫힌 화면이 남긴 제거는 이 창이 맡는다.
         if let Some(hub) = &ui_state.hub_themes {
             hub.take_over(&settings.appearance, ctx);
         }
@@ -725,44 +719,6 @@ pub fn draw_settings_panel(ctx: &egui::Context, panel: SettingsPanelCtx<'_>) -> 
         ui_state.scripts = ScriptsUiState::default();
     }
 
-    if let Some(setup) = ui_state.setup.as_mut() {
-        let th = crate::theme::theme();
-        egui::CentralPanel::default()
-            .frame(egui::Frame::new().fill(th.bg_panel().to_egui()))
-            .show_root(ctx, |ui| setup.draw(ui));
-        if !setup.busy() && setup.action == tasty_ui_widgets::SetupAction::Quit {
-            setup.cancel();
-            ui_state.setup = None;
-            if ui_state.setup_only {
-                return Some(false);
-            }
-            ctx.request_repaint();
-        } else {
-            let before = setup.progress();
-            let action = setup.action;
-            if let Some(next) = setup.advance_reopened(ctx) {
-                let opened_with = setup.opened_theme();
-                let updated = setup.opened_theme_updated();
-                ui_state
-                    .setup_installs
-                    .extend(setup.installed_ids().cloned());
-                let mut next = *next;
-                // 마법사는 연 때의 테마를 초안의 색으로 그린다. 파일의 색은 그동안 업데이트했을 때만 쓴다.
-                if next.appearance.theme != opened_with || updated {
-                    apply_wizard_theme(opened_with, &mut next.appearance);
-                }
-                ui_state.setup = None;
-                ui_state.draft = Some(next);
-                let mut result = None;
-                commit_settings_save(settings, ui_state, &mut result);
-                return result;
-            }
-            if before != setup.progress() || action != tasty_ui_widgets::SetupAction::None {
-                ctx.request_repaint();
-            }
-        }
-        return None;
-    }
     // 다른 섹션을 보는 동안 끝난 설치도 거둔다. Save가 지운 테마를 저장하지 않게 푸터보다 먼저 한다.
     if let (Some(hub), Some(draft)) = (&mut ui_state.hub_themes, &mut ui_state.draft) {
         hub.poll_for_settings(&mut draft.appearance, ctx);
@@ -1844,12 +1800,9 @@ fn commit_settings_save(
 }
 
 impl SettingsUiState {
-    /// 제거가 끝나기를 기다리던 Save와 마법사 완료를 거둔다.
+    /// 제거가 끝나기를 기다리던 Save를 거둔다.
     pub(super) fn stop_waiting(&mut self) {
         self.save_waits = false;
-        if let Some(setup) = &mut self.setup {
-            setup.stop_waiting();
-        }
     }
 
     /// 초안이 고른 테마를 제거하는 중이다.
@@ -1952,10 +1905,8 @@ impl SettingsUiState {
             extensions: self.extension_priority_draft.clone(),
             handlers: self.fh_edit_draft.clone(),
             hooks: self.hook_edit_draft.clone(),
-            setup_installs: self.setup_installs.clone(),
         };
         let edits = crate::app::settings::settings_edit::SettingsEdits {
-            setup_installs: submitted.setup_installs.clone(),
             registry: registry_edits(
                 edited_extensions,
                 submitted.handlers.clone(),
@@ -1972,10 +1923,6 @@ impl SettingsUiState {
     /// 돌려준다.
     pub(super) fn settle_save(&mut self, saved: &SavedParts) -> Option<(Settings, Vec<EditPart>)> {
         let submitted = self.submitted.take()?;
-        if saved.installs {
-            self.setup_installs
-                .retain(|id| !submitted.setup_installs.contains(id));
-        }
         if saved.shortcuts {
             self.plugin_shortcuts_draft
                 .retain(|command, value| submitted.shortcuts.get(command) != Some(value));
@@ -2016,7 +1963,6 @@ impl SettingsUiState {
     ) -> crate::app::settings::settings_edit::SettingsEdits {
         self.extension_priority_pending.clear();
         crate::app::settings::settings_edit::SettingsEdits {
-            setup_installs: std::mem::take(&mut self.setup_installs),
             registry: registry_edits(
                 self.extension_priority_draft.take(),
                 std::mem::take(&mut self.fh_edit_draft),
@@ -2030,14 +1976,6 @@ impl SettingsUiState {
 /// 앱 시험이 창의 상태를 넣고 읽는 자리.
 #[cfg(all(test, target_os = "linux"))]
 impl SettingsUiState {
-    pub(crate) fn add_setup_install_for_test(&mut self, id: &str) {
-        self.setup_installs.push(id.to_owned());
-    }
-
-    pub(crate) fn setup_installs_for_test(&self) -> &[String] {
-        &self.setup_installs
-    }
-
     pub(crate) fn disable_detector_for_test(&mut self, id: &str) {
         self.fh_edit_draft.disable_detector_for_test(id);
     }
@@ -2094,7 +2032,6 @@ struct SubmittedEdits {
     extensions: Option<ExtensionOrders>,
     handlers: file_handler_tab::FileHandlerEditDraft,
     hooks: file_handler_tab::HookHandlerEditDraft,
-    setup_installs: Vec<String>,
 }
 
 impl SubmittedEdits {
@@ -2102,9 +2039,7 @@ impl SubmittedEdits {
     fn left(&self, saved: &SavedParts) -> Vec<EditPart> {
         let (done, left): (Vec<_>, Vec<_>) =
             self.parts.iter().partition(|part| saved.contains(**part));
-        let any = !done.is_empty()
-            || (saved.settings && self.other_settings)
-            || (saved.installs && !self.setup_installs.is_empty());
+        let any = !done.is_empty() || (saved.settings && self.other_settings);
         if any { left } else { Vec::new() }
     }
 }
@@ -2116,8 +2051,6 @@ pub(crate) struct SavedParts {
     pub(crate) settings: bool,
     /// 워크스페이스 카테고리 끄기.
     pub(crate) categories: bool,
-    /// 다시 연 첫 설정에서 설치한 플러그인의 등록.
-    pub(crate) installs: bool,
     /// `plugins.toml`의 명령 단축키.
     pub(crate) shortcuts: bool,
     /// `file-handlers.toml`.
@@ -2128,12 +2061,7 @@ pub(crate) struct SavedParts {
 
 impl SavedParts {
     pub(crate) fn all(self) -> bool {
-        self.settings
-            && self.categories
-            && self.installs
-            && self.shortcuts
-            && self.files
-            && self.hooks
+        self.settings && self.categories && self.shortcuts && self.files && self.hooks
     }
 
     fn contains(self, part: EditPart) -> bool {
@@ -2169,17 +2097,6 @@ fn draw_active_content(
         SettingsTab::General => match ui_state.general_sub_tab {
             GeneralSubTab::General => {
                 draw_general_tab(ui, draft, ui_state.languages.as_deref().unwrap_or(&[]));
-                ui.horizontal_wrapped(|ui| {
-                    ui.label(t("setup.settings_label"));
-                    if Button::new(t("setup.settings_button"))
-                        .show(ui, &crate::theme::theme())
-                        .clicked()
-                    {
-                        ui_state.setup = Some(Box::new(
-                            crate::app::startup::first_run::Screen::reopen(ui.ctx(), draft.clone()),
-                        ));
-                    }
-                });
             }
             GeneralSubTab::Notifications => draw_notifications_tab(ui, draft),
             GeneralSubTab::Accessibility => draw_accessibility_tab(ui, draft),

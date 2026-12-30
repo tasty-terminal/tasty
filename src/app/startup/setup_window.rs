@@ -25,7 +25,7 @@ use crate::view::settings::{
 /// 창의 내용 크기(논리). setup-wizard-width × setup-wizard-height에 UI 배율을 곱해 반올림한 패널 크기이고, 앱이
 /// 제목 줄을 그리면 titlebar-height만큼 더 높다. 제목 줄은 UI 배율을 받지 않는다.
 /// 창은 전역 테마보다 먼저 만들어지므로 배율을 인자로 받는다. 반올림은 Theme 접근자와 같아야 패널이 줄지 않는다.
-fn content_size(ui_scale: f32, app_titlebar: bool) -> LogicalSize<f32> {
+pub(crate) fn content_size(ui_scale: f32, app_titlebar: bool) -> LogicalSize<f32> {
     use tasty_design_tokens::generated::component::setup::{WIZARD_HEIGHT, WIZARD_WIDTH};
     use tasty_design_tokens::generated::semantic::TITLEBAR_HEIGHT;
     let titlebar = if app_titlebar {
@@ -40,7 +40,7 @@ fn content_size(ui_scale: f32, app_titlebar: bool) -> LogicalSize<f32> {
 }
 
 #[cfg(target_os = "linux")]
-fn chrome_size(ui_scale: f32) -> ChromeSize {
+pub(crate) fn chrome_size(ui_scale: f32) -> ChromeSize {
     ChromeSize {
         app_titlebar: content_size(ui_scale, true),
         server_decorated: content_size(ui_scale, false),
@@ -48,13 +48,13 @@ fn chrome_size(ui_scale: f32) -> ChromeSize {
     }
 }
 
-fn window_title() -> &'static str {
+pub(crate) fn window_title() -> &'static str {
     crate::i18n::t("setup.window_title")
 }
 
 /// 숨겨 만드는 고정 크기 창. 메인 창의 클래스를 달지 않아 두 번째 실행이 메인 창으로 보지 않는다.
 /// Windows에서는 최대화도 끈다. winit이 크기 조절과 최대화 버튼을 따로 다뤄 `with_resizable(false)`로는 남는다.
-fn attributes(ui_scale: f32) -> WindowAttributes {
+pub(crate) fn attributes(ui_scale: f32, _origin: WizardOrigin) -> WindowAttributes {
     let size = content_size(ui_scale, cfg!(target_os = "linux"));
     let mut attrs = WindowAttributes::default()
         .with_title(window_title())
@@ -75,9 +75,11 @@ fn attributes(ui_scale: f32) -> WindowAttributes {
     {
         use winit::platform::windows::WindowAttributesExtWindows;
         use winit::window::WindowButtons;
-        attrs = attrs
-            .with_class_name(crate::platform::single_instance_windows::SETUP_WINDOW_CLASS)
-            .with_enabled_buttons(WindowButtons::CLOSE | WindowButtons::MINIMIZE);
+        if _origin == WizardOrigin::FirstRun {
+            attrs =
+                attrs.with_class_name(crate::platform::single_instance_windows::SETUP_WINDOW_CLASS);
+        }
+        attrs = attrs.with_enabled_buttons(WindowButtons::CLOSE | WindowButtons::MINIMIZE);
     }
     attrs
 }
@@ -209,7 +211,8 @@ impl App {
         settings: &Settings,
     ) -> bool {
         let ui_scale = settings.appearance.ui_scale_factor();
-        let attrs = Self::with_launch_evidence(attributes(ui_scale), event_loop);
+        let attrs =
+            Self::with_launch_evidence(attributes(ui_scale, WizardOrigin::FirstRun), event_loop);
         let window = match event_loop.create_window(attrs) {
             Ok(window) => Arc::new(window),
             Err(error) => {
