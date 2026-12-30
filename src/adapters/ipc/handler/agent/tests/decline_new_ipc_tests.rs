@@ -154,7 +154,7 @@ fn no_run_is_made_after_the_decline_is_settled() {
 }
 
 /// 풀 스크립트를 기다리느라 접수가 정해지지 않은 제출은, 켜면 스크립트를 기다리지 않고 거둔다. 받던 요소와 한도는
-/// 돌아오고, 바로 꺼도 이미 거둔 제출은 받지 못한 것으로 끝난다.
+/// 돌아오고, 바로 꺼도 이미 거둔 제출은 받지 못한 것으로 끝난다. 요소와 한도는 답한 뒤에 러너가 돌려준다.
 #[cfg(unix)]
 #[test]
 fn turning_it_on_takes_back_what_waits_for_a_pool_script() {
@@ -229,6 +229,11 @@ fn turning_it_on_takes_back_what_waits_for_a_pool_script() {
         assert!(!gate.exists() && !ran.exists());
         assert_eq!(admission::total(&mut host), 0);
         assert_eq!(host.ok("agent.task_list", json!({}))["total"], 0);
+        tasty_utils::test_wait::holds_by_every(
+            std::time::Instant::now() + std::time::Duration::from_secs(30),
+            std::time::Duration::from_millis(20),
+            |_| free(&mut host) == (true, true),
+        );
         assert_eq!(free(&mut host), (true, true));
 
         // 끈 뒤에 다시 맡긴 것은 그 요소와 한도를 받아 끝까지 돈다.

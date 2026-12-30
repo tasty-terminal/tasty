@@ -619,6 +619,8 @@ fn sustained_pty_events_and_process_exit_progress_while_the_window_is_stalled() 
     );
 }
 
+/// 복원된 뒤 처음 깨어나는 PTY가 창 스레드를 기다리지 않고 두 입력을 순서대로 받는지 본다. 판정은
+/// `exercise_native_stall`과 같다. 지연이 끝났다는 로그 줄이 아직 없는지로 가르고, 확인을 마친 시험이 지연을 푼다.
 #[cfg(unix)]
 #[test]
 fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall() {
@@ -631,7 +633,7 @@ fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall
         settings.replace("restore_layout = false", "restore_layout = true"),
     )
     .unwrap();
-    let (mut process, _stderr, port) = start_restoring_gui(&home);
+    let (mut process, stderr, port) = start_restoring_gui(&home);
     let mut old = connect(port);
     let mut call = |method: &str, params: Value| {
         exchange(
@@ -649,13 +651,15 @@ fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall
     )
     .unwrap();
     let stop = Instant::now() + Duration::from_secs(15);
-    assert!(tasty_utils::test_wait::holds_by_every(
-        stop,
-        Duration::from_millis(20),
-        |_| process.child().try_wait().unwrap().is_some()
-    ));
+    assert!(
+        tasty_utils::test_wait::holds_by_every(stop, Duration::from_millis(20), |_| {
+            process.child().try_wait().unwrap().is_some()
+        }),
+        "the first instance did not exit after its shutdown request: {}",
+        stderr.tail()
+    );
     drop(process);
-    let (_process, _stderr, port) = start_restoring_gui(&home);
+    let (_process, stderr, port) = start_restoring_gui(&home);
     let mut first = connect(port);
     let mut second = connect(port);
     let surfaces = exchange(
@@ -669,18 +673,28 @@ fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall
         .find(|s| s["type"] == "Pending" && s["kind"] == "terminal")
         .unwrap_or_else(|| panic!("restored surfaces: {surfaces}"));
     let sid = hidden["id"].as_u64().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(6);
+    let log = super::host_log(&home.tasty_home());
+    let logged =
+        |needle: &str| std::fs::read_to_string(&log).is_ok_and(|lines| lines.contains(needle));
+    let ended = "debug stall ended before present";
+    let stalled = || !logged(ended);
+    let dir = tempfile::tempdir().unwrap();
+    let release = dir.path().join_local("resume");
+    // The test ends the stall itself. The stall lasts this long only when the test fails.
+    let hold = Duration::from_secs(30);
+    let deadline = Instant::now() + hold;
     exchange(
         &mut first,
-        &json!({"jsonrpc":"2.0","id":7,"method":"debug.gpu.stall","params":{"site":"present","ms":6000}}),
+        &json!({"jsonrpc":"2.0","id":7,"method":"debug.gpu.stall","params":{"site":"present", "ms":hold.as_millis() as u64, "release_path":release}}),
     );
-    let log = super::host_log(&home.tasty_home());
-    assert!(tasty_utils::test_wait::holds_by_every(
-        deadline,
-        Duration::from_millis(5),
-        |_| std::fs::read_to_string(&log)
-            .is_ok_and(|s| s.contains("debug stall injected before present"))
-    ));
+    let resume = ReleaseOnDrop(&release);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
+            logged("debug stall injected before present")
+        }),
+        "the window thread never entered the stall: {}",
+        stderr.tail()
+    );
     let send = |id: u32, command: &str| json!({"jsonrpc":"2.0","id":id,"method":"surface.send","params":{"surface_id":sid,"text":command}});
     writeln!(
         first.get_mut(),
@@ -689,10 +703,8 @@ fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall
     )
     .unwrap();
     // The activation is durable before the second socket sends any input.
-    assert!(tasty_utils::test_wait::holds_by_every(
-        deadline,
-        Duration::from_millis(5),
-        |_| {
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
             let list = exchange(
                 &mut second,
                 &json!({"jsonrpc":"2.0","id":9,"method":"surface.list","params":{}}),
@@ -701,8 +713,10 @@ fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall
                 .unwrap()
                 .iter()
                 .any(|s| s["id"] == sid && s["pty_ready"] == true)
-        }
-    ));
+        }),
+        "the first write did not start the restored PTY: {}",
+        stderr.tail()
+    );
     exchange(
         &mut second,
         &send(10, "printf '%s%s\\n' RESTORED_ SECOND\n"),
@@ -716,10 +730,8 @@ fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall
             .is_some(),
         "{reply}"
     );
-    assert!(tasty_utils::test_wait::holds_by_every(
-        deadline,
-        Duration::from_millis(5),
-        |_| {
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
             let result = exchange(
                 &mut second,
                 &json!({"jsonrpc":"2.0","id":11,"method":"surface.screen_text","params":{"surface_id":sid}}),
@@ -728,9 +740,33 @@ fn lazy_restored_pty_accepts_its_first_and_second_writes_in_order_during_a_stall
             text.find("RESTORED_FIRST")
                 .zip(text.find("RESTORED_SECOND"))
                 .is_some_and(|(a, b)| a < b)
-        }
-    ));
-    assert!(Instant::now() < deadline);
+        }),
+        "the screen did not show both writes in order: {}",
+        stderr.tail()
+    );
+    assert!(
+        stalled(),
+        "the restored PTY waited for presentation: {}",
+        stderr.tail()
+    );
+    drop(resume);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + super::common::RESPONSE_WAIT,
+            Duration::from_millis(5),
+            |_| logged(ended)
+        ),
+        "the stall did not end after its release: {}",
+        stderr.tail()
+    );
+    // The stall must have ended by the release file, not by its time limit.
+    let lines = std::fs::read_to_string(&log).unwrap();
+    let end = lines.lines().find(|line| line.contains(ended));
+    assert!(
+        end.is_some_and(|line| line.contains("released=true")),
+        "the stall was not ended by the test: {end:?}\n{}",
+        stderr.tail()
+    );
 }
 
 #[cfg(unix)]
