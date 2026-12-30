@@ -106,6 +106,18 @@ impl NetworkReader {
         engine: &EngineRead<'_>,
         show: impl FnOnce() -> Option<Result<Value, Refusal>>,
     ) {
+        self.poll_at(Instant::now(), ctx, tutorial, engine, show);
+    }
+
+    /// `now`는 다시 읽을 간격을 재는 지금이다.
+    fn poll_at(
+        &mut self,
+        now: Instant,
+        ctx: &egui::Context,
+        tutorial: &mut TutorialRuntime,
+        engine: &EngineRead<'_>,
+        show: impl FnOnce() -> Option<Result<Value, Refusal>>,
+    ) {
         let Some(step) = step_of(tutorial) else {
             if self.step.is_some() {
                 *self = Self::default();
@@ -116,8 +128,9 @@ impl NetworkReader {
             self.enter(tutorial, step);
         }
         let role = role(engine.settings.network.role);
-        let now = Instant::now();
-        let due = self.read_at.is_none_or(|at| now - at >= REREAD);
+        let due = self
+            .read_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= REREAD);
         let (requirement, source) = step;
         match source {
             Source::RoleOnly | Source::Graph => {
@@ -202,8 +215,9 @@ impl NetworkReader {
         let wait = if self.query.is_some() {
             POLL_INTERVAL
         } else {
-            self.read_at
-                .map_or(REREAD, |at| REREAD.saturating_sub(at.elapsed()))
+            self.read_at.map_or(REREAD, |at| {
+                REREAD.saturating_sub(now.saturating_duration_since(at))
+            })
         };
         ctx.request_repaint_after(wait);
     }

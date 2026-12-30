@@ -58,6 +58,8 @@ struct Bench {
     reader: NetworkReader,
     tutorial: TutorialRuntime,
     engine: EngineSession,
+    /// 간격 판정에 넘기는 지금. 시험이 옮길 때만 흐른다.
+    now: Instant,
 }
 
 impl Bench {
@@ -73,6 +75,7 @@ impl Bench {
             reader: NetworkReader::default(),
             tutorial,
             engine,
+            now: Instant::now(),
         }
     }
 
@@ -90,8 +93,13 @@ impl Bench {
     }
 
     fn poll_with(&mut self, show: impl FnOnce() -> Option<Result<Value, Refusal>>) {
-        self.reader
-            .poll(&self.ctx, &mut self.tutorial, &self.engine.read(), show);
+        self.reader.poll_at(
+            self.now,
+            &self.ctx,
+            &mut self.tutorial,
+            &self.engine.read(),
+            show,
+        );
     }
 
     /// 그래프를 읽지 않아야 하는 폴링.
@@ -100,7 +108,7 @@ impl Bench {
     }
 
     fn wait_out_the_interval(&mut self) {
-        self.reader.read_at = Some(Instant::now() - REREAD);
+        self.now += REREAD;
     }
 
     fn requested_locally(&self) -> Option<crate::runtime::workflow_query::PendingRead> {
@@ -306,13 +314,15 @@ fn a_step_reads_again_only_after_the_interval() {
     let mut bench = Bench::master();
     bench.enter(Requirement::ConfiguredNetwork);
     bench.poll_with(|| graph(&[]));
+    bench.now += REREAD - Duration::from_millis(1);
     bench.poll();
-    bench.wait_out_the_interval();
+    bench.now += Duration::from_millis(1);
     bench.poll_with(|| graph(&[link("desk", "a", Vec::new())]));
     assert_eq!(bench.tutorial.judgement(), Some(Judgement::Met));
 
     bench.enter(Requirement::RunnerOn);
     bench.answer(Ok(HostWorkflows::default()));
+    bench.now += REREAD - Duration::from_millis(1);
     bench.poll();
     assert!(bench.requested_locally().is_none());
     // 다음 단계는 간격을 기다리지 않는다.
