@@ -100,6 +100,7 @@ fn same_gui_engine_completes_requests_before_acquire_resumes() {
 
 /// 캡처는 창 스레드에서 복사만 맡기고 GPU 결과 대기와 PNG 저장은 다른 스레드가 한다. 그 대기를 늘려 두어도
 /// 창이 다음 그리기와 창 요청을 이어 가고, 캡처는 대기가 끝난 뒤 요청한 순서대로 파일로 남는다.
+/// 대기가 아직 끝나지 않았다는 것은 지연이 끝났다는 로그 줄이 없는 것으로 확인하고, 지연은 시험이 푼다.
 #[test]
 fn a_slow_screenshot_readback_does_not_hold_the_window() {
     let app = TastyInstance::spawn_with_env(&[("TASTY_LOG", "warn,tasty::stall=warn")]);
@@ -122,18 +123,23 @@ fn a_slow_screenshot_readback_does_not_hold_the_window() {
         image::open(path).is_ok_and(|frame| frame.width() > 0 && frame.height() > 0)
     };
 
-    let hold = Duration::from_millis(8000);
+    let logged =
+        |needle: &str| std::fs::read_to_string(&log).is_ok_and(|lines| lines.contains(needle));
+    let ended = "debug stall ended before readback";
+    let release = dir.path().join_local("resume");
+    // The test ends the stall itself. The stall lasts this long only when the test fails.
+    let hold = Duration::from_secs(30);
     let deadline = Instant::now() + hold;
     app.call(
         "debug.gpu.stall",
-        json!({"ms": hold.as_millis() as u64, "site": "readback"}),
+        json!({"ms": hold.as_millis() as u64, "site": "readback", "release_path": release}),
     );
+    let resume = ReleaseOnDrop(&release);
     capture(&held);
     let every = Duration::from_millis(5);
     assert!(
         tasty_utils::test_wait::holds_by_every(deadline, every, |_| {
-            std::fs::read_to_string(&log)
-                .is_ok_and(|lines| lines.contains("debug stall injected before readback"))
+            logged("debug stall injected before readback")
         }),
         "the readback never started: {}",
         app.stderr_tail()
@@ -149,22 +155,40 @@ fn a_slow_screenshot_readback_does_not_hold_the_window() {
     );
     assert!(!held.exists(), "the held capture finished before its stall");
     assert!(
-        tasty_utils::test_wait::holds_by_every(deadline + Duration::from_secs(10), every, |_| {
-            next.exists()
-        }),
-        "the next capture was lost"
+        !logged(ended),
+        "the window drew only after the readback: {}",
+        app.stderr_tail()
+    );
+    drop(resume);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + super::common::RESPONSE_WAIT,
+            every,
+            |_| next.exists()
+        ),
+        "the next capture was lost: {}",
+        app.stderr_tail()
     );
     assert!(
         complete(&held),
         "the next capture was written before the held one"
     );
+    // The stall must have ended by the release file, not by its time limit.
+    let lines = std::fs::read_to_string(&log).unwrap();
+    let end = lines.lines().find(|line| line.contains(ended));
+    assert!(
+        end.is_some_and(|line| line.contains("released=true")),
+        "the readback stall was not ended by the test: {end:?}\n{}",
+        app.stderr_tail()
+    );
     assert!(
         tasty_utils::test_wait::holds_by_every(
-            Instant::now() + Duration::from_secs(10),
+            Instant::now() + super::common::RESPONSE_WAIT,
             every,
-            |_| { complete(&next) }
+            |_| complete(&next)
         ),
-        "the next capture was not finished"
+        "the next capture was not finished: {}",
+        app.stderr_tail()
     );
 }
 
@@ -489,6 +513,8 @@ fn exercise_second_workspace(app: &TastyInstance, hold: Duration) {
     );
 }
 
+/// 창 스레드가 멈춘 동안에도 이어지는 셸 출력과 프로세스 종료가 처리되는지 본다. 판정은 `exercise_native_stall`과
+/// 같다. 지연이 끝났다는 로그 줄이 아직 없는지로 가르고, 확인을 마친 시험이 지연을 푼다.
 #[test]
 fn sustained_pty_events_and_process_exit_progress_while_the_window_is_stalled() {
     let app = TastyInstance::spawn_with_env(&[("TASTY_LOG", "warn,tasty::stall=warn")]);
@@ -505,16 +531,27 @@ fn sustained_pty_events_and_process_exit_progress_while_the_window_is_stalled() 
         "sink":{"type":"file","path":path}}),
     );
     let log = super::host_log(&app.tasty_home());
-    let deadline = Instant::now() + Duration::from_secs(12);
-    app.call("debug.gpu.stall", json!({"site":"present","ms":12000}));
-    assert!(tasty_utils::test_wait::holds_by_every(
-        deadline,
-        Duration::from_millis(5),
-        |_| {
-            std::fs::read_to_string(&log)
-                .is_ok_and(|s| s.contains("debug stall injected before present"))
-        }
-    ));
+    let logged =
+        |needle: &str| std::fs::read_to_string(&log).is_ok_and(|lines| lines.contains(needle));
+    let ended = "debug stall ended before present";
+    let stalled = || !logged(ended);
+    let dir = tempfile::tempdir().unwrap();
+    let release = dir.path().join_local("resume");
+    // The test ends the stall itself. The stall lasts this long only when the test fails.
+    let hold = Duration::from_secs(30);
+    let deadline = Instant::now() + hold;
+    app.call(
+        "debug.gpu.stall",
+        json!({"site":"present", "ms":hold.as_millis() as u64, "release_path":release}),
+    );
+    let resume = ReleaseOnDrop(&release);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
+            logged("debug stall injected before present")
+        }),
+        "the window thread never entered the stall: {}",
+        app.stderr_tail()
+    );
     let mut socket = connect(app.port());
     for n in 0..66 {
         let marker = format!("RECEIPT_{n:03}");
@@ -527,9 +564,15 @@ fn sustained_pty_events_and_process_exit_progress_while_the_window_is_stalled() 
             tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(5), |_| {
                 std::fs::read_to_string(&path).is_ok_and(|lines| lines.contains(&marker))
             }),
-            "observer did not publish {marker} before resume"
+            "observer did not publish {marker}: {}",
+            app.stderr_tail()
         );
     }
+    assert!(
+        stalled(),
+        "the observed output waited for presentation: {}",
+        app.stderr_tail()
+    );
     let mut exists = || {
         exchange(
             &mut socket,
@@ -540,14 +583,40 @@ fn sustained_pty_events_and_process_exit_progress_while_the_window_is_stalled() 
         .iter()
         .any(|s| s["id"] == sid)
     };
-    assert!(exists());
+    assert!(
+        exists(),
+        "the surface closed before its shell exited: {}",
+        app.stderr_tail()
+    );
     app.send_text(sid, "exit\n");
-    assert!(tasty_utils::test_wait::holds_by_every(
-        deadline,
-        Duration::from_millis(10),
-        |_| !exists()
-    ));
-    assert!(Instant::now() < deadline);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(10), |_| !exists()),
+        "the surface stayed after its shell exited: {}",
+        app.stderr_tail()
+    );
+    assert!(
+        stalled(),
+        "the process exit waited for presentation: {}",
+        app.stderr_tail()
+    );
+    drop(resume);
+    assert!(
+        tasty_utils::test_wait::holds_by_every(
+            Instant::now() + super::common::RESPONSE_WAIT,
+            Duration::from_millis(5),
+            |_| logged(ended)
+        ),
+        "the stall did not end after its release: {}",
+        app.stderr_tail()
+    );
+    // The stall must have ended by the release file, not by its time limit.
+    let lines = std::fs::read_to_string(&log).unwrap();
+    let end = lines.lines().find(|line| line.contains(ended));
+    assert!(
+        end.is_some_and(|line| line.contains("released=true")),
+        "the stall was not ended by the test: {end:?}\n{}",
+        app.stderr_tail()
+    );
 }
 
 #[cfg(unix)]
