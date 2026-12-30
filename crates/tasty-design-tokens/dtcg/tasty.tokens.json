@@ -4600,6 +4600,18 @@
       "$type": "dimension",
       "$value": "{primitive.size-112}"
     },
+    "port-number-field-width": {
+      "$type": "dimension",
+      "$value": "{semantic.field-width-md}"
+    },
+    "port-favorites-note-height": {
+      "$type": "dimension",
+      "$value": "{semantic.control-height-tree}"
+    },
+    "port-favorites-list-row-height": {
+      "$type": "dimension",
+      "$value": "{component.table-cell-height}"
+    },
     "port-star-col-width": {
       "$type": "dimension",
       "$value": "{primitive.size-28}"
@@ -6670,6 +6682,14 @@
     "ports-pad-x": {
       "$type": "dimension",
       "$value": "{primitive.size-14}"
+    },
+    "ports-tab-height": {
+      "$type": "dimension",
+      "$value": "{component.remote-tab-height}"
+    },
+    "ports-tab-gap": {
+      "$type": "dimension",
+      "$value": "{component.remote-tab-gap}"
     },
     "remote-window-width": {
       "$type": "dimension",

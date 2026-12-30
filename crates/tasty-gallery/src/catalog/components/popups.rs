@@ -14,6 +14,7 @@ pub mod hub_install;
 pub mod info_modal;
 pub mod plugins_window;
 pub mod port_scanner;
+pub mod ports_window;
 pub mod preset_editor;
 pub mod preset_surface_settings;
 pub mod preset_view;

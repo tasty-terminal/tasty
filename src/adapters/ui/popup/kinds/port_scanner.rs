@@ -1,13 +1,17 @@
 //! TCP 포트 조회. Tasty 프로세스 트리 또는 시스템 전체를 조회하고 상태·검색어로 거른다.
 //! 처음 열기·범위 변경·새로고침 때 백그라운드 조회를 시작한다.
-//! 행을 선택하면 주소를 복사할 수 있고 즐겨찾기는 별도 시스템 조회 결과와 함께 표시한다.
+//! 표에서 선택한 주소를 복사한다. 즐겨찾기는 전체 포트 탭의 시스템 조회 결과로 판정한다.
 //! 화면 함수는 앱 상태 없이 입력을 받아 사용자 동작을 반환한다.
 
+mod tabs;
+use crate::app::engine_action::EngineAction;
 use crate::runtime::engine::engine_read::EngineRead;
 use std::collections::HashSet;
 use std::net::IpAddr;
 use std::sync::{Arc, Weak};
+pub use tabs::{PortScannerUi, PortsTab};
 use tasty_type_geometry::length::LogicalPx;
+use tasty_ui_widgets::{CenterState, ControlSize, PortsFavorites, PortsTabs};
 
 use crate::adapters::ui::chrome::icons;
 #[cfg(test)]
@@ -15,7 +19,7 @@ use crate::adapters::ui::popup::PopupAction;
 #[cfg(test)]
 use crate::core::port_favorites::PortFavorites;
 use crate::core::state::SurfaceDisplayPath;
-use crate::i18n::{t, t_count_template};
+use crate::i18n::{t, t_count, t_count_template, t_fmt};
 #[cfg(test)]
 use crate::state::MainViewState;
 use crate::theme;
@@ -24,11 +28,11 @@ use tasty_portscan::PortState;
 use tasty_ui_widgets::tokens::STRUCT_GAP_2;
 use tasty_ui_widgets::{
     Button, ButtonVariant, PortsColumn, StatusKind, TableAlign, TableColumn, TableColumnWidth,
-    TableSortDir, checkbox, hspace, in_selected_table_row, ports_favorite_detail_and_state,
-    ports_process_cell, ports_star_column_width, ports_table, status_dot, table_cell_ink, vspace,
+    TableSortDir, checkbox, hspace, in_selected_table_row, ports_process_cell,
+    ports_star_column_width, ports_table, status_dot, table_cell_ink, vspace,
 };
 
-/// popup 좌우 안쪽 여백(정본 `--tasty-ports-pad-x`). 헤더·필터·즐겨찾기 캡션·푸터가 같은 세로선에 선다.
+/// popup 좌우 안쪽 여백(정본 `--tasty-ports-pad-x`). 헤더·필터·즐겨찾기 입력·푸터가 같은 세로선에 선다.
 /// `egui::Margin` 필드가 `i8`이라 타입을 맞춘다.
 fn panel_pad_x(th: &Theme) -> i8 {
     th.ports_pad_x().value() as i8
@@ -242,7 +246,6 @@ impl ColumnVisibility {
 /// and while the window is gone.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FilterState {
-    pub show_all_system: bool,
     pub query: String,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
@@ -264,7 +267,6 @@ pub struct FilterState {
 impl Default for FilterState {
     fn default() -> Self {
         Self {
-            show_all_system: false,
             query: String::new(),
             sort_key: SortKey::Port,
             sort_dir: SortDir::Asc,
@@ -285,17 +287,14 @@ pub enum PortScannerViewState<'a> {
         /// 상태 필터를 적용하고 검색은 적용하기 전의 개수.
         total: usize,
         /// Count of LISTEN-state ports in the current scope, before the search
-        /// filter. Feeds the header tag (`{listening} listening`).
+        /// filter. Feeds the header tag.
         listening: usize,
     },
-    Failed {
-        message: &'a str,
-    },
+    Failed,
 }
 
 /// Filter inputs handed to the view (read-only projection of [`FilterState`]).
 pub struct PortScannerFilter<'a> {
-    pub show_all_system: bool,
     pub query: &'a str,
     pub sort_key: SortKey,
     pub sort_dir: SortDir,
@@ -307,10 +306,6 @@ pub struct PortScannerFilter<'a> {
     /// TCP states currently shown (shown set; default `{Listen}`). Drives the
     /// state-filter button's active styling + the dropdown checkbox seeding.
     pub visible_states: &'a HashSet<PortState>,
-    /// True when the scope has rows but the state filter (not the search query)
-    /// hid them all. Lets the empty body distinguish "no LISTEN ports" from
-    /// "no ports at all".
-    pub hidden_by_state: bool,
 }
 
 /// Pure inputs to `draw_port_scanner_view`. Contains no `MainViewState` /
@@ -322,10 +317,14 @@ pub struct PortScannerProps<'a> {
     pub theme: &'a Theme,
     pub view_state: PortScannerViewState<'a>,
     pub filter: PortScannerFilter<'a>,
-    /// Pinned favorites, rendered by the always-visible section above the
-    /// table regardless of the table's scope/search/state filter. LISTEN/NONE
-    /// judgment here is system-wide (see `probe` on each row).
-    pub favorites: &'a [FavoriteRowView],
+    pub tab: PortsTab,
+    pub tabs: PortsTabs<'a>,
+    pub draft: &'a str,
+    pub favorites: PortsFavorites<'a>,
+    pub favorites_count: String,
+    pub scope_empty: bool,
+    pub label_retry: &'a str,
+    pub label_failed_sub: &'a str,
     /// TCP states present in the current scope (before any filter), for the
     /// state-filter dropdown list + select-all / apply intersection. LISTEN
     /// first, then `label()` alphabetical.
@@ -334,7 +333,6 @@ pub struct PortScannerProps<'a> {
     pub reduced_motion: bool,
     pub label_heading: &'a str,
     pub label_search_placeholder: &'a str,
-    pub label_filter_show_all_system: &'a str,
     pub label_loading: &'a str,
     pub label_failed: &'a str,
     pub label_close: &'a str,
@@ -344,9 +342,8 @@ pub struct PortScannerProps<'a> {
     pub label_no_ports_tasty_empty: &'a str,
     pub label_no_ports_system_empty: &'a str,
     pub label_no_ports_search_zero: &'a str,
-    pub label_footer_loading: &'a str,
     pub label_header_tag_scanning: &'a str,
-    /// Format string with `{n}` placeholder, e.g. `"{n} listening"`.
+    /// 열린 항목 수를 넣을 템플릿.
     pub label_header_tag_count: &'a str,
     /// `{shown}`·`{total}` 자리를 받는 카운터. 호출자가 total 에 맞는 템플릿(단수 규칙)을 넘긴다.
     pub label_footer_counter: &'a str,
@@ -375,18 +372,6 @@ pub struct PortScannerProps<'a> {
     pub label_state_filter_apply: &'a str,
     /// Empty-body message when the state filter hid every scope row.
     pub label_no_ports_state_filtered: &'a str,
-    /// Favorites section caption when the list is empty (no count suffix).
-    pub label_favorites_heading: &'a str,
-    /// Favorites section caption format string with `{n}`, e.g. `"Favorites · {n}"`.
-    pub label_favorites_count: &'a str,
-    /// Favorites section caption's right-aligned "system-wide" hint.
-    pub label_favorites_system_wide: &'a str,
-    /// Favorites section empty-state hint line.
-    pub label_favorites_empty: &'a str,
-    /// Favorites row detail text when the target has no system-wide match.
-    pub label_favorites_not_running: &'a str,
-    /// Status label for a favorite with no system-wide match (`StatusKind::Idle`).
-    pub label_state_none: &'a str,
     /// Star tooltip format string with `{key}` (the `addr:port` string), shown
     /// when the row is not yet favorited.
     pub label_favorite_add: &'a str,
@@ -407,7 +392,10 @@ pub enum PortScannerAction {
     Select(u16),
     /// Footer "Copy address" clicked → copy this address string to clipboard.
     CopyAddress(String),
-    SetShowAllSystem(bool),
+    SetTab(PortsTab),
+    EditDraft(String),
+    AddNumberFavorite(u16, String),
+    RemoveFavorite(usize),
     SetQuery(String),
     /// Emitted by header click → toggle sort.
     SetSort(SortKey),
@@ -415,12 +403,8 @@ pub enum PortScannerAction {
     SetColumnVisible(ColumnId, bool),
     /// State filter Apply → replace the shown TCP-state set.
     SetVisibleStates(HashSet<PortState>),
-    /// Star icon clicked (main table row or favorites section) → toggle
-    /// favorite status for this `(addr, port)`. `addr` is the row's
-    /// display-form address string (round-trips through `str::parse`).
-    ToggleFavorite(String, u16),
-    /// Star icon clicked on a favorite registered by port number only → remove it.
-    RemoveNumberFavorite(u16),
+    /// 표의 별만 토글한다. 주소, 번호, 프로세스 이름.
+    ToggleFavorite(String, u16, String),
 }
 
 /// egui temp-memory id for the state-filter dropdown's editing buffer
@@ -434,28 +418,54 @@ const STATE_FILTER_POPUP_ID: &str = "port_scanner.state_filter_popup";
 /// egui popup id for the column-chooser dropdown (`draw_column_chooser`).
 const COLUMN_CHOOSER_POPUP_ID: &str = "port_scanner.columns_chooser";
 
-/// 열려 있는 상태 필터 드롭다운에서 고르는 중인 선택. 드롭다운이 닫혀 있으면 `None`이다.
-/// egui 메모리는 창과 함께 사라지므로, 창을 없앴다가 다시 열 때 드롭다운을 되살릴 값을 인스턴스에 둔다.
-pub type OpenStateFilter = Option<HashSet<PortState>>;
+#[cfg(test)]
+pub(crate) fn tasty_payload() -> super::super::PopupPayload {
+    super::super::PopupPayload::PortScanner(Box::new(PortScannerUi {
+        tab: PortsTab::Tasty,
+        ..Default::default()
+    }))
+}
 
-/// 이 egui 컨텍스트에서 처음 그리면 고르던 상태 필터 드롭다운을 다시 연다.
-fn restore_state_filter(
+fn read_ui(payload: &super::super::PopupPayload) -> PortScannerUi {
+    match payload {
+        super::super::PopupPayload::PortScanner(state) => (**state).clone(),
+        _ => PortScannerUi::default(),
+    }
+}
+fn write_ui(payload: &mut super::super::PopupPayload, state: PortScannerUi) {
+    if let super::super::PopupPayload::PortScanner(previous) = payload {
+        **previous = state;
+    } else {
+        *payload = super::super::PopupPayload::PortScanner(Box::new(state));
+    }
+}
+
+fn restore_ui(
     ctx: &egui::Context,
     instance: super::super::PopupInstanceId,
     payload: &super::super::PopupPayload,
-) {
+    filter: &mut FilterState,
+    favorites_scan: &mut PortScanState,
+) -> PortScannerUi {
+    let state = read_ui(payload);
+    let first = !matches!(payload, super::super::PopupPayload::PortScanner(_));
+    if first {
+        filter.selected_port = None;
+        // 외부 닫기로 남은 결과는 다시 연 팝업의 현재 상태가 아니다.
+        if matches!(
+            favorites_scan,
+            PortScanState::Ready { .. } | PortScanState::Failed(_)
+        ) {
+            *favorites_scan = PortScanState::Idle;
+        }
+    }
     if super::super::child_popup_ids::first_draw_in_context(ctx, PORT_SCANNER_POPUP_ID, instance)
-        && let super::super::PopupPayload::PortScanner(Some(draft)) = payload
+        && let Some(draft) = &state.open_state_filter
     {
         write_state_draft(ctx, draft.clone());
         egui::Popup::open_id(ctx, egui::Id::unique(STATE_FILTER_POPUP_ID));
     }
-}
-
-/// 드롭다운이 열려 있으면 고르는 중인 선택을 인스턴스에 남긴다.
-fn keep_state_filter(ctx: &egui::Context, payload: &mut super::super::PopupPayload) {
-    let open = egui::Popup::is_id_open(ctx, egui::Id::unique(STATE_FILTER_POPUP_ID));
-    *payload = super::super::PopupPayload::PortScanner(open.then(|| read_state_draft(ctx)));
+    state
 }
 
 pub(in super::super) fn draw_port_scanner_popup(
@@ -470,118 +480,84 @@ pub(in super::super) fn draw_port_scanner_popup(
     let th = theme::theme();
     let ctx = ui.ctx().clone();
 
-    restore_state_filter(&ctx, instance, payload);
-
-    let mut filter_state = filter.clone();
-    let target_show_all_system = filter_state.show_all_system;
-
-    let need_kick = match &*scan {
-        PortScanState::Idle => true,
-        PortScanState::Ready { scope, .. } => *scope != scope_from_flag(target_show_all_system),
-        _ => false,
+    let mut state = restore_ui(&ctx, instance, payload, filter, favorites_scan);
+    let scope = state.tab.scope();
+    let table = state.tab != PortsTab::Favorites;
+    let (scan, other) = match scope {
+        ScanScope::Tasty => (scan, favorites_scan),
+        ScanScope::System => (favorites_scan, scan),
     };
-    if need_kick {
-        kick_off_scan(scan, navigation, engine, &ctx, target_show_all_system);
+    let needed = table || !engine.port_favorites.is_empty();
+    if needed && matches!(scan, PortScanState::Idle) {
+        kick_off_scan(scan, navigation, engine, &ctx, scope);
     }
-
-    // 즐겨찾기는 메인 범위와 별개로 시스템 전체를 조회한다. 항목이 없으면 조회하지 않는다.
-    let has_favorites = !engine.port_favorites.is_empty();
-    if has_favorites && matches!(favorites_scan, PortScanState::Idle) {
-        kick_off_scan(favorites_scan, navigation, engine, &ctx, true);
-    }
-
-    // 푸터 total은 상태 필터 적용 후·검색 전 개수다. 선택은 포트 번호로 유지한다.
-    let (filtered_rows, state_total): (Vec<PortRowView>, usize) = match &*scan {
-        PortScanState::Ready { rows, .. } => {
-            let state_rows: Vec<&PortRowView> = rows
-                .iter()
-                .filter(|r| filter_state.visible_states.contains(&r.state))
-                .collect();
-            let state_total = state_rows.len();
-            let mut v: Vec<PortRowView> = state_rows
-                .into_iter()
-                .filter(|r| matches_query(r, &filter_state.query))
-                .cloned()
-                .collect();
-            sort_rows(&mut v, filter_state.sort_key, filter_state.sort_dir);
-            for row in &mut v {
-                if let Ok(addr) = row.addr_display.parse::<IpAddr>() {
-                    row.favorited = engine
-                        .port_favorites
-                        .iter()
-                        .any(|favorite| favorite.addr == Some(addr) && favorite.port == row.port);
-                }
-            }
-            (v, state_total)
-        }
-        _ => (Vec::new(), 0),
+    let (filtered_rows, state_total, favorite_rows) = if table {
+        let (rows, total) = tabs::table_rows(scan, filter, engine.port_favorites);
+        (rows, total, Vec::new())
+    } else {
+        (
+            Vec::new(),
+            0,
+            tabs::favorite_rows(scan, engine.port_favorites),
+        )
     };
-
-    let favorite_scan = match &*favorites_scan {
-        PortScanState::Idle | PortScanState::Loading { .. } => FavoriteScan::Pending,
-        PortScanState::Failed(_) => FavoriteScan::Failed,
-        PortScanState::Ready { rows, .. } => FavoriteScan::Ready(rows),
-    };
-    let favorite_rows = build_favorite_rows(engine.port_favorites, favorite_scan);
-
+    let duplicate = state
+        .duplicate
+        .filter(|&port| crate::core::port_favorites::contains_port(engine.port_favorites, port))
+        .map(|port| t_fmt("port_scanner.add_duplicate", &port.to_string()));
+    let reduced_motion = engine.settings.accessibility.reduced_motion;
+    let n = favorite_rows.len();
     let present_states: Vec<PortState> = match &*scan {
-        PortScanState::Ready { rows, .. } => present_states(rows),
+        PortScanState::Ready { rows, .. } if table => present_states(rows),
         _ => Vec::new(),
     };
 
-    // 검색어가 없고 상태 필터가 모든 행을 가렸으면 포트 없음과 구분해 안내한다.
-    let hidden_by_state = match &*scan {
-        PortScanState::Ready { rows, .. } => {
-            !rows.is_empty() && filtered_rows.is_empty() && filter_state.query.trim().is_empty()
-        }
-        _ => false,
-    };
-
-    let view_state = match &*scan {
-        PortScanState::Idle | PortScanState::Loading { .. } => PortScannerViewState::Loading,
-        // Scope counts are search-independent: `total` = state-filtered count
-        // (state pass, before search — per design), `listening` = scope-wide
-        // LISTEN-only count for the header tag (independent of the state filter).
-        PortScanState::Ready { rows, .. } => PortScannerViewState::Ready {
-            rows: &filtered_rows,
-            total: state_total,
-            listening: rows.iter().filter(|r| r.state.is_listen()).count(),
-        },
-        PortScanState::Failed(msg) => PortScannerViewState::Failed { message: msg },
-    };
+    let view_state = tabs::view_state(state.tab, scan, &filtered_rows, state_total, &favorite_rows);
 
     let props = PortScannerProps {
         instance,
         theme: &th,
         view_state,
         present_states: &present_states,
-        reduced_motion: engine.settings.accessibility.reduced_motion,
-        favorites: &favorite_rows,
-        filter: PortScannerFilter {
-            show_all_system: filter_state.show_all_system,
-            query: &filter_state.query,
-            sort_key: filter_state.sort_key,
-            sort_dir: filter_state.sort_dir,
-            selected_port: filter_state.selected_port,
-            columns: filter_state.columns,
-            visible_states: &filter_state.visible_states,
-            hidden_by_state,
+        reduced_motion,
+        tab: state.tab,
+        tabs: tabs_for(state.tab),
+        scope_empty: if table {
+            present_states.is_empty()
+        } else {
+            n == 0
         },
-        label_heading: t("port_scanner.heading"),
+        draft: &state.draft,
+        favorites: tabs::favorites_widget(
+            &favorite_rows,
+            &state,
+            duplicate.as_deref(),
+            reduced_motion,
+        ),
+        favorites_count: t_count("port_scanner.favorites_count", n as u64, &[&n.to_string()]),
+        label_failed_sub: t("port_scanner.scan_failed_sub"),
+        label_retry: t("port_scanner.retry"),
+        filter: PortScannerFilter {
+            query: &filter.query,
+            sort_key: filter.sort_key,
+            sort_dir: filter.sort_dir,
+            selected_port: filter.selected_port,
+            columns: filter.columns,
+            visible_states: &filter.visible_states,
+        },
+        label_heading: t("port_scanner.title"),
         label_search_placeholder: t("port_scanner.search_placeholder"),
-        label_filter_show_all_system: t("port_scanner.filter_show_all_system"),
         label_loading: t("port_scanner.loading"),
-        label_failed: t("port_scanner.failed_label"),
+        label_failed: t("port_scanner.scan_failed_title"),
         label_close: t("port_scanner.close"),
         label_refresh: t("port_scanner.refresh"),
         label_copy_address: t("port_scanner.copy_address"),
         label_external_dash: t("port_scanner.external_dash"),
-        label_no_ports_tasty_empty: t("port_scanner.no_ports_tasty_empty"),
-        label_no_ports_system_empty: t("port_scanner.no_ports_system_empty"),
+        label_no_ports_tasty_empty: t("port_scanner.empty_tasty"),
+        label_no_ports_system_empty: t("port_scanner.empty_all"),
         label_no_ports_search_zero: t("port_scanner.no_ports_search_zero"),
-        label_footer_loading: t("port_scanner.footer_loading"),
-        label_header_tag_scanning: t("port_scanner.header_tag_scanning"),
-        label_header_tag_count: t("port_scanner.header_tag_count"),
+        label_header_tag_scanning: t("port_scanner.scanning"),
+        label_header_tag_count: t("port_scanner.open_count"),
         label_footer_counter: t_count_template("port_scanner.footer_counter", state_total as u64),
         label_column_port: t("port_scanner.column_port"),
         label_column_proto: t("port_scanner.column_proto"),
@@ -599,100 +575,118 @@ pub(in super::super) fn draw_port_scanner_popup(
         label_state_filter_reset: t("port_scanner.state_filter_reset"),
         label_state_filter_apply: t("port_scanner.state_filter_apply"),
         label_no_ports_state_filtered: t("port_scanner.no_ports_state_filtered"),
-        label_favorites_heading: t("port_scanner.favorites_heading"),
-        label_favorites_count: t("port_scanner.favorites_count"),
-        label_favorites_system_wide: t("port_scanner.favorites_system_wide"),
-        label_favorites_empty: t("port_scanner.favorites_empty"),
-        label_favorites_not_running: t("port_scanner.favorites_not_running"),
-        label_state_none: t("port_scanner.state_none_label"),
         label_favorite_add: t("port_scanner.favorite_add_tooltip"),
         label_pid_tooltip: t("port_scanner.pid_tooltip"),
         label_favorite_remove: t("port_scanner.favorite_remove_tooltip"),
     };
 
     let action = draw_port_scanner_view(ui, &props);
-    keep_state_filter(&ctx, payload);
-
-    match action {
+    state.open_state_filter =
+        egui::Popup::is_id_open(&ctx, egui::Id::unique(STATE_FILTER_POPUP_ID))
+            .then(|| read_state_draft(&ctx));
+    state.focus = None;
+    state.scroll_to_end = false;
+    let update = |action| {
+        super::super::PopupChoice::Update(
+            crate::intent::Intent::Engine(action).from_user_context_menu(),
+        )
+    };
+    let choice = match action {
         PortScannerAction::None => super::super::PopupChoice::Stay,
-        // 스캔 상태는 닫기 훅이 사유를 보고 정리한다.
         PortScannerAction::Close => super::super::PopupChoice::Close,
         PortScannerAction::Refresh => {
-            kick_off_scan(scan, navigation, engine, &ctx, target_show_all_system);
-            if has_favorites {
-                kick_off_scan(favorites_scan, navigation, engine, &ctx, true);
+            *other = PortScanState::Idle;
+            if needed {
+                kick_off_scan(scan, navigation, engine, &ctx, scope);
+            } else {
+                *scan = PortScanState::Idle;
             }
             super::super::PopupChoice::Stay
         }
+        PortScannerAction::SetTab(tab) => {
+            state.switch(ui, filter, tab);
+            super::super::PopupChoice::Stay
+        }
+        PortScannerAction::EditDraft(draft) => {
+            state.draft = draft;
+            state.duplicate = None;
+            ctx.request_repaint();
+            super::super::PopupChoice::Stay
+        }
+        PortScannerAction::AddNumberFavorite(port, draft) => {
+            state.draft = draft;
+            ctx.request_repaint();
+            state
+                .submit(engine.port_favorites, port)
+                .map_or(super::super::PopupChoice::Stay, update)
+        }
+        PortScannerAction::RemoveFavorite(i) => {
+            ctx.request_repaint();
+            update(state.remove(engine.port_favorites, i))
+        }
         PortScannerAction::Select(port) => {
-            filter_state.selected_port = if filter_state.selected_port == Some(port) {
+            filter.selected_port = if filter.selected_port == Some(port) {
                 None
             } else {
                 Some(port)
             };
-            *filter = filter_state;
             super::super::PopupChoice::Stay
         }
         PortScannerAction::CopyAddress(addr) => {
             ui.ctx().copy_text(addr);
             super::super::PopupChoice::Stay
         }
-        PortScannerAction::SetShowAllSystem(v) => {
-            filter_state.show_all_system = v;
-            *filter = filter_state;
-            super::super::PopupChoice::Stay
-        }
         PortScannerAction::SetQuery(q) => {
-            filter_state.query = q;
-            *filter = filter_state;
+            filter.query = q;
             super::super::PopupChoice::Stay
         }
         PortScannerAction::SetColumnVisible(col, visible) => {
             // 열을 숨겨도 정렬과 선택은 유지한다.
-            filter_state.columns.set(col, visible);
-            *filter = filter_state;
+            filter.columns.set(col, visible);
             super::super::PopupChoice::Stay
         }
         PortScannerAction::SetSort(key) => {
-            if filter_state.sort_key == key {
-                filter_state.sort_dir = match filter_state.sort_dir {
+            if filter.sort_key == key {
+                filter.sort_dir = match filter.sort_dir {
                     SortDir::Asc => SortDir::Desc,
                     SortDir::Desc => SortDir::Asc,
                 };
             } else {
-                filter_state.sort_key = key;
-                filter_state.sort_dir = SortDir::Asc;
+                filter.sort_key = key;
+                filter.sort_dir = SortDir::Asc;
             }
-            *filter = filter_state;
             super::super::PopupChoice::Stay
         }
         PortScannerAction::SetVisibleStates(set) => {
             // 필터는 창 상태에 보관해 같은 실행 중 다시 열 때 유지한다.
-            filter_state.visible_states = set;
-            *filter = filter_state;
+            filter.visible_states = set;
             super::super::PopupChoice::Stay
         }
-        PortScannerAction::ToggleFavorite(addr_display, port) => {
-            if let Ok(addr) = addr_display.parse::<IpAddr>() {
-                return super::super::PopupChoice::Update(
-                    crate::intent::Intent::Engine(
-                        crate::app::engine_action::EngineAction::TogglePortFavorite {
-                            address: addr,
-                            port,
-                            label: format_host_port(&addr_display, port),
-                        },
-                    )
-                    .from_user_context_menu(),
-                );
-            }
-            super::super::PopupChoice::Stay
-        }
-        PortScannerAction::RemoveNumberFavorite(port) => super::super::PopupChoice::Update(
-            crate::intent::Intent::Engine(
-                crate::app::engine_action::EngineAction::RemovePortNumberFavorite { port },
-            )
-            .from_user_context_menu(),
-        ),
+        PortScannerAction::ToggleFavorite(addr_display, port, label) => addr_display
+            .parse()
+            .map_or(super::super::PopupChoice::Stay, |address| {
+                update(EngineAction::TogglePortFavorite {
+                    address,
+                    port,
+                    label,
+                })
+            }),
+    };
+    write_ui(payload, state);
+    choice
+}
+
+fn tabs_for(tab: PortsTab) -> PortsTabs<'static> {
+    PortsTabs {
+        label: t("port_scanner.tabs_label"),
+        labels: [
+            t("port_scanner.tab_favorites"),
+            t("port_scanner.tab_tasty"),
+            t("port_scanner.tab_all"),
+        ],
+        active: tab as usize,
+        focus_look: None,
+        hover_look: None,
     }
 }
 
@@ -702,6 +696,7 @@ fn draw_for_test(
     state: &mut MainViewState,
     engine: &EngineRead<'_>,
     instance: super::super::PopupInstanceId,
+    payload: &mut super::super::PopupPayload,
 ) -> PopupAction {
     draw_port_scanner_popup(
         ui,
@@ -710,7 +705,7 @@ fn draw_for_test(
         &state.navigation,
         engine,
         instance,
-        &mut super::super::PopupPayload::None,
+        payload,
     )
     .finish(|intent| state.dispatch_intent(intent))
 }
@@ -828,14 +823,6 @@ pub fn present_states(rows: &[PortRowView]) -> Vec<PortState> {
     seen
 }
 
-fn scope_from_flag(show_all_system: bool) -> ScanScope {
-    if show_all_system {
-        ScanScope::System
-    } else {
-        ScanScope::Tasty
-    }
-}
-
 /// Snapshot every Tasty surface that has a live shell PID, paired with its
 /// workspace/tab display path. The background worker can run without any
 /// CoreState reference.
@@ -869,16 +856,15 @@ fn build_snapshot(
 }
 
 /// 원 표시 요청의 snapshot을 App에 넘긴다. worker와 결과 채널은 App이 소유한다.
-/// 메인 조회와 즐겨찾기 조회는 각각 독립된 상태를 사용한다.
+/// Tasty와 시스템 조회는 각각 독립된 상태를 사용한다.
 pub fn kick_off_scan(
     slot: &mut PortScanState,
     presentation: &dyn tasty_model::StructurePresentation,
     engine: &EngineRead<'_>,
     ctx: &egui::Context,
-    show_all_system: bool,
+    scope: ScanScope,
 ) {
-    let snapshot = build_snapshot(engine, presentation, show_all_system);
-    let scope = scope_from_flag(show_all_system);
+    let snapshot = build_snapshot(engine, presentation, scope == ScanScope::System);
     *slot = PortScanState::Loading {
         ticket: Arc::new(()),
         request: Some(snapshot),
@@ -1010,71 +996,52 @@ pub fn draw_port_scanner_view(
         egui::Rect::from_x_y_ranges(full.x_range(), full.top()..=h_ir.response.rect.bottom()),
     );
 
-    let f_ir = egui::Frame::NONE
-        .inner_margin(egui::Margin {
-            left: panel_pad_x(props.theme),
-            right: panel_pad_x(props.theme),
-            top: props.theme.spacing_sm.value() as i8,
-            bottom: props.theme.spacing_sm.value() as i8,
-        })
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing = saved_spacing;
-            draw_filter_row(ui, props)
-        });
-    if let Some(a) = f_ir.inner {
-        action = a;
+    if let Some(i) = props.tabs.show(ui, props.theme) {
+        action = PortScannerAction::SetTab(PortsTab::ORDER[i]);
     }
-    ui.painter()
-        .hline(full.x_range(), f_ir.response.rect.bottom(), sep);
-
-    // 즐겨찾기 높이는 위에서, 푸터는 아래에서 먼저 확보하고 나머지를 본문에 준다.
-    if let Some(a) = draw_favorites_section(ui, props) {
-        action = a;
+    if props.tab != PortsTab::Favorites {
+        let f_ir = egui::Frame::NONE
+            .inner_margin(egui::Margin {
+                left: panel_pad_x(props.theme),
+                right: panel_pad_x(props.theme),
+                top: props.theme.spacing_sm.value() as i8,
+                bottom: props.theme.spacing_sm.value() as i8,
+            })
+            .show(ui, |ui| {
+                ui.spacing_mut().item_spacing = saved_spacing;
+                draw_filter_row(ui, props)
+            });
+        if let Some(a) = f_ir.inner {
+            action = a;
+        }
+        ui.painter()
+            .hline(full.x_range(), f_ir.response.rect.bottom(), sep);
     }
-
-    // 푸터 공간을 먼저 확보하도록 CentralPanel보다 먼저 만든다.
-    let mut footer_action: Option<PortScannerAction> = None;
-    let footer = egui::Panel::bottom("port_scanner.footer")
-        .resizable(false)
-        .show_separator_line(false)
-        .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-            left: panel_pad_x(props.theme),
-            right: panel_pad_x(props.theme),
-            top: props.theme.spacing_sm.value() as i8,
-            bottom: props.theme.spacing_sm.value() as i8,
-        }))
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing = saved_spacing;
-            draw_footer(ui, props)
-        });
-    if let Some(a) = footer.inner {
-        footer_action = Some(a);
-    }
-    ui.painter()
-        .hline(full.x_range(), footer.response.rect.top(), sep);
-
-    egui::CentralPanel::default()
-        .frame(egui::Frame::NONE)
-        .show(ui, |ui| match &props.view_state {
-            PortScannerViewState::Loading => draw_loading_body(ui, props),
-            PortScannerViewState::Failed { message } => draw_failed_body(ui, props, message),
-            PortScannerViewState::Ready { rows, .. } => {
-                if let Some(a) = draw_ready_body(ui, props, rows) {
-                    action = a;
-                }
-            }
-        });
-
-    if let Some(a) = footer_action {
-        action = a;
-    }
-
+    // 푸터 자리를 미리 떼고 키보드 순서대로 본문을 먼저 만든다.
+    let th = props.theme;
+    let height = th.spacing_sm * 2.0 + LogicalPx(ControlSize::Md.height(th));
+    let rest = ui.available_rect_before_wrap();
+    let (body, foot) = rest.split_top_bottom_at_y((rest.bottom() - height.value()).max(rest.top()));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(body), |ui| {
+        ui.set_clip_rect(ui.clip_rect().intersect(body));
+        if let Some(a) = tabs::draw_body(ui, props) {
+            action = a;
+        }
+    });
+    ui.painter().hline(foot.x_range(), foot.top(), sep);
+    let inner = foot.shrink2(egui::vec2(th.ports_pad_x().value(), th.spacing_sm.value()));
+    ui.scope_builder(egui::UiBuilder::new().max_rect(inner), |ui| {
+        ui.spacing_mut().item_spacing = saved_spacing;
+        if let Some(a) = draw_footer(ui, props) {
+            action = a;
+        }
+    });
     action
 }
 
 /// `host:port` string, bracketing bare IPv6 literals (e.g. `[::]:8080`,
 /// `127.0.0.1:3000`). Shared by the footer "Copy address" button, the star
-/// tooltip's `{key}`, and the favorites section's address cell.
+/// tooltip and the delete button label.
 fn format_host_port(addr_display: &str, port: u16) -> String {
     let host = if addr_display.contains(':') {
         format!("[{addr_display}]")
@@ -1093,15 +1060,16 @@ fn row_copy_address(row: &PortRowView) -> String {
 fn draw_footer(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<PortScannerAction> {
     let th = props.theme;
     let mut out: Option<PortScannerAction> = None;
-    let counter = match &props.view_state {
-        PortScannerViewState::Loading => Some(props.label_footer_loading.to_string()),
-        PortScannerViewState::Ready { rows, total, .. } => Some(
-            props
+    let counter = if props.tab == PortsTab::Favorites {
+        props.favorites_count.clone()
+    } else {
+        match &props.view_state {
+            PortScannerViewState::Ready { rows, total, .. } => props
                 .label_footer_counter
                 .replace("{shown}", &rows.len().to_string())
                 .replace("{total}", &total.to_string()),
-        ),
-        PortScannerViewState::Failed { .. } => None,
+            _ => props.label_external_dash.to_owned(),
+        }
     };
     let selected_addr = match &props.view_state {
         PortScannerViewState::Ready { rows, .. } => props
@@ -1112,13 +1080,11 @@ fn draw_footer(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<PortSc
         _ => None,
     };
     ui.horizontal(|ui| {
-        if let Some(s) = &counter {
-            ui.label(
-                egui::RichText::new(s)
-                    .color(th.text_disabled())
-                    .size(th.font_size_caption.value()),
-            );
-        }
+        ui.label(
+            egui::RichText::new(counter)
+                .color(th.text_disabled())
+                .size(th.font_size_caption.value()),
+        );
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             if Button::new(props.label_close)
                 .variant(ButtonVariant::Secondary)
@@ -1127,11 +1093,12 @@ fn draw_footer(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<PortSc
             {
                 out = Some(PortScannerAction::Close);
             }
-            if Button::new(props.label_copy_address)
-                .variant(ButtonVariant::Ghost)
-                .enabled(selected_addr.is_some())
-                .show(ui, th)
-                .clicked()
+            if props.tab != PortsTab::Favorites
+                && Button::new(props.label_copy_address)
+                    .variant(ButtonVariant::Ghost)
+                    .enabled(selected_addr.is_some())
+                    .show(ui, th)
+                    .clicked()
                 && let Some(addr) = &selected_addr
             {
                 out = Some(PortScannerAction::CopyAddress(addr.clone()));
@@ -1141,17 +1108,18 @@ fn draw_footer(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<PortSc
     out
 }
 
-/// 헤더 accent Tag pill 텍스트: Loading → `scanning…`, Ready → `{n} listening`
-/// (LISTEN-only scope count, search-independent), Failed → 없음.
+/// 검색이나 상태 필터 적용 전의 열린 항목 수다.
 fn header_tag_text(props: &PortScannerProps<'_>) -> Option<String> {
-    match &props.view_state {
-        PortScannerViewState::Loading => Some(props.label_header_tag_scanning.to_string()),
-        PortScannerViewState::Ready { listening, .. } => Some(
+    match props.view_state {
+        PortScannerViewState::Loading if props.tab != PortsTab::Favorites || !props.scope_empty => {
+            Some(props.label_header_tag_scanning.to_owned())
+        }
+        PortScannerViewState::Ready { listening, .. } if !props.scope_empty => Some(
             props
                 .label_header_tag_count
-                .replace("{n}", &listening.to_string()),
+                .replace("{}", &listening.to_string()),
         ),
-        PortScannerViewState::Failed { .. } => None,
+        _ => None,
     }
 }
 
@@ -1171,6 +1139,7 @@ fn draw_header_row(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<Po
     let mut out = None;
     let mut buf = props.filter.query.to_string();
     let changed = PortsHeader {
+        table_controls: props.tab != PortsTab::Favorites,
         heading: props.label_heading,
         tag: header_tag_text(props).as_deref(),
         placeholder: props.label_search_placeholder,
@@ -1457,35 +1426,16 @@ fn draw_state_filter(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<
     applied
 }
 
-/// 2줄 헤더(필터 줄): 좌측 "전체 보기" 체크박스 + 우측 상태 필터 버튼.
+/// 표 탭에서만 상태 필터를 오른쪽에 둔다.
 fn draw_filter_row(ui: &mut egui::Ui, props: &PortScannerProps<'_>) -> Option<PortScannerAction> {
-    let mut out: Option<PortScannerAction> = None;
     ui.horizontal(|ui| {
-        let mut checked = props.filter.show_all_system;
-        if checkbox(
-            ui,
-            props.theme,
-            &mut checked,
-            props.label_filter_show_all_system,
-            true,
-            tasty_ui_widgets::Ground::Panel,
-        )
-        .changed()
-        {
-            out = Some(PortScannerAction::SetShowAllSystem(checked));
-        }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if let Some(a) = draw_state_filter(ui, props) {
-                out = Some(a);
-            }
-        });
-    });
-    out
+            draw_state_filter(ui, props)
+        })
+        .inner
+    })
+    .inner
 }
-
-/// 즐겨찾기 리스트 스크롤 cap(design "5행 × 22px = 110 ≤ 112 cap") — 5행이 꽉 채워도
-/// 스크롤 시작 전 여유 2px 를 남겨 스크롤 가능함을 암시한다.
-const FAVORITES_LIST_MAX_H: LogicalPx = LogicalPx(112.0);
 
 /// `PortStar` (design `PortStar`) — 22×22(`item_height_tree`) 별 토글. `on` 이면 채운
 /// `STAR_FILL` + accent-warning(Explorer 즐겨찾기와 동일 골드), 아니면 outline `STAR`
@@ -1524,235 +1474,13 @@ fn draw_port_star(ui: &mut egui::Ui, th: &Theme, on: bool) -> egui::Response {
     resp
 }
 
-/// 별 열(`port_star_col_width`) 안 가운데에 별을 둔다. 디자인 표의 tight 열과 즐겨찾기 행의
-/// 별 칸이 모두 가운데 정렬이라 두 영역의 별이 같은 세로선에 선다.
+/// 별 열(`port_star_col_width`) 안 가운데에 별을 둔다. 디자인 표의 tight 열이 가운데 정렬이다.
 fn draw_port_star_centered(ui: &mut egui::Ui, th: &Theme, on: bool) -> egui::Response {
     let side = th.item_height_tree.value();
     ui.add_space(((ui.available_width() - side) * 0.5).max(0.0));
     draw_port_star(ui, th, on)
 }
 
-/// `FavoritesSection` (design `FavoritesSection`) — 상단 즐겨찾기 섹션. 항상 노출되는
-/// 캡션(22px: "Favorites"(+개수) · 우측 "system-wide") + 빈 상태(37% 투명 별 + 안내
-/// 22px) 또는 스크롤 리스트(최대 112px, 행 22px). 배경 bg-sidebar + 하단 separator.
-fn draw_favorites_section(
-    ui: &mut egui::Ui,
-    props: &PortScannerProps<'_>,
-) -> Option<PortScannerAction> {
-    let th = props.theme;
-    let mut out: Option<PortScannerAction> = None;
-    let row_h = th.item_height_tree.value();
-    let full = ui.max_rect();
-
-    let ir = egui::Frame::NONE
-        .fill(th.bg_sidebar().into())
-        // 디자인 즐겨찾기 행은 왼쪽 여백 없이 별 칸(28)부터 시작해 표의 별 열과 맞는다.
-        // 캡션과 빈 안내 줄만 popup 좌우 여백을 둔다.
-        .inner_margin(egui::Margin {
-            left: 0,
-            right: panel_pad_x(th),
-            top: 0,
-            bottom: 0,
-        })
-        .show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
-
-            ui.allocate_ui_with_layout(
-                egui::vec2(ui.available_width(), row_h),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    ui.add_space(th.ports_pad_x().value());
-                    let heading = if props.favorites.is_empty() {
-                        props.label_favorites_heading.to_string()
-                    } else {
-                        props
-                            .label_favorites_count
-                            .replace("{n}", &props.favorites.len().to_string())
-                    };
-                    ui.label(
-                        egui::RichText::new(heading)
-                            .color(th.text_muted())
-                            .size(th.font_size_caption.value())
-                            .strong(),
-                    );
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.label(
-                            egui::RichText::new(props.label_favorites_system_wide)
-                                .color(th.text_muted())
-                                .size(th.font_size_caption.value()),
-                        );
-                    });
-                },
-            );
-
-            if props.favorites.is_empty() {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), row_h),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.add_space(th.ports_pad_x().value());
-                        ui.spacing_mut().item_spacing.x = th.spacing_xs.value();
-                        let sz = th.icon_glyph_size_sm.value();
-                        let (r, _) =
-                            ui.allocate_exact_size(egui::vec2(sz, sz), egui::Sense::hover());
-                        // 빈 즐겨찾기 별은 탐색기 빈 별과 같은 물러나는 글리프 역할이다.
-                        icons::STAR
-                            .image(sz, th.glyph_dim().to_egui())
-                            .paint_at(ui, r);
-                        ui.label(
-                            egui::RichText::new(props.label_favorites_empty)
-                                .color(th.text_muted())
-                                .italics()
-                                .size(th.font_size_caption.value()),
-                        );
-                    },
-                );
-            } else {
-                egui::ScrollArea::vertical()
-                    .id_salt("port_scanner.favorites_scroll")
-                    .max_height(FAVORITES_LIST_MAX_H.value())
-                    .auto_shrink([false, true])
-                    .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
-                    .show(ui, |ui| {
-                        for fav in props.favorites {
-                            if let Some(a) = draw_favorite_row(ui, props, fav, row_h) {
-                                out = Some(a);
-                            }
-                        }
-                    });
-            }
-        });
-
-    ui.painter().hline(
-        full.x_range(),
-        ir.response.rect.bottom(),
-        egui::Stroke::new(
-            th.border_width.value(),
-            th.separator.to_egui_premultiplied(),
-        ),
-    );
-    out
-}
-
-/// 즐겨찾기 리스트 1행(요약형) — 별(항상 on, 클릭 시 제거) · `{addr}:{port}` 또는 번호만(mono) ·
-/// 매칭 있으면 `{process} · {pid}`(+workspace) 없으면 "not running" · 우측 상태 배지
-/// (LISTEN → running+pulse, 그 외 매칭 → waiting, 매칭 없음(NONE) → idle+"NONE").
-fn draw_favorite_row(
-    ui: &mut egui::Ui,
-    props: &PortScannerProps<'_>,
-    fav: &FavoriteRowView,
-    row_h: f32,
-) -> Option<PortScannerAction> {
-    let th = props.theme;
-    let mut out: Option<PortScannerAction> = None;
-    let key = match &fav.addr_display {
-        Some(addr) => format_host_port(addr, fav.port),
-        None => fav.port.to_string(),
-    };
-
-    ui.allocate_ui_with_layout(
-        egui::vec2(ui.available_width(), row_h),
-        egui::Layout::left_to_right(egui::Align::Center),
-        |ui| {
-            // 디자인 행은 별 칸·주소·상세·상태를 간격 없이 잇는다. 상세 앞 간격은 위젯이 둔다.
-            ui.spacing_mut().item_spacing.x = 0.0;
-            ui.allocate_ui_with_layout(
-                egui::vec2(th.port_star_col_width().value(), row_h),
-                egui::Layout::left_to_right(egui::Align::Center),
-                |ui| {
-                    let tip = props.label_favorite_remove.replace("{key}", &key);
-                    let resp = hover_text(draw_port_star_centered(ui, th, true), tip);
-                    if resp.clicked() {
-                        out = Some(match &fav.addr_display {
-                            Some(addr) => PortScannerAction::ToggleFavorite(addr.clone(), fav.port),
-                            None => PortScannerAction::RemoveNumberFavorite(fav.port),
-                        });
-                    }
-                },
-            );
-            ui.label(
-                egui::RichText::new(&key)
-                    .monospace()
-                    .color(th.text_primary())
-                    .size(th.font_size_caption.value()),
-            );
-            // 디자인에 조회 중·실패 표시가 없어 일치하는 소켓이 없을 때와 같게 그린다.
-            let matched = match &fav.probe {
-                FavoriteProbe::Observed(matched) => matched.as_ref(),
-                FavoriteProbe::Pending | FavoriteProbe::Failed => None,
-            };
-            let (kind, state, pulse) = match matched {
-                Some(m) if m.state.is_listen() => (StatusKind::Running, m.state.label(), true),
-                Some(m) => (StatusKind::Waiting, m.state.label(), false),
-                None => (StatusKind::Idle, props.label_state_none, false),
-            };
-            let detail = match matched {
-                Some(m) => {
-                    let proc = m.process_name.as_deref().unwrap_or("—");
-                    let mut s = match m.pid {
-                        Some(pid) => format!("{proc} · {pid}"),
-                        None => proc.to_string(),
-                    };
-                    if let Some(ws) = &m.workspace_name {
-                        s.push_str(" · ");
-                        s.push_str(ws);
-                    }
-                    s
-                }
-                None => props.label_favorites_not_running.to_string(),
-            };
-            let (detail, _) = ports_favorite_detail_and_state(
-                ui,
-                th,
-                &detail,
-                kind,
-                state,
-                pulse,
-                props.reduced_motion,
-            );
-            detail.on_elided(hover_text);
-        },
-    );
-    out
-}
-
-/// 콘텐츠 중앙 horizontal: Spinner + "Collecting…" 텍스트.
-fn draw_loading_body(ui: &mut egui::Ui, props: &PortScannerProps<'_>) {
-    let th = props.theme;
-    ui.vertical_centered(|ui| {
-        // 로딩·실패·빈 목록 메시지의 시작 높이를 맞춘다.
-        vspace(ui, th.spacing_xl * 2.0);
-        ui.horizontal(|ui| {
-            tasty_ui_widgets::Spinner::new().show(ui, th);
-            ui.label(
-                egui::RichText::new(props.label_loading)
-                    .color(th.text_muted())
-                    .size(th.font_size_body.value()),
-            );
-        });
-    });
-}
-
-/// Failed: 에러 메시지만. Refresh 는 헤더 우측 버튼(상시 노출)에서 처리한다.
-fn draw_failed_body(ui: &mut egui::Ui, props: &PortScannerProps<'_>, message: &str) {
-    let th = props.theme;
-    ui.vertical_centered(|ui| {
-        vspace(ui, th.spacing_xl * 2.0);
-        ui.label(
-            egui::RichText::new(props.label_failed)
-                .color(th.accent_danger_raised())
-                .size(th.font_size_body.value())
-                .strong(),
-        );
-        ui.label(
-            egui::RichText::new(message)
-                .color(th.text_muted())
-                .size(th.font_size_caption.value()),
-        );
-    });
-}
-
-/// Ready: 빈 결과 분기 4종 OR TableBuilder 7컬럼.
 fn draw_ready_body(
     ui: &mut egui::Ui,
     props: &PortScannerProps<'_>,
@@ -1760,16 +1488,11 @@ fn draw_ready_body(
 ) -> Option<PortScannerAction> {
     let th = props.theme;
     if rows.is_empty() {
-        // hidden_by_state 는 검색이 빈 상태에서만 wrapper 가 세우므로 search-zero 보다
-        // 뒤에서 본다(검색 결과 0 이 우선). scope 에 행은 있으나 상태 필터가 전부 가렸을 때.
+        // 범위에 행이 있으면 검색 결과 0을 상태 필터보다 먼저 안내한다.
         let empty_label = if !props.filter.query.trim().is_empty() {
             props.label_no_ports_search_zero
-        } else if props.filter.hidden_by_state {
-            props.label_no_ports_state_filtered
-        } else if props.filter.show_all_system {
-            props.label_no_ports_system_empty
         } else {
-            props.label_no_ports_tasty_empty
+            props.label_no_ports_state_filtered
         };
         ui.vertical_centered(|ui| {
             vspace(ui, th.spacing_xl * 2.0);
@@ -1836,7 +1559,7 @@ fn draw_table(
     let selected_port = props.filter.selected_port;
 
     // 별 클릭과 행 클릭이 겹치므로 별을 누른 프레임에는 즐겨찾기만 바꾼다.
-    let mut fav_click: Option<(String, u16)> = None;
+    let mut fav_click: Option<PortScannerAction> = None;
 
     let output = ports_table(columns, th)
         .id_salt("port_scanner.table")
@@ -1858,7 +1581,11 @@ fn draw_table(
                     };
                     let resp = hover_text(draw_port_star_centered(ui, th, row.favorited), tooltip);
                     if resp.clicked() {
-                        fav_click = Some((row.addr_display.clone(), row.port));
+                        fav_click = Some(PortScannerAction::ToggleFavorite(
+                            row.addr_display.clone(),
+                            row.port,
+                            row.process_name.clone().unwrap_or_default(),
+                        ));
                     }
                     return;
                 }
@@ -1915,8 +1642,8 @@ fn draw_table(
             },
         );
 
-    if let Some((addr, port)) = fav_click {
-        return Some(PortScannerAction::ToggleFavorite(addr, port));
+    if fav_click.is_some() {
+        return fav_click;
     }
     if let Some(i) = output.clicked_row {
         return Some(PortScannerAction::Select(rows[i].port));
@@ -2031,6 +1758,10 @@ pub(crate) fn format_addr(addr: IpAddr) -> String {
 }
 
 #[cfg(test)]
+#[path = "tests/port_scanner_tabs_tests.rs"]
+mod port_scanner_tabs_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -2067,20 +1798,33 @@ mod tests {
             view_state,
             present_states: &[],
             reduced_motion: false,
-            favorites: &[],
+            tab: if show_all_system {
+                PortsTab::All
+            } else {
+                PortsTab::Tasty
+            },
+            tabs: tabs_for(if show_all_system {
+                PortsTab::All
+            } else {
+                PortsTab::Tasty
+            }),
+            draft: "",
+            favorites: tabs::favorites_widget(&[], &PortScannerUi::default(), None, false),
+            favorites_count: "0 favorites".into(),
+            label_retry: "Retry",
+            label_failed_sub: "Try again.",
+            scope_empty: matches!(view_state, PortScannerViewState::Ready { total: 0, .. })
+                && query.is_empty(),
             filter: PortScannerFilter {
-                show_all_system,
                 query,
                 sort_key: SortKey::Port,
                 sort_dir: SortDir::Asc,
                 selected_port: None,
                 columns: ColumnVisibility::default(),
                 visible_states: &TEST_VISIBLE_STATES,
-                hidden_by_state: false,
             },
-            label_heading: "Listening ports",
+            label_heading: "Ports",
             label_search_placeholder: "Search…",
-            label_filter_show_all_system: "Show all system ports",
             label_loading: "Scanning…",
             label_failed: "Scan failed",
             label_close: "Close",
@@ -2090,9 +1834,8 @@ mod tests {
             label_no_ports_tasty_empty: "No Tasty ports.",
             label_no_ports_system_empty: "No system ports.",
             label_no_ports_search_zero: "No matches.",
-            label_footer_loading: "Scanning…",
             label_header_tag_scanning: "scanning…",
-            label_header_tag_count: "{n} listening",
+            label_header_tag_count: "{} open",
             label_footer_counter: "{shown} of {total} ports",
             label_column_port: "Port",
             label_column_proto: "Proto",
@@ -2110,12 +1853,6 @@ mod tests {
             label_state_filter_reset: "Reset (LISTEN only)",
             label_state_filter_apply: "Apply",
             label_no_ports_state_filtered: "No ports match the state filter.",
-            label_favorites_heading: "Favorites",
-            label_favorites_count: "Favorites · {n}",
-            label_favorites_system_wide: "system-wide",
-            label_favorites_empty: "No favorites yet — click a star in the list below to pin a port.",
-            label_favorites_not_running: "not running",
-            label_state_none: "NONE",
             label_favorite_add: "Add {key} to favorites",
             label_pid_tooltip: "PID {pid}",
             label_favorite_remove: "Remove {key} from favorites",
@@ -2187,6 +1924,7 @@ mod tests {
                         &mut state,
                         &engine.read(),
                         crate::adapters::ui::popup::PopupInstanceId(1),
+                        &mut crate::adapters::ui::popup::PopupPayload::None,
                     ));
                 })
             });
@@ -2245,24 +1983,6 @@ mod tests {
         assert!(state.accept(&token, Ok(vec![dummy_row(3000)])));
         assert!(matches!(&state, PortScanState::Ready { rows, .. } if rows.len() == 1));
         assert!(!state.accept(&token, Err("late failure".into())));
-    }
-
-    #[test]
-    fn scope_change_triggers_reload_decision() {
-        // Trigger ②: when state is Ready with a different scope, the popup
-        // should choose to kick a new scan. Mirrors `need_kick` logic in
-        // `draw_port_scanner_popup`.
-        let state = PortScanState::Ready {
-            rows: Vec::new(),
-            scope: ScanScope::System,
-        };
-        let target = scope_from_flag(false);
-        let need_kick = match &state {
-            PortScanState::Idle => true,
-            PortScanState::Ready { scope, .. } => *scope != target,
-            _ => false,
-        };
-        assert!(need_kick, "scope change should force reload");
     }
 
     #[test]
@@ -2496,7 +2216,7 @@ mod tests {
 
     #[test]
     fn failed_state_renders_without_panic() {
-        let action = run_view_state(PortScannerViewState::Failed { message: "boom" }, "", false);
+        let action = run_view_state(PortScannerViewState::Failed, "", false);
         assert_eq!(action, PortScannerAction::None);
     }
 
@@ -2529,15 +2249,10 @@ mod tests {
             "",
             false,
         );
-        assert_eq!(header_tag_text(&ready).as_deref(), Some("3 listening"));
+        assert_eq!(header_tag_text(&ready).as_deref(), Some("3 open"));
         let loading = default_props(&theme, PortScannerViewState::Loading, "", false);
         assert_eq!(header_tag_text(&loading).as_deref(), Some("scanning…"));
-        let failed = default_props(
-            &theme,
-            PortScannerViewState::Failed { message: "boom" },
-            "",
-            false,
-        );
+        let failed = default_props(&theme, PortScannerViewState::Failed, "", false);
         assert_eq!(header_tag_text(&failed), None);
     }
 
@@ -2829,135 +2544,6 @@ mod tests {
         assert!(observed(&rows[0]).unwrap().state.is_listen());
     }
 
-    #[test]
-    fn view_renders_with_favorites_without_panic() {
-        let theme = test_theme();
-        let rows: Vec<PortRowView> = Vec::new();
-        let view_state = PortScannerViewState::Ready {
-            rows: &rows,
-            total: 0,
-            listening: 0,
-        };
-        let mut props = default_props(&theme, view_state, "", false);
-        let favorites = vec![
-            FavoriteRowView {
-                addr_display: Some("127.0.0.1".into()),
-                port: 3000,
-                probe: FavoriteProbe::Observed(Some(FavoriteMatch {
-                    process_name: Some("node".into()),
-                    pid: Some(42),
-                    workspace_name: None,
-                    state: PortState::Listen,
-                })),
-            },
-            FavoriteRowView {
-                addr_display: Some("0.0.0.0".into()),
-                port: 9999,
-                probe: FavoriteProbe::Observed(None),
-            },
-            FavoriteRowView {
-                addr_display: None,
-                port: 47811,
-                probe: FavoriteProbe::Pending,
-            },
-            FavoriteRowView {
-                addr_display: None,
-                port: 47812,
-                probe: FavoriteProbe::Failed,
-            },
-        ];
-        props.favorites = &favorites;
-        let ctx = tasty_egui_theme::new_context();
-        let mut out = PortScannerAction::None;
-        ctx.run_pass(egui::RawInput::default(), |ctx| {
-            ctx.root_ui(|root_ui| {
-                egui::CentralPanel::default().show(root_ui, |ui| {
-                    out = draw_port_scanner_view(ui, &props);
-                })
-            });
-        })
-        .textures_delta
-        .clear();
-        assert_eq!(out, PortScannerAction::None);
-    }
-
-    /// 번호만 지정한 행은 번호만 보이고, 별을 누르면 주소 지정 항목이 아니라 그 번호 항목의 삭제를 요청한다.
-    #[test]
-    fn the_star_of_a_number_favorite_removes_that_number() {
-        let theme = test_theme();
-        let row = |addr: Option<&str>| FavoriteRowView {
-            addr_display: addr.map(Into::into),
-            port: 47811,
-            probe: FavoriteProbe::Observed(None),
-        };
-        for (favorite, key, expected) in [
-            (
-                row(None),
-                "47811",
-                PortScannerAction::RemoveNumberFavorite(47811),
-            ),
-            (
-                row(Some("127.0.0.1")),
-                "127.0.0.1:47811",
-                PortScannerAction::ToggleFavorite("127.0.0.1".into(), 47811),
-            ),
-        ] {
-            let favorites = [favorite];
-            let mut props = default_props(
-                &theme,
-                PortScannerViewState::Ready {
-                    rows: &[],
-                    total: 0,
-                    listening: 0,
-                },
-                "",
-                false,
-            );
-            props.favorites = &favorites;
-            let ctx = tasty_egui_theme::new_context();
-            let frame = |events: Vec<egui::Event>| {
-                let mut action = PortScannerAction::None;
-                let raw = egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(720.0, 480.0),
-                    )),
-                    events,
-                    ..Default::default()
-                };
-                let mut full = ctx.run_pass(raw, |ctx| {
-                    ctx.root_ui(|root_ui| {
-                        egui::CentralPanel::default()
-                            .frame(egui::Frame::NONE)
-                            .show(root_ui, |ui| action = draw_port_scanner_view(ui, &props));
-                    })
-                });
-                full.textures_delta.clear();
-                let mut shapes = Vec::new();
-                for clipped in full.shapes {
-                    flatten_shape(clipped.shape, &mut shapes);
-                }
-                (action, shapes)
-            };
-            frame(Vec::new());
-            let (_, shapes) = frame(Vec::new());
-            let text = text_shape(&shapes, key);
-            let at = egui::pos2(
-                theme.port_star_col_width().value() * 0.5,
-                text.pos.y + text.galley.size().y * 0.5,
-            );
-            let button = |pressed| egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
-            frame(vec![egui::Event::PointerMoved(at)]);
-            frame(vec![button(true)]);
-            assert_eq!(frame(vec![button(false)]).0, expected, "{key}");
-        }
-    }
-
     // ---- 팝업 층 Esc 장면(T-4a3-4·10·13·27). 창의 Esc 판정을 거친 Esc 로 팝업 층을 그린다. ----
 
     use crate::adapters::ui::popup::key_input::window_input_test_support::{
@@ -2984,6 +2570,7 @@ mod tests {
                     PORT_SCANNER_POPUP_ID,
                     crate::adapters::ui::popup::PopupScope::Window,
                 )
+                .with_payload(tasty_payload())
                 .centered()
                 .focused(),
                 true,
@@ -3130,7 +2717,7 @@ mod tests {
     }
 
     /// T-4a3-27: Given 스캔 상태가 Idle 이고 대기 요청이 없으며 즐겨찾기가 있을 때, When 스캐너의 첫 패스에 Esc 가 오면,
-    /// Then 본문이 그 패스에 두 스캔을 시작하고(본문 뒤·훅 전 `Loading { request: Some(_) }`) 사유 Escape 닫기 훅이 두
+    /// Then 본문이 그 패스에 Tasty 조회만 시작하고(본문 뒤·훅 전 `Loading { request: Some(_) }`) 사유 Escape 닫기 훅이 두
     /// 상태를 Idle 로 되돌린다.
     #[test]
     fn escape_on_the_scanner_leaves_both_scans_idle() {
@@ -3185,7 +2772,7 @@ mod tests {
                 // 정의 본문은 팝업 층에서만 꺼낸다(본문 호출 가드). 이 시험은 스캐너 본문을 이름으로 부른다.
                 &mut |cx, ui| {
                     if cx.instance == iid {
-                        super::draw_for_test(ui, &mut state, &read, cx.instance)
+                        super::draw_for_test(ui, &mut state, &read, cx.instance, cx.payload)
                     } else {
                         PopupAction::None
                     }
@@ -3213,7 +2800,9 @@ mod tests {
             vec![PopupCloseReason::Escape],
             "그 패스에 사유 Escape 로 닫는다"
         );
-        for scan in [&state.port_scan, &state.port_favorites_scan] {
+        assert!(matches!(state.port_favorites_scan, PortScanState::Idle));
+        {
+            let scan = &state.port_scan;
             assert!(
                 matches!(
                     scan,
@@ -3348,89 +2937,13 @@ mod tests {
     fn the_heading_is_drawn_at_font_size_max() {
         let theme = test_theme();
         let (_, shapes) = painted_chrome(&theme);
-        let title = text_shape(&shapes, "Listening ports");
+        let title = text_shape(&shapes, "Ports");
         let size = title.galley.job.sections[0].format.font_id.size;
         assert_eq!(
             size,
             theme.font_size_max.value(),
             "제목 글자 크기 {size} 가 font_size_max 가 아니다"
         );
-    }
-
-    /// 빈 즐겨찾기 안내 줄 앞 별 글리프의 사각형과 tint. 글리프는 SVG 그림이라 로더를 깔고 그린다.
-    fn empty_favorites_star(theme: &Theme) -> (egui::Rect, egui::Color32) {
-        let ctx = tasty_egui_theme::new_context();
-        egui_extras::install_image_loaders(&ctx);
-        let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 480.0));
-        let mut shapes = Vec::new();
-        for _ in 0..3 {
-            let mut full = ctx.run_pass(
-                egui::RawInput {
-                    screen_rect: Some(screen),
-                    ..Default::default()
-                },
-                |ctx| {
-                    ctx.root_ui(|root_ui| {
-                        egui::CentralPanel::default()
-                            .frame(egui::Frame::NONE)
-                            .show(root_ui, |ui| {
-                                let view_state = PortScannerViewState::Ready {
-                                    rows: &[],
-                                    total: 0,
-                                    listening: 0,
-                                };
-                                let props = default_props(theme, view_state, "", false);
-                                draw_port_scanner_view(ui, &props);
-                            })
-                    });
-                },
-            );
-            full.textures_delta.clear();
-            shapes.clear();
-            for clipped in full.shapes {
-                flatten_shape(clipped.shape, &mut shapes);
-            }
-        }
-        let label = text_shape(
-            &shapes,
-            "No favorites yet — click a star in the list below to pin a port.",
-        );
-        let line = label.visual_bounding_rect();
-        let sz = theme.icon_glyph_size_sm.value();
-        shapes
-            .iter()
-            .filter_map(|s| match s {
-                egui::epaint::Shape::Mesh(m) => {
-                    Some((m.calc_bounds(), m.vertices.first().map(|v| v.color)?))
-                }
-                egui::epaint::Shape::Rect(r) if r.brush.is_some() => Some((r.rect, r.fill)),
-                _ => None,
-            })
-            .find(|(r, _)| {
-                (r.width() - sz).abs() < 0.5
-                    && r.right() <= line.left()
-                    && r.center().y > line.top()
-                    && r.center().y < line.bottom()
-            })
-            .expect("빈 즐겨찾기 안내 앞 별 글리프가 없다")
-    }
-
-    /// 빈 즐겨찾기 별은 투명도 배수 없이 glyph_dim 으로 칠한다(탐색기 빈 별과 같은 역할).
-    #[test]
-    fn the_empty_favorites_star_is_glyph_dim_without_an_opacity_factor() {
-        let file = tasty_themes::ThemeFile::parse(tasty_themes::LATTE_TOML_TEXT).expect("latte");
-        let (partial, is_light) = file.to_partial();
-        let mut colors = tasty_themes::mocha_fallback_colors();
-        colors.apply_partial(&partial);
-        let latte = Theme::with_colors(colors, is_light.unwrap_or(true));
-        for (name, theme) in [("mocha", test_theme()), ("latte", latte)] {
-            let (rect, tint) = empty_favorites_star(&theme);
-            assert_eq!(
-                tint,
-                theme.glyph_dim().to_egui(),
-                "{name}: 빈 즐겨찾기 별 {rect:?} 의 tint 가 glyph_dim 이 아니다"
-            );
-        }
     }
 
     // ---- 좁은 폭 머리(오른쪽 묶음 먼저, 왼쪽 묶음 clip). 문구는 i18n 으로 읽는다. ----
@@ -3442,10 +2955,10 @@ mod tests {
     ) -> PortScannerProps<'a> {
         crate::i18n::init("en");
         PortScannerProps {
-            label_heading: t("port_scanner.heading"),
+            label_heading: t("port_scanner.title"),
             label_search_placeholder: t("port_scanner.search_placeholder"),
-            label_header_tag_scanning: t("port_scanner.header_tag_scanning"),
-            label_header_tag_count: t("port_scanner.header_tag_count"),
+            label_header_tag_scanning: t("port_scanner.scanning"),
+            label_header_tag_count: t("port_scanner.open_count"),
             label_close: t("port_scanner.close"),
             label_refresh: t("port_scanner.refresh"),
             label_columns_button: t("port_scanner.columns_button"),
@@ -3574,8 +3087,8 @@ mod tests {
             .first()
             .filter(|(_, r)| r.left() < filter.left())
             .unwrap_or_else(|| panic!("{width}: 포트 아이콘이 없다"));
-        let (heading_clip, heading_drawn) = text(t("port_scanner.heading"));
-        let count = t("port_scanner.header_tag_count").replace("{n}", "1");
+        let (heading_clip, heading_drawn) = text(t("port_scanner.title"));
+        let count = t("port_scanner.open_count").replace("{}", "1");
         // 잘림 사각형 밖으로 완전히 나간 도형은 egui 가 버린다. 그때 그 요소의 보이는 영역은 없다.
         let count_visible = shapes
             .iter()
@@ -3624,8 +3137,7 @@ mod tests {
         i.width() > 0.0 && i.height() > 0.0
     }
 
-    /// 좁은 폭(390·480)에서 왼쪽 묶음이 아이콘·제목·Tag 순서로 놓이고 앞이 아닌 끝에서 잘리는지 본다. 480 에서는
-    /// Tag 앞부분이 보이고 끝이 잘린다.
+    /// 왼쪽 묶음이 아이콘·제목·Tag 순서로 놓이고 오른쪽 끝에서 잘리는지 본다.
     fn left_group_runs_in_order_and_is_cut_at_its_end(width: f32, h: &HeaderRects) {
         if width < 600.0 {
             // 왼쪽 묶음은 왼쪽 끝부터 아이콘·제목·Tag 순서로 놓이고 끝(오른쪽)에서 잘린다. 앞은 잘리지 않는다.
@@ -3650,17 +3162,8 @@ mod tests {
                 );
             }
         }
-        if (width - 480.0).abs() < 0.5 {
-            assert!(
-                h.pill_visible.width() > 0.0,
-                "480: 개수 Tag 가 통째로 보이지 않는다(잘림이 너무 일찍 시작한다)"
-            );
-            assert!(
-                h.pill_visible.right() < h.pill_drawn.right() - 0.5,
-                "480: 개수 Tag 끝이 잘리지 않았다(보이는 {:?} · 그린 {:?})",
-                h.pill_visible,
-                h.pill_drawn
-            );
+        if h.pill_visible.width() > 0.0 {
+            assert!((h.pill_visible.left() - h.pill_drawn.left()).abs() < 0.5);
         }
     }
 
@@ -3692,12 +3195,16 @@ mod tests {
 
     /// 폭 390·480 에서 머리 요소의 그린 영역이 서로 겹치지 않는다. 오른쪽 묶음(필터 200·Columns·Refresh·Close)은
     /// 크기를 지키고, 왼쪽 묶음(아이콘·제목·개수)은 아이콘·제목·Tag 순서로 놓여 남은 폭에서 끝이 잘린다(제목 앞은
-    /// 남고, 480 에서는 Tag 앞부분이 보이고 끝이 잘린다). 좁은 폭에서 왼쪽 요소끼리 보이는 영역이 겹치지 않고 오른쪽
+    /// 남고, Tag가 놓일 자리가 없으면 가린다). 좁은 폭에서 왼쪽 요소끼리 보이는 영역이 겹치지 않고 오른쪽
     /// 묶음은 잘리지 않는다. 넓은 폭에서는 잘리지 않는다.
     #[test]
     fn the_narrow_header_keeps_the_right_cluster_and_clips_the_left_group() {
         let theme = test_theme();
-        for width in [390.0, 480.0, 660.0] {
+        // 번역에 따라 폭이 바뀌므로 넓은 머리에서 잰 버튼 묶음과 Tag 중심으로 잘림 경계를 정한다.
+        let wide = header_rects(&theme, 660.0);
+        let clipped =
+            660.0 - wide.filter.left() + theme.spacing_sm.value() + wide.pill_drawn.center().x;
+        for width in [390.0, clipped, 480.0, 660.0] {
             let h = header_rects(&theme, width);
             assert_eq!(
                 h.buttons.len(),
@@ -3732,6 +3239,11 @@ mod tests {
                 left_parts_stay_apart_and_the_right_cluster_is_whole(width, &h);
             }
             let cut = h.heading_visible.width() < h.heading_drawn.width() - 0.5;
+            if width == clipped {
+                assert!(
+                    h.pill_visible.width() > 0.0 && h.pill_visible.width() < h.pill_drawn.width()
+                );
+            }
             if width < 400.0 {
                 assert!(
                     cut,
@@ -4149,17 +3661,16 @@ mod tests {
         events: Vec<egui::Event>,
         time: Option<f64>,
     ) -> Vec<egui::epaint::Shape> {
-        view_frame_with(ctx, theme, events, time, &[dummy_row(8080)], &[])
+        view_frame_with(ctx, theme, events, time, &[dummy_row(8080)])
     }
 
-    /// [`view_frame_at`] 을 표 행 `rows` 와 즐겨찾기 `favorites` 로 그린다.
+    /// [`view_frame_at`] 을 표 행 `rows` 로 그린다.
     fn view_frame_with(
         ctx: &egui::Context,
         theme: &Theme,
         events: Vec<egui::Event>,
         time: Option<f64>,
         rows: &[PortRowView],
-        favorites: &[FavoriteRowView],
     ) -> Vec<egui::epaint::Shape> {
         let mut full = ctx.run_pass(
             egui::RawInput {
@@ -4181,10 +3692,7 @@ mod tests {
                                 total: rows.len(),
                                 listening: rows.len(),
                             };
-                            let props = PortScannerProps {
-                                favorites,
-                                ..i18n_props(theme, view_state)
-                            };
+                            let props = i18n_props(theme, view_state);
                             draw_port_scanner_view(ui, &props);
                         })
                 });
@@ -4251,13 +3759,12 @@ mod tests {
     const LONG_PROCESS: &str = "a-process-name-long-enough-to-be-cut-in-the-process-column-and-in-the-favorite-row-detail-of-the-port-window";
 
     /// 같은 Context 에서 tooltip 유무를 재는 하네스. egui 는 짧은 간격의 위치 기록으로 포인터 이동 시각을 정하므로
-    /// 프레임 간격을 짧게 둔다. 표 행 하나(즐겨찾기, 긴 프로세스 이름)와 그 포트의 즐겨찾기 행(긴 상세)을 그린다.
+    /// 프레임 간격을 짧게 둔다. 표 행 하나(즐겨찾기, 긴 프로세스 이름)을 그린다.
     struct TooltipProbe<'t> {
         ctx: egui::Context,
         theme: &'t Theme,
         time: f64,
         rows: Vec<PortRowView>,
-        favorites: Vec<FavoriteRowView>,
     }
 
     impl<'t> TooltipProbe<'t> {
@@ -4267,36 +3774,18 @@ mod tests {
                 favorited: true,
                 ..dummy_row(8080)
             };
-            let favorite = FavoriteRowView {
-                addr_display: Some("127.0.0.1".into()),
-                port: 8080,
-                probe: FavoriteProbe::Observed(Some(FavoriteMatch {
-                    process_name: Some(LONG_PROCESS.into()),
-                    pid: Some(42),
-                    workspace_name: None,
-                    state: PortState::Listen,
-                })),
-            };
             Self {
                 ctx: tasty_egui_theme::new_context(),
                 theme,
                 time: 0.0,
                 rows: vec![row],
-                favorites: vec![favorite],
             }
         }
 
         fn frame(&mut self, events: Vec<egui::Event>) -> Vec<egui::epaint::Shape> {
             self.time += 0.02;
-            let (rows, favorites) = (&self.rows, &self.favorites);
-            view_frame_with(
-                &self.ctx,
-                self.theme,
-                events,
-                Some(self.time),
-                rows,
-                favorites,
-            )
+
+            view_frame_with(&self.ctx, self.theme, events, Some(self.time), &self.rows)
         }
 
         fn texts(&mut self) -> Vec<(String, egui::Rect)> {
@@ -4357,9 +3846,9 @@ mod tests {
             (0..75).any(|_| count(&self.frame(Vec::new())) > before)
         }
 
-        /// 머리 Columns·Refresh·Close, 본문 PID Tag, 즐겨찾기 행 별, 표 별 칸, 잘린 즐겨찾기 상세, 잘린 표 프로세스
+        /// 머리 Columns·Refresh·Close, 본문 PID Tag, 표 별 칸, 잘린 표 프로세스
         /// 이름의 tooltip 유무.
-        fn tips_shown(&mut self) -> [bool; 8] {
+        fn tips_shown(&mut self) -> [bool; 6] {
             // egui 는 마지막 누름이 마지막 포인터 이동보다 0.1 초 넘게 앞서지 않으면 tooltip 을 숨긴다. 시간을 흘리고
             // 포인터를 옮겨, 그 조건이 아니라 열린 선택기 때문에 숨는지 잰다.
             for _ in 0..30 {
@@ -4369,7 +3858,7 @@ mod tests {
             let ids = header_ids(&self.ctx, &texts);
             let painted = |s: &str| painted_at(&texts, s).unwrap_or_else(|| panic!("`{s}` 글자"));
             let key = format_host_port("127.0.0.1", 8080);
-            let detail = format!("{LONG_PROCESS} · 42");
+
             let star_tip = t("port_scanner.favorite_remove_tooltip").replace("{key}", &key);
             [
                 (
@@ -4385,16 +3874,14 @@ mod tests {
                     painted("42").center(),
                     t("port_scanner.pid_tooltip").replace("{pid}", "42"),
                 ),
-                (self.star_left_of(painted(&key)), star_tip.clone()),
                 (self.star_left_of(painted("8080")), star_tip),
-                (painted(&detail).center(), detail.clone()),
                 (painted(LONG_PROCESS).center(), LONG_PROCESS.to_owned()),
             ]
             .map(|(at, tip)| self.tip_shown(at, &tip))
         }
     }
 
-    /// 열 선택기가 열린 동안 같은 레이어의 tooltip(머리 Columns·Refresh·Close, 본문 PID Tag·별 두 칸·잘린 글자 두
+    /// 열 선택기가 열린 동안 같은 레이어의 tooltip(머리 Columns·Refresh·Close, 본문 PID Tag·별·잘린 글자 한
     /// 자리)은 그리지 않는다(egui 팝업이 같은 레이어 tooltip 을 숨기는 것과 같다). 같은 Context 에서 선택기를 닫으면
     /// 같은 hover 에서 다시 그린다.
     #[test]
@@ -4417,7 +3904,7 @@ mod tests {
         assert!(open(&probe), "Columns 를 눌러 선택기가 열린다");
         assert_eq!(
             probe.tips_shown(),
-            [false; 8],
+            [false; 6],
             "선택기가 열린 동안 머리 버튼·PID·별·잘린 글자 tooltip 이 그려진다(순서는 tips_shown)"
         );
         assert!(open(&probe), "hover 만으로 선택기가 닫히지 않는다");
@@ -4425,7 +3912,7 @@ mod tests {
         assert!(!open(&probe), "Esc 로 선택기가 닫힌다");
         assert_eq!(
             probe.tips_shown(),
-            [true; 8],
+            [true; 6],
             "선택기를 닫은 뒤 머리 버튼·PID·별·잘린 글자 tooltip 이 다시 보이지 않는다(순서는 tips_shown)"
         );
     }
@@ -4457,7 +3944,7 @@ mod tests {
         assert!(open(&probe), "상태 필터 버튼을 눌러 필터가 열린다");
         assert_eq!(
             probe.tips_shown(),
-            [false; 8],
+            [false; 6],
             "상태 필터가 열린 동안 머리 버튼·PID·별·잘린 글자 tooltip 은 그리지 않아야 한다(순서는 tips_shown)"
         );
         assert!(open(&probe), "hover 만으로 상태 필터가 닫히지 않는다");
@@ -4465,7 +3952,7 @@ mod tests {
         assert!(!open(&probe), "Esc 로 상태 필터가 닫힌다");
         assert_eq!(
             probe.tips_shown(),
-            [true; 8],
+            [true; 6],
             "상태 필터를 닫은 뒤 머리 버튼·PID·별·잘린 글자 tooltip 이 다시 보여야 한다(순서는 tips_shown)"
         );
     }

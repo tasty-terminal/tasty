@@ -10,9 +10,15 @@ pub(super) mod graph_base_picker;
 pub(super) mod info_modal;
 pub(super) mod popup_focus_border;
 pub(super) mod popup_title;
+pub(super) mod ports_favorites;
 pub(super) mod ports_header;
 pub(super) mod ports_table;
+pub(super) mod ports_tabs;
 pub(super) mod rename_popup;
 pub(super) mod script_confirm;
 pub(super) mod workflow_empty;
 pub(super) mod workflow_notices;
+
+#[cfg(test)]
+#[path = "popups/tests/ports_tests.rs"]
+mod ports_tests;

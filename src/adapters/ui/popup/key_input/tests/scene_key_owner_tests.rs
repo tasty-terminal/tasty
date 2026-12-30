@@ -2080,6 +2080,7 @@ fn open_scanner(state: &mut RequestContext) -> PopupInstanceId {
         .popups
         .open_request(
             &OpenRequest::new(PORT_SCANNER_POPUP_ID, PopupScope::Window)
+                .with_payload(crate::adapters::ui::popup::kinds::port_scanner::tasty_payload())
                 .centered()
                 .focused(),
             true,

@@ -903,7 +903,7 @@ mod row_tests {
     fn a_cjk_label_past_the_cap_ends_in_an_ellipsis_at_a_char_boundary() {
         const CAP: f32 = 60.0;
         let th = theme();
-        for label in ["연결 대기 중인 포트…", "クリップボードビューア"] {
+        for label in ["Tasty에서 동작 중인 포트", "クリップボードビューア"] {
             let (full, cut, cut_w) = with_ui(|ctx, ui| {
                 let cut = menu_label_galley(ui, &th, label, egui::Color32::WHITE, CAP);
                 (

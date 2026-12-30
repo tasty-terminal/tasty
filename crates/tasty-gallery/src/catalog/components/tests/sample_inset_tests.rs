@@ -33,7 +33,7 @@ fn assert_inset(what: &str, left: f32, inner_left: f32, pad: f32) {
     );
 }
 
-/// 포트 표본의 헤더·필터·푸터 줄은 본체처럼 창 안쪽 왼쪽에서 `ports_pad_x` 만큼 들어가 시작한다.
+/// 포트 표본의 헤더·푸터 줄은 본체처럼 창 안쪽 왼쪽에서 `ports_pad_x` 만큼 들어가 시작한다.
 #[test]
 fn the_ports_sample_rows_start_ports_pad_x_inside_the_window() {
     let th = theme();
@@ -56,29 +56,24 @@ fn the_ports_sample_rows_start_ports_pad_x_inside_the_window() {
         .expect("헤더 글리프가 없다");
     assert_inset("헤더 PORT 글리프", glyph.left(), inner_left, pad);
 
-    // 필터 줄: 첫 칸은 accent 로 채운 glyph 크기 정사각 체크 상자다(헤더의 accent 태그와 가른다).
-    let accent = th.accent_primary().to_egui();
-    let side = th.icon_glyph_size_md.value();
-    let check = painted
-        .shapes
-        .iter()
-        .find_map(|s| match s {
-            egui::Shape::Rect(r)
-                if r.fill == accent
-                    && frame.contains_rect(r.rect)
-                    && (r.rect.width() - side).abs() < 0.5
-                    && (r.rect.height() - side).abs() < 0.5 =>
-            {
-                Some(r.rect)
-            }
-            _ => None,
-        })
-        .expect("필터 줄 체크 상자가 없다");
-    assert_inset("필터 체크 상자", check.left(), inner_left, pad);
-
-    // 푸터: 첫 칸은 행 수 문구다.
-    let footer = painted.text("5 of 5 ports");
-    assert_inset("푸터 행 수", footer.rect.left(), inner_left, pad);
+    // 글리프의 왼쪽 베어링을 제외하고 줄의 배치 원점을 잰다.
+    let left = |label: &str| {
+        painted
+            .shapes
+            .iter()
+            .find_map(|shape| match shape {
+                egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos.x),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{label}"))
+    };
+    assert_inset(
+        "첫 탭",
+        left(crate::i18n::t("port_scanner.tab_favorites")),
+        inner_left,
+        th.spacing_sm.value() + th.spacing_md.value(),
+    );
+    assert_inset("푸터 행 수", left("5 of 5 ports"), inner_left, pad);
 }
 
 /// 원격 표본의 탐지 중 Spinner 는 본체처럼 `remote_detect_spinner_size` 크기다. Spinner 는 viewBox 24 에

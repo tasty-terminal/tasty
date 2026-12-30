@@ -855,10 +855,7 @@ mod row_tests {
             rows.iter().map(|row| row.label.clone()).collect()
         };
         let top = labels(&rows.rows);
-        assert_eq!(
-            top[..3],
-            ["Command palette…", "Display windows", "Listening ports…"]
-        );
+        assert_eq!(top[..3], ["Command palette…", "Display windows", "Ports…"]);
         let tools = rows.rows[1].tools.as_deref().expect("a parent");
         let tools = labels(tools);
         assert_eq!(tools, ["New display window", "Display windows…"]);

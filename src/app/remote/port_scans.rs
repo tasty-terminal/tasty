@@ -13,6 +13,7 @@ const MAX_SCAN_JOBS: usize = 8;
 struct ScanJob {
     view: Weak<()>,
     ticket: Weak<()>,
+    /// true면 즐겨찾기와 전체 포트가 공유하는 시스템 조회, false면 Tasty 조회다.
     favorites: bool,
     result: mpsc::Receiver<ScanResult>,
     worker: JoinHandle<()>,

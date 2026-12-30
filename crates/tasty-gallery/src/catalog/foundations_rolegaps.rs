@@ -287,7 +287,7 @@ fn mini_popup(ui: &mut egui::Ui, theme: &Theme, edge: egui::Color32) {
             p.text(
                 egui::pos2(head.left() + MINI_PAD_X.value(), head.center().y),
                 egui::Align2::LEFT_CENTER,
-                "Listening ports",
+                "Ports",
                 egui::FontId::proportional(theme.font_size_term_sm.value()),
                 ec(theme.text_secondary()),
             );
@@ -301,7 +301,7 @@ fn mini_popup(ui: &mut egui::Ui, theme: &Theme, edge: egui::Color32) {
                 .show(ui, |ui| {
                     text(
                         ui,
-                        crate::i18n::t("port_scanner.filter_show_all_system"),
+                        crate::i18n::t("port_scanner.add_placeholder"),
                         theme.font_size_term_sm,
                         ec(theme.text_primary()),
                         false,

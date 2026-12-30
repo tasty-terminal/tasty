@@ -187,7 +187,7 @@ full 의 폭은 그 사이드바가 선 변의 폭 단계가 정한다. 단계�
   - `New workspace`(+) 버튼은 **워크스페이스 카테고리 토글 off 일 때만** 표시. on 이면 카테고리 헤더 메뉴의 Add workspace 로 생성 (배경 우클릭은 새 카테고리·원격 워크스페이스 추가). → [`features/workspace-category/`](../workspace-category/index.md)
   - 카테고리 헤더 — 토글 on 에만 존재. 접힘 토글·컨텍스트 메뉴의 요소와 동작은 → [`features/workspace-category/`](../workspace-category/index.md)
 - **하단 버튼**:
-  - **도구** (`icons::TOOLS`) — 클릭 시 **도구 메뉴**를 연다 (리스닝 포트 등 빌트인 진단/유틸 항목 모음). → [`features/tools-menu/`](../tools-menu/index.md)
+  - **도구** (`icons::TOOLS`) — 클릭 시 **도구 메뉴**를 연다 (포트 등 빌트인 진단/유틸 항목 모음). → [`features/tools-menu/`](../tools-menu/index.md)
   - **플러그인** (`icons::PLUG`) — **플러그인 관리 창**을 연다 (설치/활성·비활성). → [`features/plugin-system/`](../plugin-system/index.md)
   - **계정** (`icons::USER`) — **계정 창**을 연다 (플러그인이 등록한 계정 페이지). → [`features/plugin-system/`](../plugin-system/index.md#계정-창)
   - **설정** (`icons::SETTINGS`) — **설정 창**을 연다 (탭별 환경설정). → [`features/settings/`](../settings/index.md)

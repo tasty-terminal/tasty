@@ -48,8 +48,8 @@ pub enum PopupPayload {
     RemoteTool(Box<super::kinds::remote_tool::UiState>),
     /// 원격 연결에서 고른 프로필·목록·진행 상태.
     RemoteAttach(Box<super::kinds::remote_attach::UiState>),
-    /// 포트 스캐너의 상태 필터 드롭다운에서 고르는 중인 선택.
-    PortScanner(super::kinds::port_scanner::OpenStateFilter),
+    /// 포트 팝업에서 고른 탭과 입력값, 상태 필터 초안.
+    PortScanner(Box<super::kinds::port_scanner::PortScannerUi>),
     /// 승인 팝업이 보이는 요청과 그 코멘트.
     Approval(super::kinds::approval::ShownApproval),
     /// 명령 팔레트의 검색어와 선택.

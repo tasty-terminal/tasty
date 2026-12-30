@@ -320,11 +320,14 @@ pub use popups::popup_title::{
     elide_popup_title, paint_popup_title_glyph, popup_title_font, popup_title_text_rect,
     show_popup_title_tooltip,
 };
+pub use popups::ports_favorites::{
+    FavoriteFocus, FavoriteNote, FavoriteResponse, FavoriteStatus, PortFavoriteRow, PortsFavorites,
+};
 pub use popups::ports_header::{PortsHeader, PortsHeaderButton};
 pub use popups::ports_table::{
-    ElidedLabel, PortsColumn, ports_favorite_detail_and_state, ports_process_cell,
-    ports_star_column_width, ports_table,
+    ElidedLabel, PortsColumn, ports_process_cell, ports_star_column_width, ports_table,
 };
+pub use popups::ports_tabs::PortsTabs;
 pub use popups::rename_popup::{
     RenamePopupAction, RenamePopupLayout, RenamePopupView, rename_pad_x, rename_popup,
     rename_popup_base_height,

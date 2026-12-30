@@ -1165,9 +1165,11 @@ General L1 의 6번째 L2 서브탭이다(Remote transfer 다음, macOS 전용 D
 
 ## 포트 스캐너 (Overlays) — Table 열 정의 공유
 
-디자인 `ui_kits/terminal/overlays/port_scanner.jsx` `PortsWindow` + `gallery/parts/overlay-frames.jsx` `PORTS_COLUMNS`·`PortsFrame` + `gallery/overlays-windows/index.jsx` Listening ports Section ↔ 갤러리 `catalog/components/port_scanner.rs`(`draw`·`draw_process_column`) ↔ 본체 `src/adapters/ui/popup/kinds/port_scanner.rs`의 `draw_table`.
+디자인 `ui_kits/terminal/overlays/port_scanner.jsx`의 `PortsWindow`를 `gallery/overlays-windows/ports-window.jsx`에서 상태별로 그린다. 앱의 갤러리 `catalog/components/popups/ports_window.rs`와 본체 `src/adapters/ui/popup/kinds/port_scanner.rs`는 공용 위젯을 쓴다.
 
-- 시안의 `PORTS_COLUMNS`처럼 본체와 갤러리가 같은 열 정의를 쓴다. 갤러리는 본체에 의존하지 않으므로 정의는 `tasty-ui-widgets`의 `PortsColumn`·`ports_table`·`ports_process_cell`에 있다. 본체 `ColumnId`는 열 선택 상태와 정렬 키를 맡고 `ColumnId::shared`로 이 정의를 찾는다.
+- `ports-three-tabs`와 창 탭 포커스 예제는 `PortsHeader`와 `PortsTabs`를 사용한다. `ports-favorites`는 `PortsFavorites`로 두 종류의 항목과 네 상태, 입력 오류와 좁은 폭을 보여 준다.
+- `ports-table-empty-states`는 `CenterState`, `ports-copy`는 네 언어의 번역표다. `ports-star-toggle`은 표의 별만 다룬다.
+- `catalog/components/popups/port_scanner.rs`의 표와 본체 `draw_table`은 `tasty-ui-widgets`의 `PortsColumn`·`ports_table`·`ports_process_cell`을 공유한다. 본체 `ColumnId`는 열 선택과 정렬 키를 맡는다.
 - 열 폭은 열마다 있는 `port-*` 토큰을 읽는다(Port 84 · Proto 76 · Address `port-addr-col-min-width` · Process `port-process-col-min-width` · Workspace 120 · Tab 80 · State 140). 시안의 popup과 갤러리도 같은 토큰을 쓴다.
 - Process 열은 시안 Table 의 `minWidth` 대응인 `TableColumnWidth::Flex`로 하한을 가진다. 고정 열은 폭이 곧 하한이다. 하한 합보다 좁으면 본문이 가로 스크롤하고 열을 숨기거나 줄이지 않는다. Process 이름은 말줄임하고 PID Tag 는 유지한다.
 - `Process column` 예제는 시안처럼 공용 Table 로 860·660 두 폭을 그린다. 열은 시안 세트와 같은 별 · Port · Proto · Address · Process · Workspace · State(Tab 숨김)다. 캡션의 열 예산은 공용 정의에서 계산한 값이다. 시안의 예제 전용 숫자(머리줄 24 · 행 26 · mono 11 · PID 열)는 없다. 두 예제 사이는 `space-lg`(갤러리 Column stage 간격), 캡션 아래는 `space-sm`(cluster 간격)이며 시안도 같은 토큰을 쓴다.

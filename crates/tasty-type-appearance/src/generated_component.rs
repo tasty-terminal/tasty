@@ -4846,10 +4846,22 @@ impl crate::theme::Theme {
         self.separator
     }
 
+    /// `component.port-favorites-list-row-height` → `{component.table-cell-height}` = 28px
+    #[inline]
+    pub fn port_favorites_list_row_height(&self) -> LogicalPx {
+        self.table_cell_height()
+    }
+
     /// `component.port-favorites-max-height` → `{primitive.size-112}` = 112px
     #[inline]
     pub fn port_favorites_max_height(&self) -> LogicalPx {
         LogicalPx((112.0 * self.ui_zoom).round())
+    }
+
+    /// `component.port-favorites-note-height` → `{semantic.control-height-tree}` = 22px
+    #[inline]
+    pub fn port_favorites_note_height(&self) -> LogicalPx {
+        self.item_height_tree
     }
 
     /// `component.port-favorites-row-height` → `{semantic.control-height-tree}` = 22px
@@ -4862,6 +4874,12 @@ impl crate::theme::Theme {
     #[inline]
     pub fn port_favorites_state_min_width(&self) -> LogicalPx {
         LogicalPx((112.0 * self.ui_zoom).round())
+    }
+
+    /// `component.port-number-field-width` → `{semantic.field-width-md}` = 160px
+    #[inline]
+    pub fn port_number_field_width(&self) -> LogicalPx {
+        self.field_width_md
     }
 
     /// `component.port-port-col-width` → `{primitive.size-84}` = 84px
@@ -4964,6 +4982,18 @@ impl crate::theme::Theme {
     #[inline]
     pub fn ports_pad_x(&self) -> LogicalPx {
         LogicalPx((14.0 * self.ui_zoom).round())
+    }
+
+    /// `component.ports-tab-gap` → `{component.remote-tab-gap}` = 2px
+    #[inline]
+    pub fn ports_tab_gap(&self) -> LogicalPx {
+        self.remote_tab_gap()
+    }
+
+    /// `component.ports-tab-height` → `{component.remote-tab-height}` = 35px
+    #[inline]
+    pub fn ports_tab_height(&self) -> LogicalPx {
+        self.remote_tab_height()
     }
 
     /// `component.ports-window-height` → `{primitive.size-520}` = 520px

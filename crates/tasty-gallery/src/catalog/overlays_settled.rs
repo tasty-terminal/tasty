@@ -420,7 +420,7 @@ pub fn draw_drag_handles(ui: &mut egui::Ui, theme: &Theme) {
             (
                 "TitleBar — whole bar drags",
                 Handle::TitleBar,
-                "Listening ports",
+                "Ports",
                 "title centered · close excluded from the handle",
             ),
             (

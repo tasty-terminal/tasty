@@ -4,7 +4,7 @@ use super::super::kinds::port_scanner::PortScanState;
 use crate::state::MainViewState;
 
 /// 닫기 훅. 콘텐츠의 닫기 버튼과 Esc로 닫으면 스캔 요청을 버린다. 바깥 클릭·제목줄 닫기·명령으로
-/// 닫으면 스캔 상태를 남겨 다시 열 때 이어 보인다.
+/// 닫으면 조회 슬롯을 보존한다. 다시 열 때 시스템 조회의 완료 결과는 첫 화면에서 갱신한다.
 pub fn on_close_port_scanner_popup(
     _ctx: &egui::Context,
     state: &mut MainViewState,

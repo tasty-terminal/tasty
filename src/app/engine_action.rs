@@ -180,15 +180,13 @@ pub(crate) enum EngineAction {
         port: u16,
         label: String,
     },
+    #[cfg(feature = "gui")]
+    RemovePortFavorite {
+        address: std::net::IpAddr,
+        port: u16,
+    },
     /// 번호만 지정한 즐겨찾기를 더한다. 이미 있으면 그대로 둔다.
     #[cfg(feature = "gui")]
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "the popup has no port number input yet; only tests construct this action"
-        )
-    )]
     AddPortNumberFavorite { port: u16 },
     #[cfg(feature = "gui")]
     RemovePortNumberFavorite { port: u16 },
@@ -290,6 +288,13 @@ impl EngineAction {
                         favorites.add(*address, *port, label.clone());
                     }
                 });
+            }
+            #[cfg(feature = "gui")]
+            Self::RemovePortFavorite { address, port } => {
+                engine
+                    .runtime
+                    .port_favorites
+                    .change(|favorites| favorites.remove(*address, *port));
             }
             #[cfg(feature = "gui")]
             Self::AddPortNumberFavorite { port } => {
@@ -811,6 +816,14 @@ mod tests {
         assert_eq!(saved(), std::slice::from_ref(&by_address));
         assert!(first.runtime.sync_shared_lists());
         assert_eq!(first.runtime.port_favorites.items, [by_address]);
+        // 두 윈도우에서 같은 행을 지워도 먼저 지운 주소가 되살아나지 않는다.
+        let remove = EngineAction::RemovePortFavorite {
+            address: "127.0.0.1".parse().unwrap(),
+            port: 47811,
+        };
+        remove.apply(&mut second.borrow_mut());
+        remove.apply(&mut first.borrow_mut());
+        assert!(saved().is_empty());
         stop_favorites_writer(&mut writer);
     }
 }

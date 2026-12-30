@@ -21,6 +21,7 @@
 
 ### Added
 
+- 도구 메뉴의 [포트…](docs/features/listening-ports/index.md)를 열면 즐겨찾기가 먼저 보인다. 서버를 켜기 전에 번호로 등록하고 열림과 닫힘을 확인할 수 있다. Tasty에서 동작 중인 포트와 전체 포트는 각각 별도 탭에서 본다.
 - [터미널 링크](docs/features/terminal-link/index.md#스킴별-링크-핸들러)를 스킴, 워크스페이스, 카테고리에 따라 기본 앱이나 지정한 프로그램으로 열거나 주소만 복사할 수 있다. 링크를 누를 때마다 앱을 고를 수도 있다.
 - 플러그인이 등록한 계정 관리 페이지를 한 창에서 여는 [계정 창](docs/features/plugin-system/index.md#계정-창)이 생겼다. 도구 모음의 계정 항목이나 명령 `open_accounts`(기본 단축키 없음)로 연다. 도구 모음을 고친 적이 있으면 설정 › 외관 › 도구 모음에서 항목을 더한다.
 - 플러그인 매니페스트의 [`[[contributes.account_pages]]`](docs/dev-guide/plugin-development.md#계정-페이지)로 계정 창에 페이지를 등록할 수 있다. 호스트 API는 1.2가 되었다. Tab은 목록, 페이지, 닫기 버튼 순서로 옮긴다. 이전 SDK로 빌드한 플러그인의 페이지에서는 Tab이 페이지 안에서만 돈다.
@@ -61,7 +62,7 @@
 - 앱을 시작할 때 [번들 업데이트](docs/features/plugin-system/index.md#시작할-때-번들-업데이트) 대상인 플러그인은 검토가 끝난 뒤에 뜬다. 업데이트하면 새 버전으로, **나중에**를 누르거나 닫거나 120초 안에 확인하지 않거나 시스템 승인을 거절하면 있던 설치본으로 뜬다. 시스템 승인을 받은 뒤 설치에 실패한 플러그인은 확인 필요가 되어 다시 승인받아야 실행된다. 전에는 옛 버전이 먼저 뜬 뒤 재시작했다. 나머지 플러그인은 전과 같이 바로 뜬다.
 - GPU가 없는 환경에서 GUI 빌드가 종료하지 않고 [창 없이 실행을 계속한다](docs/installation.md#gpu-요구사항). GPU 오류로 닫힌 주인 없는 플러그인 창의 `window.closed` 사유는 `crash`다.
 - 활성 탭 표시가 밑줄일 때 탭과 페인의 [이동 대기 점선](docs/features/surface-move/index.md#이동-대기-표시)이 활성 탭의 표시줄 아래에서 시작한다. 전에는 점선이 표시줄을 가로질렀다.
-- `port-favorites.toml` 항목의 `addr`를 생략할 수 있다. 생략하면 [번호만 지정한 즐겨찾기](docs/features/listening-ports/index.md#즐겨찾기-favorites)가 되어 어느 로컬 주소든 그 포트가 LISTEN이면 열림으로 본다. 기존 파일은 그대로 읽힌다. 화면에서 번호로 등록하는 방법은 아직 없다.
+- `port-favorites.toml` 항목의 `addr`를 생략할 수 있다. 생략하면 [번호만 지정한 즐겨찾기](docs/features/listening-ports/index.md#즐겨찾기-favorites)가 되어 어느 로컬 주소든 그 포트가 LISTEN이면 열림으로 본다. 기존 파일은 그대로 읽힌다.
 - 플러그인이 CLI 하위 명령 이름으로 `help`를 선언하면 [그 하위 명령은 등록하지 않고 경고를 낸다](docs/dev-guide/plugin-development.md#cli--ipc-namespace). `help`는 호스트가 예약한 이름이다. 나머지 하위 명령은 그대로 쓸 수 있다.
 
 ### Fixed
@@ -112,7 +113,7 @@
 - [튜토리얼](docs/features/tutorial/index.md) 주제 목록에서 Tab이 첫 주제 행에 걸려 아래의 처음부터·이어하기 버튼에 닿지 않던 문제를 고쳤다. 주제 행은 Tab으로 서지 않고 위아래 키로 고른다. 처음부터 버튼에 포커스를 두고 Enter를 누르면 저장된 위치가 아니라 처음부터 시작한다.
 - GPU를 준비하지 못하거나 실행 중 GPU 오류(메모리 부족 포함)가 나면 Tasty가 끝나던 문제를 고쳤다. 터미널·IPC·workflow는 계속 돌고, 창은 모두 닫혔다가 메인 창과 디스플레이 창이 [다시 열린다](docs/dev-guide/gpu-rendering.md#gpu-오류와-창-다시-열기). 모달과 플러그인 창은 다시 열리지 않는다.
 - 맡은 작업이 끝난 직후 그 머신이 네트워크에서 나가거나 제외되면, 마스터가 결과를 받지 못해 끝난 작업을 다시 돌릴 수 있던 문제를 고쳤다. 나간 머신이 [통지 기간 동안](docs/features/network-nodes/index.md#소속-해제) 끝난 결과를 올린다. 이미 취소를 받아 멈춘 작업도 1분을 기다리지 않고 멈춘 것으로 확인된다. 마스터와 나간 머신, 그 사이의 허브가 모두 새 버전이어야 한다.
-- 포트 조회가 실패하면 [연결 대기 중인 포트](docs/features/listening-ports/index.md#스캔-상태-머신)가 "포트 없음" 대신 조회 실패를 보인다. Linux에서 IPv4·IPv6 소켓 표 가운데 하나만 읽지 못해도 실패로 본다.
+- 포트 조회가 실패하면 [포트](docs/features/listening-ports/index.md#스캔-상태-머신)가 "포트 없음" 대신 조회 실패를 보인다. Linux에서 IPv4·IPv6 소켓 표 가운데 하나만 읽지 못해도 실패로 본다.
 - workflow 상세가 출력이 잘렸을 때 [버린 양](docs/surfaces/workflow-graph/screens/graph.md#ui-요소-인벤토리)을 알린다. 출력을 통째로 비운 task도 출력이 없던 것처럼 보이지 않는다.
 
 ## [0.18.0] - 2026-12-25

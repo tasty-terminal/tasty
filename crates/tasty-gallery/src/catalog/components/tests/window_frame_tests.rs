@@ -84,6 +84,20 @@ fn the_ports_sample_window_is_the_ports_window_size() {
     );
     let want = outer(th.ports_window_width(), Some(th.ports_window_height()));
     assert_has_frame(&sizes, want, "ports");
+    let favorites = frame_sizes(
+        super::popups::ports_window::favorites,
+        th.bg_panel().to_egui(),
+        th.border_strong().to_egui(),
+    );
+    assert_has_frame(&favorites, want, "ports-favorites");
+    assert_has_frame(
+        &favorites,
+        outer(
+            th.narrow_window_specimen_width(),
+            Some(th.ports_window_height()),
+        ),
+        "ports-narrow-favorites",
+    );
 }
 
 /// 원격 표본 창은 정본 RemoteAttachFrame처럼 remote-picker-width × remote-picker-height다.

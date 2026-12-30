@@ -35,6 +35,7 @@ fn draw_header_count_tag(ui: &mut egui::Ui, th: &Theme, text: &str) {
 /// 오른쪽 묶음은 크기를 지키며 먼저 줄 오른쪽 끝에 자리를 잡고, 왼쪽에서 오른쪽 순서로 만든다(Tab 순서가
 /// 화면 순서와 같다). 왼쪽 묶음은 남은 폭에 잘라 그려 좁은 창에서 끝이 잘린다.
 pub struct PortsHeader<'a> {
+    pub table_controls: bool,
     pub heading: &'a str,
     pub tag: Option<&'a str>,
     pub placeholder: &'a str,
@@ -54,7 +55,11 @@ impl PortsHeader<'_> {
         let gap = LogicalPx(ui.spacing().item_spacing.x);
         let button_side = LogicalPx(ControlSize::Md.height(th));
         const FILTER_WIDTH: LogicalPx = LogicalPx(200.0);
-        let cluster_width = FILTER_WIDTH + (gap + button_side) * 3.0;
+        let cluster_width = if self.table_controls {
+            FILTER_WIDTH + (gap + button_side) * 3.0
+        } else {
+            button_side * 2.0 + gap
+        };
         let row_height = th.input_height().max(button_side);
         let (row, _) = ui.allocate_exact_size(
             egui::vec2(ui.available_width(), row_height.value()),
@@ -65,22 +70,27 @@ impl PortsHeader<'_> {
         let row_layout = egui::Layout::left_to_right(egui::Align::Center);
         let slot = |rect| egui::UiBuilder::new().max_rect(rect).layout(row_layout);
         ui.scope_builder(slot(cluster), |ui| {
-            let resp = Input::new()
-                .placeholder(self.placeholder)
-                .width(FILTER_WIDTH.value())
-                .icon(&|ui, rect, c| {
-                    icons::SEARCH
-                        .image(th.icon_glyph_size_row_action.value(), c)
-                        .paint_at(ui, rect)
-                })
-                .show(ui, th, buf);
-            changed = resp.changed();
+            if self.table_controls {
+                let resp = Input::new()
+                    .placeholder(self.placeholder)
+                    .width(FILTER_WIDTH.value())
+                    .icon(&|ui, rect, c| {
+                        icons::SEARCH
+                            .image(th.icon_glyph_size_row_action.value(), c)
+                            .paint_at(ui, rect)
+                    })
+                    .show(ui, th, buf);
+                changed = resp.changed();
+            }
             let glyph = th.icon_glyph_size_md.value();
             for (icon, button) in [
                 (icons::COLUMNS, PortsHeaderButton::Columns),
                 (icons::REFRESH, PortsHeaderButton::Refresh),
                 (icons::CLOSE, PortsHeaderButton::Close),
             ] {
+                if !self.table_controls && matches!(button, PortsHeaderButton::Columns) {
+                    continue;
+                }
                 let paint = |ui: &mut egui::Ui, rect, c| icon.image(glyph, c).paint_at(ui, rect);
                 let resp = IconButton::new()
                     .variant(IconButtonVariant::Ghost)

@@ -4,111 +4,40 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     Button, ButtonVariant, PortsColumn, StatusKind, TableAlign, TableColumn, TableColumnWidth,
-    fixed_total_width, ports_favorite_detail_and_state, ports_process_cell,
-    ports_star_column_width, ports_table, status_dot,
+    fixed_total_width, ports_process_cell, ports_star_column_width, ports_table, status_dot,
 };
 
 use crate::catalog::icons;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
 
-struct PortRow {
-    port: &'static str,
-    proto: &'static str,
-    addr: &'static str,
-    proc: &'static str,
-    pid: &'static str,
-    ws: &'static str,
-    state: &'static str,
-    selected: bool,
-    favorited: bool,
+#[derive(Clone, Copy)]
+pub(super) struct PortRow {
+    pub(super) tab: &'static str,
+    pub(super) port: &'static str,
+    pub(super) proto: &'static str,
+    pub(super) addr: &'static str,
+    pub(super) proc: &'static str,
+    pub(super) pid: &'static str,
+    pub(super) ws: &'static str,
+    pub(super) state: &'static str,
+    pub(super) selected: bool,
+    pub(super) favorited: bool,
 }
 
-/// 즐겨찾기 섹션 1행 mock — 매칭(LISTEN/other) 또는 NONE.
-struct FavoriteRow {
-    key: &'static str,
-    detail: &'static str,
-    /// `None` → NONE 배지(idle). `Some(true)` → running(pulse). `Some(false)` → waiting.
-    listening: Option<bool>,
-}
-
-const FAVORITE_ROWS: &[FavoriteRow] = &[
-    FavoriteRow {
-        key: "127.0.0.1:3000",
-        detail: "node · 48213 · Project A",
-        listening: Some(true),
-    },
-    FavoriteRow {
-        key: "0.0.0.0:9443",
-        detail: "not running",
-        listening: None,
-    },
-];
-
-const ROWS: &[PortRow] = &[
-    PortRow {
-        port: "3000",
-        proto: "tcp",
-        addr: "127.0.0.1",
-        proc: "node",
-        pid: "48213",
-        ws: "Project A",
-        state: "LISTEN",
-        selected: false,
-        favorited: true,
-    },
-    PortRow {
-        port: "5173",
-        proto: "tcp",
-        addr: "127.0.0.1",
-        proc: "vite",
-        pid: "48990",
-        ws: "Project A",
-        state: "LISTEN",
-        selected: false,
-        favorited: false,
-    },
-    PortRow {
-        port: "8080",
-        proto: "tcp",
-        addr: "0.0.0.0",
-        proc: "tasty-agent",
-        pid: "50321",
-        ws: "Project B",
-        state: "LISTEN",
-        selected: true,
-        favorited: false,
-    },
-    PortRow {
-        port: "8443",
-        proto: "tcp6",
-        addr: "::",
-        proc: "tasty-agent",
-        pid: "50321",
-        ws: "Project B",
-        state: "LISTEN",
-        selected: false,
-        favorited: false,
-    },
-    PortRow {
-        port: "9229",
-        proto: "tcp",
-        addr: "127.0.0.1",
-        proc: "node",
-        pid: "48213",
-        ws: "Project A",
-        state: "CLOSE_WAIT",
-        selected: false,
-        favorited: false,
-    },
-];
-
-fn header(ui: &mut egui::Ui, theme: &Theme) {
+pub(super) fn header(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    heading: &str,
+    tag: Option<&str>,
+    table_controls: bool,
+) {
     use tasty_ui_widgets::{PortsHeader, PortsHeaderButton};
     kit::region_sym(ui, theme.ports_pad_x(), theme.spacing_md, |ui| {
         PortsHeader {
-            heading: crate::i18n::t("port_scanner.heading"),
-            tag: Some("5 listening"),
+            heading,
+            tag,
+            table_controls,
             placeholder: crate::i18n::t("port_scanner.search_placeholder"),
         }
         .show(ui, theme, &mut String::new(), |ui, button, resp| {
@@ -163,106 +92,8 @@ fn header(ui: &mut egui::Ui, theme: &Theme) {
 
 pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
-        // 바깥 크기가 ports-window-width × ports-window-height다(border-box).
-        kit::frame_card(
-            ui,
-            theme,
-            kit::border_box_inner(theme, theme.ports_window_width()),
-            kit::panel_fill(theme),
-            |ui| {
-                let bottom = LogicalPx(ui.cursor().top())
-                    + kit::border_box_inner(theme, theme.ports_window_height());
-                header(ui, theme);
-                kit::hsep(ui, theme);
-
-                kit::region_sym(ui, theme.ports_pad_x(), theme.spacing_sm, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
-                        let s = theme.icon_glyph_size_md.value();
-                        let (r, _) = ui.allocate_exact_size(egui::vec2(s, s), egui::Sense::hover());
-                        ui.painter().rect_filled(
-                            r,
-                            theme.corner_radius_sm.value(),
-                            theme.accent_primary().to_egui(),
-                        );
-                        icons::SHIELD_CHECK
-                            .image(s, theme.text_on_accent().to_egui())
-                            .paint_at(ui, r);
-                        kit::body(
-                            ui,
-                            theme,
-                            crate::i18n::t("port_scanner.filter_show_all_system"),
-                        );
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            funnel_button(ui, theme, "State · 1/3", true);
-                        });
-                    });
-                });
-
-                draw_favorites_section(ui, theme, FAVORITE_ROWS);
-
-                // 정본 PortsFrame처럼 창 높이를 ports-window-height로 고정한다. 본체 popup처럼 푸터를
-                // 아래 패널로 먼저 잡고 남는 높이를 표에 준다.
-                let rest = egui::Rect::from_min_max(
-                    ui.cursor().min,
-                    egui::pos2(ui.max_rect().right(), bottom.value()),
-                );
-                ui.scope_builder(egui::UiBuilder::new().max_rect(rest), |ui| {
-                    egui::Panel::bottom("gallery.ports.footer")
-                        .resizable(false)
-                        .show_separator_line(false)
-                        .frame(egui::Frame::NONE)
-                        .show(ui, |ui| {
-                            kit::hsep(ui, theme);
-                            kit::region_sym(ui, theme.ports_pad_x(), theme.spacing_sm, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.label(
-                                        egui::RichText::new("5 of 5 ports")
-                                            .size(theme.font_size_caption.value())
-                                            .color(theme.text_disabled().to_egui()),
-                                    );
-                                    ui.with_layout(
-                                        egui::Layout::right_to_left(egui::Align::Center),
-                                        |ui| {
-                                            Button::new("Close")
-                                                .variant(ButtonVariant::Secondary)
-                                                .show(ui, theme);
-                                            Button::new("Copy address")
-                                                .variant(ButtonVariant::Ghost)
-                                                .show(ui, theme);
-                                        },
-                                    );
-                                });
-                            });
-                        });
-                    egui::CentralPanel::default()
-                        .frame(egui::Frame::NONE)
-                        .show(ui, |ui| {
-                            // 본체 popup 과 같은 열 정의(공용 PortsColumn)와 표 꾸밈을 쓴다. 열 하한의 합이
-                            // 넘치면 가로로 스크롤한다. Workspace·Tab 은 열 선택에서 숨긴 예제다.
-                            // 디자인 표는 popup 가장자리에서 별 열(28)부터 시작한다. 즐겨찾기 행도 같다.
-                            let cell_h = theme.table_cell_height();
-                            let max_scroll =
-                                (LogicalPx(ui.available_height()) - cell_h).max(cell_h);
-                            ports_table(columns(theme, FRAME_COLUMNS), theme)
-                                .id_salt("ports_table")
-                                .max_scroll_height(max_scroll)
-                                .show(
-                                    ui,
-                                    theme,
-                                    ROWS,
-                                    |r| r.selected,
-                                    |ui, theme, row, c| {
-                                        cell(ui, theme, row, column_at(FRAME_COLUMNS, c))
-                                    },
-                                );
-                        });
-                });
-                ui.advance_cursor_after_rect(rest);
-            },
-        );
+        super::ports_window::tasty_frame(ui, theme);
     });
-
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         for width in [390.0, 480.0] {
             ui.push_id(width as u32, |ui| {
@@ -271,7 +102,15 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     theme,
                     kit::border_box_inner(theme, LogicalPx(width)),
                     kit::panel_fill(theme),
-                    |ui| header(ui, theme),
+                    |ui| {
+                        header(
+                            ui,
+                            theme,
+                            crate::i18n::t("port_scanner.title"),
+                            Some(&crate::i18n::t_fmt("port_scanner.open_count", "4")),
+                            true,
+                        )
+                    },
                 );
             });
         }
@@ -311,19 +150,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         });
     });
 
-    spec::stage(ui, theme, StageVariant::Wrap, |ui| {
-        // 팝업 전체가 아닌 내부 섹션 예제이므로 그림자를 추가하지 않는다.
-        kit::frame_card_flat(
-            ui,
-            theme,
-            theme.ports_window_width(),
-            kit::panel_fill(theme),
-            |ui| {
-                draw_favorites_section(ui, theme, &[]);
-            },
-        );
-    });
-
     spec::meta(
         ui,
         theme,
@@ -337,15 +163,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ),
             ("table", "min-width cols · h-scroll · sticky header"),
             ("fav column", "leading 28px, no header label, always shown"),
-            (
-                "favorites",
-                "bounded caption(22) + list(max 112) · system-wide",
-            ),
-            (
-                "favorites empty",
-                "caption stays · glyph-dim star + hint row",
-            ),
-            ("columns", "chooser hides cols (Workspace hidden here)"),
+            ("columns", "chooser hides cols"),
             (
                 "state filter",
                 "funnel button · dropdown · default LISTEN-only",
@@ -354,8 +172,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             ("footer", "count · Copy address · Close"),
             ("identity", "(addr, port)"),
             ("star", "22×22 hit · tight 28px column"),
-            ("row height", "22 (tree density)"),
-            ("scope", "always system-wide"),
         ],
         &[
             TokenChip::new("bg-panel", "frame", theme.bg_panel().to_egui()),
@@ -386,17 +202,6 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "outline star",
                 theme.port_star_off().to_egui(),
             ),
-            TokenChip::new(
-                "port-favorites-bg",
-                "section tone",
-                theme.port_favorites_bg().to_egui(),
-            ),
-            TokenChip::new(
-                "port-state-none-dot",
-                "NONE dot",
-                theme.port_state_none_dot().to_egui(),
-            ),
-            TokenChip::without_color("port-favorites-max-height", "scroll cap"),
             TokenChip::without_color("port-process-col-min-width", "Process floor"),
             TokenChip::without_color("port-star-col-width", "leading star column"),
         ],
@@ -409,42 +214,33 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
          Process and the other cells use the UI font. Each column has a minimum \
          width; when the visible columns' minimums exceed the frame the table \
          scrolls horizontally (instead of ellipsizing). The columns chooser \
-         (header) toggles which columns show — here Workspace is hidden. \
+         (header) toggles which columns show. \
          Selecting a row enables Copy address; the sticky header keeps column \
          labels visible while scrolling. The state filter (funnel button, filter \
          row) defaults to LISTEN-only; its dropdown is a shown set — checked \
          states are shown, Reset restores LISTEN-only, Apply commits the draft. \
-         The favorites section (between the filter row and the table) always \
-         shows pinned ports regardless of the table's scope/search/state \
-         filter — its LISTEN/NONE judgment is system-wide. Its list is bounded \
-         to 112px (5 rows) before scrolling; a leading 28px star column (no \
-         header label, not hideable) toggles favorites in both the section and \
-         the main table. In a favorites row the detail starts space-md after \
-         addr:port and ellipsizes; the state dot sits right-aligned in a column \
-         at least 112px (size-112) wide at the row end, so a long detail never \
-         touches the dot.",
+         Click the star to save the address and port in Favorites.",
     );
-    spec::do_(
-        ui,
-        theme,
-        "Do keep the favorites rows as summary rows (addr:port · process · state), not the \
-         7-column grid — a stopped port has no process/workspace/tab data to show, and the \
-         summary row never needs the table's horizontal scroll. The star column width is \
-         shared, so stars still line up across both regions.",
-    );
-    spec::note(
-        ui,
-        theme,
-        "Strings: port_scanner.favorites_heading (\"Favorites\") · favorites_count · \
-         favorites_system_wide (\"system-wide\") · favorites_empty · favorites_not_running · \
-         state_none_label (\"NONE\"). Leave 20–40% growth room for ko/ja/de — the caption row \
-         and the empty line are single-line by design.",
-    );
+}
+
+pub fn stars(ui: &mut egui::Ui, theme: &Theme) {
+    spec::stage(ui, theme, StageVariant::Wrap, |ui| {
+        for on in [false, true] {
+            ui.allocate_ui_with_layout(
+                egui::vec2(
+                    theme.port_star_col_width().value(),
+                    theme.table_cell_height().value(),
+                ),
+                egui::Layout::left_to_right(egui::Align::Center),
+                |ui| star(ui, theme, on),
+            );
+        }
+    });
 }
 
 /// 상태 필터 funnel 버튼 mock — 본체 `state_filter_button` 전사. applied 면 accent
 /// 채움 + on-accent, 아니면 surface-raised + border.
-fn funnel_button(ui: &mut egui::Ui, theme: &Theme, label: &str, applied: bool) {
+pub(super) fn funnel_button(ui: &mut egui::Ui, theme: &Theme, label: &str, applied: bool) {
     let text_col = if applied {
         theme.text_on_accent().to_egui()
     } else {
@@ -499,14 +295,20 @@ fn check_row(ui: &mut egui::Ui, theme: &Theme, label: &str, checked: bool) {
     });
 }
 
-/// 기본 프레임 예제가 보여 주는 열(별 열 제외). Workspace·Tab 은 숨긴 상태다.
-const FRAME_COLUMNS: &[PortsColumn] = &[
-    PortsColumn::Port,
-    PortsColumn::Proto,
-    PortsColumn::Address,
-    PortsColumn::Process,
-    PortsColumn::State,
-];
+pub(super) fn table(ui: &mut egui::Ui, theme: &Theme, rows: &[PortRow]) {
+    let cell_h = theme.table_cell_height();
+    let max_scroll = (LogicalPx(ui.available_height()) - cell_h).max(cell_h);
+    ports_table(columns(theme, &PortsColumn::ALL), theme)
+        .id_salt("ports_table")
+        .max_scroll_height(max_scroll)
+        .show(
+            ui,
+            theme,
+            rows,
+            |r| r.selected,
+            |ui, theme, row, c| cell(ui, theme, row, column_at(&PortsColumn::ALL, c)),
+        );
+}
 
 /// Process 열 예제가 보여 주는 열(별 열 제외). 시안 popup 컬럼 세트와 같고 Tab 은 숨긴 상태다.
 const SPECIMEN_COLUMNS: &[PortsColumn] = &[
@@ -553,110 +355,11 @@ fn column_at(visible: &[PortsColumn], index: usize) -> Option<PortsColumn> {
     index.checked_sub(1).map(|i| visible[i])
 }
 
-/// 즐겨찾기 캡션과 높이가 제한된 목록. 비어 있어도 캡션과 안내는 표시한다.
-fn draw_favorites_section(ui: &mut egui::Ui, theme: &Theme, favorites: &[FavoriteRow]) {
-    let fav_row_h = theme.item_height_tree.value();
-    let fav_ir = egui::Frame::NONE
-        .fill(theme.bg_sidebar().to_egui())
-        .show(ui, |ui| {
-            // 행은 왼쪽 여백 없이 별 칸부터 시작하고, 캡션과 빈 안내 줄만 왼쪽 여백을 둔다.
-            // 본체 popup과 같은 좌우 여백(정본 `--tasty-ports-pad-x`).
-            let inset = theme.ports_pad_x().value();
-            let margin = egui::Margin {
-                left: 0,
-                right: theme.ports_pad_x().value() as i8,
-                top: 0,
-                bottom: 0,
-            };
-            kit::region(ui, margin, |ui| {
-                ui.allocate_ui_with_layout(
-                    egui::vec2(ui.available_width(), fav_row_h),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.add_space(inset);
-                        let heading = if favorites.is_empty() {
-                            "Favorites".to_string()
-                        } else {
-                            format!("Favorites · {}", favorites.len())
-                        };
-                        kit::caption(ui, theme, &heading, false);
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            kit::caption(ui, theme, "system-wide", false);
-                        });
-                    },
-                );
-
-                if favorites.is_empty() {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), fav_row_h),
-                        egui::Layout::left_to_right(egui::Align::Center),
-                        |ui| {
-                            ui.add_space(inset);
-                            ui.spacing_mut().item_spacing.x = theme.spacing_xs.value();
-                            let sz = theme.icon_glyph_size_sm.value();
-                            let (r, _) =
-                                ui.allocate_exact_size(egui::vec2(sz, sz), egui::Sense::hover());
-                            // 본체와 같은 빈 즐겨찾기 별 역할(glyph_dim)을 읽는다.
-                            icons::STAR
-                                .image(sz, theme.glyph_dim().to_egui())
-                                .paint_at(ui, r);
-                            ui.label(
-                                egui::RichText::new(crate::i18n::t("port_scanner.favorites_empty"))
-                                    .italics()
-                                    .size(theme.font_size_caption.value())
-                                    .color(theme.text_muted().to_egui()),
-                            );
-                        },
-                    );
-                } else {
-                    for fav in favorites {
-                        ui.allocate_ui_with_layout(
-                            egui::vec2(ui.available_width(), fav_row_h),
-                            egui::Layout::left_to_right(egui::Align::Center),
-                            |ui| {
-                                ui.allocate_ui_with_layout(
-                                    egui::vec2(theme.port_star_col_width().value(), fav_row_h),
-                                    egui::Layout::left_to_right(egui::Align::Center),
-                                    |ui| star(ui, theme, true),
-                                );
-                                ui.label(
-                                    egui::RichText::new(fav.key)
-                                        .monospace()
-                                        .size(theme.font_size_caption.value())
-                                        .color(theme.text_primary().to_egui()),
-                                );
-                                let (kind, state, pulse) = match fav.listening {
-                                    Some(true) => (StatusKind::Running, "LISTEN", true),
-                                    Some(false) => (StatusKind::Waiting, "CLOSE_WAIT", false),
-                                    None => (StatusKind::Idle, "NONE", false),
-                                };
-                                // 본체와 같게 잘린 상세에 전체 글자 tooltip 을 붙인다.
-                                ports_favorite_detail_and_state(
-                                    ui, theme, fav.detail, kind, state, pulse, false,
-                                )
-                                .0
-                                .on_elided(egui::Response::on_hover_text);
-                            },
-                        );
-                    }
-                }
-            });
-        });
-    ui.painter().hline(
-        fav_ir.response.rect.x_range(),
-        fav_ir.response.rect.bottom(),
-        egui::Stroke::new(
-            theme.border_width.value(),
-            theme.separator.to_egui_premultiplied(),
-        ),
-    );
-}
-
 /// `PortStar` mock — 22×22, on(채운 STAR_FILL + accent-warning) / off(outline STAR
 /// + text-muted). 본체 `port_scanner.rs::draw_port_star` 전사.
 fn star(ui: &mut egui::Ui, theme: &Theme, on: bool) {
     let side = theme.item_height_tree.value();
-    // 표의 tight 열과 즐겨찾기 행의 별 칸 모두 디자인처럼 가운데 둔다.
+    // 표의 별 칸을 디자인처럼 가운데 둔다.
     ui.add_space(((ui.available_width() - side) * 0.5).max(0.0));
     let (rect, _) = ui.allocate_exact_size(egui::vec2(side, side), egui::Sense::hover());
     let glyph = theme.icon_glyph_size_sm.value();
@@ -718,7 +421,7 @@ fn cell(ui: &mut egui::Ui, theme: &Theme, row: &PortRow, col: Option<PortsColumn
             let value = if col == PortsColumn::Workspace {
                 row.ws
             } else {
-                ""
+                row.tab
             };
             if value.is_empty() {
                 ui.colored_label(
@@ -756,6 +459,7 @@ const PROC_TABLE_POPUP: LogicalPx = LogicalPx(660.0);
 /// 시안 예제의 세 행. 5432 는 Tasty 밖의 프로세스라 Workspace 가 비어 있다.
 const PROC_ROWS: &[PortRow] = &[
     PortRow {
+        tab: "",
         port: "3000",
         proto: "tcp",
         addr: "127.0.0.1",
@@ -767,6 +471,7 @@ const PROC_ROWS: &[PortRow] = &[
         favorited: false,
     },
     PortRow {
+        tab: "",
         port: "5432",
         proto: "tcp",
         addr: "127.0.0.1",
@@ -778,6 +483,7 @@ const PROC_ROWS: &[PortRow] = &[
         favorited: false,
     },
     PortRow {
+        tab: "",
         port: "8080",
         proto: "tcp",
         addr: "0.0.0.0",
@@ -790,7 +496,7 @@ const PROC_ROWS: &[PortRow] = &[
     },
 ];
 
-/// Overlays › Listening ports — Process 열은 고정 폭이 아니라 최소 폭이다. 본체 popup 의 열 정의와
+/// Overlays › Ports — Process 열은 고정 폭이 아니라 최소 폭이다. 본체 popup 의 열 정의와
 /// 공용 Table 로 그리므로 헤더·행 높이·글꼴·여백이 popup 과 같다.
 pub fn draw_process_column(ui: &mut egui::Ui, theme: &Theme) {
     let cols = columns(theme, SPECIMEN_COLUMNS);

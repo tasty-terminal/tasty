@@ -881,10 +881,15 @@ pub fn pages() -> Vec<Page> {
                 ),
                 section(
                     "ports",
-                    "Listening ports",
+                    "Ports",
                     specs!{
                         "ports", "Live listeners, copy address", components::popups::port_scanner::draw =>
                             Some("660×520 · 7-column table · sticky header");
+                        "ports-three-tabs", "Ports — three tabs", components::popups::ports_window::tabs => Some("Favorites · Ports in Tasty terminals · All ports");
+                        "ports-favorites", "Ports — the Favorites tab", components::popups::ports_window::favorites => Some("Add by number, check the system and remove a favorite");
+                        "ports-table-empty-states", "Ports — a table tab with no table", components::popups::ports_window::empty_states => Some("Empty · loading · failed with Retry");
+                        "ports-copy", "Ports — words", components::popups::ports_window::copy => Some("en · ko · ja · zh-Hans");
+                        "ports-star-toggle", "Ports — the table star", components::popups::port_scanner::stars => Some("Save or remove an address and port");
                         "ports-process-column", "Process column — a minimum, not a fixed width (on Table)", components::popups::port_scanner::draw_process_column =>
                             "Drawn on the shared Table with the popup's own columns · Process has a 200 floor and takes all the spare width · Address is fixed at its 140 floor · fixed columns never shrink · below the column budget the body scrolls sideways · no column hides · Process text ellipsises, the PID Tag stays";
                     },

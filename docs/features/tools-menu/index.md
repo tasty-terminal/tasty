@@ -19,7 +19,7 @@
   - Display windows → 하위 메뉴만 연다
     - New display window → 새 디스플레이 창
     - Display windows… → 디스플레이 창 목록 popup
-  - Listening ports → 리스닝 포트 popup
+  - Ports → 포트 팝업의 즐겨찾기 탭
   - Remote connections → 원격 접속 popup
   - Presets → 레이아웃 프리셋 창
   - Setup → 설정 마법사 창
@@ -51,7 +51,7 @@
 - **각 항목은 그 기능으로 연결**:
   - Command palette → [`features/command-palette/`](../command-palette/index.md)
   - New display window · Display windows → [`architecture/multi-window.md`](../../architecture/multi-window.md#창-역할)
-  - Listening ports → [`features/listening-ports/`](../listening-ports/index.md)
+  - Ports → [`features/listening-ports/`](../listening-ports/index.md)
   - Remote connections → [`features/remote-profiles/`](../remote-profiles/index.md)
   - Presets → [`features/layout-presets/`](../layout-presets/index.md)
   - Setup → [`features/settings/`](../settings/index.md#첫-실행-설정)
@@ -69,7 +69,7 @@
 
 ## Acceptance Criteria
 
-- 사이드바 도구 버튼 클릭 시 빌트인 최상위 11개(Command palette / Display windows / Listening ports / Remote connections / Presets / Setup / Tutorial / Workflows / Open child graph / Open File / Screenshot queue)가 이 순서로 표시된다.
+- 사이드바 도구 버튼 클릭 시 빌트인 최상위 11개(Command palette / Display windows / Ports / Remote connections / Presets / Setup / Tutorial / Workflows / Open child graph / Open File / Screenshot queue)가 이 순서로 표시된다.
 - Given 열린 메뉴 When Display windows에 포인터를 두거나 그 행을 누른다 Then 옆에 New display window와 Display windows…가 이 순서로 펼쳐지고, 창이나 목록은 열리지 않는다. 두 항목은 최상위에 없다.
 - Given 하위 메뉴가 열린 메뉴 When Esc를 누른다 Then 하위 메뉴만 접히고 Display windows가 골라진다. 다음 Esc가 메뉴를 닫는다.
 - Given 상단바의 Tools 항목 When 누른다 Then 메뉴가 항목 아래에 항목 왼쪽 끝을 맞춰 열린다. 하단바에서는 항목 위에 열리고, 위쪽 자리가 모자라면 항목 아래에 열린다.
@@ -127,7 +127,7 @@
 ┌─────────────────────────┐
 │ Command palette…         │  → command-palette
 │ Display windows        › │  → 하위 메뉴 ┌─────────────────────┐
-│ Listening ports…         │              │ New display window  │  → 디스플레이 창
+│ Ports…                   │              │ New display window  │  → 디스플레이 창
 │ Remote connections…      │              │ Display windows…    │  → 디스플레이 창 목록
 │ Presets                  │              └─────────────────────┘
 │ Setup…                   │  → 설정 마법사
@@ -149,7 +149,7 @@
   - **Display windows** — 하위 메뉴를 연다. 오른쪽 끝에 꺾쇠가 있다. → [`architecture/multi-window.md`](../../architecture/multi-window.md#창-역할)
     - **New display window** — 새 디스플레이 창을 연다.
     - **Display windows…** — 디스플레이 창 목록을 연다.
-  - **Listening ports** — 리스닝 포트 뷰어를 연다. → [`features/listening-ports/`](../listening-ports/index.md)
+  - **Ports** — 포트 팝업의 즐겨찾기 탭을 연다. → [`features/listening-ports/`](../listening-ports/index.md)
   - **Remote connections** — 원격 접속 도구를 연다. → [`features/remote-profiles/`](../remote-profiles/index.md)
   - **Presets** — 레이아웃 프리셋 창을 연다. → [`features/layout-presets/`](../layout-presets/index.md)
   - **Setup** — 설정 마법사 창을 연다. → [`features/settings/`](../settings/index.md#첫-실행-설정)

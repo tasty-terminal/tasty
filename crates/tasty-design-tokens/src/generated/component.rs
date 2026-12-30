@@ -1729,14 +1729,23 @@ pub mod port {
     /// `component.port-columns-menu-min-width` → `{primitive.size-180}` = 180px
     pub const COLUMNS_MENU_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_180;
 
+    /// `component.port-favorites-list-row-height` → `{component.table-cell-height}` = 28px
+    pub const FAVORITES_LIST_ROW_HEIGHT: LogicalPx = super::table::CELL_HEIGHT;
+
     /// `component.port-favorites-max-height` → `{primitive.size-112}` = 112px
     pub const FAVORITES_MAX_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_112;
+
+    /// `component.port-favorites-note-height` → `{semantic.control-height-tree}` = 22px
+    pub const FAVORITES_NOTE_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT_TREE;
 
     /// `component.port-favorites-row-height` → `{semantic.control-height-tree}` = 22px
     pub const FAVORITES_ROW_HEIGHT: LogicalPx = crate::generated::semantic::CONTROL_HEIGHT_TREE;
 
     /// `component.port-favorites-state-min-width` → `{primitive.size-112}` = 112px
     pub const FAVORITES_STATE_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_112;
+
+    /// `component.port-number-field-width` → `{semantic.field-width-md}` = 160px
+    pub const NUMBER_FIELD_WIDTH: LogicalPx = crate::generated::semantic::FIELD_WIDTH_MD;
 
     /// `component.port-port-col-width` → `{primitive.size-84}` = 84px
     pub const PORT_COL_WIDTH: LogicalPx = crate::generated::primitive::SIZE_84;
@@ -1777,6 +1786,12 @@ pub mod ports {
 
     /// `component.ports-pad-x` → `{primitive.size-14}` = 14px
     pub const PAD_X: LogicalPx = crate::generated::primitive::SIZE_14;
+
+    /// `component.ports-tab-gap` → `{component.remote-tab-gap}` = 2px
+    pub const TAB_GAP: LogicalPx = super::remote::TAB_GAP;
+
+    /// `component.ports-tab-height` → `{component.remote-tab-height}` = 35px
+    pub const TAB_HEIGHT: LogicalPx = super::remote::TAB_HEIGHT;
 
     /// `component.ports-window-height` → `{primitive.size-520}` = 520px
     pub const WINDOW_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_520;

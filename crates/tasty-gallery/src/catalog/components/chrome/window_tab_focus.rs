@@ -23,6 +23,7 @@ pub(in super::super) enum FocusLook {
     L2(usize),
     /// 원격 창 탭 줄의 탭.
     RemoteTab(usize),
+    PortsTab(usize),
     /// 원격 폼 segmented의 칸.
     Segment(usize),
     /// 플러그인 창 탭 막대의 탭.
@@ -65,14 +66,14 @@ pub fn specs() -> Vec<crate::catalog::Spec> {
         id: "window-tabs-keyboard-focus",
         title: "Window tabs — keyboard focus",
         when: Some(
-            "settings L1 tab (inset ring) and L2 row · remote tab strip and segment · plugins tab bar · Tab / Shift+Tab move focus, Space / Enter press · the pane tab strip is no keyboard stop",
+            "settings L1 tab (inset ring) and L2 row · remote tab strip and segment · ports tab bar · plugins tab bar · Tab / Shift+Tab move focus, Space / Enter press · the pane tab strip is no keyboard stop",
         ),
         draw,
     }]
 }
 
 /// 예제 칸들: (캡션, 고정할 포커스 탭, 창 그림).
-fn frames() -> [(&'static str, FocusLook, Frame); 8] {
+fn frames() -> [(&'static str, FocusLook, Frame); 10] {
     [
         (
             "settings · L1 tab",
@@ -111,6 +112,16 @@ fn frames() -> [(&'static str, FocusLook, Frame); 8] {
             "remote · segmented",
             FocusLook::Segment(1),
             super::super::remote_views::remote::attach_form_frame,
+        ),
+        (
+            "ports · tab bar",
+            FocusLook::PortsTab(1),
+            super::super::popups::ports_window::focus_frame,
+        ),
+        (
+            "ports · selected tab",
+            FocusLook::PortsTab(0),
+            super::super::popups::ports_window::focus_frame,
         ),
         (
             "plugins · tab bar",

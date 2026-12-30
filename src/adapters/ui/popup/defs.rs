@@ -426,7 +426,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                     keyboard: PopupKeyboard::Text,
                     ..host_decl(ports_size)
                 },
-                title_key: "port_scanner.heading",
+                title_key: "port_scanner.title",
                 fullscreen_stage: None,
                 title_fn: None,
                 sizer: None,

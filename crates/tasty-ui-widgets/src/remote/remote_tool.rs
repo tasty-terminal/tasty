@@ -347,13 +347,77 @@ pub fn draw_tab_strip_with_focus_look(
     data: &TabStripData<'_>,
     focus_look: Option<usize>,
 ) -> Option<usize> {
-    // 디자인 remote_tool.jsx TabBtn: 전체폭 bg-sidebar(mantle), height remote-tab-height,
-    // padding-left space-sm / TabBtn padding 0 space-md / gap remote-tab-gap.
-    let tab_h = (th.remote_tab_height() + th.border_width).value(); // TabBtn + borderBottom = 탭바 컨테이너
-    let pad_l = th.spacing_sm.value(); // 디자인 탭바 padding-left
-    let pad_x = th.spacing_md.value(); // 디자인 TabBtn padding 0 space-md
-    let gap = th.remote_tab_gap().value(); // 디자인 탭바 gap
-    let font = egui::FontId::proportional(th.font_size_body.value());
+    styled_strip(
+        ui,
+        th,
+        data,
+        StripStyle {
+            height: th.remote_tab_height(),
+            separator: th.border_strong().into(),
+            gap: th.remote_tab_gap(),
+            hover_fill: true,
+            hover_ink: th.text_muted().into(),
+            emphasize: false,
+            shrink: false,
+            focus_look,
+            hover_look: None,
+            group: None,
+        },
+    )
+}
+
+pub(crate) struct StripStyle<'a> {
+    pub height: LogicalPx,
+    pub separator: egui::Color32,
+    pub gap: LogicalPx,
+    pub hover_fill: bool,
+    pub hover_ink: egui::Color32,
+    pub emphasize: bool,
+    pub shrink: bool,
+    pub focus_look: Option<usize>,
+    pub hover_look: Option<usize>,
+    pub group: Option<&'a str>,
+}
+
+pub(crate) fn styled_strip(
+    ui: &mut egui::Ui,
+    th: &Theme,
+    data: &TabStripData<'_>,
+    style: StripStyle<'_>,
+) -> Option<usize> {
+    let tab_h = (style.height + th.border_width).value();
+    let pad_l = th.spacing_sm.value();
+    let pad_x = th.spacing_md.value();
+    let gap = style.gap.value();
+    let tabs: Vec<_> = data
+        .labels
+        .iter()
+        .enumerate()
+        .map(|(i, &label)| {
+            let mut font = egui::FontId::proportional(th.font_size_body.value());
+            if style.emphasize && i == data.active {
+                font.family = tasty_egui_theme::app_fonts::ui_family_for_weight(
+                    ui.ctx(),
+                    tasty_design_tokens::generated::semantic::FONT_WEIGHT_SEMIBOLD,
+                );
+            }
+            let galley = ui.painter().layout_no_wrap(
+                label.to_owned(),
+                font.clone(),
+                egui::Color32::PLACEHOLDER,
+            );
+            let width = galley.size().x + pad_x * 2.0;
+            (galley, font, width)
+        })
+        .collect();
+    let available =
+        (data.x_range.span() - pad_l * 2.0 - gap * tabs.len().saturating_sub(1) as f32).max(0.0);
+    let total: f32 = tabs.iter().map(|t| t.2).sum();
+    let scale = if style.shrink && total > available {
+        available / total
+    } else {
+        1.0
+    };
 
     let top = ui.cursor().top();
     let bar = egui::Rect::from_min_size(
@@ -365,41 +429,50 @@ pub fn draw_tab_strip_with_focus_look(
     ui.painter().hline(
         data.x_range,
         bar.max.y,
-        egui::Stroke::new(th.border_width.value(), th.border_strong()),
+        egui::Stroke::new(th.border_width.value(), style.separator),
     );
 
     let mut clicked = None;
     let mut ring = None;
     let mut x = data.x_range.min + pad_l;
-    for (i, label) in data.labels.iter().enumerate() {
+    for (i, (mut galley, font, width)) in tabs.into_iter().enumerate() {
         let on = i == data.active;
-        let text_w = ui.fonts_mut(|f| {
-            f.layout_no_wrap((*label).to_string(), font.clone(), th.text_primary().into())
-                .size()
-                .x
-        });
-        let w = text_w + pad_x * 2.0;
+        let w = width * scale;
         let rect = egui::Rect::from_min_size(egui::pos2(x, top), egui::vec2(w, tab_h));
         let resp = ui.interact(
             rect,
             ui.scope_id().with((i, "rt_tab")),
             egui::Sense::click(),
         );
-        if resp.hovered() && !on {
+        let hovered = style.hover_look.map_or_else(|| resp.hovered(), |n| n == i);
+        if style.group.is_some() {
+            resp.widget_info(|| {
+                egui::WidgetInfo::selected(egui::Role::Tab, ui.is_enabled(), on, data.labels[i])
+            });
+        }
+        if hovered && !on && style.hover_fill {
             ui.painter()
                 .rect_filled(rect, 0.0, th.hover_overlay.to_egui_premultiplied());
         }
-        ui.painter().text(
-            rect.center(),
-            egui::Align2::CENTER_CENTER,
-            label,
-            font.clone(),
-            if on {
-                th.text_primary().into()
-            } else {
-                th.text_muted().into()
-            },
-        );
+        let ink = if on {
+            th.text_primary().into()
+        } else if hovered {
+            style.hover_ink
+        } else {
+            th.text_muted().into()
+        };
+        if scale < 1.0 {
+            let mut job =
+                egui::text::LayoutJob::simple_singleline(data.labels[i].to_owned(), font, ink);
+            job.wrap.max_rows = 1;
+            job.wrap.max_width = (w - pad_x * 2.0).max(0.0);
+            job.wrap.break_anywhere = true;
+            galley = ui.fonts_mut(|f| f.layout_job(job));
+        }
+        let at = egui::Align2::CENTER_CENTER
+            .anchor_size(rect.center(), galley.size())
+            .min;
+        ui.painter().with_clip_rect(rect).galley(at, galley, ink);
         // 활성 밑줄은 구분선 위에 그린다. 두 선의 굵기는 UI 배율과 무관하다.
         if on {
             ui.painter().hline(
@@ -411,7 +484,7 @@ pub fn draw_tab_strip_with_focus_look(
         if resp.clicked() && !on {
             clicked = Some(i);
         }
-        let focused = match focus_look {
+        let focused = match style.focus_look {
             Some(f) => f == i,
             None => resp.has_focus(),
         };
@@ -431,7 +504,11 @@ pub fn draw_tab_strip_with_focus_look(
             th.border_focus().to_egui(),
         );
     }
-    ui.allocate_rect(bar, egui::Sense::hover());
+    let bar_response = ui.allocate_rect(bar, egui::Sense::hover());
+    if let Some(label) = style.group {
+        bar_response
+            .widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, ui.is_enabled(), label));
+    }
     clicked
 }
 

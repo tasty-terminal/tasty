@@ -125,6 +125,11 @@ fn open(
         .popups
         .open_request(
             &crate::intent::OpenRequest::new(id, PopupScope::Window)
+                .with_payload(if id == PORT_SCANNER_POPUP_ID {
+                    crate::adapters::ui::popup::kinds::port_scanner::tasty_payload()
+                } else {
+                    crate::adapters::ui::popup::PopupPayload::None
+                })
                 .at(egui::pos2(300.0, 120.0))
                 .focused(),
             true,

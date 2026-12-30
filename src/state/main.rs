@@ -210,15 +210,10 @@ pub struct MainViewState {
     /// Terminal text search state.
     #[cfg(feature = "gui")]
     pub(crate) search: crate::search_state::SearchState,
-    /// Listening-port scanner async state machine. Driven by the port scanner
-    /// popup: Idle → Loading (background thread + mpsc channel) → Ready / Failed.
-    /// Reset to `Idle` when the popup closes.
+    /// Tasty 터미널의 셸과 자손 프로세스가 쓰는 TCP 포트 조회.
     #[cfg(feature = "gui")]
     pub(crate) port_scan: crate::adapters::ui::popup::kinds::port_scanner::PortScanState,
-    /// System-wide scan backing the favorites section's LISTEN/NONE badges.
-    /// Independent of `port_scan`'s scope (Tasty/System) — always a full
-    /// `scan_all()`, kicked only while at least one favorite is registered.
-    /// Reset to `Idle` when the popup closes.
+    /// 즐겨찾기와 전체 포트 탭이 공유하는 시스템 전체 TCP 조회.
     #[cfg(feature = "gui")]
     pub(crate) port_favorites_scan: crate::adapters::ui::popup::kinds::port_scanner::PortScanState,
     /// 포트 스캐너의 검색어·정렬·열·적용한 상태 필터. 팝업을 닫거나 창을 없앴다가 다시 열어도 유지한다.

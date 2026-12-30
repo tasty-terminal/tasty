@@ -24,6 +24,19 @@ pub struct PortFavorites {
     pub items: Vec<PortFavorite>,
 }
 
+/// 앞뒤 공백 외에는 ASCII 숫자만 받는다. 부호와 0은 허용하지 않는다.
+pub fn parse_port_draft(draft: &str) -> Option<u16> {
+    let text = draft.trim();
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse::<u16>().ok().filter(|&n| n != 0)
+}
+
+pub fn contains_port(items: &[PortFavorite], port: u16) -> bool {
+    items.iter().any(|f| f.addr.is_none() && f.port == port)
+}
+
 impl PortFavorites {
     pub fn config_path() -> Option<PathBuf> {
         tasty_utils::path::tasty_home().map(|dir| dir.join_local("port-favorites.toml"))
@@ -54,11 +67,7 @@ impl PortFavorites {
 
     /// 번호만 지정한 항목을 라벨 없이 더한다. 이미 있으면 그대로 둔다. 저장은 호출자가 맡는다.
     pub fn add_port(&mut self, port: u16) {
-        if !self
-            .items
-            .iter()
-            .any(|f| f.addr.is_none() && f.port == port)
-        {
+        if !contains_port(&self.items, port) {
             self.items.push(PortFavorite {
                 label: String::new(),
                 addr: None,
@@ -89,6 +98,28 @@ impl crate::core::shared_list::PersistedList for PortFavorites {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn port_draft_accepts_only_decimal_port_numbers() {
+        for bad in [
+            "",
+            "  ",
+            "0",
+            "abc",
+            "80a",
+            "+1",
+            "-1",
+            "１",
+            "80 80",
+            "65536",
+            "999999999999999999999",
+        ] {
+            assert_eq!(parse_port_draft(bad), None, "{bad}");
+        }
+        for (draft, port) in [(" 0080 ", 80), ("1", 1), ("65535", 65535)] {
+            assert_eq!(parse_port_draft(draft), Some(port));
+        }
+    }
 
     #[test]
     fn add_dedups_by_addr_port_and_updates_label() {
