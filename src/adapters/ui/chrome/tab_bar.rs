@@ -1235,7 +1235,10 @@ mod tests {
     }
 
     /// 이동 대기 표시를 단 pane 하나를 그린 뒤 모든 도형을 돌려준다.
-    fn shapes_with_move_mark(mark: Option<(usize, TabMoveMark)>) -> Vec<egui::Shape> {
+    fn shapes_with_move_mark(
+        mark: Option<(usize, TabMoveMark)>,
+        indicator: crate::settings::ActiveTabIndicator,
+    ) -> Vec<egui::Shape> {
         let ctx = tasty_egui_theme::new_context();
         let mut pane = mk_pane(1, &["a", "b", "c"], 0, true);
         pane.move_mark = mark;
@@ -1253,7 +1256,7 @@ mod tests {
                     scale_factor: 1.0,
                     tab_width: 160.0,
                     tab_font_size: 12.0,
-                    active_tab_indicator: crate::settings::ActiveTabIndicator::default(),
+                    active_tab_indicator: indicator,
                     drag: None,
                     switch_overlay_pane: None,
                     native_content: &[],
@@ -1291,7 +1294,10 @@ mod tests {
 
     #[test]
     fn move_ring_dashes_stay_on_the_marked_tab_cell() {
-        let segments = move_colored_segments(&shapes_with_move_mark(Some((1, TabMoveMark::Ring))));
+        let segments = move_colored_segments(&shapes_with_move_mark(
+            Some((1, TabMoveMark::Ring)),
+            Default::default(),
+        ));
         assert!(!segments.is_empty());
         // 탭 1은 탭 0(160)과 구분선(1) 뒤에서 시작하고 자기 오른쪽 구분선까지 포함한다.
         for [a, b] in segments {
@@ -1301,16 +1307,52 @@ mod tests {
         }
     }
 
+    /// 탭 바 윗변에서 링 대시의 가장 위쪽 가장자리까지의 거리.
+    fn move_ring_top(tab: usize, indicator: crate::settings::ActiveTabIndicator) -> f32 {
+        let shapes = shapes_with_move_mark(Some((tab, TabMoveMark::Ring)), indicator);
+        let segments = move_colored_segments(&shapes);
+        assert!(!segments.is_empty());
+        let half = test_theme().move_source_ring_width().value() * 0.5;
+        segments
+            .iter()
+            .map(|[a, b]| {
+                // 세로 대시는 끝점이 곧 가장자리다.
+                let across = if (a.y - b.y).abs() < 0.01 { half } else { 0.0 };
+                a.y.min(b.y) - across
+            })
+            .fold(f32::INFINITY, f32::min)
+    }
+
+    #[test]
+    fn move_ring_starts_under_the_underline_on_active_and_inactive_tabs() {
+        use crate::settings::ActiveTabIndicator;
+        // 탭 바는 y 0에서 시작한다.
+        let indicator = test_theme().tab_indicator_width().value();
+        for tab in [0, 1] {
+            let top = move_ring_top(tab, ActiveTabIndicator::Underline);
+            assert!((top - indicator).abs() < 0.01, "tab {tab}: {top}");
+        }
+    }
+
+    #[test]
+    fn move_ring_keeps_the_full_cell_with_a_dot_or_fill_mark() {
+        use crate::settings::ActiveTabIndicator;
+        for indicator in [ActiveTabIndicator::Dot, ActiveTabIndicator::Fill] {
+            let top = move_ring_top(0, indicator);
+            assert!(top.abs() < 0.01, "{indicator:?}: {top}");
+        }
+    }
+
     #[test]
     fn move_glyph_marks_the_tab_without_a_ring() {
         // 글리프는 SVG 이미지라 이미지 로더가 없는 테스트 컨텍스트에서는 도형으로 확인할 수 없다.
-        let shapes = shapes_with_move_mark(Some((2, TabMoveMark::Glyph)));
+        let shapes = shapes_with_move_mark(Some((2, TabMoveMark::Glyph)), Default::default());
         assert!(move_colored_segments(&shapes).is_empty());
     }
 
     #[test]
     fn no_move_mark_paints_no_move_color() {
-        let shapes = shapes_with_move_mark(None);
+        let shapes = shapes_with_move_mark(None, Default::default());
         assert!(move_colored_segments(&shapes).is_empty());
     }
 

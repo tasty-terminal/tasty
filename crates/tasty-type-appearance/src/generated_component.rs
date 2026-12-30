@@ -4480,6 +4480,24 @@ impl crate::theme::Theme {
         LogicalPx((240.0 * self.ui_zoom).round())
     }
 
+    /// `component.plugins-confirm-glyph-pad-top` → `{primitive.size-2}` = 2px
+    #[inline]
+    pub fn plugins_confirm_glyph_pad_top(&self) -> LogicalPx {
+        LogicalPx((2.0 * self.ui_zoom).round())
+    }
+
+    /// `component.plugins-confirm-text-min-width` → `{primitive.size-200}` = 200px
+    #[inline]
+    pub fn plugins_confirm_text_min_width(&self) -> LogicalPx {
+        LogicalPx((200.0 * self.ui_zoom).round())
+    }
+
+    /// `component.plugins-filter-min-width` → `{primitive.size-120}` = 120px
+    #[inline]
+    pub fn plugins_filter_min_width(&self) -> LogicalPx {
+        LogicalPx((120.0 * self.ui_zoom).round())
+    }
+
     /// `component.plugins-header-divider-height` → `{primitive.size-20}` = 20px
     #[inline]
     pub fn plugins_header_divider_height(&self) -> LogicalPx {

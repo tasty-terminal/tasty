@@ -6,7 +6,6 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 
 use crate::drawing::spacing::hspace;
-use crate::tokens::SIZE_120;
 
 /// semantic 역할을 지정하지 않은 탭 라벨의 primitive 폰트 크기(docs/design/systems/theme.md).
 const SEGMENT_TAB_LABEL_PRIMITIVE_12: LogicalPx = LogicalPx(12.0);
@@ -103,9 +102,10 @@ pub fn plugins_header(
             let edit = egui::TextEdit::singleline(filter.text)
                 .hint_text(tasty_egui_theme::hint_text(theme, filter.placeholder));
             // 탭 넷과 필터가 가장 좁은 창에 함께 들도록 필터가 먼저 줄어든다.
-            let width = ui
-                .available_width()
-                .clamp(SIZE_120.value(), theme.field_width_lg.value());
+            let width = ui.available_width().clamp(
+                theme.plugins_filter_min_width().value(),
+                theme.field_width_lg.value(),
+            );
             ui.add(tasty_egui_theme::TextField::new(edit).desired_width(width));
         });
     }

@@ -210,6 +210,7 @@ impl GpuState {
                         ui::overlays::move_source::draw_move_source_ring(
                             ctx,
                             move_mark,
+                            engine.settings.appearance.active_tab_indicator,
                             scale_factor,
                         );
                         ui::draw_status_bar(ctx, state, engine, terminal_rect, scale_factor);

@@ -5,8 +5,9 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    RowParent, RowState, move_source_glyph_size, paint_move_source_glyph, paint_move_source_ring,
-    paint_running_count, running_count_column_width, workspace_row_body_offset,
+    MoveRingTop, RowParent, RowState, move_source_glyph_size, paint_move_source_glyph,
+    paint_move_source_ring, paint_running_count, running_count_column_width,
+    workspace_row_body_offset,
 };
 
 use crate::catalog::spec::{self, StageVariant, TokenChip};
@@ -180,7 +181,7 @@ fn paint_tab(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, t: &TabCfg) {
         c(fg),
     );
     if t.ring {
-        paint_move_source_ring(&p, theme, rect);
+        paint_move_source_ring(&p, theme, rect, MoveRingTop::UnderTabIndicator);
     }
 }
 
@@ -232,7 +233,7 @@ fn paint_surface(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, s: &SurfCfg
     }
     // 링은 알림·점유 테두리 뒤에 그린다.
     if s.ring {
-        paint_move_source_ring(&p, theme, rect);
+        paint_move_source_ring(&p, theme, rect, MoveRingTop::RectEdge);
     }
 }
 
@@ -266,7 +267,12 @@ fn paint_pane(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, pane: &PaneCfg
         paint_surface(ui, theme, r, s);
     }
     if pane.ring {
-        paint_move_source_ring(&ui.painter_at(rect), theme, rect);
+        paint_move_source_ring(
+            &ui.painter_at(rect),
+            theme,
+            rect,
+            MoveRingTop::UnderTabIndicator,
+        );
     }
 }
 
@@ -465,8 +471,14 @@ fn the_mark(ui: &mut egui::Ui, theme: &Theme) {
             ("weight", "2px focus-ring-width"),
             ("placement", "INSIDE the rect — never on the shared divider"),
             ("surface", "surface rect"),
-            ("tab", "tab cell rect (24 × tab width)"),
-            ("pane", "pane rect = tab strip + content"),
+            (
+                "tab",
+                "tab cell rect (24 × tab width) · top edge under the 2px tab indicator",
+            ),
+            (
+                "pane",
+                "pane rect = tab strip + content · top edge under the 2px tab indicator",
+            ),
             ("motion", "none — static"),
             ("input", "pass-through"),
         ],
@@ -537,8 +549,11 @@ fn tab_states(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         &[
-            ("rect", "tab cell, incl. its right separator"),
-            ("active indicator", "dashes over it, gaps show it"),
+            (
+                "rect",
+                "tab cell, incl. its right separator · top edge starts tab-indicator-width 2 down",
+            ),
+            ("active indicator", "whole — the ring starts under it"),
             ("title / icon", "unchanged — attention tint still applies"),
         ],
         &[],
@@ -702,7 +717,10 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         "Tab cell — ring over every tab state",
-        Some("Pink dashes cover the active indicator; the blue shows through the gaps."),
+        Some(
+            "The ring's top edge starts under the active tab's 2px tab-indicator bar, so the bar \
+             stays whole and no dash crosses it. An inactive tab has no bar and keeps the same rect.",
+        ),
     );
     tab_states(ui, theme);
     spec::spec(

@@ -194,7 +194,14 @@ pub fn draw_pane_tab_bars_view(
                                 egui::pos2(cell_x, clip_rect.min.y),
                                 egui::vec2(tab_w + separator_w, bar_h),
                             );
-                            tasty_ui_widgets::paint_move_source_ring(&painter, th, cell);
+                            tasty_ui_widgets::paint_move_source_ring(
+                                &painter,
+                                th,
+                                cell,
+                                crate::adapters::ui::overlays::move_source::tab_ring_top(
+                                    props.active_tab_indicator,
+                                ),
+                            );
                         }
 
                         {

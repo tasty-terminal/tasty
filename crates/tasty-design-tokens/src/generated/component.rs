@@ -1593,6 +1593,15 @@ pub mod plugins {
     /// `component.plugins-attention-list-width` → `{primitive.size-240}` = 240px
     pub const ATTENTION_LIST_WIDTH: LogicalPx = crate::generated::primitive::SIZE_240;
 
+    /// `component.plugins-confirm-glyph-pad-top` → `{primitive.size-2}` = 2px
+    pub const CONFIRM_GLYPH_PAD_TOP: LogicalPx = crate::generated::primitive::SIZE_2;
+
+    /// `component.plugins-confirm-text-min-width` → `{primitive.size-200}` = 200px
+    pub const CONFIRM_TEXT_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_200;
+
+    /// `component.plugins-filter-min-width` → `{primitive.size-120}` = 120px
+    pub const FILTER_MIN_WIDTH: LogicalPx = crate::generated::primitive::SIZE_120;
+
     /// `component.plugins-header-divider-height` → `{primitive.size-20}` = 20px
     pub const HEADER_DIVIDER_HEIGHT: LogicalPx = crate::generated::primitive::SIZE_20;
 

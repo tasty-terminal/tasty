@@ -69,6 +69,8 @@ struct Frame {
     trigger: Rect,
     /// 그려진 글자와 그 왼쪽 위 위치.
     texts: Vec<(String, Pos2)>,
+    /// 트리거 안에 그려진 화살표 선의 색.
+    chevron: Option<egui::Color32>,
 }
 
 impl Frame {
@@ -171,12 +173,24 @@ impl Rig {
                 _ => None,
             })
             .collect();
+        let chevron = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Path(p)
+                if !p.closed && p.points.len() == 3 && trigger.contains(p.points[1]) =>
+            {
+                match p.stroke.color {
+                    egui::epaint::ColorMode::Solid(c) => Some(c),
+                    egui::epaint::ColorMode::UV(_) => None,
+                }
+            }
+            _ => None,
+        });
         Frame {
             changed,
             open,
             search_focused,
             trigger,
             texts,
+            chevron,
         }
     }
 
@@ -385,6 +399,20 @@ fn a_disabled_select_does_not_open() {
     assert!(!f.open);
     let f = rig.frame(vec![]);
     assert!(!f.open);
+}
+
+/// 화살표는 트리거의 일부라 비활성이면 글자와 같은 비활성 잉크로 그린다.
+#[test]
+fn the_chevron_takes_the_disabled_ink_with_the_select() {
+    let mut rig = Rig::new(Some("Fira Code"));
+    let (idle, disabled) = (
+        rig.theme.select_chevron_fg().to_egui(),
+        rig.theme.state_disabled_fg().to_egui(),
+    );
+    assert_ne!(idle, disabled);
+    assert_eq!(rig.frame(vec![]).chevron, Some(idle));
+    rig.enabled = false;
+    assert_eq!(rig.frame(vec![]).chevron, Some(disabled));
 }
 
 #[test]

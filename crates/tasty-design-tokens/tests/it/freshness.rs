@@ -57,10 +57,10 @@ fn token_census_matches_design_export() {
     );
     assert_eq!(
         set.tier_count(dtcg::Tier::Component),
-        1411,
+        1414,
         "component census drift"
     );
-    assert_eq!(set.len(), 1860, "total census drift");
+    assert_eq!(set.len(), 1863, "total census drift");
 }
 
 /// in-memory 재생성 결과가 커밋된 생성물 텍스트와 완전히 일치해야 한다.

@@ -4,8 +4,8 @@
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
-    LoadingPlacement, PendingIndicator, RowState, paint_dashed_outline, paint_loading_overlay,
-    paint_move_source_ring,
+    LoadingPlacement, MoveRingTop, PendingIndicator, RowState, paint_dashed_outline,
+    paint_loading_overlay, paint_move_source_ring,
 };
 
 use crate::catalog::components::chrome::sidebar::{self, WsRowSpec};
@@ -69,7 +69,7 @@ fn paint_term(ui: &mut egui::Ui, th: &Theme, rect: egui::Rect, term: Term) {
         );
     }
     if term.move_ring {
-        paint_move_source_ring(&p, th, rect);
+        paint_move_source_ring(&p, th, rect, MoveRingTop::RectEdge);
     }
     if term.loading {
         paint_loading_overlay(

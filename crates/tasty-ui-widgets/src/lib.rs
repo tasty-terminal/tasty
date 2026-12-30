@@ -48,7 +48,7 @@ pub use chrome::empty_surface::{
     EmptySurfaceOutput, EmptySurfaceView, empty_reason_line_fit, empty_surface,
 };
 pub use chrome::move_source::{
-    move_source_glyph_size, paint_move_source_glyph, paint_move_source_ring,
+    MoveRingTop, move_source_glyph_size, paint_move_source_glyph, paint_move_source_ring,
 };
 pub use chrome::restore_notice::{
     RestoreNoticeOutput, RestoreNoticeView, notice_column_rect, restore_notice,

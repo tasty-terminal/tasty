@@ -1522,11 +1522,11 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 
 ## Move source highlight (Layouts)
 
-디자인 `gallery/layouts/move-source.jsx`(Layouts › Move source highlight, `#movesource`) ↔ 본체 `src/adapters/ui/{move_source,tab_bar}.rs`·`crates/tasty-sidebar/src/view.rs` ↔ 갤러리 `catalog/components/move_source.rs`(`movesource` 섹션). 링·글리프는 본체와 갤러리가 같은 `tasty_ui_widgets` painter를 호출한다. 주변 화면(사이드바·탭 바·서피스)은 갤러리가 정적 데이터로 흉내 낸다.
+디자인 `gallery/layouts/move-source.jsx`(Layouts › Move source highlight, `#movesource`) ↔ 본체 `src/adapters/ui/overlays/move_source.rs`·`src/adapters/ui/chrome/tab_bar/view.rs`·`crates/tasty-sidebar/src/view.rs` ↔ 갤러리 `catalog/components/chrome/move_source.rs`(`movesource` 섹션). 링·글리프는 본체와 갤러리가 같은 `tasty_ui_widgets` painter를 호출한다. 주변 화면(사이드바·탭 바·서피스)은 갤러리가 정적 데이터로 흉내 낸다.
 
 | 디자인 컴포넌트 | 본체 함수 | 갤러리 함수 | 비고 |
 |---|---|---|---|
-| `MoveRing` | `tasty_ui_widgets::paint_move_source_ring` ← `move_source::draw_move_source_ring`(서피스·페인), `tab_bar/view.rs`(탭 칸) | `move_source.rs::paint_surface`·`paint_pane`·`paint_tab` | rect 안쪽 2px 대시 4/4. 대상 rect에서 마지막에 그린다 |
+| `MoveRing` | `tasty_ui_widgets::paint_move_source_ring` ← `move_source::draw_move_source_ring`(서피스·페인), `tab_bar/view.rs`(탭 칸) | `move_source.rs::paint_surface`·`paint_pane`·`paint_tab` | rect 안쪽 2px 대시 4/4. 대상 rect에서 마지막에 그린다. 윗변은 `MoveRingTop`으로 고른다. 탭 칸·페인은 `UnderTabIndicator`(활성 탭 표시가 Underline일 때 `tab-indicator-width`만큼 아래), 서피스와 Dot·Fill 표시는 `RectEdge` |
 | `MoveGlyph`(탭 칸) | `tab_bar/tab.rs::paint_move_glyph` → `paint_move_source_glyph` | `move_source.rs::paint_tab`(`cue`) | 제목 뒤 |
 | `MoveGlyph`(워크스페이스 행) | `crates/tasty-sidebar/src/widgets/workspaces.rs::paint_move_source_row_glyph` | `move_source.rs::paint_ws_row` | 이름 뒤, 배지 묶음 앞 |
 

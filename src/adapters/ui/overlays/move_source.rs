@@ -12,8 +12,10 @@ use tasty_model::PhysicalRect;
 /// 활성 워크스페이스에서 표시할 단서. 대상이 다른 워크스페이스에 있으면 [`workspace_cue`]가 대신한다.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum MoveSourceMark {
-    /// 서피스 rect 또는 페인 rect(탭 바 포함)에 링을 그린다. 그 페인의 탭 바 레이어에 그린다.
+    /// 서피스 rect에 링을 그린다. 그 페인의 탭 바 레이어에 그린다.
     Ring { pane_id: u32, rect: PhysicalRect },
+    /// 페인 rect(탭 바 포함)에 링을 그린다. 그 페인의 탭 바 레이어에 그린다.
+    PaneRing { pane_id: u32, rect: PhysicalRect },
     /// 탭 칸에 링을 그린다.
     TabRing { pane_id: u32, tab_index: usize },
     /// 대상 서피스가 비활성 탭 안에 있어 그 탭 칸에 글리프를 둔다.
@@ -70,7 +72,7 @@ pub(crate) fn resolve(
     };
     match pending {
         PendingMove::Workspace(_) => None,
-        PendingMove::Pane(pane_id) => Some(MoveSourceMark::Ring {
+        PendingMove::Pane(pane_id) => Some(MoveSourceMark::PaneRing {
             pane_id,
             rect: visible(pane_id)?,
         }),
@@ -113,22 +115,43 @@ pub(crate) fn resolve(
     }
 }
 
+/// 탭 칸이 위에 있는 대상(탭 칸·페인)의 링 윗변. Underline 막대는 칸 윗변에 붙으므로 그 아래에서
+/// 시작한다. Dot·Fill에는 막대가 없어 rect 윗변에서 시작한다. 활성 탭인지는 보지 않는다.
+pub(crate) fn tab_ring_top(
+    indicator: crate::settings::ActiveTabIndicator,
+) -> tasty_ui_widgets::MoveRingTop {
+    use crate::settings::ActiveTabIndicator;
+    match indicator {
+        ActiveTabIndicator::Underline => tasty_ui_widgets::MoveRingTop::UnderTabIndicator,
+        ActiveTabIndicator::Fill | ActiveTabIndicator::Dot => {
+            tasty_ui_widgets::MoveRingTop::RectEdge
+        }
+    }
+}
+
 /// 서피스·페인 링을 대상 페인의 탭 바 레이어에 그린다. 탭 바·점유 테두리보다 뒤에 호출해
 /// 대상 rect에서 가장 마지막에 그린다. 탭 바 레이어는 Area라 팝업보다 아래에 남는다.
 pub(crate) fn draw_move_source_ring(
     ctx: &egui::Context,
     mark: Option<MoveSourceMark>,
+    active_tab_indicator: crate::settings::ActiveTabIndicator,
     scale_factor: f32,
 ) {
-    let Some(MoveSourceMark::Ring { pane_id, rect }) = mark else {
-        return;
+    let (pane_id, rect, top) = match mark {
+        Some(MoveSourceMark::Ring { pane_id, rect }) => {
+            (pane_id, rect, tasty_ui_widgets::MoveRingTop::RectEdge)
+        }
+        Some(MoveSourceMark::PaneRing { pane_id, rect }) => {
+            (pane_id, rect, tab_ring_top(active_tab_indicator))
+        }
+        Some(MoveSourceMark::TabRing { .. } | MoveSourceMark::TabGlyph { .. }) | None => return,
     };
     let th = crate::theme::theme();
     let painter = ctx.layer_painter(crate::adapters::ui::chrome::tab_bar::pane_tab_bar_layer(
         pane_id,
     ));
     let rect = crate::adapters::ui::to_egui_rect(rect, scale_factor).round_ui();
-    tasty_ui_widgets::paint_move_source_ring(&painter, &th, rect);
+    tasty_ui_widgets::paint_move_source_ring(&painter, &th, rect, top);
 }
 
 #[cfg(test)]

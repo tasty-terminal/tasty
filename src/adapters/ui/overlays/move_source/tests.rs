@@ -264,7 +264,7 @@ fn pending_pane_rings_the_whole_pane_rect() {
             None,
             1.0
         ),
-        Some(MoveSourceMark::Ring {
+        Some(MoveSourceMark::PaneRing {
             pane_id: right,
             rect: right_rect,
         })
@@ -322,7 +322,7 @@ fn target_in_another_workspace_marks_that_workspace_for_every_kind() {
             None,
             1.0
         ),
-        Some(MoveSourceMark::Ring { .. })
+        Some(MoveSourceMark::PaneRing { .. })
     ));
     assert_eq!(workspace_cue(&engine, 1, pending_move), None);
 }

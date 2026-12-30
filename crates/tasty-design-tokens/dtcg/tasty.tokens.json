@@ -4732,6 +4732,18 @@
       "$type": "dimension",
       "$value": "{primitive.size-2}"
     },
+    "plugins-filter-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-120}"
+    },
+    "plugins-confirm-glyph-pad-top": {
+      "$type": "dimension",
+      "$value": "{primitive.size-2}"
+    },
+    "plugins-confirm-text-min-width": {
+      "$type": "dimension",
+      "$value": "{primitive.size-200}"
+    },
     "plugins-header-glyph": {
       "$type": "color",
       "$value": "{semantic.accent-decorative}"
