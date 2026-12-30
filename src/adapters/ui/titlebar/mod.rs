@@ -74,6 +74,8 @@ pub fn draw_titlebar(
     let props = TitlebarProps {
         theme: &th,
         active: window.has_focus(),
+        title: None,
+        close_disabled: false,
         height: th.titlebar_height.value(),
         left_inset,
         controls: os_controls(),

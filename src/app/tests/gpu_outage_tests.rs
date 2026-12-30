@@ -136,6 +136,7 @@ fn booting_without_a_gpu_finishes_and_opens_the_window_later() {
             settings,
             Instant::now(),
             true,
+            false,
         );
         assert!(app.gpu_outage.active());
         assert!(tasty_utils::test_wait::holds_by(

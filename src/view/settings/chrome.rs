@@ -1,4 +1,5 @@
-//! Linux 설정창의 앱 제목 줄과 창 가장자리 입력. OS 장식을 끈 창이라 이동·크기 조절·닫기를 앱이 맡는다.
+//! Linux 설정창과 설정 마법사 창의 앱 제목 줄, 창 가장자리 입력. OS 장식을 끈 창이라 이동·크기 조절·닫기를 앱이
+//! 맡는다. 마법사 창은 크기가 고정이라 가장자리 입력이 없다.
 //! 컴포지터가 서버 장식을 고르면(Wayland) 제목 줄과 가장자리 입력을 모두 OS에 맡긴다.
 
 use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
@@ -9,8 +10,37 @@ use crate::adapters::ui::titlebar::{self, TitlebarAction, TitlebarProps};
 use crate::platform::window_chrome::{RESIZE_EDGE_MARGIN, resize_direction_at};
 use tasty_model::{PhysicalPx, PhysicalRect};
 
-/// 설정창 한 개의 제목 줄·가장자리 상태.
+/// 창의 내용 크기 규격(논리). 장식을 누가 그리는지에 따라 높이가 다르다.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct ChromeSize {
+    /// 앱이 제목 줄을 그릴 때. 제목 줄 높이가 들어 있다.
+    pub(crate) app_titlebar: LogicalSize<f32>,
+    /// 서버 장식일 때.
+    pub(crate) server_decorated: LogicalSize<f32>,
+    /// 사용자가 크기를 바꿀 수 없는 창이다. 거짓이면 위 크기는 최소 크기다.
+    pub(crate) fixed: bool,
+}
+
+impl ChromeSize {
+    fn of(&self, server_decorated: bool) -> LogicalSize<f32> {
+        if server_decorated {
+            self.server_decorated
+        } else {
+            self.app_titlebar
+        }
+    }
+}
+
+/// 제목 줄 한 패스의 모양.
+pub(crate) struct TitlebarLook<'a> {
+    pub(crate) theme: &'a crate::theme::Theme,
+    pub(crate) title: Option<&'a str>,
+    pub(crate) close_disabled: bool,
+}
+
+/// 창 한 개의 제목 줄·가장자리 상태.
 pub(crate) struct SettingsChrome {
+    size: ChromeSize,
     /// 마지막 포인터 위치(물리). 창 밖이면 없다.
     cursor: Option<PhysicalPosition<f64>>,
     /// 직전 패스에 그린 닫기 버튼 영역.
@@ -57,8 +87,9 @@ pub(crate) struct LiveInput {
 }
 
 impl SettingsChrome {
-    pub(crate) fn new(window: &Window) -> Self {
+    pub(crate) fn new(window: &Window, size: ChromeSize) -> Self {
         Self {
+            size,
             cursor: None,
             close: None,
             edge_widgets: Vec::new(),
@@ -120,7 +151,7 @@ impl SettingsChrome {
                     && !size_is_locked(window);
                 self.owns_button(*state, *button, can_start, input.size, |dir| {
                     if let Err(e) = window.drag_resize_window(dir) {
-                        tracing::warn!("settings window resize drag failed: {e}");
+                        tracing::warn!("window resize drag failed: {e}");
                     }
                 })
             }
@@ -156,9 +187,9 @@ impl SettingsChrome {
         )
     }
 
-    /// 지금 포인터 위치의 테두리 리사이즈 방향. 영역을 다시 적기 전이거나 닫기 버튼·위젯 위면 없다.
+    /// 지금 포인터 위치의 테두리 리사이즈 방향. 크기가 고정인 창이거나, 영역을 다시 적기 전이거나 닫기 버튼·위젯 위면 없다.
     fn edge_direction(&self, size: PhysicalSize<u32>) -> Option<ResizeDirection> {
-        if self.areas_stale || self.drawn_server_decorated {
+        if self.size.fixed || self.areas_stale || self.drawn_server_decorated {
             return None;
         }
         edge_direction(self.cursor, &self.yield_rects(size.width), size)
@@ -229,7 +260,7 @@ impl SettingsChrome {
         }
     }
 
-    /// 설정 패널보다 먼저 제목 줄을 그리고 이동 요청을 창에 보낸다. 닫기 버튼을 눌렀으면 참이다.
+    /// 창 내용보다 먼저 제목 줄을 그리고 이동 요청을 창에 보낸다. 닫기 버튼을 눌렀으면 참이다.
     /// 컴포지터가 서버 장식을 골랐으면 그리지 않는다. `takes_keys`가 거짓이면(이번 패스의 키 주인이 팝업) 닫기
     /// 버튼은 키 입력을 보지 않는다.
     pub(crate) fn draw_titlebar(
@@ -237,20 +268,20 @@ impl SettingsChrome {
         ctx: &egui::Context,
         window: &Window,
         size: PhysicalSize<u32>,
+        look: &TitlebarLook<'_>,
         takes_keys: bool,
     ) -> bool {
         let server_decorated = window.is_decorated();
         let step = decoration_step(self.drawn_server_decorated, server_decorated);
         if let Some(server) = step.fit {
-            self.note_applied_size(fit_window_height(window, server));
+            self.note_applied_size(fit_window_height(window, &self.size, server));
         }
         self.drawn_server_decorated = server_decorated;
         if !step.draw {
             self.close = None;
             return false;
         }
-        let th = crate::theme::theme();
-        let props = settings_props(&th, window.has_focus(), window.is_maximized());
+        let props = bar_props(look, window.has_focus(), window.is_maximized());
         let result = draw_bar(ctx, props, takes_keys);
         let ppp = ctx.pixels_per_point();
         self.close = result.close_rect.map(|rect| CloseArea {
@@ -263,7 +294,7 @@ impl SettingsChrome {
         if routed.drag && !self.replayed_press {
             // 창 이동은 마우스를 누른 상태에서 시작해야 한다. 실패하면 로그를 남긴다.
             if let Err(e) = window.drag_window() {
-                tracing::warn!("settings titlebar drag_window failed: {e}");
+                tracing::warn!("titlebar drag_window failed: {e}");
             }
         }
         routed.close
@@ -363,12 +394,14 @@ impl SettingsChrome {
     }
 }
 
-/// 설정창 제목 줄의 화면 입력: 닫기 버튼 하나, 키보드 포커스 표시, 주 버튼 드래그만 창 이동.
-fn settings_props(th: &crate::theme::Theme, active: bool, maximized: bool) -> TitlebarProps<'_> {
+/// 제목 줄의 화면 입력: 닫기 버튼 하나, 키보드 포커스 표시, 주 버튼 드래그만 창 이동.
+fn bar_props<'a>(look: &TitlebarLook<'a>, active: bool, maximized: bool) -> TitlebarProps<'a> {
     TitlebarProps {
-        theme: th,
+        theme: look.theme,
         active,
-        height: th.titlebar_height.value(),
+        title: look.title,
+        close_disabled: look.close_disabled,
+        height: look.theme.titlebar_height.value(),
         left_inset: 0.0,
         controls: Some(titlebar::close_only_controls()),
         maximized,
@@ -395,7 +428,12 @@ fn draw_bar(
 #[cfg(test)]
 pub(super) fn draw_for_test(ctx: &egui::Context) -> (bool, egui::Rect) {
     let th = crate::theme::theme();
-    let drawn = draw_bar(ctx, settings_props(&th, true, false), true);
+    let look = TitlebarLook {
+        theme: &th,
+        title: None,
+        close_disabled: false,
+    };
+    let drawn = draw_bar(ctx, bar_props(&look, true, false), true);
     let close = drawn.close_rect.expect("the close button is drawn");
     (route_actions(&drawn.actions).close, close)
 }
@@ -446,25 +484,39 @@ pub(crate) fn decoration_step(sized_for_server: bool, server_decorated: bool) ->
     }
 }
 
-/// 장식 모드가 정해지거나 바뀌면 최소 크기를 그 모드의 값(`settings_window_size`)으로 바꾸고 현재 높이를
-/// 제목 줄만큼 늘이거나 줄인다. 서버 장식이면 앱 제목 줄이 없다. 창이 요청을 그 자리에서 적용하면(Wayland) 그
+/// 장식 모드가 정해지거나 바뀌면 최소 크기를 그 모드의 값(`size`)으로 바꾸고 현재 높이를 제목 줄만큼 늘이거나
+/// 줄인다. 크기가 고정인 창은 최대 크기도 바꾸고 그 모드의 크기로 맞춘다. 서버 장식이면 앱 제목 줄이 없다. 창이 요청을 그 자리에서 적용하면(Wayland) 그
 /// 크기를 돌려준다. 이때는 `Resized`가 오지 않는다. X11은 서버 응답 뒤 `Resized`로 온다.
 pub(crate) fn fit_window_height(
     window: &Window,
+    size: &ChromeSize,
     server_decorated: bool,
 ) -> Option<PhysicalSize<u32>> {
-    use crate::app::modal::settings::settings_window_size;
-    let min = settings_window_size(!server_decorated);
-    let height = min.height;
-    window.set_min_inner_size(Some(min));
-    let current: LogicalSize<f32> = window.inner_size().to_logical(window.scale_factor());
-    let delta = height - settings_window_size(server_decorated).height;
-    let target = LogicalSize::new(current.width, (current.height + delta).max(height));
+    window.set_min_inner_size(Some(size.of(server_decorated)));
+    if size.fixed {
+        window.set_max_inner_size(Some(size.of(server_decorated)));
+    }
+    let current = window.inner_size().to_logical(window.scale_factor());
+    let target = fitted_size(size, current, server_decorated);
     let applied = window.request_inner_size(target);
     if applied.is_none() {
-        tracing::debug!("settings window height {height} is applied when the compositor answers");
+        tracing::debug!("window size {target:?} is applied when the compositor answers");
     }
     applied
+}
+
+/// 장식이 `server_decorated`로 바뀐 창이 가질 내용 크기.
+fn fitted_size(
+    size: &ChromeSize,
+    current: LogicalSize<f32>,
+    server_decorated: bool,
+) -> LogicalSize<f32> {
+    let min = size.of(server_decorated);
+    if size.fixed {
+        return min;
+    }
+    let delta = min.height - size.of(!server_decorated).height;
+    LogicalSize::new(current.width, (current.height + delta).max(min.height))
 }
 
 /// 제목 줄 동작 가운데 설정창이 받는 것.
@@ -581,6 +633,7 @@ mod tests {
 
     fn chrome(server_decorated: bool) -> SettingsChrome {
         SettingsChrome {
+            size: crate::app::modal::settings::settings_chrome_size(),
             cursor: None,
             close: Some(CloseArea {
                 rect: egui::Rect::from_min_size(egui::pos2(1070.0, 0.0), egui::vec2(30.0, 30.0)),
@@ -683,6 +736,34 @@ mod tests {
             (false, None),
             "areas not redrawn"
         );
+
+        let mut c = chrome(false);
+        c.cursor = at(1099.0, 300.0);
+        c.size.fixed = true;
+        assert_eq!(
+            run(&mut c, PRESS, true, SIZE),
+            (false, None),
+            "a fixed size"
+        );
+    }
+
+    /// Given 창 크기를 장식에 맞출 때, Then 크기가 고정인 창은 지금 크기와 관계없이 그 장식의 크기가 되고, 크기를 바꿀 수
+    /// 있는 창은 사용자가 정한 너비를 지키고 높이만 제목 줄만큼 바뀐다.
+    #[test]
+    fn a_fixed_window_takes_the_size_of_its_decoration() {
+        let resizable = crate::app::modal::settings::settings_chrome_size();
+        let grown = LogicalSize::new(1300.0, 836.0);
+        assert_eq!(
+            fitted_size(&resizable, grown, true),
+            LogicalSize::new(1300.0, 800.0)
+        );
+        let fixed = ChromeSize {
+            app_titlebar: LogicalSize::new(600.0, 476.0),
+            server_decorated: LogicalSize::new(600.0, 440.0),
+            fixed: true,
+        };
+        assert_eq!(fitted_size(&fixed, grown, true), fixed.server_decorated);
+        assert_eq!(fitted_size(&fixed, grown, false), fixed.app_titlebar);
     }
 
     /// Given 창이 넓어졌지만 아직 다시 그리지 않았을 때, Then 닫기 버튼 영역은 오른쪽 변을 따라 옮겨 본다.
@@ -735,7 +816,12 @@ mod tests {
                 ..Default::default()
             };
             ctx.run_pass(input, |ctx| {
-                let mut props = settings_props(&th, true, false);
+                let look = TitlebarLook {
+                    theme: &th,
+                    title: None,
+                    close_disabled: false,
+                };
+                let mut props = bar_props(&look, true, false);
                 props.primary_drag_only = primary_drag_only;
                 out.push(BarPass {
                     actions: draw_bar(ctx, props, takes_keys).actions,

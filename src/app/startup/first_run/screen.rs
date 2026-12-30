@@ -165,6 +165,10 @@ impl Screen {
     pub fn busy(&self) -> bool {
         self.wizard.is_pending() || self.loading.is_some()
     }
+    /// 마법사를 끝낼 수 없다. 버튼 줄이 꺼지는 때와 같아 창의 닫기와 종료 요청도 이 판정을 따른다.
+    pub(crate) fn close_locked(&self) -> bool {
+        self.busy() || self.plugins_locked()
+    }
     /// 입력 없이도 바뀌는 진행 상태. 앞뒤로 다르면 화면을 다시 그린다.
     pub fn progress(&self) -> (bool, Option<PluginJob>, u32) {
         let job = self.loading.as_ref().map(|(job, _)| *job);

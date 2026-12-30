@@ -31,6 +31,7 @@ mod overlay_paint;
 pub(crate) mod overlay_surface;
 pub(crate) mod plugin_paste_read;
 pub(crate) mod pointer_end;
+mod preboot_screen;
 mod render_pass;
 mod screenshot;
 #[cfg(all(test, debug_assertions, target_os = "linux"))]

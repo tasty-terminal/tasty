@@ -9476,6 +9476,7 @@ check_failed = "无法检查更新。{}"
 update_tag = "更新"
 
 [setup]
+window_title = "Tasty 设置向导"
 step_language = "语言"
 step_appearance = "外观"
 step_keybindings = "按键绑定"

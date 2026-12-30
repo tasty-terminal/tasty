@@ -609,7 +609,7 @@ thread-local mock. `crates/tasty-gallery/src/catalog/widgets/<name>.rs`.
 `Theme::settings_l1_height`(`settings-l1-height`, UI 배율 제외, 44)를 읽는다. Linux 설정창 제목 줄은 시안
 `ui_kits/terminal/overlays/settings_titlebar_linux.jsx` ↔ 본체 `src/view/settings/chrome.rs`(메인 타이틀바 렌더러
 `draw_titlebar_view`에 닫기 버튼 하나와 키보드 포커스 표시를 넘긴다) ↔ 갤러리
-`components/settings_pages/settings_titlebar_linux.rs`(`settings-titlebar-linux`, 시안 같은 이름 카드의 Mocha·Latte 칸)다. `settings-controls` 는
+`components/settings_pages/settings_titlebar_linux.rs`(`settings-titlebar-linux`, 시안 같은 이름 카드의 Mocha·Latte 칸)다. 첫 실행 마법사 창은 같은 줄에 가운데 창 이름과 꺼진 닫기 버튼을 더해 쓴다. `settings-controls` 는
 시안 갤러리에 없는 갤러리 전용 예제로, 콘텐츠 열 최대 폭(620) 안에 행·스위치·색 override·언어 선택을 모았다.
 창 안 탭의 키보드 포커스는 시안 `overlays-windows/window-tab-focus.jsx` ↔ 갤러리 `components/chrome/window_tab_focus.rs`
 (`window-tabs-keyboard-focus`, 설정 구역 끝)다. 설정창·원격 창·플러그인 창 그림을 그대로 쓰고, 칸마다 한 탭을
@@ -1665,7 +1665,14 @@ Enter는 확정, 더블클릭/오른쪽 화살표는 진입, 재클릭/빈 곳 �
 
 ## 첫 실행 구성 마법사
 
-tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardPanel과 LanguageBody는 Chrome 페이지의 `setup-language`에서 확인한다. 갤러리의 `chrome_loading::draw_setup_wizard`가 공용 `tasty_ui_widgets::setup_wizard`를 연다. 왼쪽 단계 목록은 진행 상태만 표시한다. 오른쪽 본문만 스크롤하고 하단 버튼과 승인 대기 문구는 본문 밖에 둔다.
+tasty-page `vendor/ui_kits/terminal/overlays/setup_wizard.jsx`의 WizardWindow, WizardPanel, LanguageBody는 Chrome 페이지의 `setup-wizard-frame`에서 확인한다. 갤러리의 `components/settings_pages/setup_window.rs`가 창 틀(테두리, 모서리, Linux 제목 줄)을 그리고 그 안에 공용 `tasty_ui_widgets::setup_wizard`를 연다. 앱의 창은 `src/app/startup/setup_window.rs`다. 왼쪽 단계 목록은 진행 상태만 표시한다. 오른쪽 본문만 스크롤하고 하단 버튼과 승인 대기 문구는 본문 밖에 둔다.
+
+디자인과 다른 점은 다음과 같다.
+
+- 도구 메뉴와 설정에서 다시 연 마법사는 전용 창이 아니라 연 창 위의 카드다. 첫 실행만 전용 창이다.
+- Linux에서 창 테두리 1px과 둥근 모서리를 그리지 않는다. 앱의 설정창과 같다.
+- OS가 제목 줄을 그리면 바쁜 동안에도 닫기 버튼의 모양이 바뀌지 않는다. 누르면 무시한다.
+- 디자인의 `setup-window-linux-titlebar`는 제목 줄을 단축키 단계 위에 보이지만 갤러리는 언어 단계 위에 보인다. 갤러리에 단축키 단계 본문 표본이 없다.
 
 ## Tasty Hub 테마
 

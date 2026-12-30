@@ -401,6 +401,8 @@ fn the_egui_room_left_by_the_bars_is_the_solved_work_area() {
                 let props = crate::adapters::ui::titlebar::TitlebarProps {
                     theme: &th,
                     active: true,
+                    title: None,
+                    close_disabled: false,
                     height: crate::adapters::ui::titlebar::top_inset(1.0).value(),
                     left_inset: 0.0,
                     controls: None,

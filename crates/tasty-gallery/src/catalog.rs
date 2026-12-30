@@ -2055,10 +2055,10 @@ pub fn pages() -> Vec<Page> {
                     "setup-wizard",
                     "First-run setup",
                     vec![spec(
-                        "setup-language",
-                        tasty_i18n::t("setup.language_title"),
-                        Some("First of seven steps"),
-                        chrome_loading::draw_setup_wizard,
+                        "setup-wizard-frame",
+                        "Setup wizard — one window, step rail, footer",
+                        "a window of its own · the panel and nothing around it",
+                        components::settings_pages::setup_window::draw,
                     ),
                     spec(
                         "setup-wizard-hub-themes",

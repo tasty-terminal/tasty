@@ -179,13 +179,17 @@ impl App {
         self.note_gpu_unavailable(reason);
     }
 
-    /// View 밖 화면(부팅, 셸 설정, 부팅 오류)의 장치를 버리고 창을 숨긴다. 창은 다시 시도할 때 쓴다.
+    /// View 밖 화면(부팅, 첫 실행 마법사, 셸 설정, 부팅 오류)의 장치를 버리고 창을 숨긴다. 창은 다시 시도할 때 쓴다.
     fn drop_preboot_gpus(&mut self) {
         let boot = self
             .boot
             .as_mut()
             .and_then(|boot| boot.gpu.take().map(|_| &boot.window));
-        let setup = self
+        let wizard = self
+            .setup_window
+            .as_mut()
+            .and_then(|setup| setup.gpu.take().map(|_| &setup.window));
+        let shell = self
             .shell_setup_gpu
             .take()
             .and(self.shell_setup_window.as_ref());
@@ -193,7 +197,7 @@ impl App {
             .boot_error_gpu
             .take()
             .and(self.boot_error_window.as_ref());
-        for window in [boot, setup, error].into_iter().flatten() {
+        for window in [boot, wizard, shell, error].into_iter().flatten() {
             window.set_visible(false);
         }
     }
@@ -351,6 +355,15 @@ impl App {
             }
             return Ok(());
         }
+        if let Some(setup) = &self.setup_window {
+            if setup.gpu.is_none() {
+                let window = setup.window.clone();
+                let settings = Self::boot_load_normalized_settings();
+                let gpu = self.init_boot_gpu(&window, &settings.appearance, None)?;
+                self.show_setup_window(gpu, &settings);
+            }
+            return Ok(());
+        }
         if self.state.shell_setup_mode {
             if let Some(window) = self.shell_setup_window.clone()
                 && self.shell_setup_gpu.is_none()
@@ -369,17 +382,18 @@ impl App {
         if !self.shows_preboot_screen() || event_loop.exiting() {
             return;
         }
-        if self.state.shell_setup_mode {
+        if self.setup_window.is_some() || self.state.shell_setup_mode {
             let settings = Self::boot_load_normalized_settings();
             if crate::app::event_handler::boot_shell_usable(&settings) {
                 // 설정을 저장하거나 플러그인을 설치하는 중이면 그 결과를 기다린다.
-                if self.setup_screen.as_ref().is_some_and(|s| s.busy()) {
+                if self.setup_window.as_ref().is_some_and(|s| s.screen.busy()) {
                     return;
                 }
-                if let Some(window) = self.shell_setup_window.take() {
-                    self.setup_screen = None;
+                if self.setup_window.is_some() {
+                    self.boot_after_setup_window(event_loop, settings, false);
+                } else if let Some(window) = self.shell_setup_window.take() {
                     self.state.shell_setup_mode = false;
-                    self.begin_boot(window, None, settings, Instant::now(), true);
+                    self.begin_boot(window, None, settings, Instant::now(), true, false);
                 }
                 return;
             }

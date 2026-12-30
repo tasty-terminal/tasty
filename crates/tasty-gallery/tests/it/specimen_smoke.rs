@@ -274,7 +274,7 @@ fn 시안에서_옮긴_결정_specimen_은_id_충돌_없이_렌더된다() {
         components_settled, foundations_settled, layouts_settled, overlays_settled, plugins_settled,
     };
     let theme = tasty_themes::mocha_fallback();
-    let specs: [(&str, SpecFn); 23] = [
+    let specs: [(&str, SpecFn); 24] = [
         ("shadows", foundations_settled::draw_shadows),
         ("half-pixel", foundations_settled::draw_half_pixel),
         ("tint", foundations_settled::draw_tint),
@@ -292,6 +292,10 @@ fn 시안에서_옮긴_결정_specimen_은_id_충돌_없이_렌더된다() {
         ("diff-toolbar", overlays_settled::draw_diff_toolbar),
         ("drag-handles", overlays_settled::draw_drag_handles),
         ("spinner-hero", chrome_loading::draw_spinner_hero),
+        (
+            "setup-wizard-frame",
+            tasty_gallery::catalog::components::settings_pages::setup_window::draw,
+        ),
         ("workflow-window", workflow::window::draw),
         ("workflow-window-detail", workflow::window::draw_detail),
         ("doc-background", plugins_settled::draw_doc_background),

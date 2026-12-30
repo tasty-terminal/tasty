@@ -11,7 +11,13 @@ impl App {
                 base.winit.request_redraw();
             }
         }
-        // 셸 설정·부팅 오류 창은 views 밖에 있다.
+        if let Some(setup) = &mut self.setup_window
+            && let Some(gpu) = &mut setup.gpu
+            && gpu.poll_text_selection()
+        {
+            setup.window.request_redraw();
+        }
+        // 마법사·셸 설정·부팅 오류 창은 views 밖에 있다.
         for (gpu, window) in [
             (&mut self.shell_setup_gpu, &self.shell_setup_window),
             (&mut self.boot_error_gpu, &self.boot_error_window),
@@ -24,7 +30,7 @@ impl App {
         }
     }
 
-    /// Starts the clipboard and toasts of a shell setup or boot error screen being entered. The
+    /// Starts the clipboard and toasts of a setup wizard, shell setup or boot error screen being entered. The
     /// toast lifetime is `toast_ms`, or the default when no settings are known.
     pub(crate) fn reset_boot_screen_feedback(&mut self, toast_ms: Option<u64>) {
         self.boot_screen_clipboard = None;
@@ -32,7 +38,7 @@ impl App {
         self.boot_screen_toasts.set_lifetime_ms_or_default(toast_ms);
     }
 
-    /// Writes what the shell setup or boot error screen copied through the copy door and shows the
+    /// Writes what the setup wizard, shell setup or boot error screen copied through the copy door and shows the
     /// result in that screen, which is redrawn to show it. The clipboard is made on the first copy
     /// and dropped when a screen is entered (`reset_boot_screen_feedback`), so it always belongs to
     /// the window shown now.
@@ -105,6 +111,7 @@ impl App {
             || [&self.shell_setup_gpu, &self.boot_error_gpu]
                 .into_iter()
                 .flatten()
+                .chain(self.setup_window.iter().flat_map(|setup| &setup.gpu))
                 .any(|gpu| gpu.text_selection_busy())
     }
 }

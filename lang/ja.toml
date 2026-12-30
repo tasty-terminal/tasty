@@ -9095,6 +9095,7 @@ check_failed = "更新を確認できませんでした。{}"
 update_tag = "更新"
 
 [setup]
+window_title = "Tasty セットアップウィザード"
 step_language = "言語"
 step_appearance = "外観"
 step_keybindings = "キーバインド"

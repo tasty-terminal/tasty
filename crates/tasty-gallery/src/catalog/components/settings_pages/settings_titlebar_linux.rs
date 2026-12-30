@@ -11,20 +11,47 @@ use crate::i18n::t;
 
 /// 닫기 버튼의 고정 상태. hover와 누름은 같은 모양이라 한 칸으로 보인다.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Close {
+pub(super) enum Close {
     Rest,
     Hover,
     Focus,
+    /// 창이 바빠 닫을 수 없다. 첫 실행 마법사만 쓴다.
+    Disabled,
+}
+
+/// 제목 줄 한 줄의 상태.
+pub(super) struct Bar<'a> {
+    /// 창 이름. 설정창은 L1 밴드에 이름이 있어 비운다.
+    pub title: Option<&'a str>,
+    /// 창 이름의 글꼴. 이름의 언어를 따른다.
+    pub title_family: egui::FontFamily,
+    pub active: bool,
+    pub close: Close,
+    /// 닫기 버튼의 툴팁 문구.
+    pub close_label: &'a str,
+    /// 툴팁을 가르는 이름.
+    pub tip: &'a str,
+    /// 창 테두리 안쪽의 모서리 반경.
+    pub corner: u8,
 }
 
 /// 팔레트 하나를 현재 UI 배율로 다시 만든다. 한 카드에 Mocha와 Latte를 나란히 놓는다.
-fn palette(base: &Theme, zoom: f32) -> Theme {
+pub(super) fn palette(base: &Theme, zoom: f32) -> Theme {
     Theme::with_colors_and_zoom(base.to_colors(), base.is_light, zoom)
 }
 
 /// 제목 줄 한 줄. 닫기 버튼은 오른쪽 끝에서 space-sm 안쪽, 36 줄 전체의 세로 가운데다.
-/// 위 두 모서리는 창 테두리 안쪽 반경(`corner`)으로 둥글다.
-fn bar(ui: &mut egui::Ui, th: &Theme, active: bool, close: Close, tip: &str, corner: u8) {
+/// 위 두 모서리는 창 테두리 안쪽 반경(`corner`)으로 둥글다. 창 이름은 양쪽에서 버튼 자리만큼 비우고 가운데에 온다.
+pub(super) fn bar(ui: &mut egui::Ui, th: &Theme, state: &Bar<'_>) {
+    let &Bar {
+        title,
+        ref title_family,
+        active,
+        close,
+        close_label,
+        tip,
+        corner,
+    } = state;
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(ui.available_width(), th.titlebar_height.value()),
         egui::Sense::hover(),
@@ -53,9 +80,26 @@ fn bar(ui: &mut egui::Ui, th: &Theme, active: bool, close: Close, tip: &str, cor
             p.circle_filled(center, d * 0.5, th.titlebar_close_hover_bg().to_egui());
             th.titlebar_close_hover_fg()
         }
+        Close::Disabled => th.state_disabled_fg(),
         Close::Rest | Close::Focus if active => th.titlebar_fg(),
         Close::Rest | Close::Focus => th.titlebar_fg_inactive(),
     };
+    if let Some(title) = title {
+        let ink = if active {
+            th.titlebar_fg()
+        } else {
+            th.titlebar_fg_inactive()
+        };
+        let reserved = d + th.spacing_sm.value() * 2.0;
+        let galley = tasty_ui_widgets::elided_line(
+            ui,
+            title,
+            egui::FontId::new(th.font_size_body.value(), title_family.clone()),
+            ink.to_egui(),
+            rect.width() - reserved * 2.0,
+        );
+        p.galley(rect.center() - galley.size() * 0.5, galley, ink.to_egui());
+    }
     button_glyph(
         &p,
         th,
@@ -86,8 +130,10 @@ fn bar(ui: &mut egui::Ui, th: &Theme, active: bool, close: Close, tip: &str, cor
     // 칸의 클립을 받지 않으므로, 버튼이 보이는 넓이가 없으면(갤러리 스크롤 영역 밖이거나 경계에 닿기만 하면) 열지
     // 않는다. `is_rect_visible`은 경계 접촉도 참이라 쓰지 않는다.
     let button = egui::Rect::from_center_size(center, egui::vec2(d, d));
-    if close != Close::Rest && button.intersect(ui.clip_rect()).is_positive() {
-        tasty_ui_widgets::Tooltip::new(t("titlebar.close"))
+    if matches!(close, Close::Hover | Close::Focus)
+        && button.intersect(ui.clip_rect()).is_positive()
+    {
+        tasty_ui_widgets::Tooltip::new(close_label)
             .id_source(("settings_titlebar_linux_tip", tip))
             .below_end(ui.ctx(), th, button)
             .show(ui, th, button);
@@ -123,7 +169,16 @@ fn frame(ui: &mut egui::Ui, th: &Theme, crop_w: f32, active: bool, close: Close,
     inner.set_clip_rect(crop.intersect(ui.clip_rect()));
     inner.spacing_mut().item_spacing = egui::Vec2::ZERO;
     let inner_radius = (radius - bw).max(0.0) as u8;
-    bar(&mut inner, th, active, close, tip, inner_radius);
+    let state = Bar {
+        title: None,
+        title_family: tasty_ui_widgets::label_font_family(),
+        active,
+        close,
+        close_label: t("titlebar.close"),
+        tip,
+        corner: inner_radius,
+    };
+    bar(&mut inner, th, &state);
     // L1 띠 44는 아래 1px 선을 포함한다. 선은 띠의 mantle 위에 합성한다(본체·정본과 같다).
     let tabs = [
         t("settings.tab.general"),

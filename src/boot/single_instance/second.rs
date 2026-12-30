@@ -4,6 +4,8 @@
 //! - 사용자 실행 증거가 있으면 OS 활성화 경로를 쓴다(Linux D-Bus `Activate`, Windows 등록 창 메시지).
 //! - 증거가 없으면 `tasty new window`와 같은 `window.create`로 새 View 하나를 요청한다.
 //! - 실행 중인 쪽이 아직 부팅 중이면 상한 안에서 기다리고, 그 사이 잠금이 풀리면 평소처럼 부팅한다.
+//! - Windows에서 실행 중인 쪽이 첫 실행 마법사를 띄우고 있으면 포그라운드 권한이 있을 때 그 창을 앞으로 부르고
+//!   끝낸다. 마법사가 끝날 때까지는 IPC 포트가 없어 기다려도 넘길 수 없다.
 //! - 넘기다 연결이 끊기거나 D-Bus 이름 소유자가 사라지면 인스턴스 기록과 잠금을 다시 확인한다. 실행 중이던
 //!   쪽이 끝나 잠금을 얻으면 평소처럼 부팅한다.
 //! - 요청을 썼지만 기한 안에 확인을 못 받았고 실행 중인 쪽이 살아 있으면 경고만 남기고 성공으로 끝낸다.
@@ -15,6 +17,7 @@
 use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
+use tasty_ipc::instance_file::BootingReason;
 use tasty_utils::local_path::LocalPathExt as _;
 
 use super::evidence::{self, LaunchEvidence};
@@ -184,6 +187,14 @@ fn hand_over(
         round += 1;
         let record = match wait_for_instance(home, log) {
             Waited::Live(record) => record,
+            Waited::WizardRaised => {
+                if let Some(wanted) = webhook_port {
+                    log.line(&format!(
+                        "warning: the running instance is in its first-run setup; raised it without checking --webhook-port {wanted}"
+                    ));
+                }
+                return Handover::Delivered;
+            }
             Waited::LockReleased(lock) => return Handover::BootNormally(lock),
             Waited::TimedOut(reason) => {
                 return Handover::GiveUp(format!("instance not ready: {reason}"));
@@ -267,6 +278,8 @@ fn deliver(
 
 enum Waited {
     Live(InstanceRecord),
+    /// 부팅 중인 쪽의 첫 실행 마법사 창을 앞으로 불렀다(Windows).
+    WizardRaised,
     LockReleased(tasty_event_store::WriterLock),
     TimedOut(String),
 }
@@ -277,10 +290,20 @@ fn wait_for_instance(home: &Path, log: &LaunchLog) -> Waited {
     let deadline = Instant::now() + BOOT_WAIT;
     let database = crate::runtime::journaling::journal_product::journal_database_path(home);
     let mut last_reason = String::new();
+    let mut wizard = WizardRaise::Untried;
     loop {
         match instance_file::read_state(home) {
             InstanceState::Live(record) => return Waited::Live(record),
             InstanceState::Booting(reason) => {
+                wizard.attempt(
+                    &reason,
+                    |pid| find_setup_window(pid, log),
+                    |pid| windows_grant(pid, log),
+                    |hwnd| post_to_setup_window(hwnd, log),
+                );
+                if wizard == WizardRaise::Raised {
+                    return Waited::WizardRaised;
+                }
                 let text = format!("{reason:?}");
                 if text != last_reason {
                     log.line(&format!("waiting for the running instance: {text}"));
@@ -302,6 +325,78 @@ fn wait_for_instance(home: &Path, log: &LaunchLog) -> Waited {
             }
         }
     }
+}
+
+/// 부팅 중인 쪽의 첫 실행 마법사 창을 앞으로 부르는 일의 상태.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum WizardRaise {
+    Untried,
+    /// 창은 있으나 이 프로세스에 포그라운드 권한이 없다. 다시 물어도 같으므로 포트를 기다린다.
+    Refused,
+    Raised,
+}
+
+impl WizardRaise {
+    /// 살아 있는 기록에 포트가 없을 때만 그 프로세스의 마법사 창을 찾는다. 창에 보내지 못했으면(그사이 닫힘)
+    /// 다음 차례에 다시 찾는다.
+    fn attempt(
+        &mut self,
+        reason: &BootingReason,
+        find: impl FnOnce(u32) -> Option<isize>,
+        grant: impl FnOnce(u32) -> bool,
+        post: impl FnOnce(isize) -> bool,
+    ) {
+        let BootingReason::NoPort(record) = reason else {
+            return;
+        };
+        if *self != Self::Untried {
+            return;
+        }
+        let Some(hwnd) = find(record.pid) else {
+            return;
+        };
+        if !grant(record.pid) {
+            *self = Self::Refused;
+        } else if post(hwnd) {
+            *self = Self::Raised;
+        }
+    }
+}
+
+#[cfg(windows)]
+fn find_setup_window(pid: u32, log: &LaunchLog) -> Option<isize> {
+    use crate::platform::single_instance_windows as win;
+    match win::enumerate_top_level() {
+        Ok(windows) => win::pick_setup_window(&windows, pid),
+        Err(e) => {
+            log.line(&format!("window enumeration failed: {e}"));
+            None
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn find_setup_window(_pid: u32, _log: &LaunchLog) -> Option<isize> {
+    None
+}
+
+#[cfg(windows)]
+fn post_to_setup_window(hwnd: isize, log: &LaunchLog) -> bool {
+    match crate::platform::single_instance_windows::post_activate(hwnd) {
+        Ok(()) => {
+            log.line("posted the activate message to the first-run setup window");
+            true
+        }
+        Err(e) => {
+            log.line(&format!("post activate to the setup window: {e}"));
+            false
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn post_to_setup_window(_hwnd: isize, _log: &LaunchLog) -> bool {
+    false
 }
 
 /// `window.create`를 멱등 키와 함께 보낸다. 응답이 유실되면 같은 키로, 명시적으로 거절되면 새 키로 다시 보낸다.
@@ -759,6 +854,35 @@ mod tests {
             route(Platform::MacOs, &with(Some("t"), Some("id")), true),
             Route::NewView
         );
+    }
+
+    #[test]
+    fn a_setup_window_is_raised_once_and_only_with_the_foreground_grant() {
+        let record = InstanceRecord {
+            pid: 7,
+            start_time: 1,
+            port: None,
+        };
+        let booting = BootingReason::NoPort(record);
+        let mut raise = WizardRaise::Untried;
+        raise.attempt(&BootingReason::NoFile, |_| Some(3), |_| true, |_| true);
+        assert_eq!(raise, WizardRaise::Untried, "no live record to look for");
+        raise.attempt(&booting, |_| None, |_| panic!("no window"), |_| true);
+        raise.attempt(&booting, |_| Some(3), |_| true, |_| false);
+        assert_eq!(raise, WizardRaise::Untried, "looked for again next time");
+        raise.attempt(
+            &booting,
+            |pid| (pid == 7).then_some(3),
+            |pid| pid == 7,
+            |hwnd| hwnd == 3,
+        );
+        assert_eq!(raise, WizardRaise::Raised);
+
+        let mut refused = WizardRaise::Untried;
+        refused.attempt(&booting, |_| Some(3), |_| false, |_| panic!("no grant"));
+        assert_eq!(refused, WizardRaise::Refused);
+        refused.attempt(&booting, |_| panic!("asked again"), |_| true, |_| true);
+        assert_eq!(refused, WizardRaise::Refused);
     }
 
     #[test]

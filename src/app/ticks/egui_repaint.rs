@@ -22,10 +22,11 @@ impl App {
             // 애니메이션의 연속 repaint 요청에도 상한을 적용한다.
             w.mark_dirty_from(RepaintSource::EguiAnimation);
         }
-        // 셸 설정·부팅 오류 창은 views 밖에 있으므로 hover·애니메이션 요청을 직접 그린다.
+        // 마법사·셸 설정·부팅 오류 창은 views 밖에 있으므로 hover·애니메이션 요청을 직접 그린다.
         if let Some(w) = [&self.shell_setup_window, &self.boot_error_window]
             .into_iter()
             .flatten()
+            .chain(self.setup_window.iter().map(|setup| &setup.window))
             .find(|w| w.id() == window_id)
         {
             w.request_redraw();

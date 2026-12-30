@@ -38,6 +38,12 @@ pub struct TitlebarProps<'a> {
     pub theme: &'a Theme,
     /// 윈도우 포커스 여부 — active/inactive 디밍 결정.
     pub active: bool,
+    /// 창 이름(설정 마법사 창). 창 너비의 가운데에 한 줄로 그리고 넘치면 끝을 말줄임한다. 포인터를 받지 않아 그 자리도
+    /// 창을 옮긴다. 창 안에 이름이 따로 있는 창은 `None`이다.
+    pub title: Option<&'a str>,
+    /// 닫기 버튼이 지금 동작하지 않는다(설정 마법사가 설치·저장하는 동안). 자리는 그대로 두고 hover 채움·툴팁·포커스·
+    /// 클릭이 없다.
+    pub close_disabled: bool,
     /// titlebar 높이 (logical points = egui 좌표). theme `titlebar_height` 토큰.
     pub height: f32,
     /// 좌측 컨트롤 슬롯 폭 (logical points). macOS 네이티브 신호등
@@ -165,6 +171,16 @@ pub(super) fn draw_with_caption(
                     right_controls_w = right_controls_w.max(caption_w);
                 }
 
+                if let Some(title) = props.title {
+                    draw_title(
+                        ui,
+                        rect,
+                        props,
+                        title,
+                        left_controls_w.max(right_controls_w),
+                    );
+                }
+
                 // 창 버튼 영역을 뺀 나머지에서만 드래그를 시작한다.
                 let drag_left = rect.left() + props.left_inset + left_controls_w;
                 let drag_right = rect.right() - right_controls_w;
@@ -216,6 +232,25 @@ pub(super) fn draw_with_caption(
         close_rect,
         panel_rect: panel.response.rect,
     }
+}
+
+/// 창 이름을 `rect` 가운데에 그린다. 양쪽에서 버튼 자리(`reserved`)만큼 비워 창 너비의 가운데에 온다.
+fn draw_title(ui: &egui::Ui, rect: egui::Rect, props: &TitlebarProps, title: &str, reserved: f32) {
+    let th = props.theme;
+    let fg = if props.active {
+        th.titlebar_fg()
+    } else {
+        th.titlebar_fg_inactive()
+    };
+    let galley = tasty_ui_widgets::elided_line(
+        ui,
+        title,
+        tasty_ui_widgets::label_font(th.font_size_body.value()),
+        fg.to_egui(),
+        rect.width() - reserved * 2.0,
+    );
+    let pos = rect.center() - galley.size() * 0.5;
+    ui.painter().galley(pos, galley, fg.to_egui());
 }
 
 /// 지금 왼쪽 버튼만 눌려 있는지. egui는 드래그 후보를 만든 누름의 버튼을 공개하지 않으므로, 설정창 제목 줄은
@@ -270,13 +305,23 @@ fn draw_window_buttons(
             WindowButton::Maximize => crate::i18n::t("titlebar.maximize"),
             WindowButton::Close => crate::i18n::t("titlebar.close"),
         };
-        let sense = if props.keyboard_focus && !props.popup_owns_keys {
+        let is_close = matches!(button, WindowButton::Close);
+        let disabled = is_close && props.close_disabled;
+        let sense = if disabled {
+            egui::Sense::hover()
+        } else if props.keyboard_focus && !props.popup_owns_keys {
             egui::Sense::click()
         } else {
             egui::Sense::CLICK
         };
         let resp = ui.interact(btn_rect, id, sense);
-        let resp = if props.keyboard_focus {
+        if disabled {
+            // 누르기 전에 받은 포커스가 남으면 다시 켜졌을 때 Space·Enter가 버튼을 누른다.
+            ui.memory_mut(|m| m.surrender_focus(id));
+        }
+        let resp = if disabled {
+            resp
+        } else if props.keyboard_focus {
             let shown = tasty_ui_widgets::tooltip_hover_delay_elapsed(
                 ui.ctx(),
                 th,
@@ -295,36 +340,18 @@ fn draw_window_buttons(
         };
         *hovered |= resp.hovered();
 
-        let is_close = matches!(button, WindowButton::Close);
         if is_close {
             *close_rect = Some(btn_rect);
         }
-        let bg = if resp.is_pointer_button_down_on() {
-            if is_close {
-                Some(th.accent_window_close().to_egui())
-            } else {
-                Some(th.active_overlay.to_egui_premultiplied())
-            }
-        } else if resp.hovered() {
-            if is_close {
-                Some(th.accent_window_close().to_egui())
-            } else {
-                Some(th.hover_overlay.to_egui_premultiplied())
-            }
+        let (bg, fg) = if disabled {
+            (None, th.state_disabled_fg())
         } else {
-            None
+            button_colors(props, is_close, &resp)
         };
         if let Some(bg) = bg {
             ui.painter().circle_filled(center, d * 0.5, bg);
         }
 
-        let fg = if is_close && resp.hovered() {
-            th.text_on_window_close()
-        } else if props.active {
-            th.titlebar_fg()
-        } else {
-            th.titlebar_fg_inactive()
-        };
         let stroke = egui::Stroke::new(th.border_width.value(), fg.to_egui());
         draw_button_glyph(
             ui.painter(),
@@ -333,7 +360,7 @@ fn draw_window_buttons(
             &button,
             stroke,
         );
-        if props.keyboard_focus && resp.has_focus() {
+        if props.keyboard_focus && !disabled && resp.has_focus() {
             // 버튼 둘레에서 focus-ring-offset만큼 띄운 focus-ring-width 링. 띄움은 버튼처럼 UI 배율 밖이고 링 굵기
             // (focus_ring_width)는 배율을 받는다.
             // epaint 원 획은 반지름 바깥으로 그리므로 반지름은 링의 안쪽 변이다.
@@ -358,6 +385,36 @@ fn draw_window_buttons(
     }
 
     strip_w
+}
+
+/// 켜진 버튼의 채움과 글리프 색.
+fn button_colors(
+    props: &TitlebarProps,
+    is_close: bool,
+    resp: &egui::Response,
+) -> (
+    Option<egui::Color32>,
+    tasty_type_appearance::color::HexColor,
+) {
+    let th = props.theme;
+    let pressed = resp.is_pointer_button_down_on();
+    let bg = if is_close && (pressed || resp.hovered()) {
+        Some(th.accent_window_close().to_egui())
+    } else if pressed {
+        Some(th.active_overlay.to_egui_premultiplied())
+    } else if resp.hovered() {
+        Some(th.hover_overlay.to_egui_premultiplied())
+    } else {
+        None
+    };
+    let fg = if is_close && resp.hovered() {
+        th.text_on_window_close()
+    } else if props.active {
+        th.titlebar_fg()
+    } else {
+        th.titlebar_fg_inactive()
+    };
+    (bg, fg)
 }
 
 /// 버튼 글리프(min=가로선, max=사각형, close=×)를 중심 기준으로 그린다. `g`는 중심에서 각 변까지의 거리로
@@ -451,6 +508,8 @@ mod tests {
         let props = TitlebarProps {
             theme: &theme,
             active: true,
+            title: None,
+            close_disabled: false,
             height: theme.titlebar_height.value(),
             left_inset: 0.0,
             controls: Some(TitlebarControls {
@@ -480,6 +539,8 @@ mod tests {
         let props = TitlebarProps {
             theme: &theme,
             active: true,
+            title: None,
+            close_disabled: false,
             height: theme.titlebar_height.value(),
             left_inset: 0.0,
             controls: Some(super::super::close_only_controls()),
@@ -498,5 +559,129 @@ mod tests {
             held.windows(2).all(|w| w[0] == w[1]),
             "one stop only: {stops:?}"
         );
+    }
+
+    /// `props` 타이틀바를 폭 `width`인 화면에 `events`마다 한 패스씩 그리고 (보고한 동작, 마지막 패스의 도형)을 돌려준다.
+    #[cfg(target_os = "linux")]
+    fn draw_passes(
+        props: &TitlebarProps,
+        width: f32,
+        events: Vec<Vec<egui::Event>>,
+    ) -> (Vec<TitlebarAction>, Vec<egui::epaint::ClippedShape>) {
+        let ctx = tasty_egui_theme::new_context();
+        let mut actions = Vec::new();
+        let mut shapes = Vec::new();
+        for events in events {
+            let mut out = ctx.run_pass(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(width, 400.0),
+                    )),
+                    focused: true,
+                    events,
+                    ..Default::default()
+                },
+                |ctx| actions.extend(draw_titlebar_view(ctx, props).actions),
+            );
+            out.textures_delta.clear();
+            shapes = out.shapes;
+        }
+        (actions, shapes)
+    }
+
+    #[cfg(target_os = "linux")]
+    fn wizard_props<'a>(
+        theme: &'a Theme,
+        title: &'a str,
+        close_disabled: bool,
+    ) -> TitlebarProps<'a> {
+        TitlebarProps {
+            theme,
+            active: true,
+            title: Some(title),
+            close_disabled,
+            height: theme.titlebar_height.value(),
+            left_inset: 0.0,
+            controls: Some(super::super::close_only_controls()),
+            maximized: false,
+            keyboard_focus: true,
+            primary_drag_only: true,
+            popup_owns_keys: false,
+        }
+    }
+
+    /// Given 이름이 있는 제목 줄, Then 이름은 창 너비의 가운데에 있고, When 창이 이름보다 좁으면 Then 말줄임하며 닫기
+    /// 버튼과 겹치지 않는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_title_is_centered_in_the_window_and_elided() {
+        let theme = tasty_themes::mocha_fallback();
+        let props = wizard_props(&theme, "Tasty setup wizard", false);
+        let title = |width: f32| {
+            let (_, shapes) = draw_passes(&props, width, vec![Vec::new()]);
+            shapes
+                .into_iter()
+                .find_map(|s| match s.shape {
+                    egui::Shape::Text(t) => Some((t.pos.x, t.galley.size().x, t.galley.elided)),
+                    _ => None,
+                })
+                .expect("the title is drawn")
+        };
+        let (x, w, elided) = title(600.0);
+        assert!((x + w * 0.5 - 300.0).abs() < 1.0, "x {x} width {w}");
+        assert!(!elided);
+        let (x, w, elided) = title(120.0);
+        assert!(elided);
+        let strip = theme.spacing_sm.value() * 2.0 + theme.window_button_size.value();
+        assert!(x >= strip && x + w <= 120.0 - strip, "x {x} width {w}");
+    }
+
+    /// Given 닫기 버튼, When 누르거나 포커스를 주고 Space를 누르면 Then 닫기를 보고하고, When 비활성이면 Then 두 입력
+    /// 모두 아무 일도 하지 않는다.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_disabled_close_button_takes_no_click_and_no_key() {
+        let theme = tasty_themes::mocha_fallback();
+        let d = theme.window_button_size.value();
+        let at = egui::pos2(
+            600.0 - theme.spacing_sm.value() - d * 0.5,
+            theme.titlebar_height.value() * 0.5,
+        );
+        let press = |pressed| egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+        let key = |key, pressed| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: egui::Modifiers::default(),
+        };
+        let click = || {
+            vec![
+                Vec::new(),
+                vec![egui::Event::PointerMoved(at)],
+                vec![press(true)],
+                vec![press(false)],
+            ]
+        };
+        let keys = || {
+            vec![
+                Vec::new(),
+                vec![key(egui::Key::Tab, true)],
+                vec![key(egui::Key::Space, true)],
+                vec![key(egui::Key::Space, false)],
+            ]
+        };
+        let on = wizard_props(&theme, "t", false);
+        let off = wizard_props(&theme, "t", true);
+        assert_eq!(draw_passes(&on, 600.0, click()).0, [TitlebarAction::Close]);
+        assert_eq!(draw_passes(&on, 600.0, keys()).0, [TitlebarAction::Close]);
+        assert_eq!(draw_passes(&off, 600.0, click()).0, []);
+        assert_eq!(draw_passes(&off, 600.0, keys()).0, []);
     }
 }

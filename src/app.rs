@@ -204,7 +204,10 @@ pub(crate) struct App {
     #[cfg(feature = "gui")]
     pub(crate) setup_probe: Option<startup::first_run::probe::FirstRunProbe>,
     #[cfg(feature = "gui")]
-    pub(crate) setup_screen: Option<startup::first_run::Screen>,
+    pub(crate) setup_window: Option<startup::setup_window::SetupWizardWindow>,
+    /// 닫은 마법사 창. 이 창으로 늦게 온 사건은 버린다.
+    #[cfg(feature = "gui")]
+    pub(crate) closed_setup_window: Option<winit::window::WindowId>,
     #[cfg(feature = "gui")]
     pub(crate) shell_setup_gpu: Option<GpuState>,
     #[cfg(feature = "gui")]
@@ -213,11 +216,11 @@ pub(crate) struct App {
     pub(crate) boot_error_gpu: Option<GpuState>,
     #[cfg(feature = "gui")]
     pub(crate) boot_error_window: Option<Arc<Window>>,
-    /// The clipboard of the shell setup or boot error screen shown now. Its copies go through the
+    /// The clipboard of the setup wizard, shell setup or boot error screen shown now. Its copies go through the
     /// copy door (`App::copy_boot_screen_text`).
     #[cfg(feature = "gui")]
     pub(crate) boot_screen_clipboard: Option<crate::clipboard::terminal::TerminalClipboard>,
-    /// The toast stack of the shell setup or boot error screen shown now, made anew on entering a
+    /// The toast stack of the setup wizard, shell setup or boot error screen shown now, made anew on entering a
     /// screen (`App::reset_boot_screen_feedback`).
     #[cfg(feature = "gui")]
     pub(crate) boot_screen_toasts: crate::adapters::ui::ToastManager,
@@ -469,7 +472,9 @@ impl App {
             #[cfg(feature = "gui")]
             workflow_engine: Default::default(),
             setup_probe: None,
-            setup_screen: None,
+            setup_window: None,
+            #[cfg(feature = "gui")]
+            closed_setup_window: None,
             shell_setup_gpu: None,
             shell_setup_window: None,
             boot_error_gpu: None,

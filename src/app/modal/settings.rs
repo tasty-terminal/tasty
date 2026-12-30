@@ -26,6 +26,16 @@ pub(crate) fn settings_window_size(app_titlebar: bool) -> winit::dpi::LogicalSiz
     winit::dpi::LogicalSize::new(WINDOW_WIDTH.value(), WINDOW_HEIGHT.value() + titlebar)
 }
 
+/// 설정창의 크기 규격. 사용자가 크기를 바꿀 수 있어 최소 크기로 쓴다.
+#[cfg(target_os = "linux")]
+pub(crate) fn settings_chrome_size() -> view::settings::ChromeSize {
+    view::settings::ChromeSize {
+        app_titlebar: settings_window_size(true),
+        server_decorated: settings_window_size(false),
+        fixed: false,
+    }
+}
+
 impl App {
     pub(crate) fn open_settings_modal(&mut self, event_loop: &winit::event_loop::ActiveEventLoop) {
         self.open_settings_with_setup(event_loop, false);
@@ -77,7 +87,8 @@ impl App {
         // 창은 앱 제목 줄 크기로 만들었다.
         #[cfg(target_os = "linux")]
         if let Some(server) = view::settings::decoration_step(false, window.is_decorated()).fit
-            && let Some(applied) = view::settings::fit_window_height(&window, server)
+            && let Some(applied) =
+                view::settings::fit_window_height(&window, &settings_chrome_size(), server)
         {
             // 아래 GPU 생성이 창의 지금 inner 크기를 읽으므로 따로 넘기지 않는다.
             tracing::debug!("settings window starts at {applied:?} with server decorations");

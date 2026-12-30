@@ -192,6 +192,8 @@ mod tests {
         let props = TitlebarProps {
             theme,
             active: true,
+            title: None,
+            close_disabled: false,
             height: theme.titlebar_height.value(),
             left_inset: 0.0,
             controls: None,

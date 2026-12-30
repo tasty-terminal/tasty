@@ -37,3 +37,4 @@ pub mod settings_task_pipeline;
 pub mod settings_titlebar_linux;
 pub mod settings_toolbars;
 pub mod setup_plugins;
+pub mod setup_window;

@@ -9194,6 +9194,7 @@ check_failed = "Could not check for updates. {}"
 update_tag = "update"
 
 [setup]
+window_title = "Tasty setup wizard"
 step_language = "Language"
 step_appearance = "Appearance"
 step_keybindings = "Keybindings"

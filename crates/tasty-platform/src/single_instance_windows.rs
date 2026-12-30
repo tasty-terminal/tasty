@@ -7,6 +7,8 @@
 
 /// MainView 창의 Win32 클래스 이름.
 pub const MAIN_VIEW_CLASS: &str = "TastyMainView";
+/// 첫 실행 마법사 창의 Win32 클래스 이름. 메인 창보다 먼저 혼자 떠 있다.
+pub const SETUP_WINDOW_CLASS: &str = "TastySetupWizard";
 /// `RegisterWindowMessageW`로 등록하는 활성화 메시지 이름.
 pub const ACTIVATE_MESSAGE_NAME: &str = "Tasty.Activate";
 
@@ -20,9 +22,18 @@ pub struct TopLevelWindow {
 
 /// `pid`의 MainView 창 하나를 고른다(숨김 포함). 어느 View를 올릴지는 받는 쪽 Tasty가 정한다.
 pub fn pick_main_view(windows: &[TopLevelWindow], pid: u32) -> Option<isize> {
+    pick_class(windows, pid, MAIN_VIEW_CLASS)
+}
+
+/// `pid`의 첫 실행 마법사 창을 고른다.
+pub fn pick_setup_window(windows: &[TopLevelWindow], pid: u32) -> Option<isize> {
+    pick_class(windows, pid, SETUP_WINDOW_CLASS)
+}
+
+fn pick_class(windows: &[TopLevelWindow], pid: u32, class: &str) -> Option<isize> {
     windows
         .iter()
-        .find(|w| w.pid == pid && w.class_name == MAIN_VIEW_CLASS)
+        .find(|w| w.pid == pid && w.class_name == class)
         .map(|w| w.hwnd)
 }
 
@@ -145,5 +156,17 @@ mod tests {
         assert_eq!(pick_main_view(&windows, 7), Some(3));
         assert_eq!(pick_main_view(&windows, 9), None);
         assert_eq!(pick_main_view(&[w(4, 7, "Window Class")], 7), None);
+    }
+
+    #[test]
+    fn the_setup_window_and_the_main_view_are_not_taken_for_each_other() {
+        let windows = [
+            w(1, 8, SETUP_WINDOW_CLASS),
+            w(2, 7, MAIN_VIEW_CLASS),
+            w(3, 7, SETUP_WINDOW_CLASS),
+        ];
+        assert_eq!(pick_setup_window(&windows, 7), Some(3));
+        assert_eq!(pick_main_view(&windows, 7), Some(2));
+        assert_eq!(pick_setup_window(&windows, 9), None);
     }
 }

@@ -6,9 +6,11 @@ use tasty_ui_widgets::{
     Button, ControlSize, Input, PluginStatus, SetupPanel, SetupPinned, SetupPluginMark,
     SetupPluginRow, SetupPluginsAll, SetupPluginsContent, SetupPluginsView, SetupSummary,
     SetupSummaryRow, StatusTone, VersionWarningView, hub_rule, setup_plugins, setup_summary,
-    setup_wizard_panel, setup_wizard_panel_whole, setup_wizard_size, switch,
+    setup_wizard_panel_whole, switch,
 };
 
+use super::settings_titlebar_linux::Bar;
+use super::setup_window::wizard;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::i18n::{t, t_fmt, t_fmt2};
 
@@ -319,20 +321,6 @@ fn panel<'a>(step: usize, title: &'a str, subtitle: &'a str) -> SetupPanel<'a> {
     }
 }
 
-/// 마법사 판을 첫 실행의 바탕 위에 그린다.
-fn wizard(ui: &mut egui::Ui, th: &Theme, view: &SetupPanel<'_>, body: impl FnOnce(&mut egui::Ui)) {
-    let (rect, _) = ui.allocate_exact_size(setup_wizard_size(th), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, th.bg_app().to_egui());
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    // 본체는 창 전체의 글자색이 이 테마다. 갤러리 창의 테마와 다른 칸에서도 같게 한다.
-    child.visuals_mut().override_text_color = Some(th.text_primary().to_egui());
-    setup_wizard_panel(&mut child, th, view, body);
-}
-
 /// 판의 높이를 내용에 맞춰 그린다. 틀은 정본 표본의 `Tall`과 같다.
 fn wizard_whole(
     ui: &mut egui::Ui,
@@ -341,10 +329,10 @@ fn wizard_whole(
     body: impl FnOnce(&mut egui::Ui),
 ) {
     egui::Frame::new()
-        .fill(th.bg_app().to_egui())
+        .fill(th.bg_panel().to_egui())
         .stroke(egui::Stroke::new(
             th.border_width.value(),
-            th.border_default().to_egui(),
+            th.border_frame().to_egui(),
         ))
         .corner_radius(th.corner_radius.value())
         .show(ui, |ui| {
@@ -353,7 +341,17 @@ fn wizard_whole(
         });
 }
 
-fn step_six(ui: &mut egui::Ui, th: &Theme, phase: Phase, whole: bool) {
+/// 플러그인을 설치하는 6단계. 창 표본이 제목 줄과 함께 그린다.
+pub(super) fn installing_step(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>) {
+    step_six(ui, th, titlebar, Phase::Installing, false);
+}
+
+/// 설정을 저장하는 7단계. 정본의 창 표본처럼 다시 연 마법사이고, 창 표본이 제목 줄과 함께 그린다.
+pub(super) fn saving_step(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>) {
+    step_seven(ui, th, titlebar, Finish::ReopenSaving);
+}
+
+fn step_six(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>, phase: Phase, whole: bool) {
     let mut view = panel(5, t("setup.plugins_title"), t("setup.plugins_sub"));
     let names = MIXED[1..].iter().map(|i| PLUGINS[*i].0).collect::<Vec<_>>();
     let warning = t_fmt("setup.plugins_version_warn", &names.join(", "));
@@ -398,7 +396,7 @@ fn step_six(ui: &mut egui::Ui, th: &Theme, phase: Phase, whole: bool) {
     if whole {
         wizard_whole(ui, th, &view, body);
     } else {
-        wizard(ui, th, &view, body);
+        wizard(ui, th, titlebar, &view, body);
     }
 }
 
@@ -476,7 +474,7 @@ pub fn draw_plugins(ui: &mut egui::Ui, theme: &Theme) {
             ("none downloaded", Phase::NoneDownloaded),
             ("reopened", Phase::Reopen),
         ],
-        |ui, th, phase| step_six(ui, th, phase, false),
+        |ui, th, phase| step_six(ui, th, None, phase, false),
     );
     frames(
         ui,
@@ -489,7 +487,7 @@ pub fn draw_plugins(ui: &mut egui::Ui, theme: &Theme) {
             ("prompt failed", Phase::Failed),
             ("no way to confirm", Phase::Unavailable),
         ],
-        |ui, th, phase| step_six(ui, th, phase, true),
+        |ui, th, phase| step_six(ui, th, None, phase, true),
     );
     spec::meta(
         ui,
@@ -546,7 +544,7 @@ pub fn draw_review(ui: &mut egui::Ui, theme: &Theme) {
         |ui, th, invalid| {
             let title = t_fmt("setup.review_title", PLUGINS[0].0);
             let view = panel(5, &title, t("setup.review_sub"));
-            wizard(ui, th, &view, |ui| review(ui, th, invalid));
+            wizard(ui, th, None, &view, |ui| review(ui, th, invalid));
         },
     );
     spec::meta(
@@ -636,6 +634,7 @@ enum Finish {
     NoPlugins,
     Reopen,
     Saving,
+    ReopenSaving,
     Failed,
 }
 
@@ -698,27 +697,27 @@ fn summary(ui: &mut egui::Ui, th: &Theme, state: Finish) {
     setup_summary(ui, th, &view);
 }
 
-fn step_seven(ui: &mut egui::Ui, th: &Theme, state: Finish) {
+fn step_seven(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>, state: Finish) {
     let failed = t_fmt("setup.save_failed", "No space left on device");
     let mut view = panel(6, t("setup.finish_title"), t("setup.finish_sub"));
-    if state == Finish::Reopen {
+    if matches!(state, Finish::Reopen | Finish::ReopenSaving) {
         view.quit = t("setup.cancel");
         view.primary = t("setup.finish");
     } else {
         view.primary = t("setup.start");
     }
-    view.busy = state == Finish::Saving;
+    view.busy = matches!(state, Finish::Saving | Finish::ReopenSaving);
     view.pinned = match state {
-        Finish::Saving => Some(SetupPinned::Status(PluginStatus::Working(t(
-            "setup.saving",
-        )))),
+        Finish::Saving | Finish::ReopenSaving => Some(SetupPinned::Status(PluginStatus::Working(
+            t("setup.saving"),
+        ))),
         Finish::Failed => Some(SetupPinned::Status(PluginStatus::Line {
             tone: StatusTone::Danger,
             text: &failed,
         })),
         _ => None,
     };
-    wizard(ui, th, &view, |ui| summary(ui, th, state));
+    wizard(ui, th, titlebar, &view, |ui| summary(ui, th, state));
 }
 
 /// Spec `setup-wizard-finish`.
@@ -735,7 +734,7 @@ pub fn draw_finish(ui: &mut egui::Ui, theme: &Theme) {
             ("saving", Finish::Saving),
             ("the save failed", Finish::Failed),
         ],
-        step_seven,
+        |ui, th, state| step_seven(ui, th, None, state),
     );
     frames(
         ui,

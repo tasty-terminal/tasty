@@ -63,23 +63,33 @@ fn pointer_held(ctx: &egui::Context) -> bool {
 
 impl Screen {
     pub fn draw(&mut self, ui: &mut Ui) {
-        self.poll_hub(ui.ctx());
+        let th = self.window_theme(ui.ctx(), &crate::theme::theme());
+        self.draw_polled(ui, &th);
+    }
+
+    /// 한 프레임을 그릴 테마. 끝난 Hub 작업을 먼저 거둔다. 전용 창은 이 값 하나로 창 바탕과 제목 줄을 그리고
+    /// [`Self::draw_polled`]에도 넘긴다.
+    pub(crate) fn window_theme(&mut self, ctx: &egui::Context, global: &Theme) -> Theme {
+        self.poll_hub(ctx);
+        self.wizard_theme(global)
+    }
+
+    /// Hub 작업을 거두지 않고 `th`로 그린다. 그리는 사이에 끝난 작업은 다음 프레임이 거둔다.
+    pub(crate) fn draw_polled(&mut self, ui: &mut Ui, th: &Theme) {
         self.pointer_held = pointer_held(ui.ctx());
-        let global = crate::theme::theme();
-        let th = self.wizard_theme(&global);
         // tooltip과 드롭다운 안쪽은 ctx 스타일을 읽는다. 설정 창에 남지 않도록 끝에서 되돌린다.
         let ctx = ui.ctx().clone();
         let host_style = ctx.global_style();
         if self.reviewing.is_none() {
-            tasty_egui_theme::apply_theme_to_egui(&th, &ctx);
+            tasty_egui_theme::apply_theme_to_egui(th, &ctx);
         }
         let area = ui.available_rect_before_wrap();
         let rect =
-            egui::Rect::from_center_size(area.center(), setup_wizard_size(&th).min(area.size()));
+            egui::Rect::from_center_size(area.center(), setup_wizard_size(th).min(area.size()));
         if self.wizard.origin() == WizardOrigin::Reopen {
             // 패널 바깥은 설정 창의 바탕이다.
             ui.painter()
-                .rect_filled(area, 0.0, global.scrim().to_egui());
+                .rect_filled(area, 0.0, crate::theme::theme().scrim().to_egui());
             let frame = egui::Frame::new()
                 .fill(th.bg_panel().to_egui())
                 .stroke(egui::Stroke::new(
@@ -90,7 +100,8 @@ impl Screen {
                 .shadow(th.shadow_modal().to_egui());
             ui.painter().add(frame.paint(rect));
         } else {
-            ui.painter().rect_filled(area, 0.0, th.bg_app().to_egui());
+            // 창이 곧 패널이라 패널의 테두리·모서리·그림자가 없다.
+            ui.painter().rect_filled(area, 0.0, th.bg_panel().to_egui());
         }
         let mut panel = ui.new_child(
             egui::UiBuilder::new()
@@ -154,30 +165,30 @@ impl Screen {
                 Some(pinned) => Some(pinned.view()),
                 None => saving.map(SetupPinned::Status),
             },
-            busy: self.busy() || self.plugins_locked(),
+            busy: self.close_locked(),
             can_advance: can_advance && review_valid,
         };
         let mut plugins_action = None;
-        let action = setup_wizard_panel(&mut panel, &th, &model, |ui| {
+        let action = setup_wizard_panel(&mut panel, th, &model, |ui| {
             if let Some(error) = &self.error {
                 ui.label(error);
             }
             match step {
-                SetupStep::Language => self.languages(ui, &th),
-                SetupStep::Appearance => self.appearance(ui, &th),
-                SetupStep::Keybindings => self.shortcuts(ui, &th),
-                SetupStep::Shell => self.shell(ui, &th),
+                SetupStep::Language => self.languages(ui, th),
+                SetupStep::Appearance => self.appearance(ui, th),
+                SetupStep::Keybindings => self.shortcuts(ui, th),
+                SetupStep::Shell => self.shell(ui, th),
                 SetupStep::CliPath => {
                     if let Some(plan) = &mut self.cli {
-                        plan.draw(ui, &th, &mut self.wizard);
+                        plan.draw(ui, th, &mut self.wizard);
                     }
                     if !self.wizard.effects().is_empty() {
                         ui.label(t("setup.effect_kept"));
                     }
                 }
                 SetupStep::Plugins if self.reviewing.is_some() => self.review(ui),
-                SetupStep::Plugins => self.plugins(ui, &th, &mut plugins_action),
-                SetupStep::Done => self.finish(ui, &th),
+                SetupStep::Plugins => self.plugins(ui, th, &mut plugins_action),
+                SetupStep::Done => self.finish(ui, th),
             }
         });
         if review_valid != self.review_valid() {
@@ -198,8 +209,8 @@ impl Screen {
     }
 
     /// 마법사를 그릴 테마. 고른 테마 카드와 같은 테마이며 배율과 모션 감소는 지금 앱의 값이다.
-    /// 설치한 플러그인의 설정을 확인하는 화면은 앱의 테마로 그린다.
-    fn wizard_theme(&mut self, global: &Theme) -> Theme {
+    /// 설치한 플러그인의 설정을 확인하는 화면은 앱의 테마로 그린다. 마법사 창의 제목 줄도 이 테마다.
+    fn wizard_theme(&self, global: &Theme) -> Theme {
         if self.reviewing.is_some() {
             return global.clone();
         }
@@ -898,6 +909,85 @@ require=[{item="online",equals=true}]
         assert_eq!(updated.blue.to_egui(), own);
     }
 
+    /// 넘긴 테마로 한 프레임을 그리고 칠한 사각형의 색을 돌려준다.
+    fn polled_fills(ctx: &egui::Context, screen: &mut Screen, th: &Theme) -> Vec<egui::Color32> {
+        fn fills(shape: &egui::Shape, out: &mut Vec<egui::Color32>) {
+            match shape {
+                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| fills(s, out)),
+                egui::Shape::Rect(rect) => out.push(rect.fill),
+                _ => {}
+            }
+        }
+        let mut out = ctx.run_pass(Default::default(), |ctx| {
+            ctx.root_ui(|root_ui| {
+                egui::CentralPanel::default()
+                    .frame(egui::Frame::new())
+                    .show(root_ui, |ui| screen.draw_polled(ui, th))
+            });
+        });
+        out.textures_delta.clear();
+        let mut painted = Vec::new();
+        for clipped in &out.shapes {
+            fills(&clipped.shape, &mut painted);
+        }
+        painted
+    }
+
+    /// 전용 창은 제목 줄을 패널보다 먼저 그린다. 끝난 설치를 거둔 프레임에서 둘의 테마가 같고, 그리는 사이에 끝난
+    /// 설치는 다음 프레임에서 둘 다 바꾼다.
+    #[test]
+    fn the_window_and_the_panel_share_the_theme_of_a_finished_install() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "the_window_and_the_panel_share_the_theme_of_a_finished_install",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        write_theme("ocean", "[palette]\nbase = \"#102331\"\n");
+        write_theme("coral", "[palette]\nbase = \"#405060\"\n");
+        let app = app_theme(tasty_themes::MOCHA_TOML_TEXT);
+        let mut screen = Screen::new(WizardOrigin::FirstRun, settings_in(MOCHA));
+        let ctx = tasty_egui_theme::new_context();
+        let mut seen = vec![screen.window_theme(&ctx, &app).bg_panel().to_egui()];
+        end_hub_change(&mut screen, Ok(Finished::Installed("ocean".into())));
+        for during in [Some("coral"), None] {
+            let th = screen.window_theme(&ctx, &app);
+            let look = th.bg_panel().to_egui();
+            assert!(!seen.contains(&look), "the finished install is picked");
+            if let Some(theme) = during {
+                end_hub_change(&mut screen, Ok(Finished::Installed(theme.into())));
+            }
+            let painted = polled_fills(&ctx, &mut screen, &th);
+            assert!(painted.contains(&look), "the panel uses the window's theme");
+            seen.push(look);
+        }
+    }
+
+    /// 창이 테마를 정한 뒤에 테마 목록이 바뀌어도 그 프레임의 패널은 창이 넘긴 테마로 그린다.
+    #[test]
+    fn the_panel_is_drawn_in_the_theme_the_window_passed() {
+        if crate::test_support::rerun_alone(
+            module_path!(),
+            "the_panel_is_drawn_in_the_theme_the_window_passed",
+        ) {
+            return;
+        }
+        let _home = crate::test_support::IsolatedHome::new();
+        write_theme("ocean", "[palette]\nbase = \"#102331\"\n");
+        let app = app_theme(tasty_themes::MOCHA_TOML_TEXT);
+        let mut screen = Screen::new(WizardOrigin::FirstRun, settings_in(MOCHA));
+        screen.edit(SetupEdit::Theme("ocean".into()));
+        let ctx = tasty_egui_theme::new_context();
+        let passed = screen.window_theme(&ctx, &app);
+        write_theme("ocean", "[palette]\nbase = \"#405060\"\n");
+        let changed = screen.wizard_theme(&app).bg_panel().to_egui();
+        assert_ne!(changed, passed.bg_panel().to_egui());
+        let painted = polled_fills(&ctx, &mut screen, &passed);
+        assert!(painted.contains(&passed.bg_panel().to_egui()));
+        assert!(!painted.contains(&changed));
+    }
+
     /// Hub 업데이트가 테마 파일만 바꾸고 설치 기록을 쓰지 못한 경우. 고른 테마는 그대로다.
     #[test]
     fn a_failed_hub_change_still_refreshes_the_theme_cards() {
@@ -1586,12 +1676,7 @@ require=[{item="online",equals=true}]
             for clipped in &out.shapes {
                 fills(&clipped.shape, &mut painted);
             }
-            let ground = if origin == WizardOrigin::Reopen {
-                drawn.bg_panel()
-            } else {
-                drawn.bg_app()
-            };
-            assert!(painted.contains(&ground.to_egui()));
+            assert!(painted.contains(&drawn.bg_panel().to_egui()));
         }
     }
 }

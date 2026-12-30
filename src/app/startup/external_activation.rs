@@ -4,7 +4,7 @@
 //! 그 전에 모든 View에 보이기와 최소화 해제를 요청한다. 포커스 이동 여부는 OS가 정하며 Tasty는
 //! `focus_window()`를 부르지 않는다(docs/design/policies/focus.md). MainView가 없으면 새 창 경로로 간다.
 //! 만드는 중인 창이 있으면 새로 만들지 않는다. Windows·X11은 그 창이 등록될 때 활성화를 요청하고,
-//! 네이티브 Wayland는 이 요청을 남기지 않는다.
+//! 네이티브 Wayland는 이 요청을 남기지 않는다. 첫 실행 마법사가 떠 있으면 그 창의 활성화만 요청한다.
 //!
 //! 네이티브 Wayland에서는 winit이 보이기·최소화 해제를 무시하므로 Tasty는 창 상태를 바꾸지 못하고, 두 번째
 //! 실행이 받은 xdg-activation 토큰으로 기존 창의 활성화만 요청한다. 토큰이 없으면 기존 창에 요청할 수
@@ -110,6 +110,12 @@ impl App {
         event_loop: &ActiveEventLoop,
         request: ExternalActivation,
     ) {
+        if let Some(setup) = &self.setup_window {
+            if request.has_evidence() {
+                raise_setup_window(&setup.window, &request);
+            }
+            return;
+        }
         let views = self.window_roles();
         let wayland = crate::boot::single_instance::is_wayland(event_loop);
         let raise_existing = can_raise_existing_view(wayland, &request);
@@ -211,6 +217,18 @@ impl App {
             crate::platform::window_activation::request_activation(&view.base().winit, &evidence);
         log_os_activation(id, result)
     }
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+/// 첫 실행 마법사 창을 앞으로 부른다. 마법사 동안에는 새 창을 열 수 없으므로 결과와 상관없이 여기서 끝낸다.
+fn raise_setup_window(window: &winit::window::Window, request: &ExternalActivation) {
+    window.set_visible(true);
+    window.set_minimized(false);
+    let result = crate::platform::window_activation::request_activation(
+        window,
+        &request.platform_evidence(),
+    );
+    log_os_activation(window.id(), result);
 }
 
 #[cfg(any(windows, target_os = "linux"))]

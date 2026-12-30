@@ -9097,6 +9097,7 @@ check_failed = "업데이트를 확인하지 못했습니다. {}"
 update_tag = "업데이트"
 
 [setup]
+window_title = "Tasty 설정 마법사"
 step_language = "언어"
 step_appearance = "외관"
 step_keybindings = "단축키"

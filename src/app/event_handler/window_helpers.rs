@@ -33,7 +33,7 @@ impl App {
         }
     }
 
-    /// 부팅 첫 창의 속성. hidden으로 만들고 첫 렌더를 시도한 뒤 표시한다.
+    /// 부팅하는 메인 창의 속성. hidden으로 만들고 첫 렌더를 시도한 뒤 표시한다.
     pub(crate) fn boot_window_attributes() -> winit::window::WindowAttributes {
         let mut attrs = winit::window::WindowAttributes::default()
             .with_visible(false)
@@ -52,22 +52,33 @@ impl App {
         }
         crate::platform::window_chrome::apply_csd_attributes(attrs)
     }
-    /// hidden 상태의 첫 창을 만든다. 로딩·shell setup 경로가 렌더를 시도한 뒤 표시한다.
-    pub(super) fn boot_create_hidden_window(
+
+    /// 이 실행의 실행기 토큰을 창 속성에 싣는다. 처음 만드는 창이 받아 실행기의 대기 표시를 끝내고, 그 뒤의 창에는
+    /// 남은 토큰이 없다.
+    pub(crate) fn with_launch_evidence(
+        attrs: winit::window::WindowAttributes,
+        event_loop: &ActiveEventLoop,
+    ) -> winit::window::WindowAttributes {
+        let evidence = crate::boot::single_instance::evidence::take();
+        if !evidence.is_present() {
+            return attrs;
+        }
+        crate::boot::single_instance::with_activation_token(
+            attrs,
+            &evidence,
+            crate::boot::single_instance::is_wayland(event_loop),
+        )
+    }
+
+    /// hidden 상태의 메인 창을 만든다. 로딩·shell setup 경로가 렌더를 시도한 뒤 표시한다.
+    pub(crate) fn boot_create_hidden_window(
         event_loop: &ActiveEventLoop,
         boot_t0: std::time::Instant,
     ) -> std::sync::Arc<winit::window::Window> {
-        let mut attrs =
-            crate::app::startup::window_lifecycle::main_view_class(Self::boot_window_attributes());
-        // 이 실행의 실행기 토큰은 첫 창이 받아 실행기의 대기 표시를 끝낸다.
-        let evidence = crate::boot::single_instance::evidence::take();
-        if evidence.is_present() {
-            attrs = crate::boot::single_instance::with_activation_token(
-                attrs,
-                &evidence,
-                crate::boot::single_instance::is_wayland(event_loop),
-            );
-        }
+        let attrs = Self::with_launch_evidence(
+            crate::app::startup::window_lifecycle::main_view_class(Self::boot_window_attributes()),
+            event_loop,
+        );
         // 표시할 창이 없으면 오류를 로그로 남기고 실패 코드로 종료한다.
         let window = match event_loop.create_window(attrs) {
             Ok(w) => std::sync::Arc::new(w),

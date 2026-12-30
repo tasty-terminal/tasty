@@ -151,6 +151,8 @@ impl App {
     }
 
     /// 테마를 적용하고 첫 로딩 프레임을 그린다. hidden으로 만든 창만 표시를 전환한다.
+    /// `after_setup`은 첫 실행 마법사를 끝낸 부팅이다. 마법사가 저장한 설정을 다시 저장하지 않고, 동봉 플러그인
+    /// 설치와 시작할 때의 플러그인 업데이트 확인을 건너뛴다.
     /// 끝에서 플랫폼 준비(Windows 점프 목록, 트레이)를 시도하므로 두 부팅 진입점이 따로 부르지 않는다.
     pub(crate) fn begin_boot(
         &mut self,
@@ -159,6 +161,7 @@ impl App {
         mut settings: crate::settings::Settings,
         boot_t0: Instant,
         window_hidden: bool,
+        after_setup: bool,
     ) {
         tasty_settings::keybindings::apply_mac_alt_key(&settings.general);
         let settings_origin = settings.origin;
@@ -169,8 +172,7 @@ impl App {
 
         let (saved, waiting) =
             crate::app::settings::settings_change::pair(self.services.reply_wake());
-        let setup_finished = self.setup_screen.is_some();
-        if setup_finished && invalid_theme_name.is_none() {
+        if after_setup && invalid_theme_name.is_none() {
             saved.finish(
                 crate::app::settings::settings_change::SettingsOutcome::unchanged(settings.clone()),
             );
@@ -188,7 +190,7 @@ impl App {
             _ => unreachable!(),
         };
         let spec = super::super::startup::window_lifecycle::FirstBootEngine {
-            setup_finished,
+            setup_finished: after_setup,
             cols,
             rows,
             factory: self.terminal_waker(),
@@ -202,7 +204,7 @@ impl App {
             input_simulation_enabled: self.state.input_simulation_enabled,
         };
         let progress = BootProgress {
-            setup_finished,
+            setup_finished: after_setup,
             settings,
             settings_origin,
             phase: BootPhase::GpuInit,

@@ -36,7 +36,7 @@ finish_boot
 - 오류 화면용 창이나 GPU를 만들지 못하면 같은 문구를 표준 오류와 로그에 남긴다. 데이터 폴더 사용 중 화면도 같은 폴백을 쓴다.
 - debug 빌드는 `TASTY_DEBUG_BOOT_FAULT=app_new|assemble`로 두 실패를 주입할 수 있다(`src/boot/debug_boot_fault.rs`). release에는 이 경로가 없다.
 
-GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 첫 창의 GPU와 셸 복구 창의 이벤트 처리 경로로 [구성 마법사](../features/settings/index.md#첫-실행-설정)를 먼저 연다. 경로 상태를 모르는 경우 임의로 새 설정을 시작하지 않는다. 마법사는 설정 저장 완료를 기다린 뒤 같은 창으로 부팅을 이어간다. 이 부팅은 개발 빌드에서도 번들을 다시 동기화하지 않는다. 이후 일반 개발 부팅은 기존 개발 번들 동기화 정책을 따른다.
+GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 메인 창 대신 [구성 마법사](../features/settings/index.md#첫-실행-설정)의 전용 창 하나만 연다(`src/app/startup/setup_window.rs`). 창 내용은 `setup_wizard_size`(UI 배율 포함)이고, Linux에서 앱이 제목 줄을 그리면 `titlebar-height`만큼 더 높다. 창이나 GPU를 준비하지 못하면 마법사 없이 메인 창으로 부팅한다. 셸 복구 화면과 부팅 오류 화면은 메인 창에 뜬다. 경로 상태를 모르는 경우 임의로 새 설정을 시작하지 않는다. 마법사는 설정 저장 완료를 기다린 뒤 메인 창을 만들어 첫 로딩 프레임을 보이고 자기 창을 닫는다(`boot_after_setup_window`). 닫은 창의 id로 늦게 온 사건은 버린다. 마법사가 이미 저장했으므로 이 부팅은 테마를 대체하지 않았으면 설정을 다시 저장하지 않고(`begin_boot`의 `after_setup`), 시작할 때의 플러그인 업데이트 확인을 건너뛴다. 이 부팅은 개발 빌드에서도 번들을 다시 동기화하지 않는다. 이후 일반 개발 부팅은 기존 개발 번들 동기화 정책을 따른다.
 
 일반 부팅과 shell setup 완료는 같은 begin_boot로 합류한다. 새 창·parked 복원은 `window_lifecycle/pending.rs`의 pending 관계와 journal 준비 관측을 사용한다. 공유 registry는 AppServices의 같은 Arc를 주입한다. 특정 첫 View의 실행 자원을 전역 서비스 원본으로 사용하지 않는다.
 
@@ -76,7 +76,7 @@ GUI 시작 때 설정 경로 상태를 한 번 읽는다. 파일이 없으면 �
 - **새 창 요청**은 로딩 중이면 다른 AppEvent와 같이 부팅 완료 후로 보류한다. 셸 경로 설정, 첫 실행 마법사,
   App 안의 부팅 오류 화면에서는 보류하지 않고 거절한다(`create_workspace_window`). 응답을 기다리는 요청에는
   오류로 답하고, 메뉴처럼 기다리는 쪽이 없으면 무시한다.
-- `resumed()` 재진입(macOS 등)은 `boot.is_some()` 가드로 창 중복 생성을 막는다.
+- `resumed()` 재진입(macOS 등)은 `boot`, 마법사 창(`setup_window`), 셸 설정 창 중 하나라도 있으면 돌아가 창 중복 생성을 막는다.
 
 ## 부팅에 걸리는 일 (트리거와 무관한 일)
 
@@ -146,6 +146,8 @@ hidden 창은 `RedrawRequested` 를 못 받을 수 있으므로 첫 프레임은
   종료 2종(기본/phase 문구 4종) + 첫 실행 셸 설정 화면 15장(Windows 판정 4종, macOS 4종 — 파일 없음·디렉터리·실행 권한 없음·fish 확정, Latte 2장, 저장값이 거부되고 기본 위치에 Git Bash가 있는 Windows 5장)
   + 부팅 오류 화면 4장(엔진 오류, 데이터 폴더 사용 중, 웹훅 포트, Latte 데이터 폴더 사용 중).
   웹훅 포트 장은 디자인 시안 순서를 지키는 긴 CLI 안내 문구 예시이며, 본체는 이 경우 화면을 띄우지 않는다.
+- **첫 실행 마법사 창** — 셸 설정 화면과 같은 egui 전용 프레임(`src/gfx/gpu/preboot_screen.rs`)에 제목 줄(Linux)과
+  마법사 패널만 그린다. 창 전체가 마법사에서 고른 테마를 따르고 GPU clear 색은 그 테마의 `bg-panel`이다.
 - **첫 실행 셸 설정 화면** — `render_shell_setup` 은 공용 view
   `tasty_ui_widgets::shell_setup_screen` 을 부르고 갤러리도 같은 함수를 그린다. 부팅 화면과
   같은 `bg-app` 채움(GPU clear 색 포함)과 락업 아래에 `size-360` 폭 폼을 세로 가운데에 쌓는다.

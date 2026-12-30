@@ -6,9 +6,10 @@ use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
 use tasty_ui_widgets::{
     HubListContent, HubListLabels, HubThemeFailure, HubThemeRow, HubThemesLabels, HubThemesView,
-    SetupPanel, hub_rule, hub_themes, setup_theme_card, setup_wizard_panel, setup_wizard_size,
+    SetupPanel, hub_rule, hub_themes, setup_theme_card,
 };
 
+use super::setup_window::wizard;
 use crate::catalog::spec::{self, StageVariant, TokenChip};
 use crate::catalog::widgets::dialog as kit;
 use crate::i18n::t;
@@ -420,18 +421,9 @@ fn setup(ui: &mut egui::Ui, th: &Theme, sample: Sample) {
         busy: false,
         can_advance: true,
     };
-    let (rect, _) = ui.allocate_exact_size(setup_wizard_size(th), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, th.bg_app().to_egui());
-    let mut child = ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    // 본체는 창 전체의 egui 글자색이 이 테마다. 갤러리 창의 테마와 다른 칸에서도 같게 한다.
-    child.visuals_mut().override_text_color = Some(th.text_primary().to_egui());
     let installed = matches!(sample, Sample::Rows(_));
     let (mocha, latte) = (themed(th, false), themed(th, true));
-    setup_wizard_panel(&mut child, th, &panel, |ui| {
+    wizard(ui, th, None, &panel, |ui| {
         ui.label(t("setup.theme_label"));
         ui.columns(2, |columns| {
             let dark = t("settings.appearance.theme.dark");

@@ -314,6 +314,7 @@ impl ApplicationHandler<AppEvent> for App {
         );
         // resumed가 다시 호출돼도 부팅 중 아직 views가 비어 있는 창을 중복 생성하지 않는다.
         if !self.view.views.is_empty()
+            || self.setup_window.is_some()
             || self.shell_setup_window.is_some()
             || self.boot.is_some()
             || self.boot_error_window.is_some()
@@ -327,43 +328,33 @@ impl ApplicationHandler<AppEvent> for App {
 
         let boot_t0 = std::time::Instant::now();
 
-        // 첫 로딩 프레임을 그리기 전에 OS 기본 배경이 드러나지 않도록 hidden으로 만든다.
-        let window = Self::boot_create_hidden_window(event_loop, boot_t0);
-
         let init_settings = Self::boot_load_normalized_settings();
 
-        use super::startup::first_run::{probe::BootEntry, wizard::WizardOrigin};
+        use super::startup::first_run::probe::BootEntry;
         let usable = boot_shell_usable(&init_settings);
         let start_setup = self
             .setup_probe
             .take()
             .is_some_and(|p| p.boot_entry(usable) == BootEntry::Wizard);
-        if start_setup {
-            self.setup_screen = Some(super::startup::first_run::Screen::new(
-                WizardOrigin::FirstRun,
-                init_settings.clone(),
-            ));
+        // 마법사는 화면이 있어야 한다. 창이나 GPU를 준비하지 못하면 마법사 없이 메인 창으로 이어간다.
+        if start_setup && self.open_setup_window(event_loop, &init_settings) {
+            return;
         }
-        if start_setup || !usable {
+
+        // 첫 로딩 프레임을 그리기 전에 OS 기본 배경이 드러나지 않도록 hidden으로 만든다.
+        let window = Self::boot_create_hidden_window(event_loop, boot_t0);
+        if !usable {
             match self.init_boot_gpu(&window, &init_settings.appearance, None) {
-                Ok(gpu) => {
-                    self.enter_shell_setup_mode(window, Some(gpu), &init_settings);
-                    return;
-                }
-                // 마법사는 화면이 있어야 한다. 셸을 쓸 수 있으면 기본 설정으로 부팅한다.
-                Err(error) if usable => {
-                    tracing::warn!("skipping the first-run setup without a GPU: {error}");
-                    self.setup_screen = None;
-                }
+                Ok(gpu) => self.enter_shell_setup_mode(window, Some(gpu), &init_settings),
                 Err(error) => {
                     self.enter_shell_setup_mode(window, None, &init_settings);
                     self.note_gpu_unavailable(&error);
-                    return;
                 }
             }
+            return;
         }
         window.set_ime_allowed(true);
-        self.begin_boot(window, None, init_settings, boot_t0, true);
+        self.begin_boot(window, None, init_settings, boot_t0, true, false);
 
         tracing::info!(
             target: "tasty::boot",
@@ -389,6 +380,10 @@ impl ApplicationHandler<AppEvent> for App {
             } as u8,
             self.state.shutdown.is_some(),
         );
+        // 닫은 마법사 창으로 늦게 온 사건은 부팅 중인 메인 창의 것이 아니다.
+        if self.is_closed_setup_window(id) {
+            return;
+        }
         // 창 키 경로에 처음 도착한 키 사건을 WebView 누름 장부에 귀속한다(포커스 합성은 장부 밖, 재생은 다시 귀속하지
         // 않는다). 보내지 못해 버린 누름의 사건은 여기서 소비해 어느 모드·보류에도 넘기지 않는다.
         #[cfg(target_os = "linux")]
@@ -413,13 +408,8 @@ impl ApplicationHandler<AppEvent> for App {
             gpu.note_surface_event(&event);
         }
 
-        if self.state.boot_error_mode {
-            self.handle_boot_error_window_event(event);
-            return;
-        }
-
-        if self.state.shell_setup_mode {
-            self.handle_shell_setup_window_event(event_loop, event);
+        if self.shows_preboot_screen() {
+            self.handle_preboot_screen_event(event_loop, id, event);
             return;
         }
 
@@ -591,7 +581,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.collect_plugin_file_shutdown();
         self.services.poll_state_writer();
         self.settle_settings_saves();
-        if self.state.shell_setup_mode && self.setup_screen.is_some() {
+        if self.setup_window.is_some() {
             self.drive_setup(event_loop);
         }
         self.run_telemetry_follow_ups();
@@ -789,7 +779,7 @@ impl ApplicationHandler<AppEvent> for App {
 
 impl App {
     /// GPU 초기화 전에 설정값을 정규화한다. 저장은 테마 조정 뒤 같은 writer에 제출한다.
-    pub(super) fn boot_load_normalized_settings() -> crate::settings::Settings {
+    pub(crate) fn boot_load_normalized_settings() -> crate::settings::Settings {
         let mut settings = crate::settings::Settings::load();
         settings.normalize();
         // begin_boot submits one final snapshot after shell/theme adjustments.
@@ -797,7 +787,7 @@ impl App {
     }
 
     /// View 밖 화면(부팅, 셸 설정, 부팅 오류)의 GPU를 준비한다. 실패해도 끝내지 않고 이유를 돌려준다.
-    pub(super) fn init_boot_gpu(
+    pub(crate) fn init_boot_gpu(
         &mut self,
         window: &std::sync::Arc<winit::window::Window>,
         appearance: &crate::settings::AppearanceSettings,
@@ -824,12 +814,10 @@ impl App {
         settings: &crate::settings::Settings,
     ) {
         let initial_path = settings.general.shell.clone();
-        if self.setup_screen.is_none() {
-            tracing::warn!(
-                shell = %initial_path,
-                "configured shell is not usable and no substitute applies; entering shell setup mode"
-            );
-        }
+        tracing::warn!(
+            shell = %initial_path,
+            "configured shell is not usable and no substitute applies; entering shell setup mode"
+        );
         self.state.shell_setup_mode = true;
         self.state.shell_setup_path = initial_path;
         self.state.shell_setup_notice = cfg!(windows).then(|| {
@@ -854,7 +842,6 @@ impl App {
         gpu.set_edit_bindings(Some(EditBindings::from_settings(&settings.keybindings)));
         if let Err(e) = gpu.render_shell_setup(
             window,
-            self.setup_screen.as_mut(),
             &mut self.state.shell_setup_path,
             self.state.shell_setup_notice.as_deref(),
             &mut self.boot_screen_toasts,
@@ -1187,33 +1174,31 @@ impl App {
         };
         let gpu = self.shell_setup_gpu.take();
         let hidden = gpu.is_none();
-        self.begin_boot(window, gpu, settings, std::time::Instant::now(), hidden);
+        self.begin_boot(
+            window,
+            gpu,
+            settings,
+            std::time::Instant::now(),
+            hidden,
+            false,
+        );
     }
 
-    fn drive_setup(&mut self, event_loop: &ActiveEventLoop) {
-        let Some(screen) = self.setup_screen.as_mut() else {
-            return;
-        };
-        if screen.action == tasty_ui_widgets::SetupAction::Quit {
-            screen.cancel();
-            event_loop.exit();
-            return;
-        }
-        let before = screen.progress();
-        let input = screen.action != tasty_ui_widgets::SetupAction::None;
-        if let Some(settings) = screen.drive(&mut self.services) {
-            self.state.shell_setup_mode = false;
-            self.setup_screen = None;
-            let Some(window) = self.shell_setup_window.take() else {
-                return;
-            };
-            let gpu = self.shell_setup_gpu.take();
-            let hidden = gpu.is_none();
-            self.begin_boot(window, gpu, *settings, std::time::Instant::now(), hidden);
-        } else if (input || before != screen.progress())
-            && let Some(window) = &self.shell_setup_window
-        {
-            window.request_redraw();
+    /// 부팅 전 화면 하나가 창 사건을 모두 받는다. 마법사는 자기 창의 사건만 처리한다.
+    fn handle_preboot_screen_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        id: WindowId,
+        event: WindowEvent,
+    ) {
+        if self.state.boot_error_mode {
+            self.handle_boot_error_window_event(event);
+        } else if let Some(setup) = &self.setup_window {
+            if setup.window.id() == id {
+                self.handle_setup_window_event(event_loop, event);
+            }
+        } else {
+            self.handle_shell_setup_window_event(event_loop, event);
         }
     }
 
@@ -1224,7 +1209,7 @@ impl App {
     ) {
         use crate::app::startup::offview_window_events::offview_event_effect;
         if self.shell_setup_gpu.is_none() && matches!(event, WindowEvent::CloseRequested) {
-            self.leave_shell_setup(event_loop);
+            event_loop.exit();
             return;
         }
         if let WindowEvent::RedrawRequested = &event {
@@ -1234,7 +1219,6 @@ impl App {
             {
                 let result = gpu.render_shell_setup(
                     window,
-                    self.setup_screen.as_mut(),
                     &mut self.state.shell_setup_path,
                     self.state.shell_setup_notice.as_deref(),
                     &mut self.boot_screen_toasts,
@@ -1275,7 +1259,7 @@ impl App {
                 window.request_redraw();
             }
             if effect.exit {
-                self.leave_shell_setup(event_loop);
+                event_loop.exit();
             }
         }
     }

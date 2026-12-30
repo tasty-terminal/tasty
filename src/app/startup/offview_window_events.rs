@@ -1,4 +1,4 @@
-//! View 밖 창(첫 실행 셸 설정, 부팅 오류)이 이벤트마다 할 일을 정한다. 이 창들은
+//! View 밖 창(첫 실행 마법사, 셸 설정, 부팅 오류)이 이벤트마다 할 일을 정한다. 이 창들은
 //! dirty 표시와 렌더 예약을 받지 않으므로, 다시 그리기와 surface 재구성, 표면의 다음 시도
 //! 시각에 깨우는 일을 여기서 정한다.
 
@@ -35,9 +35,11 @@ impl crate::App {
         &mut self,
         now: std::time::Instant,
     ) -> Option<std::time::Instant> {
+        let setup = self.setup_window.iter_mut().flat_map(|s| &mut s.gpu);
         [&mut self.shell_setup_gpu, &mut self.boot_error_gpu]
             .into_iter()
             .flatten()
+            .chain(setup)
             .filter_map(|gpu| gpu.drive_surface_wake(now))
             .min()
     }

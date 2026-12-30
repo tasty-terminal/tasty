@@ -4,7 +4,9 @@ pub(crate) mod live_scale;
 pub mod ui;
 
 #[cfg(target_os = "linux")]
-pub(crate) use chrome::{decoration_step, fit_window_height};
+pub(crate) use chrome::{
+    ChromeSize, LiveInput, SettingsChrome, TitlebarLook, decoration_step, fit_window_height,
+};
 
 use std::sync::Arc;
 
@@ -41,7 +43,7 @@ pub struct SettingsView {
     clipboard: crate::clipboard::terminal::TerminalClipboard,
     /// Linux는 OS 장식을 끄고 제목 줄·창 가장자리를 앱이 맡는다.
     #[cfg(target_os = "linux")]
-    chrome: chrome::SettingsChrome,
+    chrome: SettingsChrome,
     /// 지금 처리하는 창 사건이 저널 보류 뒤 재생된 것인지(`set_input_replayed`).
     #[cfg(target_os = "linux")]
     input_replayed: bool,
@@ -217,7 +219,10 @@ impl SettingsView {
         settings_ui::install_monitor_probe(&gpu.egui_ctx, &winit);
         Self {
             #[cfg(target_os = "linux")]
-            chrome: chrome::SettingsChrome::new(&winit),
+            chrome: SettingsChrome::new(
+                &winit,
+                crate::app::modal::settings::settings_chrome_size(),
+            ),
             #[cfg(target_os = "linux")]
             input_replayed: false,
             base: ViewBase::new(gpu, winit),
@@ -438,7 +443,7 @@ impl View for SettingsView {
         if self.chrome.take_event(
             &event,
             &self.base.winit,
-            chrome::LiveInput {
+            LiveInput {
                 size: self.base.gpu.size(),
                 edit_keys_busy: self.base.gpu.edit_keys_busy(),
                 replayed: self.input_replayed,
@@ -491,7 +496,13 @@ impl View for SettingsView {
                     let titlebar_keys =
                         crate::view::window_input::WindowPopups::window_popups(pass.state)
                             .window_widget_takes_keys(ctx);
-                    titlebar_close |= chrome.draw_titlebar(ctx, &winit, size, titlebar_keys);
+                    let th = crate::theme::theme();
+                    let look = TitlebarLook {
+                        theme: &th,
+                        title: None,
+                        close_disabled: false,
+                    };
+                    titlebar_close |= chrome.draw_titlebar(ctx, &winit, size, &look, titlebar_keys);
                 }
                 draw_panel(
                     ctx,
@@ -592,7 +603,7 @@ impl sealed::Sealed for SettingsView {}
 
 /// 좌버튼 누름인지.
 #[cfg(target_os = "linux")]
-fn is_left_press(event: &WindowEvent) -> bool {
+pub(crate) fn is_left_press(event: &WindowEvent) -> bool {
     matches!(
         event,
         WindowEvent::MouseInput {

@@ -48,6 +48,11 @@ impl BootWork {
     pub(super) fn grid(&mut self, grid: (usize, usize)) {
         (self.spec.cols, self.spec.rows) = grid;
     }
+    /// 부팅 엔진이 받을 그리드(cols, rows).
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::app) fn boot_grid(&self) -> (usize, usize) {
+        (self.spec.cols, self.spec.rows)
+    }
     pub(in crate::app) fn advance(
         &mut self,
         sessions: &mut SessionRoots,
