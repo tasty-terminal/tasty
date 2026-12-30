@@ -12,7 +12,7 @@ use tasty_ui_widgets::{
 };
 
 use super::super::super::bundle::Label;
-use super::super::plugins::{HubList, Run, left_out_reason};
+use super::super::plugins::{HubList, Run, Source, left_out_reason};
 use super::super::{PluginJob, Screen};
 
 /// 6단계의 버튼 줄과 그 위의 고정 띠.
@@ -191,7 +191,12 @@ impl Screen {
         let scanning = matches!(self.loading, Some((PluginJob::Scan, _)));
         let later = t("setup.install_later");
         let content = match &self.official.list {
-            HubList::Closed | HubList::Loading(_) => SetupPluginsContent::Loading {
+            HubList::Closed => SetupPluginsContent::Closed {
+                intro: t("setup.plugins_intro"),
+                show: t("setup.plugins_show"),
+                get_all: self.can_get_all().then(|| t("setup.plugins_get_all")),
+            },
+            HubList::Loading(_) => SetupPluginsContent::Loading {
                 title: t("hub.plugins.loading"),
             },
             HubList::Ready(_) if scanning => SetupPluginsContent::Loading {
@@ -245,12 +250,24 @@ impl Screen {
     }
 
     /// 목록에서 누른 것을 반영한다.
-    pub(super) fn plugins_pressed(&mut self, action: SetupPluginsAction, ctx: &egui::Context) {
+    pub(in super::super) fn plugins_pressed(
+        &mut self,
+        action: SetupPluginsAction,
+        ctx: &egui::Context,
+    ) {
         if self.plugins_locked() {
             return;
         }
         match action {
-            SetupPluginsAction::Retry => self.load_plugins(crate::view::hub_themes::wake(ctx)),
+            SetupPluginsAction::Show => {
+                self.load_plugins(Source::Hub, crate::view::hub_themes::wake(ctx))
+            }
+            SetupPluginsAction::GetAll => {
+                self.load_plugins(Source::Release, crate::view::hub_themes::wake(ctx))
+            }
+            SetupPluginsAction::Retry => {
+                self.load_plugins(self.official.source, crate::view::hub_themes::wake(ctx))
+            }
             SetupPluginsAction::All(true) => {
                 self.official.selected = self.choosable().map(str::to_owned).collect();
             }

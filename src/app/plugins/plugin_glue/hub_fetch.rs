@@ -54,6 +54,8 @@ impl From<&HubError> for FetchError {
 pub(crate) struct HubPackage {
     id: String,
     version: String,
+    name: String,
+    summary: String,
     fit: TastyVersionFit,
     dir: PathBuf,
     /// 푼 직후의 파일. 설치할 때 폴더가 이것과 다르면 거절한다.
@@ -82,6 +84,12 @@ impl Drop for HubPackage {
 impl HubPackage {
     pub(crate) fn id(&self) -> &str {
         &self.id
+    }
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+    pub(crate) fn summary(&self) -> &str {
+        &self.summary
     }
     /// 푼 매니페스트의 버전.
     pub(crate) fn version(&self) -> &str {
@@ -114,7 +122,7 @@ impl HubPackage {
     /// `archive`를 `home` 아래에 푼다. 폴더나 매니페스트의 id가 `id`와 다르면 받지 않는다.
     pub(crate) fn unpack(archive: &[u8], home: &Path, id: &str) -> Result<Self, FetchError> {
         let unpacked = unpack(archive, home, id, &Limits::default()).map_err(|error| {
-            tracing::warn!("cannot unpack the plugin {id} from the hub: {error}");
+            tracing::warn!("cannot unpack the plugin {id}: {error}");
             match error {
                 // 아카이브에 든 것이 이 플러그인의 폴더가 아니다.
                 UnpackError::Layout(_) => FetchError::Server,
@@ -129,19 +137,21 @@ impl HubPackage {
         let checked = tasty_version_fit(&unpacked.dir()).and_then(|fit| {
             let manifest = Manifest::load(&unpacked.dir())?;
             anyhow::ensure!(manifest.id == id, "the manifest names {}", manifest.id);
-            Ok((fit, manifest.version))
+            Ok((fit, manifest))
         });
         match checked {
-            Ok((fit, version)) => Ok(Self {
+            Ok((fit, manifest)) => Ok(Self {
                 id: id.to_owned(),
-                version,
+                version: manifest.version,
+                name: manifest.name,
+                summary: manifest.description,
                 fit,
                 dir: unpacked.dir(),
                 files,
                 unpacked: Some(unpacked),
             }),
             Err(error) => {
-                tracing::warn!("the plugin {id} from the hub is not usable: {error:#}");
+                tracing::warn!("the plugin {id} is not usable: {error:#}");
                 Err(FetchError::Server)
             }
         }

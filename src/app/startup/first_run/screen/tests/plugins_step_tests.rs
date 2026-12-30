@@ -4,8 +4,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::app::plugins::plugin_glue::release_fetch::tests::FakeRelease;
 use tasty_host_plugin::install_approval::AuthResult;
-use tasty_ui_widgets::SetupPluginMark;
+use tasty_host_plugin::official::OFFICIAL_PLUGIN_IDS;
+use tasty_ui_widgets::{SetupPluginMark, SetupPluginsAction};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use super::plugins::{HubList, HubStep, Run};
@@ -36,26 +38,52 @@ fn wake() -> Arc<dyn Fn() + Send + Sync> {
 impl Wizard {
     /// 동봉 플러그인이 하나 있는 6단계.
     fn new(make: impl FnOnce(&Path) -> FakeHub, answer: AuthResult) -> Self {
-        let wizard = Self::without_bundle(make, answer);
-        let dir = wizard.home.path().join_local("bundle").join_local(BUNDLED);
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(
-            dir.join_local("tasty-plugin.toml"),
-            format!(
-                "manifest_version=1\nid=\"{BUNDLED}\"\nname=\"HTML\"\nversion=\"1.0.0\"\n\
-                 api_version=\"1\"\n[entry]\ntype=\"process\"\ncommand=\"viewer\"\n"
-            ),
-        )
-        .unwrap();
-        std::fs::write(dir.join_local("viewer"), "test").unwrap();
-        let root = wizard.home.path().join_local("bundle");
-        let mut wizard = wizard;
-        let bundle = Bundle::scan(wizard.home.path().to_owned(), Some(root)).unwrap();
-        wizard.screen.bundle = Some(bundle);
+        let mut wizard = Self::closed(make, answer);
+        wizard.bundle(&[BUNDLED]);
+        wizard.choose(SetupPluginsAction::Show);
         wizard
     }
 
+    fn bundle(&mut self, ids: &[&str]) {
+        for id in ids {
+            let dir = self.home.path().join_local("bundle").join_local(id);
+            std::fs::create_dir_all(&dir).unwrap();
+            std::fs::write(
+                dir.join_local("tasty-plugin.toml"),
+                format!(
+                    "manifest_version=1\nid=\"{id}\"\nname=\"HTML\"\nversion=\"1.0.0\"\n\
+                 api_version=\"1\"\n[entry]\ntype=\"process\"\ncommand=\"viewer\"\n"
+                ),
+            )
+            .unwrap();
+            std::fs::write(dir.join_local("viewer"), "test").unwrap();
+        }
+        let root = self.home.path().join_local("bundle");
+        self.screen.bundle = Some(Bundle::scan(self.home.path().to_owned(), Some(root)).unwrap());
+    }
+
     fn without_bundle(make: impl FnOnce(&Path) -> FakeHub, answer: AuthResult) -> Self {
+        let mut wizard = Self::closed(make, answer);
+        wizard.choose(SetupPluginsAction::Show);
+        wizard
+    }
+
+    fn choose(&mut self, action: SetupPluginsAction) {
+        self.screen
+            .plugins_pressed(action, &egui::Context::default());
+        self.settle();
+    }
+
+    fn release(&mut self, hub: FakeHub) -> Arc<FakeRelease> {
+        let release = Arc::new(FakeRelease {
+            hub,
+            ..Default::default()
+        });
+        self.screen.official.release = release.clone();
+        release
+    }
+
+    fn closed(make: impl FnOnce(&Path) -> FakeHub, answer: AuthResult) -> Self {
         tasty_i18n::init("en");
         let home = tempfile::tempdir().unwrap();
         let mut screen = Screen::new(WizardOrigin::FirstRun, Settings::default());
@@ -507,4 +535,172 @@ fn uncertified_plugins_are_not_offered() {
     let w = Wizard::without_bundle(hub, AuthResult::Approved);
     let ids: Vec<_> = w.marks().into_iter().map(|(id, ..)| id).collect();
     assert_eq!(ids, [TWO]);
+}
+
+#[test]
+fn entering_does_not_connect_and_get_all_disappears_when_nothing_is_missing() {
+    let hub = FakeHub::default();
+    let reads = hub.reads();
+    let mut w = Wizard::closed(|_| hub, AuthResult::Approved);
+    let release = w.release(two(w.home.path()));
+    w.screen.enter_plugins(wake());
+    w.settle();
+    let text = w.texts();
+    assert!(
+        text.contains(t("setup.plugins_intro")) && text.contains(t("setup.plugins_show")),
+        "{text}"
+    );
+    assert_eq!(
+        text.contains(t("setup.plugins_get_all")),
+        tasty_hub::current_platform().is_some(),
+        "{text}"
+    );
+    assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert_eq!(
+        release
+            .hub
+            .reads()
+            .load(std::sync::atomic::Ordering::SeqCst),
+        0
+    );
+    w.bundle(OFFICIAL_PLUGIN_IDS);
+    let text = w.texts();
+    assert!(
+        text.contains(t("setup.plugins_show")) && !text.contains(t("setup.plugins_get_all")),
+        "{text}"
+    );
+    assert!(!w.screen.next_installs());
+    w.screen.bundle = Some(Bundle::scan(w.home.path().to_owned(), None).unwrap());
+    let bundle = w.screen.bundle.as_mut().unwrap();
+    bundle
+        .before
+        .extend(OFFICIAL_PLUGIN_IDS.iter().map(|id| (id.to_string(), None)));
+    assert!(!w.texts().contains(t("setup.plugins_get_all")));
+}
+
+#[test]
+fn get_all_skips_unknown_bundled_and_installed_and_asks_once() {
+    let mut w = Wizard::closed(two, AuthResult::Approved);
+    w.bundle(&[BUNDLED]);
+    w.screen
+        .bundle
+        .as_mut()
+        .unwrap()
+        .before
+        .insert(TWO.into(), None);
+    let release = w.release(FakeHub::new(
+        w.home.path(),
+        &[(BUNDLED, "2"), (ONE, "1.0.0"), (TWO, "2"), ("other", "1")],
+    ));
+    w.choose(SetupPluginsAction::GetAll);
+    assert_eq!(*release.fetched.lock().unwrap(), [ONE]);
+    assert_eq!(w.asked(), [[BUNDLED, ONE]]);
+    assert!(w.installed(BUNDLED) && w.installed(ONE));
+    let dir = w.home.path().join_local("plugins").join_local(ONE);
+    assert_eq!(
+        tasty_host_plugin::install_approval::record::load_installed(&dir)
+            .unwrap()
+            .id,
+        ONE
+    );
+    assert!(w.texts().contains(t("setup.plugins_installed_note")));
+}
+
+#[test]
+fn release_list_failure_retries_the_release_or_allows_leaving() {
+    let mut w = Wizard::closed(two, AuthResult::Approved);
+    let release = w.release(FakeHub::default());
+    w.choose(SetupPluginsAction::GetAll);
+    assert!(w.texts().contains(t("hub.plugins.reason_unreachable")));
+    w.choose(SetupPluginsAction::Retry);
+    assert_eq!(
+        release
+            .hub
+            .reads()
+            .load(std::sync::atomic::Ordering::SeqCst),
+        2
+    );
+    w.press(SetupAction::Back);
+    w.press(SetupAction::Next);
+    assert!(matches!(w.screen.official.list, HubList::Closed));
+    w.release(FakeHub::new(w.home.path(), &[("unknown", "1")]));
+    w.choose(SetupPluginsAction::GetAll);
+    assert!(w.texts().contains(t("hub.plugins.reason_server")));
+    w.press(SetupAction::Next);
+    assert!(w.asked().is_empty());
+    assert_eq!(w.screen.wizard.step(), SetupStep::Done);
+}
+
+#[test]
+fn partial_release_retries_only_the_failed_file() {
+    let mut w = Wizard::closed(two, AuthResult::Approved);
+    let release = w.release(two(w.home.path()).failing(TWO, FetchError::Unreachable));
+    w.choose(SetupPluginsAction::GetAll);
+    assert_eq!(w.asked(), [[ONE]]);
+    let texts = w.texts();
+    assert!(texts.contains("1 installed, 1 not installed."), "{texts}");
+    w.press(SetupAction::Retry);
+    assert_eq!(*release.fetched.lock().unwrap(), [ONE, TWO, TWO]);
+    assert_eq!(w.asked(), [[ONE]]);
+    w.press(SetupAction::Next);
+    assert_eq!(w.screen.not_installed()[0].0, TWO);
+}
+
+#[test]
+fn failed_release_downloads_without_bundled_plugins_skip_approval() {
+    let mut w = Wizard::closed(two, AuthResult::Approved);
+    w.release(
+        two(w.home.path())
+            .failing(ONE, FetchError::Server)
+            .failing(TWO, FetchError::Unreachable),
+    );
+    w.choose(SetupPluginsAction::GetAll);
+    assert!(w.asked().is_empty());
+    assert!(w.texts().contains(t("plugin_auth.nothing_installed")));
+    w.press(SetupAction::Next);
+    assert_eq!(w.screen.wizard.step(), SetupStep::Done);
+}
+
+#[test]
+fn leaving_while_reading_drops_the_release_list_even_if_it_just_arrived() {
+    for action in [SetupAction::Next, SetupAction::Back] {
+        let mut w = Wizard::closed(two, AuthResult::Approved);
+        let release = w.release(two(w.home.path()));
+        let (tx, rx) = std::sync::mpsc::channel();
+        w.screen.official.source = plugins::Source::Release;
+        w.screen.official.list = HubList::Loading(rx);
+        let list = || {
+            Ok(plugins::Listed::Release(
+                "v1.0.0".into(),
+                vec![tasty_hub::ReleasePlugin {
+                    id: ONE.into(),
+                    version: "1".into(),
+                    file: format!("item-{ONE}.tar.gz"),
+                }],
+            ))
+        };
+        if action == SetupAction::Next {
+            tx.send(list()).unwrap();
+        }
+        w.press(action);
+        assert!(tx.send(list()).is_err());
+        assert!(release.fetched.lock().unwrap().is_empty());
+        assert!(w.asked().is_empty());
+    }
+}
+
+#[test]
+fn get_all_warns_once_before_asking_for_the_whole_batch() {
+    let mut w = Wizard::closed(two, AuthResult::Approved);
+    w.bundle(&[BUNDLED]);
+    w.release(
+        two(w.home.path())
+            .made_for(ONE, "1.1.0")
+            .made_for(TWO, "2.0.0"),
+    );
+    w.choose(SetupPluginsAction::GetAll);
+    assert!(w.screen.warns() && w.asked().is_empty());
+    assert!(w.texts().contains(&format!("{ONE}, {TWO}")));
+    w.press(SetupAction::WarningGo);
+    assert_eq!(w.asked(), [[BUNDLED, ONE, TWO]]);
 }

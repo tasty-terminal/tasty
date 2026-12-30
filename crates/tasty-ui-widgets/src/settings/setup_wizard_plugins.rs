@@ -1,4 +1,4 @@
-//! 첫 실행 마법사의 플러그인 단계: Tasty Hub의 공식 플러그인을 여럿 골라 한 번에 설치한다.
+//! 첫 실행 마법사의 플러그인 단계: 공식 플러그인을 골라 또는 모두 한 번에 설치한다.
 //! 전체에 일어나는 일(버전 경고·받기·OS 인증)은 마법사 판의 고정 띠가 보이고, 여기서는 목록과 행별 상태만 그린다.
 
 use egui::{Align, Layout, Rect, Sense, UiBuilder, pos2, vec2};
@@ -8,7 +8,9 @@ use crate::controls::toggle::{checkbox, checkbox_mixed};
 use crate::hub::hub_list::{caption, hub_rule, text_width};
 use crate::plugins::auth_status::{PluginStatus, StatusTone, plugin_needs_confirm, plugin_status};
 use crate::tokens::{SIZE_120, STRUCT_GAP_2};
-use crate::{CenterState, Ground, Spinner, TagVariant, tag, tag_width};
+use crate::{
+    Button, ButtonVariant, CenterState, ControlSize, Ground, Spinner, TagVariant, tag, tag_width,
+};
 
 /// 행 왼쪽 표식.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,6 +53,11 @@ pub struct SetupPluginsAll<'a> {
 }
 
 pub enum SetupPluginsContent<'a> {
+    Closed {
+        intro: &'a str,
+        show: &'a str,
+        get_all: Option<&'a str>,
+    },
     Loading {
         title: &'a str,
     },
@@ -80,6 +87,8 @@ pub struct SetupPluginsView<'a> {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SetupPluginsAction {
+    Show,
+    GetAll,
     Retry,
     All(bool),
     Select(String, bool),
@@ -93,6 +102,35 @@ pub fn setup_plugins(
 ) -> Option<SetupPluginsAction> {
     let mut action = None;
     match &view.content {
+        SetupPluginsContent::Closed {
+            intro,
+            show,
+            get_all,
+        } => {
+            ui.scope(|ui| {
+                ui.spacing_mut().item_spacing = egui::Vec2::splat(theme.setup_gap().value());
+                ui.label(caption(theme, intro));
+                ui.horizontal_wrapped(|ui| {
+                    let mut button = |label: &str, icon: tasty_icons::Icon, pressed| {
+                        if Button::new(label)
+                            .variant(ButtonVariant::Secondary)
+                            .size(ControlSize::Sm)
+                            .leading_icon(&|ui, rect, color| {
+                                icon.image(rect.width(), color).paint_at(ui, rect)
+                            })
+                            .show(ui, theme)
+                            .clicked()
+                        {
+                            action = Some(pressed);
+                        }
+                    };
+                    button(show, tasty_icons::SEARCH, SetupPluginsAction::Show);
+                    if let Some(label) = get_all {
+                        button(label, tasty_icons::DOWNLOAD, SetupPluginsAction::GetAll);
+                    }
+                });
+            });
+        }
         SetupPluginsContent::Loading { title } => {
             CenterState::loading(title).show(ui, theme, None);
         }

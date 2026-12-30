@@ -59,6 +59,8 @@
 
 공식 플러그인 id는 잠금 파일 `official-plugins.lock.toml`의 `[[plugin]]`, `crates/tasty-host-plugin/src/builtin.rs`의 `BUILTINS`, `crates/tasty-host-plugin/src/official.rs`의 `OFFICIAL_PLUGIN_IDS`에 있다. `BUILTINS`는 잠금 파일의 `bundle = true` id를 모두 담고 잠금 파일 밖의 id를 갖지 않으며, `OFFICIAL_PLUGIN_IDS`는 잠금 파일의 id를 모두 담는다. 배포 패키지에 넣는 집합은 그 빌드가 쓰는 잠금의 `bundle = true`다. 릴리스의 해석 잠금은 고른 플러그인 릴리스의 `bundle = true` 가운데 `BUILTINS`에 있는 id만 담는다. `fetch-official-plugins.sh`가 잠금 파일에서 고르므로, doc-guards `official_plugins_lock`은 배포 패키지 스크립트가 `--all` 없이, 개발 번들 스크립트가 `--all`로 부르는지 호출 옵션을 본다. Bash 스크립트는 스텁 fetch를 둔 임시 루트에서 실제 bash로 실행해 받은 인자를 보고(Unix), PowerShell 줄은 원문을 읽는다. 잠금 항목의 `bundle`과 매니페스트의 `bundle`이 같은지는 아래 픽스처 가드가 본다. id 집합 대조(`BUILTINS`·`OFFICIAL_PLUGIN_IDS`)도 `official_plugins_lock`이 하고, 잠금 파일 형식과 갱신 절차는 [플러그인 패키징](plugin-packaging.md#공식-플러그인-잠금-파일)에 있다.
 
+마법사의 모두 설치는 릴리스 도구에 의존하지 않고 GitHub에서 직접 받는다. `official_plugins_lock`은 `crates/tasty-hub/src/release.rs`의 저장소 이름을 잠금 파일의 `release.repository`와, TSV 머리줄과 `current_platform`이 돌려주는 플랫폼 이름을 릴리스 도구의 `TSV_HEADER`·`PLATFORMS`와 대조한다.
+
 ## 공식 플러그인 호스트 시험 픽스처
 
 `crates/tasty-test-support/fixtures/official-plugins/`의 폴더 집합과 각 매니페스트의 `id`·`version`·`bundle`은 잠금 파일 `[[plugin]]`의 사본이고, 파일 바이트는 잠금 파일이 가리키는 릴리스 산출물의 사본이다. 앞의 것은 doc-guards `official_plugin_fixtures`가 네트워크 없이, 뒤의 것은 `crossplatform-check.yml`의 `check official plugin fixtures` 단계가 받은 산출물과 대조한다. 갱신은 `scripts/sync-official-plugin-fixtures.sh --update`로 하고 잠금 파일과 같은 커밋에 넣는다([플러그인 패키징](plugin-packaging.md#호스트-시험-픽스처)).

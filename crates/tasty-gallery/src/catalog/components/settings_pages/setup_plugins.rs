@@ -3,10 +3,9 @@
 
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Button, ControlSize, Input, PluginStatus, SetupPanel, SetupPinned, SetupPluginMark,
-    SetupPluginRow, SetupPluginsAll, SetupPluginsContent, SetupPluginsView, SetupSummary,
-    SetupSummaryRow, StatusTone, VersionWarningView, hub_rule, setup_plugins, setup_summary,
-    setup_wizard_panel_whole, switch,
+    Input, PluginStatus, SetupPanel, SetupPinned, SetupPluginMark, SetupPluginRow, SetupPluginsAll,
+    SetupPluginsContent, SetupPluginsView, SetupSummary, SetupSummaryRow, StatusTone,
+    VersionWarningView, hub_rule, setup_plugins, setup_summary, setup_wizard_panel_whole, switch,
 };
 
 use super::settings_titlebar_linux::Bar;
@@ -57,6 +56,7 @@ const EVERY: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7];
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Closed,
+    AllBundled,
     Loading,
     Empty,
     Unreachable,
@@ -81,7 +81,7 @@ impl Phase {
         match self {
             Self::Select(picked) => picked,
             Self::Warning => MIXED,
-            Self::Reopen | Self::Closed => &[],
+            Self::Reopen | Self::Closed | Self::AllBundled => &[],
             _ => CHOSEN,
         }
     }
@@ -168,41 +168,8 @@ fn refusal(phase: Phase) -> (StatusTone, String) {
     }
 }
 
-/// 닫힌 상태. 본체는 단계에 들어서면 바로 목록을 불러와 이 상태가 없으므로 문구는 번역 키가 아니라 정본의 글이다.
-fn closed(ui: &mut egui::Ui, th: &Theme) {
-    ui.label(
-        egui::RichText::new("Tasty connects to Tasty Hub only after you press a button.")
-            .size(th.font_size_caption.value())
-            .color(th.text_muted().to_egui()),
-    );
-    let search = |ui: &mut egui::Ui, rect: egui::Rect, color: egui::Color32| {
-        tasty_icons::SEARCH
-            .image(rect.width(), color)
-            .paint_at(ui, rect);
-    };
-    let download = |ui: &mut egui::Ui, rect: egui::Rect, color: egui::Color32| {
-        tasty_icons::DOWNLOAD
-            .image(rect.width(), color)
-            .paint_at(ui, rect);
-    };
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::Vec2::splat(th.setup_gap().value());
-        Button::new("Show plugins on Tasty Hub")
-            .size(ControlSize::Sm)
-            .leading_icon(&search)
-            .show(ui, th);
-        Button::new("Get all official plugins")
-            .size(ControlSize::Sm)
-            .leading_icon(&download)
-            .show(ui, th);
-    });
-}
-
 /// 6단계의 본문. 누른 것은 버린다.
 fn plugins(ui: &mut egui::Ui, th: &Theme, phase: Phase) {
-    if phase == Phase::Closed {
-        return closed(ui, th);
-    }
     let texts: Vec<(String, Option<String>)> = PLUGINS
         .iter()
         .enumerate()
@@ -248,6 +215,11 @@ fn plugins(ui: &mut egui::Ui, th: &Theme, phase: Phase) {
     let own = if phase == Phase::Bundled { 0 } else { picked };
     let later = t("setup.install_later");
     let content = match phase {
+        Phase::Closed | Phase::AllBundled => SetupPluginsContent::Closed {
+            intro: t("setup.plugins_intro"),
+            show: t("setup.plugins_show"),
+            get_all: (phase == Phase::Closed).then(|| t("setup.plugins_get_all")),
+        },
         Phase::Loading => SetupPluginsContent::Loading {
             title: t("hub.plugins.loading"),
         },
@@ -458,7 +430,11 @@ pub fn draw_plugins(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         id,
         &[
-            ("closed (the design only)", Phase::Closed),
+            ("closed — both choices", Phase::Closed),
+            (
+                "closed — every official plugin is bundled",
+                Phase::AllBundled,
+            ),
             ("loading", Phase::Loading),
             ("nothing selected", Phase::Select(&[])),
             ("some selected", Phase::Select(CHOSEN)),
@@ -530,7 +506,7 @@ pub fn draw_plugins(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "The app differs from the design in two states: it loads the list as the step opens, so it has no closed state, and a plugin bundled with Tasty has a checked, disabled checkbox.",
+        "Bundled plugins have checked, disabled checkboxes. Get all is hidden when every official plugin is bundled or installed.",
     );
 }
 

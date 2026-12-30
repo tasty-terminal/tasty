@@ -11,6 +11,7 @@ pub(crate) mod lifecycle;
 pub(crate) mod os_approval;
 mod owner;
 pub(crate) mod palette_commands;
+pub(crate) mod release_fetch;
 pub(crate) mod shortcut;
 pub(crate) mod snapshot;
 pub(crate) mod tool_registry;

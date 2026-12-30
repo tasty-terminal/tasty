@@ -21,9 +21,9 @@ pub const PAGE_SIZE: u32 = 10;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// 요청을 보낸 때부터 본문을 다 받을 때까지.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// 플러그인 아카이브처럼 수 MB인 파일에 쓰는, 같은 구간의 제한.
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
+pub(crate) const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// hub가 받는 테마 파일의 상한과 같다.
 const MAX_THEME_BYTES: usize = 256 * 1024;
 /// 설명 2만 자와 변경 내용 1만 자가 든 상세 응답을 담을 수 있는 크기.
@@ -127,7 +127,7 @@ struct Answer {
 }
 
 /// 본문을 읽다 멈춘 까닭. 한도를 넘은 것의 뜻은 부르는 쪽마다 다르다.
-enum ReadError {
+pub(crate) enum ReadError {
     TooLarge,
     Hub(HubError),
 }
@@ -234,62 +234,78 @@ impl Client {
     }
 
     fn get_within(&self, url: Url, limit: usize, timeout: Duration) -> Result<Answer, ReadError> {
-        // 호출 하나가 짧고 드물어 런타임과 연결을 남겨 두지 않는다.
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .map_err(|error| HubError::Unreachable(error.to_string()))?
-            .block_on(self.get_async(url, limit, timeout))
-    }
-
-    async fn get_async(
-        &self,
-        url: Url,
-        limit: usize,
-        timeout: Duration,
-    ) -> Result<Answer, ReadError> {
-        let client = reqwest::Client::builder()
-            .user_agent(&self.agent)
-            // hub의 API는 리다이렉트하지 않는다. 다른 곳으로 보내는 응답은 따라가지 않는다.
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(CONNECT_TIMEOUT)
-            .timeout(timeout)
-            .tls_version_min(reqwest::tls::Version::TLS_1_2)
-            .build()
-            .map_err(unreachable)?;
-        let mut response = client.get(url).send().await.map_err(unreachable)?;
-        if response.status() != StatusCode::OK {
-            return Err(HubError::Server(response.status().to_string()).into());
-        }
-        let header = |name: &str| {
-            response
-                .headers()
-                .get(name)
-                .and_then(|value| value.to_str().ok())
-                .map(str::to_owned)
-        };
-        let digest = header("repr-digest");
-        let yanked = response
-            .headers()
-            .get_all("tasty-yanked")
-            .iter()
-            .any(|v| v != "false");
-        if response.headers().get_all("repr-digest").iter().count() > 1 {
-            return Err(HubError::Server("ambiguous digest".into()).into());
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
-            if bytes.len() + chunk.len() > limit {
-                return Err(ReadError::TooLarge);
+        block_on(async {
+            let response =
+                get_async(url, &self.agent, timeout, reqwest::redirect::Policy::none()).await?;
+            if response.status() != StatusCode::OK {
+                return Err(HubError::Server(response.status().to_string()).into());
             }
-            bytes.extend_from_slice(&chunk);
-        }
-        Ok(Answer {
-            bytes,
-            digest,
-            yanked,
+            let header = |name: &str| {
+                response
+                    .headers()
+                    .get(name)
+                    .and_then(|value| value.to_str().ok())
+                    .map(str::to_owned)
+            };
+            let digest = header("repr-digest");
+            let yanked = response
+                .headers()
+                .get_all("tasty-yanked")
+                .iter()
+                .any(|v| v != "false");
+            if response.headers().get_all("repr-digest").iter().count() > 1 {
+                return Err(HubError::Server("ambiguous digest".into()).into());
+            }
+            let bytes = read_body(response, limit).await?;
+            Ok(Answer {
+                bytes,
+                digest,
+                yanked,
+            })
         })
     }
+}
+
+pub(crate) fn block_on<T, E: From<HubError>>(
+    work: impl Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    // 호출 하나가 짧고 드물어 런타임과 연결을 남겨 두지 않는다.
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| HubError::Unreachable(error.to_string()))?
+        .block_on(work)
+}
+
+pub(crate) async fn get_async(
+    url: Url,
+    agent: &str,
+    timeout: Duration,
+    redirects: reqwest::redirect::Policy,
+) -> Result<reqwest::Response, HubError> {
+    let client = reqwest::Client::builder()
+        .user_agent(agent)
+        .redirect(redirects)
+        .connect_timeout(CONNECT_TIMEOUT)
+        .timeout(timeout)
+        .tls_version_min(reqwest::tls::Version::TLS_1_2)
+        .build()
+        .map_err(unreachable)?;
+    client.get(url).send().await.map_err(unreachable)
+}
+
+pub(crate) async fn read_body(
+    mut response: reqwest::Response,
+    limit: usize,
+) -> Result<Vec<u8>, ReadError> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(unreachable)? {
+        if bytes.len() + chunk.len() > limit {
+            return Err(ReadError::TooLarge);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 fn unreachable(error: reqwest::Error) -> HubError {

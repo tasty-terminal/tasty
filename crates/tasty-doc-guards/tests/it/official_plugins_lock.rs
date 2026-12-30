@@ -27,7 +27,9 @@ use tasty_doc_guards::local_path::LocalPathExt as _;
 use tasty_doc_guards::epaint_fork;
 #[cfg(unix)]
 use tasty_doc_guards::floored_walk::{CountedOn, Floor, Pick, walk_dirs_with_floor};
-use tasty_doc_guards::official_plugins::{LOCK_FILE, Lock, check, parse_lock};
+use tasty_doc_guards::official_plugins::{
+    LOCK_FILE, Lock, PLATFORMS, TSV_HEADER, check, parse_lock,
+};
 #[cfg(unix)]
 use tasty_doc_guards::plugin_manifest_scan::{scan_text, top_level};
 use tasty_doc_guards::repo_root;
@@ -1352,4 +1354,42 @@ fn the_const_reader_sees_every_literal_and_skips_comments() {
             .collect::<BTreeSet<_>>()
     );
     assert_eq!(sets[1].len(), 1);
+}
+
+/// 마법사 클라이언트는 릴리스 도구에 의존하지 않으므로 실제로 읽는 상수와 플랫폼 분기를 대조한다.
+fn release_client_matches(src: &str, repository: &str) -> bool {
+    let has_string = |name: &str, value: &str| {
+        let line = format!("const {name}: &str = {value:?};");
+        src.lines().any(|code| code.trim() == line)
+    };
+    let Some((_, body)) = src.split_once("pub fn current_platform()") else {
+        return false;
+    };
+    let Some((body, _)) = body.split_once("\n}") else {
+        return false;
+    };
+    let platforms: Vec<_> = body
+        .lines()
+        .filter_map(|line| {
+            let code = line.split("//").next()?;
+            let (_, value) = code.split_once("=> Some(\"")?;
+            value.split_once("\")").map(|(name, _)| name)
+        })
+        .collect();
+    has_string("REPOSITORY", repository)
+        && has_string("TSV_HEADER", TSV_HEADER)
+        && platforms.len() == PLATFORMS.len()
+        && PLATFORMS.iter().all(|name| platforms.contains(name))
+}
+
+#[test]
+fn wizard_release_client_uses_the_locked_repository_and_release_format() {
+    let src = read("crates/tasty-hub/src/release.rs");
+    let repository = lock().release.repository;
+    assert!(release_client_matches(&src, &repository));
+    for value in [&repository[..], "sha256", PLATFORMS[0]] {
+        let changed = src.replacen(value, "other", 1);
+        assert!(!release_client_matches(&changed, &repository), "{value}");
+    }
+    assert!(!release_client_matches("", &repository));
 }

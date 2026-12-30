@@ -1,13 +1,14 @@
-//! 6단계의 흐름. 동봉 플러그인은 목록과 상관없이 모두 설치하고, Tasty Hub에서 고른 것을 차례로 받아 같은 묶음에
+//! 6단계의 흐름. 동봉 플러그인은 목록과 상관없이 모두 설치하고, Hub에서 고르거나 GitHub에서 모두 받을 것을 차례로 받아 같은 묶음에
 //! 넣는다. OS 인증은 묶음마다 한 번이다. 읽기·받기·설치는 작업 스레드에서 돌고 결과는 [`Screen::advance`]가 거둔다.
-//! Tasty Hub가 답하지 않아도 동봉 설치와 다음 단계는 막지 않는다.
+//! 서버가 답하지 않아도 동봉 설치와 다음 단계는 막지 않는다.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use tasty_host_plugin::install_approval::{ApprovalReply, AuthResult, Request};
-use tasty_hub::{HubError, PluginSummary};
+use tasty_host_plugin::official::OFFICIAL_PLUGIN_IDS;
+use tasty_hub::{HubError, PluginSummary, ReleasePlugin};
 use tasty_i18n::{t, t_fmt};
 use tasty_ui_widgets::SetupAction;
 
@@ -20,17 +21,64 @@ use super::{JobEvent, PluginJob, Screen};
 use crate::app::plugins::plugin_glue::{
     hub_fetch::{FetchError, HubPackage, PluginHub, list_all},
     os_approval,
+    release_fetch::{OfficialPlugins, wanted},
 };
 use crate::view::hub_plugins::refused_line;
 use crate::view::hub_themes::{Wake, run, stopped, take};
 
-/// Tasty Hub의 목록.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Source {
+    Hub,
+    Release,
+}
+
+pub(super) enum Listed {
+    Hub(Vec<PluginSummary>),
+    Release(String, Vec<ReleasePlugin>),
+}
+
+pub(super) struct PluginItem {
+    pub(super) plugin_id: String,
+    /// Hub 항목의 id 또는 릴리스 파일 이름.
+    key: String,
+    pub(super) name: String,
+    pub(super) summary: String,
+    pub(super) version: String,
+    pub(super) certified: bool,
+}
+
+impl From<PluginSummary> for PluginItem {
+    fn from(item: PluginSummary) -> Self {
+        Self {
+            plugin_id: item.plugin_id,
+            key: item.id,
+            name: item.name,
+            summary: item.summary,
+            version: item.version,
+            certified: item.certified,
+        }
+    }
+}
+
+impl From<ReleasePlugin> for PluginItem {
+    fn from(item: ReleasePlugin) -> Self {
+        Self {
+            name: item.id.clone(),
+            plugin_id: item.id,
+            key: item.file,
+            summary: String::new(),
+            version: item.version,
+            certified: false,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) enum HubList {
     #[default]
     Closed,
-    Loading(Receiver<Result<Vec<PluginSummary>, HubError>>),
-    Ready(Vec<PluginSummary>),
+    Loading(Receiver<Result<Listed, HubError>>),
+    Ready(Vec<PluginItem>),
     Failed(FetchError),
 }
 
@@ -109,6 +157,10 @@ type Authorize = Arc<dyn Fn(Request) -> ApprovalReply + Send + Sync>;
 
 pub(super) struct HubStep {
     hub: Arc<dyn PluginHub>,
+    pub(super) release: Arc<dyn OfficialPlugins>,
+    pub(super) source: Source,
+    /// 지금 보이는 목록의 태그. 받지 못한 파일을 다시 받을 때도 같은 릴리스를 쓴다.
+    tag: Option<String>,
     /// OS 인증. 시험은 대역을 넣는다.
     pub(super) authorize: Authorize,
     pub(super) list: HubList,
@@ -134,6 +186,9 @@ impl HubStep {
     pub(super) fn new(hub: Arc<dyn PluginHub>) -> Self {
         Self {
             hub,
+            release: default_release(),
+            source: Source::Hub,
+            tag: None,
             authorize: Arc::new(os_approval::authorize_if_required),
             list: HubList::default(),
             selected: BTreeSet::new(),
@@ -149,7 +204,7 @@ impl HubStep {
     }
 
     /// 목록이 준 플러그인. 아직 없으면 비었다.
-    pub(super) fn items(&self) -> &[PluginSummary] {
+    pub(super) fn items(&self) -> &[PluginItem] {
         match &self.list {
             HubList::Ready(items) => items,
             _ => &[],
@@ -158,39 +213,98 @@ impl HubStep {
 }
 
 impl Screen {
-    /// 6단계에 들어올 때 동봉 스캔과 목록 읽기를 시작한다. 이미 했으면 그대로 둔다.
     pub(super) fn enter_plugins(&mut self, wake: Wake) {
         if self.bundle.is_none() && self.loading.is_none() && self.error.is_none() {
-            self.scan_bundle(wake.clone());
+            self.scan_bundle(wake);
         }
-        if matches!(self.official.list, HubList::Closed) {
-            self.load_plugins(wake);
+        if matches!(self.official.list, HubList::Failed(_)) {
+            self.official.list = HubList::Closed;
         }
     }
 
-    pub(super) fn load_plugins(&mut self, wake: Wake) {
+    fn skip_download(&self, id: &str) -> bool {
+        self.bundle.as_ref().is_none_or(|bundle| {
+            bundle.before.contains_key(id)
+                || bundle.step.candidates().contains_key(id)
+                || bundle
+                    .step
+                    .installed()
+                    .iter()
+                    .any(|installed| installed == id)
+        })
+    }
+
+    pub(super) fn can_get_all(&self) -> bool {
+        tasty_hub::current_platform().is_some()
+            && OFFICIAL_PLUGIN_IDS.iter().any(|id| !self.skip_download(id))
+    }
+
+    pub(super) fn load_plugins(&mut self, source: Source, wake: Wake) {
         let hub = self.official.hub.clone();
-        self.official.list = match run("setup-plugin-list", wake, move || list_all(&*hub)) {
+        let release = self.official.release.clone();
+        self.official.source = source;
+        self.official.tag = None;
+        let read = move || match source {
+            Source::Hub => list_all(&*hub).map(Listed::Hub),
+            Source::Release => release
+                .list()
+                .map(|(tag, items)| Listed::Release(tag, items)),
+        };
+        self.official.list = match run("setup-plugin-list", wake, read) {
             Ok(result) => HubList::Loading(result),
             Err(error) => HubList::Failed(FetchError::from(&error)),
         };
         self.official.revision += 1;
     }
 
+    fn poll_list(&mut self, wake: &Wake) {
+        let HubList::Loading(rx) = &self.official.list else {
+            return;
+        };
+        // advance는 버튼을 처리하기 전에 결과를 거둔다. 떠나는 프레임에는 자동 받기를 시작하지 않는다.
+        if self.official.source == Source::Release
+            && (!self.on_plugins()
+                || matches!(
+                    self.action,
+                    SetupAction::Next | SetupAction::Skip | SetupAction::Back | SetupAction::Quit
+                ))
+        {
+            self.official.list = HubList::Closed;
+            self.official.revision += 1;
+            return;
+        }
+        let Some(result) = take(rx) else {
+            return;
+        };
+        self.official.revision += 1;
+        match result.unwrap_or_else(|| Err(stopped())) {
+            Ok(Listed::Hub(items)) => {
+                self.official.list =
+                    HubList::Ready(items.into_iter().map(PluginItem::from).collect());
+            }
+            Ok(Listed::Release(tag, items)) => {
+                let items = wanted(items, |id| self.skip_download(id));
+                if items.is_empty() {
+                    self.official.list = HubList::Failed(FetchError::Server);
+                    return;
+                }
+                let ids: Vec<_> = items.iter().map(|item| item.id.clone()).collect();
+                self.official.tag = Some(tag);
+                self.official.selected = ids.iter().cloned().collect();
+                self.official.list =
+                    HubList::Ready(items.into_iter().map(PluginItem::from).collect());
+                self.fetch(ids, wake.clone());
+            }
+            Err(error) => {
+                tracing::warn!("cannot read the official plugin list: {error}");
+                self.official.list = HubList::Failed(FetchError::from(&error));
+            }
+        }
+    }
+
     /// 읽은 목록과 받은 플러그인을 거둔다.
     pub(super) fn poll_plugins(&mut self, wake: &Wake) {
-        if let HubList::Loading(rx) = &self.official.list
-            && let Some(result) = take(rx)
-        {
-            self.official.list = match result.unwrap_or_else(|| Err(stopped())) {
-                Ok(items) => HubList::Ready(items),
-                Err(error) => {
-                    tracing::warn!("cannot read the plugins of the hub: {error}");
-                    HubList::Failed(FetchError::from(&error))
-                }
-            };
-            self.official.revision += 1;
-        }
+        self.poll_list(wake);
         let Run::Fetching(fetch) = &mut self.official.run else {
             return;
         };
@@ -205,6 +319,14 @@ impl Screen {
             self.official.revision += 1;
             match result {
                 Ok(package) => {
+                    // 설치 스레드에 패키지를 넘긴 동안과 설치가 끝난 뒤에도 행의 이름과 설명을 유지한다.
+                    if self.official.source == Source::Release
+                        && let HubList::Ready(items) = &mut self.official.list
+                        && let Some(item) = items.iter_mut().find(|it| it.plugin_id == id)
+                    {
+                        item.name = package.name().to_owned();
+                        item.summary = package.summary().to_owned();
+                    }
                     let received = Received {
                         package: Arc::new(package),
                         accepted: false,
@@ -328,7 +450,7 @@ impl Screen {
                 ids.contains(&item.plugin_id)
                     && !self.official.received.contains_key(&item.plugin_id)
             })
-            .map(|item| (item.plugin_id.clone(), item.id.clone()))
+            .map(|item| (item.plugin_id.clone(), item.key.clone()))
             .collect();
         self.official.revision += 1;
         if queue.is_empty() {
@@ -337,13 +459,19 @@ impl Screen {
         }
         let ids = queue.iter().map(|(id, _)| id.clone()).collect();
         let hub = self.official.hub.clone();
+        let release = self.official.release.clone();
+        let tag = self.official.tag.clone();
         let (tx, results) = mpsc::channel();
         let started = std::thread::Builder::new()
             .name("setup-plugin-download".into())
             .spawn(move || {
                 for (id, item) in queue {
                     // 마법사를 닫았으면 나머지는 받지 않는다.
-                    if tx.send(hub.fetch(&item, &id)).is_err() {
+                    let result = match &tag {
+                        Some(tag) => release.fetch(tag, &item, &id),
+                        None => hub.fetch(&item, &id),
+                    };
+                    if tx.send(result).is_err() {
                         return;
                     }
                     wake();
@@ -505,7 +633,7 @@ impl Screen {
         }
         self.official.received = received;
         for id in refused {
-            // 파일은 해시와 맞지만 설치할 수 없는 플러그인이다. hub가 잘못된 것을 주었다.
+            // 받은 뒤 설치 검토에서 제외된 플러그인이다.
             self.official.received.remove(&id);
             self.official.left_out.insert(id, FetchError::Server);
         }
@@ -607,4 +735,15 @@ pub(super) fn default_hub() -> Arc<dyn PluginHub> {
     return Arc::new(crate::app::plugins::plugin_glue::hub_fetch::OfficialHub::new());
     #[cfg(test)]
     return Arc::new(crate::app::plugins::plugin_glue::hub_fetch::tests::FakeHub::default());
+}
+
+fn default_release() -> Arc<dyn OfficialPlugins> {
+    #[cfg(not(test))]
+    return Arc::new(tasty_hub::OfficialRelease::github(env!(
+        "CARGO_PKG_VERSION"
+    )));
+    #[cfg(test)]
+    return Arc::new(
+        crate::app::plugins::plugin_glue::release_fetch::tests::FakeRelease::default(),
+    );
 }
