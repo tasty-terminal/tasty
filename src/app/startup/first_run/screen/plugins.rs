@@ -47,6 +47,14 @@ pub(super) struct PluginItem {
     pub(super) certified: bool,
 }
 
+impl PluginItem {
+    /// 받은 패키지의 이름과 설명을 행에 옮긴다.
+    fn copy_text_from(&mut self, package: &HubPackage) {
+        package.name().clone_into(&mut self.name);
+        package.summary().clone_into(&mut self.summary);
+    }
+}
+
 impl From<PluginSummary> for PluginItem {
     fn from(item: PluginSummary) -> Self {
         Self {
@@ -324,8 +332,7 @@ impl Screen {
                         && let HubList::Ready(items) = &mut self.official.list
                         && let Some(item) = items.iter_mut().find(|it| it.plugin_id == id)
                     {
-                        item.name = package.name().to_owned();
-                        item.summary = package.summary().to_owned();
+                        item.copy_text_from(&package);
                     }
                     let received = Received {
                         package: Arc::new(package),
