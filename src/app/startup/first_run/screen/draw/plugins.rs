@@ -6,7 +6,7 @@ use egui::Ui;
 use tasty_i18n::{t, t_fmt, t_fmt2};
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    PluginStatus, SetupPinned, SetupPluginMark, SetupPluginRow, SetupPluginsAction,
+    PluginStatus, SetupGetAll, SetupPinned, SetupPluginMark, SetupPluginRow, SetupPluginsAction,
     SetupPluginsAll, SetupPluginsContent, SetupPluginsView, StatusTone, VersionWarningView,
     setup_plugins,
 };
@@ -68,10 +68,11 @@ impl Pinned {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in super::super) struct Row {
     pub(in super::super) id: String,
-    name: String,
+    pub(in super::super) name: String,
+    pub(in super::super) id_only: bool,
     pub(in super::super) version: String,
-    tag: Option<&'static str>,
-    detail: String,
+    pub(in super::super) tag: Option<&'static str>,
+    pub(in super::super) detail: String,
     pub(in super::super) warning: Option<String>,
     pub(in super::super) mark: SetupPluginMark,
 }
@@ -177,6 +178,7 @@ impl Screen {
             .map(|row| SetupPluginRow {
                 id: &row.id,
                 name: &row.name,
+                id_only: row.id_only,
                 version: &row.version,
                 tag: row.tag,
                 detail: &row.detail,
@@ -194,7 +196,14 @@ impl Screen {
             HubList::Closed => SetupPluginsContent::Closed {
                 intro: t("setup.plugins_intro"),
                 show: t("setup.plugins_show"),
-                get_all: self.can_get_all().then(|| t("setup.plugins_get_all")),
+                get_all: self.can_get_all().then(|| SetupGetAll {
+                    label: t("setup.plugins_get_all"),
+                    note: t("setup.plugins_get_all_note"),
+                }),
+            },
+            HubList::NothingToGet => SetupPluginsContent::NothingToGet {
+                title: t("setup.plugins_release_nothing"),
+                show: t("setup.plugins_show"),
             },
             HubList::Loading(_) => SetupPluginsContent::Loading {
                 title: t("hub.plugins.loading"),
@@ -204,7 +213,7 @@ impl Screen {
             },
             HubList::Failed(error) => SetupPluginsContent::Unreachable {
                 title: t("hub.plugins.load_failed"),
-                reason: error.reason(),
+                reason: self.official.source.reason(*error),
                 try_again: t("setup.try_again"),
                 later,
             },
@@ -374,19 +383,27 @@ impl Screen {
                 Row {
                     id: id.to_owned(),
                     name: item.name.clone(),
+                    id_only: item.id_only,
                     version: self.row_version(id, &item.version),
-                    tag: if installed {
+                    tag: if item.id_only {
+                        None
+                    } else if installed {
                         Some(t("setup.plugin_installed"))
                     } else if left_out.is_none() && item.certified {
                         Some(t("setup.plugin_certified"))
                     } else {
                         None
                     },
-                    detail: left_out
-                        .map_or_else(|| item.summary.clone(), |error| left_out_reason(*error)),
-                    warning: self.other_tasty(id).map(|(target, current)| {
-                        t_fmt2("hub.plugins.version_warn_body", &target, &current)
-                    }),
+                    detail: match left_out {
+                        Some(error) => left_out_reason(self.official.source, *error),
+                        None if item.id_only => String::new(),
+                        None => item.summary.clone(),
+                    },
+                    warning: self.other_tasty(id).filter(|_| !item.id_only).map(
+                        |(target, current)| {
+                            t_fmt2("hub.plugins.version_warn_body", &target, &current)
+                        },
+                    ),
                     mark,
                 }
             })
@@ -400,6 +417,7 @@ impl Screen {
                 Row {
                     id: id.clone(),
                     name: self.plugin_name(id),
+                    id_only: false,
                     version: version.clone(),
                     tag: self.is_installed(id).then(|| t("setup.plugin_installed")),
                     detail: self

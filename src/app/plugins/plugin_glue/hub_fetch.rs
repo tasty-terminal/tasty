@@ -20,6 +20,7 @@ use crate::plugin::Manifest;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum FetchError {
     Unreachable,
+    Timeout,
     Server,
     /// 받은 파일의 해시가 hub의 기록과 다르다.
     Mismatch,
@@ -30,9 +31,18 @@ pub(crate) enum FetchError {
 impl FetchError {
     pub(crate) fn reason(self) -> &'static str {
         t(match self {
-            Self::Unreachable => "hub.plugins.reason_unreachable",
+            Self::Unreachable | Self::Timeout => "hub.plugins.reason_unreachable",
             Self::Server => "hub.plugins.reason_server",
             Self::Mismatch => "hub.plugins.reason_mismatch",
+            Self::Write => "hub.plugins.reason_write",
+        })
+    }
+
+    pub(crate) fn release_reason(self) -> &'static str {
+        t(match self {
+            Self::Unreachable => "setup.plugins_release_unreachable",
+            Self::Timeout => "setup.plugins_release_timeout",
+            Self::Server | Self::Mismatch => "setup.plugins_release_server",
             Self::Write => "hub.plugins.reason_write",
         })
     }
@@ -42,6 +52,7 @@ impl From<&HubError> for FetchError {
     fn from(error: &HubError) -> Self {
         match error {
             HubError::Unreachable(_) => Self::Unreachable,
+            HubError::Timeout(_) => Self::Timeout,
             HubError::Server(_) | HubError::Unreadable(_) => Self::Server,
             HubError::Mismatch => Self::Mismatch,
             HubError::Storage(_) => Self::Write,

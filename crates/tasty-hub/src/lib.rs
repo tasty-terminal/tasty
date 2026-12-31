@@ -29,9 +29,12 @@ pub use installed::{InstalledTheme, InstalledThemes, lock_theme_folder, theme_fo
 /// 사용자에게 사유를 보일 수 있도록 나눈 실패.
 #[derive(Debug, thiserror::Error)]
 pub enum HubError {
-    /// 주소를 찾지 못했거나 연결·응답이 시간 안에 오지 않았다.
+    /// 주소를 찾지 못했거나 연결에 실패했다.
     #[error("could not reach the hub: {0}")]
     Unreachable(String),
+    /// 연결 또는 응답 대기 시간이 초과됐다.
+    #[error("request timed out: {0}")]
+    Timeout(String),
     /// hub가 오류나 읽을 수 없는 응답을 돌려줬다.
     #[error("the hub gave an unusable answer: {0}")]
     Server(String),

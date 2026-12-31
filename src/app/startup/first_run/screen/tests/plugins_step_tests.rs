@@ -7,7 +7,8 @@ use std::time::{Duration, Instant};
 use crate::app::plugins::plugin_glue::release_fetch::tests::FakeRelease;
 use tasty_host_plugin::install_approval::AuthResult;
 use tasty_host_plugin::official::OFFICIAL_PLUGIN_IDS;
-use tasty_ui_widgets::{SetupPluginMark, SetupPluginsAction};
+use tasty_hub::HubError;
+use tasty_ui_widgets::{SetupNotInstalled, SetupPluginMark, SetupPluginsAction};
 use tasty_utils::local_path::LocalPathExt as _;
 
 use super::plugins::{HubList, HubStep, Run};
@@ -240,7 +241,10 @@ fn skipping_still_installs_the_bundled_plugins() {
 #[test]
 fn an_unreachable_hub_neither_stops_the_bundled_plugins_nor_the_wizard() {
     let mut w = Wizard::new(|_| FakeHub::default(), AuthResult::Approved);
-    assert!(w.texts().contains(t("hub.plugins.load_failed")));
+    let text = w.texts();
+    assert!(text.contains(t("hub.plugins.load_failed")));
+    assert!(text.contains(t("hub.plugins.reason_unreachable")));
+    assert!(text.contains(t("setup.plugins_sub")));
     w.press(SetupAction::Next);
     assert_eq!(w.asked(), [[BUNDLED]]);
     assert!(w.installed(BUNDLED));
@@ -273,7 +277,14 @@ fn a_file_that_does_not_match_is_left_out_and_named_in_the_summary() {
     w.press(SetupAction::Next);
     assert_eq!(w.screen.wizard.step(), SetupStep::Done);
     let reason = t("setup.plugin_excluded_mismatch").to_owned();
-    assert_eq!(w.screen.not_installed(), [(format!("Name {TWO}"), reason)]);
+    assert_eq!(
+        w.screen.not_installed(),
+        [SetupNotInstalled {
+            name: format!("Name {TWO}"),
+            reason,
+            id_only: false
+        }]
+    );
     assert!(w.texts().contains("2 installed · 1 not installed"));
 }
 
@@ -311,8 +322,16 @@ fn a_refused_prompt_can_be_asked_again_or_passed_with_its_reason() {
     assert_eq!(
         w.screen.not_installed(),
         [
-            ("HTML".into(), reason.clone()),
-            (format!("Name {ONE}"), reason)
+            SetupNotInstalled {
+                name: "HTML".into(),
+                reason: reason.clone(),
+                id_only: false
+            },
+            SetupNotInstalled {
+                name: format!("Name {ONE}"),
+                reason,
+                id_only: false
+            }
         ]
     );
 }
@@ -361,7 +380,7 @@ fn a_plugin_changed_after_the_download_is_left_out_of_the_batch() {
         .screen
         .not_installed()
         .into_iter()
-        .map(|it| it.0)
+        .map(|it| it.name)
         .collect();
     assert_eq!(names, [format!("Name {TWO}")]);
 }
@@ -555,6 +574,11 @@ fn entering_does_not_connect_and_get_all_disappears_when_nothing_is_missing() {
         tasty_hub::current_platform().is_some(),
         "{text}"
     );
+    assert_eq!(
+        text.contains(t("setup.plugins_get_all_note")),
+        w.screen.can_get_all(),
+        "{text}"
+    );
     assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 0);
     assert_eq!(
         release
@@ -569,13 +593,16 @@ fn entering_does_not_connect_and_get_all_disappears_when_nothing_is_missing() {
         text.contains(t("setup.plugins_show")) && !text.contains(t("setup.plugins_get_all")),
         "{text}"
     );
+    assert!(!text.contains(t("setup.plugins_get_all_note")));
     assert!(!w.screen.next_installs());
     w.screen.bundle = Some(Bundle::scan(w.home.path().to_owned(), None).unwrap());
     let bundle = w.screen.bundle.as_mut().unwrap();
     bundle
         .before
         .extend(OFFICIAL_PLUGIN_IDS.iter().map(|id| (id.to_string(), None)));
-    assert!(!w.texts().contains(t("setup.plugins_get_all")));
+    let text = w.texts();
+    assert!(!text.contains(t("setup.plugins_get_all")));
+    assert!(!text.contains(t("setup.plugins_get_all_note")));
 }
 
 #[test]
@@ -611,7 +638,9 @@ fn release_list_failure_retries_the_release_or_allows_leaving() {
     let mut w = Wizard::closed(two, AuthResult::Approved);
     let release = w.release(FakeHub::default());
     w.choose(SetupPluginsAction::GetAll);
-    assert!(w.texts().contains(t("hub.plugins.reason_unreachable")));
+    let text = w.texts();
+    assert!(text.contains(t("setup.plugins_release_unreachable")));
+    assert!(!text.contains(t("hub.plugins.reason_unreachable")));
     w.choose(SetupPluginsAction::Retry);
     assert_eq!(
         release
@@ -623,12 +652,130 @@ fn release_list_failure_retries_the_release_or_allows_leaving() {
     w.press(SetupAction::Back);
     w.press(SetupAction::Next);
     assert!(matches!(w.screen.official.list, HubList::Closed));
+    assert!(w.texts().contains(t("setup.plugins_sub")));
     w.release(FakeHub::new(w.home.path(), &[("unknown", "1")]));
     w.choose(SetupPluginsAction::GetAll);
-    assert!(w.texts().contains(t("hub.plugins.reason_server")));
+    let text = w.texts();
+    assert!(text.contains(t("setup.plugins_release_nothing")), "{text}");
+    assert!(text.contains(t("setup.plugins_show")));
+    for key in [
+        "setup.try_again",
+        "setup.install_later",
+        "setup.plugins_sub",
+    ] {
+        assert!(!text.contains(t(key)), "{text}");
+    }
+    w.press(SetupAction::Back);
+    w.press(SetupAction::Next);
+    assert!(matches!(w.screen.official.list, HubList::NothingToGet));
     w.press(SetupAction::Next);
     assert!(w.asked().is_empty());
     assert_eq!(w.screen.wizard.step(), SetupStep::Done);
+}
+
+#[test]
+fn release_list_errors_show_the_github_reason_without_the_hub_subtitle() {
+    for (error, key) in [
+        (
+            (|| HubError::Unreachable("dns".into())) as fn() -> HubError,
+            "setup.plugins_release_unreachable",
+        ),
+        (
+            || HubError::Timeout("slow".into()),
+            "setup.plugins_release_timeout",
+        ),
+        (
+            || HubError::Server("503".into()),
+            "setup.plugins_release_server",
+        ),
+    ] {
+        let mut w = Wizard::closed(two, AuthResult::Approved);
+        w.screen.official.release = Arc::new(FakeRelease {
+            list_error: Some(error),
+            ..Default::default()
+        });
+        w.choose(SetupPluginsAction::GetAll);
+        let text = w.texts();
+        for expected in [
+            key,
+            "hub.plugins.load_failed",
+            "setup.try_again",
+            "setup.install_later",
+            "setup.next",
+        ] {
+            assert!(text.contains(t(expected)), "{expected}: {text}");
+        }
+        assert!(!text.contains(t("setup.plugins_sub")), "{text}");
+    }
+}
+
+#[test]
+fn an_empty_release_can_switch_to_the_hub() {
+    let mut w = Wizard::closed(two, AuthResult::Approved);
+    w.release(FakeHub::new(w.home.path(), &[]));
+    w.choose(SetupPluginsAction::GetAll);
+    assert!(matches!(w.screen.official.list, HubList::NothingToGet));
+    w.choose(SetupPluginsAction::Show);
+    assert_eq!(w.marks().len(), 2);
+    assert!(w.texts().contains(t("setup.plugins_sub")));
+}
+
+#[test]
+fn release_rows_only_have_ids_until_the_packages_arrive() {
+    let mut w = Wizard::closed(two, AuthResult::Approved);
+    let gate = Arc::new(std::sync::Barrier::new(2));
+    w.release(two(w.home.path()).held_by(gate.clone()));
+    w.screen
+        .plugins_pressed(SetupPluginsAction::GetAll, &egui::Context::default());
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while matches!(w.screen.official.list, HubList::Loading(_)) {
+        assert!(w.screen.advance(None, wake()).is_none());
+        assert!(Instant::now() < deadline);
+        tasty_utils::time::sleep(Duration::from_millis(5));
+    }
+    let rows = w.screen.plugin_rows();
+    gate.wait();
+    gate.wait();
+    w.settle();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].mark, SetupPluginMark::Running);
+    assert_eq!(
+        rows[1].mark,
+        SetupPluginMark::Choice {
+            checked: true,
+            enabled: false
+        }
+    );
+    for row in rows {
+        assert!(row.id_only && row.id == row.name && row.detail.is_empty());
+        assert!(row.tag.is_none() && row.warning.is_none());
+    }
+}
+
+#[test]
+fn a_release_timeout_keeps_the_id_and_reason_in_the_row_and_summary() {
+    let mut w = Wizard::closed(two, AuthResult::Approved);
+    w.release(two(w.home.path()).failing(TWO, FetchError::Timeout));
+    w.choose(SetupPluginsAction::GetAll);
+    let reason = tasty_i18n::t_fmt(
+        "setup.plugin_download_failed",
+        t("setup.plugins_release_timeout"),
+    );
+    let rows = w.screen.plugin_rows();
+    assert!(!rows[0].id_only);
+    assert_eq!(rows[0].name, ONE);
+    assert!(rows[1].id_only);
+    assert_eq!(rows[1].mark, SetupPluginMark::LeftOut);
+    assert_eq!(rows[1].detail, reason);
+    w.press(SetupAction::Next);
+    assert_eq!(
+        w.screen.not_installed(),
+        [SetupNotInstalled {
+            name: TWO.into(),
+            reason,
+            id_only: true
+        }]
+    );
 }
 
 #[test]
@@ -643,7 +790,7 @@ fn partial_release_retries_only_the_failed_file() {
     assert_eq!(*release.fetched.lock().unwrap(), [ONE, TWO, TWO]);
     assert_eq!(w.asked(), [[ONE]]);
     w.press(SetupAction::Next);
-    assert_eq!(w.screen.not_installed()[0].0, TWO);
+    assert_eq!(w.screen.not_installed()[0].name, TWO);
 }
 
 #[test]

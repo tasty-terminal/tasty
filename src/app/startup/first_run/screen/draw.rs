@@ -140,6 +140,8 @@ impl Screen {
             title: title.as_deref().unwrap_or_else(|| t(COPY[i].0)),
             subtitle: if title.is_some() {
                 t("setup.review_sub")
+            } else if self.on_plugins() && self.release_shown() {
+                ""
             } else {
                 t(COPY[i].1)
             },

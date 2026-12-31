@@ -309,7 +309,27 @@ pub(crate) async fn read_body(
 }
 
 fn unreachable(error: reqwest::Error) -> HubError {
-    HubError::Unreachable(error.without_url().to_string())
+    let error = error.without_url();
+    if error.is_timeout() {
+        HubError::Timeout(error.to_string())
+    } else {
+        HubError::Unreachable(error.to_string())
+    }
+}
+
+#[test]
+fn a_stalled_tls_handshake_is_a_connection_timeout() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}", listener.local_addr().unwrap());
+    let result = block_on(async {
+        let client = reqwest::Client::builder()
+            .no_proxy()
+            .connect_timeout(Duration::from_millis(100))
+            .build()
+            .unwrap();
+        client.get(url).send().await.map_err(unreachable)
+    });
+    assert!(matches!(result, Err(HubError::Timeout(_))), "{result:?}");
 }
 
 fn json<T: serde::de::DeserializeOwned>(bytes: &[u8]) -> Result<T, HubError> {

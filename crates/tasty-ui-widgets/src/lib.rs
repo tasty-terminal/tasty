@@ -433,8 +433,9 @@ pub use settings::settings_share::{
     share_unsaved_height,
 };
 pub use settings::setup_wizard_plugins::{
-    SetupPluginMark, SetupPluginRow, SetupPluginsAction, SetupPluginsAll, SetupPluginsContent,
-    SetupPluginsView, SetupSummary, SetupSummaryRow, setup_plugins, setup_summary,
+    SetupGetAll, SetupNotInstalled, SetupPluginMark, SetupPluginRow, SetupPluginsAction,
+    SetupPluginsAll, SetupPluginsContent, SetupPluginsView, SetupSummary, SetupSummaryRow,
+    setup_plugins, setup_summary,
 };
 pub use settings::shell_setup::{
     SHELL_SETUP_FORM_WIDTH, ShellSetupCheck, ShellSetupOutput, ShellSetupView,

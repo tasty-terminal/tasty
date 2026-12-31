@@ -430,6 +430,7 @@ fn every_hub_error_has_a_reason_on_screen() {
     let storage = std::io::Error::other("full");
     for (error, want) in [
         (HubError::Unreachable("x".into()), FetchError::Unreachable),
+        (HubError::Timeout("x".into()), FetchError::Timeout),
         (HubError::Server("x".into()), FetchError::Server),
         (HubError::Unreadable("x".into()), FetchError::Server),
         (HubError::Mismatch, FetchError::Mismatch),

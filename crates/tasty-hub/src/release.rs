@@ -184,7 +184,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_server_that_never_answers_times_out_as_unreachable() {
+    fn a_server_that_never_answers_times_out() {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address =
             HubAddress::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
@@ -195,7 +195,7 @@ mod tests {
             MAX_LIST_BYTES,
             Duration::from_millis(50),
         );
-        assert!(matches!(result, Err(HubError::Unreachable(_))));
+        assert!(matches!(result, Err(HubError::Timeout(_))));
     }
 
     #[test]

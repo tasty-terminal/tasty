@@ -10,7 +10,7 @@ use tasty_host_plugin::install_approval::{ApprovalReply, AuthResult, Request};
 use tasty_host_plugin::official::OFFICIAL_PLUGIN_IDS;
 use tasty_hub::{HubError, PluginSummary, ReleasePlugin};
 use tasty_i18n::{t, t_fmt};
-use tasty_ui_widgets::SetupAction;
+use tasty_ui_widgets::{SetupAction, SetupNotInstalled};
 
 use super::super::{
     bundle::{Bundle, Label, Received},
@@ -32,6 +32,15 @@ pub(super) enum Source {
     Release,
 }
 
+impl Source {
+    pub(super) fn reason(self, error: FetchError) -> &'static str {
+        match self {
+            Self::Hub => error.reason(),
+            Self::Release => error.release_reason(),
+        }
+    }
+}
+
 pub(super) enum Listed {
     Hub(Vec<PluginSummary>),
     Release(String, Vec<ReleasePlugin>),
@@ -42,6 +51,7 @@ pub(super) struct PluginItem {
     /// Hub 항목의 id 또는 릴리스 파일 이름.
     key: String,
     pub(super) name: String,
+    pub(super) id_only: bool,
     pub(super) summary: String,
     pub(super) version: String,
     pub(super) certified: bool,
@@ -50,6 +60,7 @@ pub(super) struct PluginItem {
 impl PluginItem {
     /// 받은 패키지의 이름과 설명을 행에 옮긴다.
     fn copy_text_from(&mut self, package: &HubPackage) {
+        self.id_only = false;
         package.name().clone_into(&mut self.name);
         package.summary().clone_into(&mut self.summary);
     }
@@ -61,6 +72,7 @@ impl From<PluginSummary> for PluginItem {
             plugin_id: item.plugin_id,
             key: item.id,
             name: item.name,
+            id_only: false,
             summary: item.summary,
             version: item.version,
             certified: item.certified,
@@ -72,6 +84,7 @@ impl From<ReleasePlugin> for PluginItem {
     fn from(item: ReleasePlugin) -> Self {
         Self {
             name: item.id.clone(),
+            id_only: true,
             plugin_id: item.id,
             key: item.file,
             summary: String::new(),
@@ -88,6 +101,7 @@ pub(super) enum HubList {
     Loading(Receiver<Result<Listed, HubError>>),
     Ready(Vec<PluginItem>),
     Failed(FetchError),
+    NothingToGet,
 }
 
 /// 고른 것을 차례로 받는 중이다.
@@ -242,6 +256,10 @@ impl Screen {
         })
     }
 
+    pub(super) fn release_shown(&self) -> bool {
+        self.official.source == Source::Release && !matches!(self.official.list, HubList::Closed)
+    }
+
     pub(super) fn can_get_all(&self) -> bool {
         tasty_hub::current_platform().is_some()
             && OFFICIAL_PLUGIN_IDS.iter().any(|id| !self.skip_download(id))
@@ -293,7 +311,7 @@ impl Screen {
             Ok(Listed::Release(tag, items)) => {
                 let items = wanted(items, |id| self.skip_download(id));
                 if items.is_empty() {
-                    self.official.list = HubList::Failed(FetchError::Server);
+                    self.official.list = HubList::NothingToGet;
                     return;
                 }
                 let ids: Vec<_> = items.iter().map(|item| item.id.clone()).collect();
@@ -665,11 +683,19 @@ impl Screen {
     }
 
     /// 설치하려 했지만 되지 않은 플러그인의 이름과 이유.
-    pub(super) fn not_installed(&self) -> Vec<(String, String)> {
+    pub(super) fn not_installed(&self) -> Vec<SetupNotInstalled> {
+        let entry = |id: &str, reason| {
+            let (name, id_only) = self.plugin_label(id);
+            SetupNotInstalled {
+                name,
+                reason,
+                id_only,
+            }
+        };
         let left_out = &self.official.left_out;
         let mut items: Vec<_> = left_out
             .iter()
-            .map(|(id, error)| (self.plugin_name(id), left_out_reason(*error)))
+            .map(|(id, error)| entry(id, left_out_reason(self.official.source, *error)))
             .collect();
         if let Some(refusal) = self.refusal() {
             let (_, reason) = refusal.line();
@@ -677,19 +703,26 @@ impl Screen {
             items.extend(
                 asked
                     .filter(|id| !left_out.contains_key(*id))
-                    .map(|id| (self.plugin_name(id), reason.clone())),
+                    .map(|id| entry(id, reason.clone())),
             );
         }
         items
     }
 
     pub(super) fn plugin_name(&self, id: &str) -> String {
-        let listed = self.official.items().iter().find(|it| it.plugin_id == id);
-        let bundled = || self.labels()?.get(id);
-        listed
-            .map(|item| item.name.clone())
-            .or_else(|| bundled().map(|label| label.name.clone()))
-            .unwrap_or_else(|| id.to_owned())
+        self.plugin_label(id).0
+    }
+
+    fn plugin_label(&self, id: &str) -> (String, bool) {
+        if let Some(item) = self.official.items().iter().find(|it| it.plugin_id == id) {
+            return (item.name.clone(), item.id_only);
+        }
+        let name = self
+            .labels()
+            .and_then(|labels| labels.get(id))
+            .map(|label| label.name.clone())
+            .unwrap_or_else(|| id.to_owned());
+        (name, false)
     }
 
     /// Esc는 버전 경고에서는 취소이고, 받는 동안에는 아무것도 닫지 않는다. 그 밖에는 마법사를 닫는다.
@@ -728,11 +761,11 @@ impl Refusal<'_> {
 }
 
 /// 받지 못했거나 받은 파일이 다른 플러그인의 이유.
-pub(super) fn left_out_reason(error: FetchError) -> String {
-    if error == FetchError::Mismatch {
+pub(super) fn left_out_reason(source: Source, error: FetchError) -> String {
+    if source == Source::Hub && error == FetchError::Mismatch {
         t("setup.plugin_excluded_mismatch").to_owned()
     } else {
-        t_fmt("setup.plugin_download_failed", error.reason())
+        t_fmt("setup.plugin_download_failed", source.reason(error))
     }
 }
 

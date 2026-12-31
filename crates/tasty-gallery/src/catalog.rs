@@ -2068,7 +2068,7 @@ pub fn pages() -> Vec<Page> {
                     ),
                     spec(
                         "setup-wizard-plugins",
-                        "Step 6 — official plugins from Tasty Hub and one system prompt",
+                        "Step 6 — official plugins from Tasty Hub or GitHub and one system prompt",
                         "downloads run one after another · the system asks once for all",
                         components::settings_pages::setup_plugins::draw_plugins,
                     ),
@@ -2081,7 +2081,7 @@ pub fn pages() -> Vec<Page> {
                     spec(
                         "setup-wizard-finish",
                         "Step 7 — summary, save and a failed save",
-                        "what each step chose · plugins that did not go through by name",
+                        "what each step chose · plugins that did not go through by name or ID",
                         components::settings_pages::setup_plugins::draw_finish,
                     )],
                 ),

@@ -56,11 +56,15 @@ pub(crate) mod tests {
     #[derive(Default)]
     pub(crate) struct FakeRelease {
         pub(crate) hub: FakeHub,
+        pub(crate) list_error: Option<fn() -> HubError>,
         pub(crate) fetched: Mutex<Vec<String>>,
     }
 
     impl OfficialPlugins for FakeRelease {
         fn list(&self) -> Result<(String, Vec<ReleasePlugin>), HubError> {
+            if let Some(error) = self.list_error {
+                return Err(error());
+            }
             let items = self
                 .hub
                 .list("", 1)?

@@ -743,7 +743,7 @@ fn failure_line(change: Change, installed: bool, error: &HubError) -> String {
 
 fn reason(error: &HubError) -> &'static str {
     match error {
-        HubError::Unreachable(_) => t("hub.themes.reason_unreachable"),
+        HubError::Unreachable(_) | HubError::Timeout(_) => t("hub.themes.reason_unreachable"),
         HubError::Server(_) => t("hub.themes.reason_server"),
         HubError::Mismatch => t("hub.themes.reason_mismatch"),
         HubError::Unreadable(_) => t("hub.themes.reason_unreadable"),

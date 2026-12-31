@@ -3,9 +3,10 @@
 
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Input, PluginStatus, SetupPanel, SetupPinned, SetupPluginMark, SetupPluginRow, SetupPluginsAll,
-    SetupPluginsContent, SetupPluginsView, SetupSummary, SetupSummaryRow, StatusTone,
-    VersionWarningView, hub_rule, setup_plugins, setup_summary, setup_wizard_panel_whole, switch,
+    Input, PluginStatus, SetupGetAll, SetupNotInstalled, SetupPanel, SetupPinned, SetupPluginMark,
+    SetupPluginRow, SetupPluginsAll, SetupPluginsContent, SetupPluginsView, SetupSummary,
+    SetupSummaryRow, StatusTone, VersionWarningView, hub_rule, setup_plugins, setup_summary,
+    setup_wizard_panel_whole, switch,
 };
 
 use super::settings_titlebar_linux::Bar;
@@ -49,6 +50,12 @@ const PLUGINS: [(&str, &str, &str, Option<&str>); 8] = [
 ];
 /// 정본 표본이 고르는 넷(앞의 넷)과, 다른 Tasty용이 섞인 셋.
 const CHOSEN: &[usize] = &[0, 1, 2, 3];
+const RELEASE_IDS: [&str; 4] = [
+    "com.tasty.claude",
+    "com.tasty.codex",
+    "com.tasty.explorer",
+    "com.tasty.markdown",
+];
 const MIXED: &[usize] = &[0, 4, 6];
 const EVERY: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7];
 
@@ -57,6 +64,11 @@ const EVERY: &[usize] = &[0, 1, 2, 3, 4, 5, 6, 7];
 enum Phase {
     Closed,
     AllBundled,
+    ReleaseDownloading,
+    ReleaseFailed(&'static str),
+    NothingToGet,
+    ReleasePartial,
+    ReleaseNone,
     Loading,
     Empty,
     Unreachable,
@@ -77,6 +89,17 @@ enum Phase {
 }
 
 impl Phase {
+    fn release(self) -> bool {
+        matches!(
+            self,
+            Self::ReleaseDownloading
+                | Self::ReleaseFailed(_)
+                | Self::NothingToGet
+                | Self::ReleasePartial
+                | Self::ReleaseNone
+        )
+    }
+
     fn picked(self) -> &'static [usize] {
         match self {
             Self::Select(picked) => picked,
@@ -106,7 +129,11 @@ impl Phase {
     fn busy(self) -> bool {
         matches!(
             self,
-            Self::Warning | Self::Downloading | Self::Waiting | Self::Installing
+            Self::Warning
+                | Self::Downloading
+                | Self::ReleaseDownloading
+                | Self::Waiting
+                | Self::Installing
         )
     }
 
@@ -114,6 +141,9 @@ impl Phase {
         use SetupPluginMark as Mark;
         let picked = self.picked().contains(&row);
         match (self, row) {
+            (Self::ReleaseDownloading, 0) | (Self::ReleasePartial, 0..=1) => Mark::Done,
+            (Self::ReleaseDownloading, 1) => Mark::Running,
+            (Self::ReleasePartial | Self::ReleaseNone, _) => Mark::LeftOut,
             (Self::Bundled, 0..=3) => Mark::Fixed,
             (Self::Reopen, 0..=3) => Mark::Done,
             (Self::Downloading | Self::Partial, 1) | (Self::Partial, 2) => Mark::LeftOut,
@@ -134,15 +164,22 @@ impl Phase {
     fn installed(self, row: usize) -> bool {
         match self {
             Self::Installed | Self::Reopen => row < 4,
+            Self::ReleasePartial => row < 2,
             Self::Partial => matches!(row, 0 | 3),
             _ => false,
         }
     }
 }
 
-/// 받지 못한 행의 이유. 정본처럼 Codex는 해시가 다르고 나머지는 hub에 닿지 않는다.
 fn left_out(phase: Phase, row: usize) -> String {
-    if row == 1 && phase != Phase::NoneDownloaded {
+    if phase.release() {
+        let reason = match (phase, row) {
+            (Phase::ReleasePartial, 2) => "setup.plugins_release_timeout",
+            (Phase::ReleasePartial, _) => "setup.plugins_release_server",
+            _ => "setup.plugins_release_unreachable",
+        };
+        t_fmt("setup.plugin_download_failed", t(reason))
+    } else if row == 1 && phase != Phase::NoneDownloaded {
         t("setup.plugin_excluded_mismatch").to_owned()
     } else {
         unreachable()
@@ -170,7 +207,12 @@ fn refusal(phase: Phase) -> (StatusTone, String) {
 
 /// 6단계의 본문. 누른 것은 버린다.
 fn plugins(ui: &mut egui::Ui, th: &Theme, phase: Phase) {
-    let texts: Vec<(String, Option<String>)> = PLUGINS
+    let plugins = if phase.release() {
+        &PLUGINS[..RELEASE_IDS.len()]
+    } else {
+        &PLUGINS[..]
+    };
+    let texts: Vec<(String, Option<String>)> = plugins
         .iter()
         .enumerate()
         .map(|(i, (_, summary, _, target))| {
@@ -184,22 +226,34 @@ fn plugins(ui: &mut egui::Ui, th: &Theme, phase: Phase) {
             (detail, warning)
         })
         .collect();
-    let rows: Vec<_> = PLUGINS
+    let rows: Vec<_> = plugins
         .iter()
         .zip(&texts)
         .enumerate()
         .map(|(i, ((name, _, version, _), (detail, warning)))| {
             let mark = phase.mark(i);
+            let id = if phase.release() {
+                RELEASE_IDS[i]
+            } else {
+                *name
+            };
+            let id_only = phase.release() && mark != SetupPluginMark::Done;
             SetupPluginRow {
-                id: name,
-                name,
+                id,
+                id_only,
+                name: if id_only { id } else { name },
                 version,
                 tag: if phase.installed(i) {
                     Some(t("setup.plugin_installed"))
                 } else {
-                    (mark != SetupPluginMark::LeftOut).then(|| t("setup.plugin_certified"))
+                    (!phase.release() && mark != SetupPluginMark::LeftOut)
+                        .then(|| t("setup.plugin_certified"))
                 },
-                detail,
+                detail: if id_only && mark != SetupPluginMark::LeftOut {
+                    ""
+                } else {
+                    detail
+                },
                 warning: warning.as_deref(),
                 mark,
             }
@@ -218,7 +272,14 @@ fn plugins(ui: &mut egui::Ui, th: &Theme, phase: Phase) {
         Phase::Closed | Phase::AllBundled => SetupPluginsContent::Closed {
             intro: t("setup.plugins_intro"),
             show: t("setup.plugins_show"),
-            get_all: (phase == Phase::Closed).then(|| t("setup.plugins_get_all")),
+            get_all: (phase == Phase::Closed).then(|| SetupGetAll {
+                label: t("setup.plugins_get_all"),
+                note: t("setup.plugins_get_all_note"),
+            }),
+        },
+        Phase::NothingToGet => SetupPluginsContent::NothingToGet {
+            title: t("setup.plugins_release_nothing"),
+            show: t("setup.plugins_show"),
         },
         Phase::Loading => SetupPluginsContent::Loading {
             title: t("hub.plugins.loading"),
@@ -227,9 +288,12 @@ fn plugins(ui: &mut egui::Ui, th: &Theme, phase: Phase) {
             title: t("hub.plugins.empty_title"),
             later,
         },
-        Phase::Unreachable => SetupPluginsContent::Unreachable {
+        Phase::Unreachable | Phase::ReleaseFailed(_) => SetupPluginsContent::Unreachable {
             title: t("hub.plugins.load_failed"),
-            reason: t("hub.plugins.reason_unreachable"),
+            reason: t(match phase {
+                Phase::ReleaseFailed(key) => key,
+                _ => "hub.plugins.reason_unreachable",
+            }),
             try_again: t("setup.try_again"),
             later,
         },
@@ -324,10 +388,16 @@ pub(super) fn saving_step(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'
 }
 
 fn step_six(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>, phase: Phase, whole: bool) {
-    let mut view = panel(5, t("setup.plugins_title"), t("setup.plugins_sub"));
+    let subtitle = if phase.release() {
+        ""
+    } else {
+        t("setup.plugins_sub")
+    };
+    let mut view = panel(5, t("setup.plugins_title"), subtitle);
     let names = MIXED[1..].iter().map(|i| PLUGINS[*i].0).collect::<Vec<_>>();
     let warning = t_fmt("setup.plugins_version_warn", &names.join(", "));
-    let progress = t_fmt2("setup.plugins_downloading", "3", "4");
+    let current = if phase.release() { "2" } else { "3" };
+    let progress = t_fmt2("setup.plugins_downloading", current, "4");
     let partial = t_fmt2("setup.plugins_partial", "2", "2");
     let line = |tone, text| Some(SetupPinned::Status(PluginStatus::Line { tone, text }));
     view.pinned = match phase {
@@ -339,7 +409,9 @@ fn step_six(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>, phase: Ph
             plain: true,
             focus_cancel: false,
         })),
-        Phase::Downloading => Some(SetupPinned::Status(PluginStatus::Progress(&progress))),
+        Phase::Downloading | Phase::ReleaseDownloading => {
+            Some(SetupPinned::Status(PluginStatus::Progress(&progress)))
+        }
         Phase::Waiting => Some(SetupPinned::Status(PluginStatus::Waiting {
             text: t("plugin_auth.waiting"),
             note: t("plugin_auth.waiting_note"),
@@ -347,8 +419,10 @@ fn step_six(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>, phase: Ph
         Phase::Installing => Some(SetupPinned::Status(PluginStatus::Working(t(
             "plugin_auth.installing",
         )))),
-        Phase::Partial => line(StatusTone::Warning, &partial),
-        Phase::NoneDownloaded => line(StatusTone::Danger, t("plugin_auth.nothing_installed")),
+        Phase::Partial | Phase::ReleasePartial => line(StatusTone::Warning, &partial),
+        Phase::NoneDownloaded | Phase::ReleaseNone => {
+            line(StatusTone::Danger, t("plugin_auth.nothing_installed"))
+        }
         _ => None,
     };
     let picks = phase.resting() && !phase.picked().is_empty();
@@ -361,8 +435,11 @@ fn step_six(ui: &mut egui::Ui, th: &Theme, titlebar: Option<&Bar<'_>>, phase: Ph
         view.primary_locks = true;
         view.skip = Some(t("setup.plugins_skip"));
     }
-    view.retry =
-        matches!(phase, Phase::Partial | Phase::NoneDownloaded).then(|| t("setup.try_again"));
+    view.retry = matches!(
+        phase,
+        Phase::Partial | Phase::NoneDownloaded | Phase::ReleasePartial | Phase::ReleaseNone
+    )
+    .then(|| t("setup.try_again"));
     view.busy = phase.busy();
     let body = |ui: &mut egui::Ui| plugins(ui, th, phase);
     if whole {
@@ -432,8 +509,36 @@ pub fn draw_plugins(ui: &mut egui::Ui, theme: &Theme) {
         &[
             ("closed — both choices", Phase::Closed),
             (
-                "closed — every official plugin is bundled",
+                "All official plugins already available locally — only the Hub button",
                 Phase::AllBundled,
+            ),
+            (
+                "GitHub release — first package downloaded, second downloading, two pending",
+                Phase::ReleaseDownloading,
+            ),
+            (
+                "GitHub release list — connection failed",
+                Phase::ReleaseFailed("setup.plugins_release_unreachable"),
+            ),
+            (
+                "GitHub release list — timeout",
+                Phase::ReleaseFailed("setup.plugins_release_timeout"),
+            ),
+            (
+                "GitHub release list — server error",
+                Phase::ReleaseFailed("setup.plugins_release_server"),
+            ),
+            (
+                "Nothing new in the latest release — show the Hub list or continue",
+                Phase::NothingToGet,
+            ),
+            (
+                "GitHub release — two installed, one timeout and one server error",
+                Phase::ReleasePartial,
+            ),
+            (
+                "GitHub unreachable after the list loaded — all four downloads failed",
+                Phase::ReleaseNone,
             ),
             ("loading", Phase::Loading),
             ("nothing selected", Phase::Select(&[])),
@@ -470,6 +575,26 @@ pub fn draw_plugins(ui: &mut egui::Ui, theme: &Theme) {
         theme,
         &[
             (
+                "phase closed",
+                "setup.plugins_intro then setup.plugins_get_all_note in muted captions · secondary sm buttons plugins_show (search) and plugins_get_all (download), wrap with setup-gap 8 · getAll false hides the note and download button together · footer Next",
+            ),
+            (
+                "get all",
+                "source release hides setup.plugins_sub · download missing official plugins from the latest GitHub release without a Hub hash check · no Certified tag · source hub is the default",
+            ),
+            (
+                "get all, not reached",
+                "CenterState natural error · hub.plugins.load_failed with setup.plugins_release_unreachable, setup.plugins_release_timeout or setup.plugins_release_server · Try again · setup.install_later below · footer Next",
+            ),
+            (
+                "get all, nothing to get",
+                "nothingToGet · CenterState natural with plug glyph and setup.plugins_release_nothing · secondary sm plugins_show with search glyph · no install_later · footer Next",
+            ),
+            (
+                "loading · empty · not reached",
+                "CenterState natural in the list's place · hub.plugins.loading for both sources · Hub errors offer Try again · Hub empty and error states show setup.install_later below · Next enabled in all three",
+            ),
+            (
                 "header",
                 "Checkbox All official plugins: checked, mixed or clear \u{b7} n selected, caption muted, right \u{b7} gone while a run goes on and after it",
             ),
@@ -478,8 +603,12 @@ pub fn draw_plugins(ui: &mut egui::Ui, theme: &Theme) {
                 "slot 16: Checkbox \u{b7} Spinner \u{b7} check \u{b7} alertCircle \u{b7} name body \u{b7} version mono caption \u{b7} tag right \u{b7} rule under each",
             ),
             (
+                "row, id only",
+                "idOnly · ID in mono body text-primary, text-secondary on failure · version in muted mono caption · no description, tag or version warning · checked disabled checkbox while pending, Spinner while downloading, alertCircle and reason on failure · name and description appear once downloaded",
+            ),
+            (
                 "did not go through",
-                "the reason in place of the description, accent-danger-raised",
+                "name or ID text-secondary · reason in caption accent-danger-raised · plugin_excluded_mismatch for a Hub hash mismatch, otherwise plugin_download_failed with the Hub or GitHub reason · both use hub.plugins.reason_write for a save failure · excluded from the system prompt",
             ),
             (
                 "pinned strip",
@@ -506,7 +635,7 @@ pub fn draw_plugins(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "Bundled plugins have checked, disabled checkboxes. Get all is hidden when every official plugin is bundled or installed.",
+        "Bundled plugins have checked, disabled checkboxes. Get all and its GitHub note are hidden when every official plugin is bundled or installed.",
     );
 }
 
@@ -605,6 +734,7 @@ fn review(ui: &mut egui::Ui, th: &Theme, invalid: bool) {
 enum Finish {
     FirstRun,
     NotInstalled,
+    GetAllFailed,
     PromptFailed,
     PromptCanceled,
     NoPlugins,
@@ -616,12 +746,27 @@ enum Finish {
 }
 
 fn summary(ui: &mut egui::Ui, th: &Theme, state: Finish) {
-    let named = |rows: &[usize], reason: &dyn Fn(usize) -> String| -> Vec<(String, String)> {
+    let named = |rows: &[usize], reason: &dyn Fn(usize) -> String| -> Vec<SetupNotInstalled> {
         rows.iter()
-            .map(|i| (PLUGINS[*i].0.to_owned(), reason(*i)))
+            .map(|i| SetupNotInstalled {
+                name: PLUGINS[*i].0.to_owned(),
+                reason: reason(*i),
+                id_only: false,
+            })
             .collect()
     };
     let (installed, not_installed) = match state {
+        Finish::GetAllFailed => (
+            3,
+            vec![SetupNotInstalled {
+                name: RELEASE_IDS[1].to_owned(),
+                reason: t_fmt(
+                    "setup.plugin_download_failed",
+                    t("setup.plugins_release_timeout"),
+                ),
+                id_only: true,
+            }],
+        ),
         Finish::NotInstalled => (2, named(&[1, 2], &|i| left_out(Phase::Partial, i))),
         Finish::PromptFailed => (0, named(CHOSEN, &|_| refusal(Phase::Failed).1)),
         Finish::PromptCanceled => (
@@ -709,6 +854,10 @@ pub fn draw_finish(ui: &mut egui::Ui, theme: &Theme) {
         &[
             ("first run", Finish::FirstRun),
             ("two did not go through", Finish::NotInstalled),
+            (
+                "GitHub download timed out — plugin ID and reason under the counts",
+                Finish::GetAllFailed,
+            ),
             ("without plugins", Finish::NoPlugins),
             ("reopened", Finish::Reopen),
             ("saving", Finish::Saving),
@@ -737,7 +886,7 @@ pub fn draw_finish(ui: &mut egui::Ui, theme: &Theme) {
             ),
             (
                 "plugins row",
-                "the counts \u{b7} install_later when none was installed or some did not go through \u{b7} then each of those by name with its reason",
+                "the counts \u{b7} install_later when none was installed or some did not go through \u{b7} then each of those by name or mono ID with its reason",
             ),
             (
                 "saving, failed",

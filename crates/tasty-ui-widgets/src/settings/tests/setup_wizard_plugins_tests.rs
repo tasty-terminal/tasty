@@ -4,6 +4,7 @@ fn row(id: &'static str, mark: SetupPluginMark) -> SetupPluginRow<'static> {
     SetupPluginRow {
         id,
         name: id,
+        id_only: false,
         version: "1.0.0",
         tag: Some("Certified"),
         detail: "detail",
@@ -138,4 +139,72 @@ fn a_row_without_a_version_draws_only_its_name() {
         out.shapes.iter().filter(is_text).count()
     };
     assert_eq!((texts("1.0.0"), texts("")), (2, 1));
+}
+
+fn painted_text(content: SetupPluginsContent<'_>) -> Vec<String> {
+    let theme = tasty_themes::mocha_fallback();
+    let view = SetupPluginsView {
+        content,
+        needs_confirm: None,
+        result: None,
+    };
+    let ctx = tasty_egui_theme::new_context();
+    egui_extras::install_image_loaders(&ctx);
+    tasty_icons::install_texture_loader(&ctx);
+    let mut out = ctx.run_pass(Default::default(), |ctx| {
+        ctx.root_ui(|root| {
+            egui::CentralPanel::default().show(root, |ui| {
+                setup_plugins(ui, &theme, &view);
+            });
+        });
+    });
+    out.textures_delta.clear();
+    out.shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) => Some(text.galley.text().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn id_only_rows_show_the_version_and_only_a_failure_as_detail() {
+    let texts = |mark| {
+        let rows = [SetupPluginRow {
+            id_only: true,
+            name: "unused",
+            warning: Some("warning"),
+            ..row("com.tasty.codex", mark)
+        }];
+        painted_text(SetupPluginsContent::List {
+            all: None,
+            rows: &rows,
+        })
+    };
+    assert_eq!(
+        texts(SetupPluginMark::Running),
+        ["com.tasty.codex", "1.0.0"]
+    );
+    assert_eq!(
+        texts(SetupPluginMark::LeftOut),
+        ["com.tasty.codex", "1.0.0", "detail"]
+    );
+}
+
+#[test]
+fn the_get_all_note_is_only_shown_with_its_button() {
+    let texts = |get_all| {
+        painted_text(SetupPluginsContent::Closed {
+            intro: "intro",
+            show: "show",
+            get_all,
+        })
+    };
+    assert_eq!(texts(None), ["intro", "show"]);
+    let get_all = SetupGetAll {
+        label: "all",
+        note: "note",
+    };
+    assert_eq!(texts(Some(get_all)), ["intro", "note", "show", "all"]);
 }

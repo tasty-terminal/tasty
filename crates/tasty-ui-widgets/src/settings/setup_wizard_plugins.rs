@@ -34,6 +34,7 @@ pub enum SetupPluginMark {
 pub struct SetupPluginRow<'a> {
     pub id: &'a str,
     pub name: &'a str,
+    pub id_only: bool,
     /// 비었으면 그리지 않는다.
     pub version: &'a str,
     pub tag: Option<&'a str>,
@@ -52,11 +53,16 @@ pub struct SetupPluginsAll<'a> {
     pub mixed: bool,
 }
 
+pub struct SetupGetAll<'a> {
+    pub label: &'a str,
+    pub note: &'a str,
+}
+
 pub enum SetupPluginsContent<'a> {
     Closed {
         intro: &'a str,
         show: &'a str,
-        get_all: Option<&'a str>,
+        get_all: Option<SetupGetAll<'a>>,
     },
     Loading {
         title: &'a str,
@@ -64,6 +70,10 @@ pub enum SetupPluginsContent<'a> {
     Empty {
         title: &'a str,
         later: &'a str,
+    },
+    NothingToGet {
+        title: &'a str,
+        show: &'a str,
     },
     Unreachable {
         title: &'a str,
@@ -110,6 +120,9 @@ pub fn setup_plugins(
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing = egui::Vec2::splat(theme.setup_gap().value());
                 ui.label(caption(theme, intro));
+                if let Some(get_all) = get_all {
+                    ui.label(caption(theme, get_all.note));
+                }
                 ui.horizontal_wrapped(|ui| {
                     let mut button = |label: &str, icon: tasty_icons::Icon, pressed| {
                         if Button::new(label)
@@ -125,8 +138,12 @@ pub fn setup_plugins(
                         }
                     };
                     button(show, tasty_icons::SEARCH, SetupPluginsAction::Show);
-                    if let Some(label) = get_all {
-                        button(label, tasty_icons::DOWNLOAD, SetupPluginsAction::GetAll);
+                    if let Some(get_all) = get_all {
+                        button(
+                            get_all.label,
+                            tasty_icons::DOWNLOAD,
+                            SetupPluginsAction::GetAll,
+                        );
                     }
                 });
             });
@@ -137,6 +154,13 @@ pub fn setup_plugins(
         SetupPluginsContent::Empty { title, later } => {
             CenterState::empty(tasty_icons::PLUG, title).show(ui, theme, None);
             centered(ui, theme, later);
+        }
+        SetupPluginsContent::NothingToGet { title, show } => {
+            let clicked = CenterState::empty(tasty_icons::PLUG, title)
+                .action(show, Some(tasty_icons::SEARCH))
+                .show(ui, theme, None)
+                .action_clicked;
+            action = clicked.then_some(SetupPluginsAction::Show);
         }
         SetupPluginsContent::Unreachable {
             title,
@@ -235,14 +259,14 @@ fn plugin_row(
     );
     column.spacing_mut().item_spacing.y = STRUCT_GAP_2.value();
     let line = name_line(&mut column, theme, row, left_out);
-    if !row.detail.is_empty() {
+    if (!row.id_only || left_out) && !row.detail.is_empty() {
         let mut detail = caption(theme, row.detail);
         if left_out {
             detail = detail.color(theme.accent_danger_raised().to_egui());
         }
         column.add(egui::Label::new(detail).selectable(false).wrap());
     }
-    if let Some(warning) = row.warning {
+    if let Some(warning) = row.warning.filter(|_| !row.id_only) {
         let status = PluginStatus::Line {
             tone: StatusTone::Warning,
             text: warning,
@@ -271,17 +295,20 @@ fn name_line(ui: &mut egui::Ui, theme: &Theme, row: &SetupPluginRow<'_>, left_ou
     let width = ui.available_width();
     let version = (!row.version.is_empty()).then(|| caption(theme, row.version).monospace());
     let version_w = version.as_ref().map_or(0.0, |it| text_width(ui, it) + gap);
-    let tag_w = row
-        .tag
-        .map_or(0.0, |label| tag_width(ui, theme, label) + gap);
+    let label = row.tag.filter(|_| !row.id_only);
+    let tag_w = label.map_or(0.0, |label| tag_width(ui, theme, label) + gap);
     let color = if left_out {
         theme.text_secondary()
     } else {
         theme.text_primary()
     };
-    let name = egui::RichText::new(row.name)
-        .size(theme.font_size_body.value())
-        .color(color.to_egui());
+    let name = if row.id_only {
+        egui::RichText::new(row.id).monospace()
+    } else {
+        egui::RichText::new(row.name)
+    }
+    .size(theme.font_size_body.value())
+    .color(color.to_egui());
     let name_w = text_width(ui, &name).min((width - version_w - tag_w).max(0.0));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = gap;
@@ -293,7 +320,7 @@ fn name_line(ui: &mut egui::Ui, theme: &Theme, row: &SetupPluginRow<'_>, left_ou
         if let Some(version) = version {
             ui.add(egui::Label::new(version).selectable(false));
         }
-        if let Some(label) = row.tag {
+        if let Some(label) = label {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 tag(ui, theme, label, TagVariant::Success, false);
             });
@@ -322,7 +349,7 @@ fn draw_mark(
                 egui::Role::CheckBox,
                 enabled && ui.is_enabled(),
                 on,
-                row.name,
+                if row.id_only { row.id } else { row.name },
             )
         });
         response
@@ -359,11 +386,18 @@ pub struct SetupSummaryRow<'a> {
     pub mono: bool,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub struct SetupNotInstalled {
+    pub name: String,
+    pub reason: String,
+    pub id_only: bool,
+}
+
 /// 마지막 단계의 요약. `later`와 `not_installed`(이름과 이유)는 마지막 줄인 플러그인의 값 아래에 놓인다.
 pub struct SetupSummary<'a> {
     pub rows: &'a [SetupSummaryRow<'a>],
     pub later: Option<&'a str>,
-    pub not_installed: &'a [(String, String)],
+    pub not_installed: &'a [SetupNotInstalled],
 }
 
 pub fn setup_summary(ui: &mut egui::Ui, theme: &Theme, view: &SetupSummary<'_>) {
@@ -405,17 +439,21 @@ pub fn setup_summary(ui: &mut egui::Ui, theme: &Theme, view: &SetupSummary<'_>) 
     }
 }
 
-fn not_installed(ui: &mut egui::Ui, theme: &Theme, items: &[(String, String)]) {
+fn not_installed(ui: &mut egui::Ui, theme: &Theme, items: &[SetupNotInstalled]) {
     let glyph = theme.icon_glyph_size_sm.value();
-    for (name, reason) in items {
+    for item in items {
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = theme.spacing_xs.value();
             ui.add(tasty_icons::ALERT_CIRCLE.image(glyph, theme.accent_danger().to_egui()));
             ui.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                let name = caption(theme, name).color(theme.text_secondary().to_egui());
+                let mut name = caption(theme, &item.name).color(theme.text_secondary().to_egui());
+                if item.id_only {
+                    name = name.monospace();
+                }
                 ui.add(egui::Label::new(name).selectable(false).wrap());
-                let reason = caption(theme, reason).color(theme.accent_danger_raised().to_egui());
+                let reason =
+                    caption(theme, &item.reason).color(theme.accent_danger_raised().to_egui());
                 ui.add(egui::Label::new(reason).selectable(false).wrap());
             });
         });
