@@ -16,7 +16,8 @@ use crate::adapters::ipc::handler::caller_surface_id;
 use crate::app::services::AppServices;
 use crate::app::services::workflows::submission::{Origin, Outcome, Submitter, check};
 
-/// `{workflow, inputs?, durability?, from_below?}`. 요청의 멱등 키는 실행의 `request_key` 로 남는다. 마스터가 아래에서
+/// `{workflow, inputs?, durability?, from_below?}`. 요청의 멱등 키는 실행의 `request_key` 로 남는다.
+/// 이 호스트가 실행을 맡았고 러너가 꺼져 있으면 `warnings` 에 시작 명령을 안내한다. 마스터가 아래에서
 /// 받은 제출은 멱등 키 대신 `from_below` 에 그 요청 키를 싣고, 답에는 `run_id` 만 있다.
 pub fn handle_workflow_submit(
     core: &AppServices,

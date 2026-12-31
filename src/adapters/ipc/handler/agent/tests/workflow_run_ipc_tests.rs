@@ -18,6 +18,15 @@ fn submit_keyed(host: &mut Host, key: &str) -> Value {
     ok(host.send(&local, "agent.workflow_submit", params, Some(key)))
 }
 
+pub(super) fn runner_warnings(answer: &Value) -> impl Iterator<Item = &str> {
+    answer["warnings"]
+        .as_array()
+        .expect("warnings")
+        .iter()
+        .map(|warning| warning.as_str().expect("warning text"))
+        .filter(|text| text.contains("runner of this host is off"))
+}
+
 fn total(host: &mut Host) -> Value {
     host.ok("agent.workflow_list", json!({}))["total"].clone()
 }
@@ -52,6 +61,12 @@ fn record_key(host: &Host, run_id: &str) -> String {
 fn a_submitted_run_answers_with_its_slots_and_is_found_by_its_request_key() {
     let mut host = Host::new();
     let submitted = submit_keyed(&mut host, "batch-key");
+    let warnings = submitted["warnings"].as_array().expect("warnings");
+    assert_eq!(warnings.len(), 1);
+    let warning = warnings[0].as_str().expect("warning text");
+    assert!(warning.contains("runner of this host is off"));
+    assert!(warning.contains("may be delayed"));
+    assert!(warning.contains("tasty agent task-run --action start"));
     assert_eq!(submitted["name"], "batch");
     assert_eq!(submitted["request_key"], "batch-key");
     assert_eq!(
@@ -113,11 +128,50 @@ fn a_run_can_be_read_in_the_shape_it_is_reported_in() {
 fn a_submission_sent_again_with_its_key_makes_one_run() {
     let mut host = Host::new();
     let first = submit_keyed(&mut host, "sent-twice");
-    assert_eq!(
-        submit_keyed(&mut host, "sent-twice")["run_id"],
-        first["run_id"]
-    );
+    let again = submit_keyed(&mut host, "sent-twice");
+    assert_eq!(again, first);
+    assert_eq!(runner_warnings(&again).count(), 1);
     assert_eq!(total(&mut host), 1);
+}
+
+#[test]
+fn validation_does_not_warn_about_the_stopped_runner() {
+    let mut host = Host::new();
+    let checked = host.ok("agent.workflow_validate", json!({"workflow": two_jobs()}));
+    assert_eq!(runner_warnings(&checked).count(), 0);
+}
+
+#[test]
+fn a_workflow_referencing_a_stored_task_warns_about_the_stopped_runner() {
+    use tasty_workflow::TaskRuns as _;
+    let mut host = Host::new();
+    let task = host.core.workflows.tasks.save(&plain()).expect("a task");
+    let mut workflow = two_jobs();
+    workflow["jobs"][0]["graph"]["tasks"][0]["task"] = json!(task);
+    let answer = host.ok("agent.workflow_submit", json!({"workflow": workflow}));
+    assert_eq!(runner_warnings(&answer).count(), 1);
+}
+
+#[cfg(unix)]
+#[test]
+fn starting_the_runner_clears_the_warning_only_for_new_submissions() {
+    let mut host = Host::new();
+    tasty_task_runtime::test_child::supervise_in_this_binary();
+    host.core.tasks.set_workflow_workspace(WS);
+    let before = submit_keyed(&mut host, "before-start");
+    let status = host.ok("agent.task_run", json!({"action": "start"}));
+    assert_eq!(status["running"], true);
+    let after = submit_keyed(&mut host, "after-start");
+    assert_eq!(runner_warnings(&after).count(), 0);
+    assert_eq!(submit_keyed(&mut host, "before-start"), before);
+    assert_eq!(runner_warnings(&before).count(), 1);
+    let got = host.ok("agent.workflow_get", json!({"run_id": before["run_id"]}));
+    assert_eq!(got["runner"]["running"], true);
+    assert_eq!(got["workflow"]["run_id"], before["run_id"]);
+    for answer in [before, after] {
+        let run = host.finished(answer["run_id"].as_str().expect("run id"));
+        assert_eq!(run.jobs[1].slots[0].state, SlotState::Succeeded);
+    }
 }
 
 #[test]

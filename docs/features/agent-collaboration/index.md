@@ -44,6 +44,8 @@ task 는 한 가지 일을 하는 정의이고, workflow 는 task 를 자리에 
 | 고른 자리부터 뒤를 모두 재시도 | `workflow-retry <실행 id> <자리 id> [--output <앞 자리 id>=<JSON>]...` |
 | 끝난 실행을 삭제 | `workflow-delete <실행 id>`. 하위 실행과 task 실행 기록도 함께 지운다 |
 
+`workflow-submit` 이나 `workflow-run` 으로 제출한 실행을 이 호스트가 맡았는데 러너가 꺼져 있으면, 응답의 `warnings` 에 실행이 늦어질 수 있다는 안내가 나온다. 제출은 이미 접수됐으므로 이 호스트에서 `tasty agent task-run --action start` 로 러너를 켜면 된다.
+
 실행 입력은 `--input NAME=VALUE`(문자열), `--input-json`, `--input-file`, `--input-pool`, `--input-element` 로 준다. 선언하지 않은 입력, 타입이 다른 값, 빠진 필수 입력이 있으면 제출을 거절한다. `--dry-run` 은 실행 환경을 검사하지 않는다. `--request-key` 로 같은 키를 다시 보내면 실행을 새로 만들지 않고 첫 답을 준다.
 
 **어디서 도는가.** 정의의 최상위에 `"local": true` 를 적은 workflow 는 제출받은 머신에서 돈다. 적지 않은 workflow 는 네트워크 workflow 다. 제출받은 머신이 [네트워크의 마스터](../network-nodes/index.md)면 실행을 만들고 task 마다 돌릴 머신을 고른다. 마스터가 아니면 실행을 만들지 않고 "위로 올릴 목록"에 담아 마스터로 넘긴다.

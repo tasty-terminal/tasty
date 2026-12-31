@@ -9,6 +9,7 @@ use tasty_ipc::caller::CallerContext;
 use tasty_network_nodes::submit::{HandError, Stand};
 
 use super::host::{Host, ok, refused};
+use super::workflow_run_ipc_tests::runner_warnings;
 use crate::adapters::test::submissions::FakeSubmissions;
 use crate::app::services::workflows::submission::{Origin, Outcome, Submitter};
 
@@ -80,6 +81,27 @@ fn where_a_submission_runs_follows_the_machine_and_the_declaration() {
             assert_eq!(answer, expected);
             assert_eq!(runs(&mut host), 2);
             assert_eq!(submissions.items().len(), 1);
+        }
+    }
+}
+
+#[test]
+fn only_submissions_kept_here_warn_about_this_hosts_stopped_runner() {
+    let plain = one(echo("a"));
+    let mut local = plain.clone();
+    local["local"] = json!(true);
+    for stand in [Stand::Master, Stand::Member, Stand::Alone] {
+        let (mut host, submissions) = host();
+        submissions.stands(Ok(stand));
+        let here = submit(&mut host, &local, None);
+        assert_eq!(runner_warnings(&here).count(), 1, "{stand:?}");
+
+        let answer = submit(&mut host, &plain, None);
+        if stand == Stand::Master {
+            assert_eq!(runner_warnings(&answer).count(), 1);
+        } else {
+            assert!(answer["handed_over"].is_object());
+            assert_eq!(answer["warnings"], json!([]));
         }
     }
 }

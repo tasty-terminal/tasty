@@ -43,6 +43,8 @@ const WITHDRAW_WAIT: Duration = Duration::from_secs(10);
 /// 호스트가 끝날 때 접수를 정하던 실행을 거두는 시간. 호스트는 러너와 엔진의 끝을 5초까지 기다린다.
 const STOPPING_WAIT: Duration = Duration::from_secs(3);
 const POLL: Duration = Duration::from_millis(50);
+const RUNNER_OFF: &str = "The runner of this host is off, so this run may be delayed. \
+    Run `tasty agent task-run --action start` on this host to start the runner.";
 
 /// 저장한 task 하나를 실행하는 workflow 의 자리 id.
 pub(crate) const SINGLE_SLOT: &str = "task";
@@ -201,6 +203,7 @@ impl Submitter {
         })
     }
 
+    /// 이 호스트가 실행을 맡았고 러너가 꺼져 있으면 경고만 더한다. 러너를 켜거나 제출을 거절하지 않는다.
     pub(crate) fn submit(
         &self,
         workflow: &Value,
@@ -210,7 +213,13 @@ impl Submitter {
         // 정하는 동안 같은 키로 올라온 제출이 실행을 또 만들지 않게 한다.
         let key = origin.request_key.as_deref();
         let _deciding = key.and_then(|key| self.deciding_key(key));
-        self.decide(workflow, inputs, origin)
+        let mut outcome = self.decide(workflow, inputs, origin)?;
+        if let Outcome::Started(started) = &mut outcome
+            && !self.own.tasks.desk().runner_on()
+        {
+            started.warnings.push(RUNNER_OFF.into());
+        }
+        Ok(outcome)
     }
 
     fn decide(&self, workflow: &Value, inputs: &Value, origin: Origin) -> Result<Outcome, Error> {

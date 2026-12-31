@@ -198,6 +198,10 @@ fn a_submission_that_met_a_failing_store_becomes_a_run_in_the_next_turn() {
     let made = runs(&mut host);
     assert_eq!(made.len(), 1);
     assert_eq!(made[0]["request_key"], "store-failed");
+    assert_eq!(
+        answers[1].result,
+        Some(json!({"run_id": made[0]["run_id"]}))
+    );
     assert_eq!(taken["run_id"], made[0]["run_id"]);
 }
 

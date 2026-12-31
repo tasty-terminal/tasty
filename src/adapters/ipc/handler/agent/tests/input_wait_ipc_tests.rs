@@ -5,6 +5,7 @@ use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
 use super::host::{Host, WS, ok, refused};
+use super::workflow_run_ipc_tests::runner_warnings;
 
 /// human_input task 를 `running` 으로 만든 호스트와 그 task 실행.
 fn waiting(command: Value) -> (Host, String) {
@@ -498,13 +499,12 @@ fn only_local_submissions_bind_answerers_and_the_delay_must_be_positive() {
         assert_eq!(data["location"], "/answer_handoff_ms");
     }
     let unbound = host.ok(method, json!({"workflow":params["workflow"]}));
-    assert!(
-        unbound["warnings"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|w| w.as_str().unwrap().contains("review"))
-    );
+    let warnings = unbound["warnings"].as_array().expect("warnings");
+    let review = warnings
+        .iter()
+        .filter(|w| w.as_str().unwrap().contains("answerer 'review'"));
+    assert_eq!(review.count(), 1);
+    assert_eq!(runner_warnings(&unbound).count(), 1);
 }
 
 #[cfg(feature = "gui")]
