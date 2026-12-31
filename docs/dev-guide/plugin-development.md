@@ -884,6 +884,8 @@ cargo build --release -p my-plugin
 tasty plugin install <plugin-dir>    # 신뢰 판정 → 복사 → spawn
 ```
 
+플러그인 폴더에는 일반 파일과 폴더만 둔다. 같은 폴더에 대소문자만 다른 이름이 둘 있으면 [설치를 거절한다](../features/plugin-system/index.md#설치-승인과-실행-전-대조).
+
 **서명과 공개 키**: 설치(`tasty plugin install`·GUI Add 탭)는 debug·release 모두 폴더를 복사하기 전에 매니페스트 서명을 판정한다([플러그인 시스템](../features/plugin-system/index.md)). 서명하지 않은 커스텀 plugin 은 미인증이며, CLI 는 원인·위험 경고와 함께 거부하고 `--allow-unverified` 로 다시 설치하라고 안내한다. GUI 는 같은 경고를 보이고 사용자가 `Add anyway` 를 고를 때만 설치한다. 선택한 뒤에는 목록의 미인증 표시 외에 실행 제한이 없다. 사용자가 서명 키의 지문을 확인할 수 있도록 서명과 공개 키 파일을 함께 배포한다. Tasty에 내장된 키가 아니면 서명해도 미인증이며, 선택을 저장하지 않으므로 설치할 때마다 같은 경고가 보인다.
 
 ```bash

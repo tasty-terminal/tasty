@@ -84,8 +84,9 @@ fn fingerprint(path: &Path, name: String) -> io::Result<Entry> {
 }
 
 impl PackageFiles {
-    /// Collect slash-separated relative names in byte order. Empty directories
-    /// are immaterial. Never silently skip an unreadable entry.
+    /// Collect slash-separated relative file names in byte order.
+    /// Reject sibling names that differ only by case, including empty directories.
+    /// Never silently skip an unreadable entry.
     pub fn capture(root: &Path) -> io::Result<Self> {
         if !ordinary(root)?.is_dir() {
             return Err(io::Error::other("expected a plugin directory"));
@@ -93,17 +94,28 @@ impl PackageFiles {
         let mut pending = vec![(PathBuf::from(root), String::new())];
         let mut files = Vec::new();
         while let Some((dir, prefix)) = pending.pop() {
-            for item in fs::read_dir(dir)? {
-                let item = item?;
-                let leaf = item
+            let mut siblings = Vec::new();
+            for item in fs::read_dir(&dir)? {
+                let leaf = item?
                     .file_name()
                     .into_string()
                     .map_err(|_| io::Error::other("non-UTF-8 plugin path"))?;
                 if leaf.contains('\\') {
                     return Err(io::Error::other("ambiguous plugin path separator"));
                 }
+                siblings.push((leaf.to_lowercase(), leaf));
+            }
+            siblings.sort_unstable();
+            for [(left, a), (right, b)] in siblings.array_windows() {
+                if left == right {
+                    return Err(io::Error::other(format!(
+                        "plugin paths differ only by case: {prefix}{a} and {prefix}{b}"
+                    )));
+                }
+            }
+            for (_, leaf) in siblings {
                 let name = format!("{prefix}{leaf}");
-                let path = item.path();
+                let path = dir.join_local(leaf);
                 if ordinary(&path)?.is_dir() {
                     pending.push((path, format!("{name}/")));
                 } else {
@@ -156,6 +168,50 @@ mod tests {
         assert_ne!(original, PackageFiles::capture(root).unwrap());
         fs::write(root.join_local("lang/en.toml"), "one").unwrap();
         assert_ne!(original, PackageFiles::capture(root).unwrap());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rejects_file_names_that_differ_only_by_case() {
+        let tmp = tempfile::tempdir().unwrap();
+        let lang = tmp.path().join_local("lang");
+        fs::create_dir(&lang).unwrap();
+        fs::write(lang.join_local("en.toml"), "one").unwrap();
+        fs::write(lang.join_local("EN.toml"), "two").unwrap();
+
+        let error = PackageFiles::capture(tmp.path()).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "plugin paths differ only by case: lang/EN.toml and lang/en.toml"
+        );
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn rejects_directory_names_that_differ_only_by_case_even_with_distinct_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        fs::create_dir(root.join_local("Lang")).unwrap();
+        fs::create_dir(root.join_local("lang")).unwrap();
+        fs::write(root.join_local("Lang/a"), "one").unwrap();
+        fs::write(root.join_local("lang/b"), "two").unwrap();
+
+        let error = PackageFiles::capture(root).unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "plugin paths differ only by case: Lang and lang"
+        );
+    }
+
+    #[test]
+    fn allows_similar_names_in_distinct_directories() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (dir, file) in [("a", "x.txt"), ("A2", "x.txt"), ("b", "X.txt")] {
+            let dir = tmp.path().join_local(dir);
+            fs::create_dir(&dir).unwrap();
+            fs::write(dir.join_local(file), "text").unwrap();
+        }
+        assert_eq!(PackageFiles::capture(tmp.path()).unwrap().0.len(), 3);
     }
 
     #[test]

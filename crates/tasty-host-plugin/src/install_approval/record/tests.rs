@@ -188,6 +188,22 @@ fn installed(home: &Path, id: &str) -> (PathBuf, Request) {
     (dest, request)
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn a_case_collision_marks_files_changed_and_preserves_the_record() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let id = "org.example.viewer";
+    let (dir, _) = installed(home, id);
+    let record = location(home, id);
+    let original = fs::read(&record).unwrap();
+    assert_eq!(check(home, &dir, id), Status::Approved);
+
+    fs::write(dir.join_local("VIEWER"), "extra").unwrap();
+    assert_eq!(check(home, &dir, id), Status::Changed);
+    assert_eq!(fs::read(record).unwrap(), original);
+}
+
 #[test]
 fn a_record_counts_only_with_the_anchor_its_own_prompt_wrote() {
     let temp = tempfile::tempdir().unwrap();
