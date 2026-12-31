@@ -18,6 +18,7 @@ pub(super) mod rename_popup;
 pub(super) mod script_confirm;
 pub(super) mod workflow_empty;
 pub(super) mod workflow_notices;
+pub(super) mod workflow_questions;
 
 #[cfg(test)]
 #[path = "popups/tests/ports_tests.rs"]

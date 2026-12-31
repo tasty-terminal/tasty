@@ -878,6 +878,8 @@ pub fn draw_rows_and_header(ui: &mut egui::Ui, theme: &Theme) {
 /// `input` 섹션 Spec 4 — 좁은 화면: 상세가 캔버스를 덮고 헤더가 두 줄이 된다.
 pub fn draw_narrow(ui: &mut egui::Ui, theme: &Theme) {
     let graph = run_workflow();
+    super::window::narrow_input(ui, theme);
+    super::input::languages(ui, theme);
     spec::stage(ui, theme, StageVariant::Wrap, |ui| {
         for (w, h, salt, selected) in [
             (
@@ -909,6 +911,10 @@ pub fn draw_narrow(ui: &mut egui::Ui, theme: &Theme) {
         ui,
         theme,
         &[
+            (
+                "320px popup",
+                "The runner badge wraps below the zoom controls.",
+            ),
             ("drawer", "covers the canvas below 480 · beside it from 480"),
             (
                 "header",

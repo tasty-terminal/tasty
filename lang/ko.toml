@@ -3419,6 +3419,7 @@ job_not_started_note = "{} 잡이 시작되지 않아 건너뛰었습니다."
 wait_closed = "대기가 종료된 이유"
 
 [workflow.input.closed]
+attempt_ended = "응답 대기 중 작업 시도 종료"
 input_timeout = "기한 내 응답 없음"
 cancelled = "응답 대기 중 취소"
 host_restart = "응답 대기 중 Tasty가 재시작해 응답을 요청한 세션을 사용할 수 없음"
@@ -3438,11 +3439,31 @@ no_candidate = "요청량이 리소스 한도를 초과해 한도가 바뀔 때�
 memory_pressure = "시스템 여유 메모리가 새 요청을 받는 데 필요한 기준에 미달"
 blocked_by_direct = "직접 시작한 세션이 이 요청에 예약된 리소스를 사용 중"
 
+[workflow.input.rejected]
+already_answered = "이 질문에는 이미 {}의 응답이 있습니다."
+wait_closed = "응답 대기가 종료되었습니다."
+invalid_answer = "응답이 지정된 형식과 맞지 않습니다."
+
 [workflow.input]
+answer = "응답"
+comment = "의견 (선택 사항)"
+comment_placeholder = "의견 추가"
+answer_placeholder = "응답 입력"
+send = "보내기"
+sending = "보내는 중"
+sent = "응답 전송 완료"
+sent_by_you = "나"
+recorded_answer = "기록된 응답"
+answered_note = "응답을 받았습니다. 세션은 다음 턴에 이 응답을 읽습니다."
+# owner_agent takes the role and time waited.
+owner_agent = "{} 역할이 응답을 담당합니다 · {}."
+owner_agent_session = "세션 열기"
+handoff_caption = "나에게 전달됨"
+answer_in_session = "세션에서 직접 답"
 # notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
-notice_node = "응답 대기 중 · {}. 아래 명령으로 응답하면 그래프가 이어집니다."
-notice_declared_agent = "{} 세션이 응답을 요청했습니다 · {}. 아래 명령으로 응답하면 그래프가 이어집니다."
-notice_declared_run = "명령이 응답을 요청했습니다 · {}. 아래 명령으로 응답하면 그래프가 이어집니다."
+notice_node = "응답 대기 중 · {}. 응답하면 그래프가 이어집니다."
+notice_declared_agent = "{} 세션이 응답을 요청했습니다 · {}. 응답하면 그래프가 이어집니다."
+notice_declared_run = "명령이 응답을 요청했습니다 · {}. 응답하면 그래프가 이어집니다."
 prompt = "질문"
 choices = "선택지"
 deadline = "응답 기한"
@@ -3502,6 +3523,11 @@ not_started = "미시작"
 judgment_pending = "결과 확정 대기"
 
 [workflow_list]
+questions = "응답 대기 중인 질문"
+questions_count = "응답 대기 중인 질문 · {}"
+# question_meta takes the task name, workflow name and time waited.
+question_meta = "{} · {} · {}"
+question_role = "역할 {}"
 times = "대기 {} · 실행 {}"
 attention = "조치 필요"
 tools_menu_item = "워크플로"

@@ -4,7 +4,7 @@
 - **주체**: AI Agent (여럿이 한 인스턴스 공유)
 - **설계**: 에이전트 작업 조율과 workflow 화면 · [workflow 모델과 원칙](../../design/systems/workflow.md)
 - **코드**: `agent.*` 핸들러(`src/adapters/ipc/handler/agent.rs`), 영속 `tasty-memory`
-- **화면**: 둘 다 호스트의 workflow 실행과 task 실행 기록을 읽는다 — [workflow 그래프 surface](../../surfaces/workflow-graph/index.md)(`tasty new tab --type workflow_graph`)는 탭 하나를 점유하는 상주 관찰용, [workflow 목록 popup](screens/workflow-list-popup.md)(도구 메뉴 · `KeybindingSettings.toggle_workflow_list`)은 목록에서 하나를 골라 잠깐 확인하고 닫는 용도의 workspace 스코프 창이다. IPC/CLI 로는 `agent.workflow_list`·`workflow_get`·`task_list`·`task_get` 으로 같은 데이터를 읽는다.
+- **화면**: 둘 다 호스트의 workflow 실행과 task 실행 기록을 읽는다 — [workflow 그래프 surface](../../surfaces/workflow-graph/index.md)(`tasty new tab --type workflow_graph`)는 탭에서 실행을 계속 확인하는 화면, [workflow 목록 popup](screens/workflow-list-popup.md)(도구 메뉴 · `KeybindingSettings.toggle_workflow_list`)은 목록에서 하나를 골라 잠깐 확인하고 닫는 용도의 workspace 스코프 창이다. IPC/CLI 로는 `agent.workflow_list`·`workflow_get`·`task_list`·`task_get` 으로 같은 데이터를 읽는다.
 - **메서드 목록**: [reference/api](../../reference/api.md#에이전트-협업-agent)
 
 부모 Claude의 자식 상태 수신은 [완료 알림 mod](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/notify-mod.md)가 담당하며, mod가 없는 세션에서는 Monitor로 구독한다. 상태 알림은 task 결과 검증과 별개다.
@@ -53,8 +53,9 @@ task 는 한 가지 일을 하는 정의이고, workflow 는 task 를 자리에 
 - 머신 한 대만 쓸 때는 역할을 `master` 로 정하면(`tasty tool network role master`) `local` 없이도 그 머신에서 돈다([권장 설정](../../design/systems/workflow.md#머신-한-대로-쓸-때의-권장-설정)).
 - task 에도 `"local": true` 를 적을 수 있고 `local` workflow 에만 들어간다. 다른 머신에 맡길 수 없는 task(`custom`, `wait_barrier`, `human_input`, 새 세션이 아니거나 `parent_surface` 를 적은 `agent`, object 가 아닌 `input_schema`)는 `local` workflow 에서만 쓴다. 네트워크 workflow 에 들어 있으면 위치와 함께 거절한다.
 
-- **task 의 종류**: `run`, `custom`(선택적 `poll`), `reduce`, `wait_barrier`, `agent`, `human_input`(사용자나 agent의 답을 기다린다. 답은 `tasty agent task-answer`, 기다리는 내용과 답할 명령은 `task-get` 과 `task-questions` 의 출력에 있다)
+- **task 의 종류**: `run`, `custom`(선택적 `poll`), `reduce`, `wait_barrier`, `agent`, `human_input`(사용자나 agent의 답을 기다린다. 답은 workflow 상세 또는 `tasty agent task-answer`, 기다리는 내용과 답할 명령은 `task-get` 과 `task-questions` 의 출력에 있다)
 - **열린 질문**: `tasty agent task-questions` 는 이 호스트에서 지금 답을 기다리는 질문만 모아 보여 준다. `human_input` task, 실행 중인 task 가 연 대기, agent 세션이 자기 화면에서 묻는 질문이 모두 나온다. 목록에는 지금 답할 사용자 또는 agent 역할과 사용자에게 넘어온 이유가 보인다. 사용자 몫으로 열리거나 사용자에게 넘어올 때만 [알림](../notifications/index.md#task-질문-알림)이 하나 남고, 전역 훅 조건 [`task-question`](../hooks/index.md#global-hook-조건)으로 명령을 실행할 수 있다. 세션 화면의 질문은 항상 사용자 몫이다.
+- [Workflows 팝업](screens/workflow-list-popup.md#열린-질문)의 열린 질문을 고르면 해당 task의 [상세](../../surfaces/workflow-graph/screens/graph.md#답을-기다리는-task)가 열린다. 이 호스트의 사용자 몫은 팝업과 그래프 탭에서 답할 수 있다. 화면에서 보낸 답은 `agent.task_answer`와 같은 쓰기를 거치며 응답자는 `{"kind":"user"}`로 기록된다. 세션 자체의 질문은 그 세션에서 답한다.
 - **답할 세션 지정**: 로컬 workflow 정의에 `"answerer": "review"` 를 적고 `tasty agent workflow-submit review.json --answerer review=claude:7` 로 제출하면 7번 세션이 질문과 답할 명령을 받는다. 저장한 정의는 `workflow-run` 에 같은 옵션을 준다. 세션이 없거나 10분 안에 답하지 않으면 사용자에게 넘어온다. 시간은 제출할 때 `--answer-handoff-ms` 로 바꾼다. 답을 맡은 agent 는 `tasty agent task-handoff --id <실행 id> --wait-id <대기 id> --reason '<이유>'` 로 바로 넘길 수 있다. 규칙은 [agent-runner — 입력 대기](../../dev-guide/agent-runner.md#입력-대기)에 있다.
 - **task 실행의 상태**: `ready`, `running`, `succeeded`, `failed`, `cancelled`, `unknown`. 앞 자리를 기다리거나 건너뛴 자리는 아직 task 실행이 없다. 그 상태는 workflow 실행의 자리가 갖는다.
 - `run`은 Surface 없는 자식 프로세스다. stdout·stderr 각각 마지막 64KiB를 보관한다. 실패하면 종료 코드와 줄기마다 마지막 2KiB 꼬리를 담은 오류 메시지를 남긴다. TTY는 지원하지 않으며 필요하면 `pty.*`를 사용한다.

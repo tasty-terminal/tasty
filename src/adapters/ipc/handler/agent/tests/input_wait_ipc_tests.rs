@@ -506,3 +506,34 @@ fn only_local_submissions_bind_answerers_and_the_delay_must_be_positive() {
             .any(|w| w.as_str().unwrap().contains("review"))
     );
 }
+
+#[cfg(feature = "gui")]
+#[test]
+fn workflow_drawer_writes_the_choice_as_the_user() {
+    use crate::app::services::task_answer;
+    use tasty_agent::task::input_wait::Responder;
+    let (host, id) = waiting(choices());
+    let (_, mut session) = crate::state::tests::test_state();
+    let (reply, rx) = std::sync::mpsc::channel();
+    let req = task_answer::request(
+        "1.1".into(),
+        Some("pass".into()),
+        Some("ok".into()),
+        None,
+        Responder::User,
+        None,
+    );
+    task_answer::submit(
+        &host.core,
+        session.borrow_mut().task_scope,
+        id.clone(),
+        req,
+        reply,
+    );
+    rx.recv_timeout(std::time::Duration::from_secs(5))
+        .expect("reply")
+        .expect("accepted");
+    let wait = closed(&host, &id);
+    assert_eq!(wait["by"], json!({"kind":"user"}));
+    assert_eq!(wait["answer"], json!({"choice":"pass","comment":"ok"}));
+}

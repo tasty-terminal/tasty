@@ -11,6 +11,7 @@ mod unsaved;
 
 #[cfg(test)]
 mod tests;
+pub(crate) use parts::notice_box;
 
 use egui::{Align, Layout, Rect, UiBuilder, pos2, vec2};
 use tasty_type_appearance::theme::Theme;

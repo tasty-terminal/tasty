@@ -11,6 +11,22 @@ use tasty_task_runtime::question_watch::{
 use tasty_task_runtime::{Place, QuestionPlace};
 use tasty_workflow_runtime::read;
 
+pub(crate) fn answerer_of(run: &tasty_workflow_runtime::view::WorkflowRun) -> Option<Answerer> {
+    let role = run.answerer.clone()?;
+    let session = run.answering.sessions.get(&role).map(|s| AnswerSession {
+        provider: s.provider.clone(),
+        surface_id: s.surface_id,
+    });
+    Some(Answerer {
+        role,
+        session,
+        handoff_after_ms: run
+            .answering
+            .handoff_after_ms
+            .unwrap_or(DEFAULT_ANSWER_HANDOFF_MS),
+    })
+}
+
 /// workflow 실행 기록에서 task 실행의 자리를 읽는다.
 pub(crate) struct WorkflowPlaces;
 
@@ -21,21 +37,7 @@ impl QuestionPlace for WorkflowPlaces {
                 return Ok(None);
             };
             let run = read::run(mem, &slot.run_id)?;
-            let answerer = run.as_ref().and_then(|run| {
-                let role = run.answerer.clone()?;
-                let session = run.answering.sessions.get(&role).map(|s| AnswerSession {
-                    provider: s.provider.clone(),
-                    surface_id: s.surface_id,
-                });
-                Some(Answerer {
-                    role,
-                    session,
-                    handoff_after_ms: run
-                        .answering
-                        .handoff_after_ms
-                        .unwrap_or(DEFAULT_ANSWER_HANDOFF_MS),
-                })
-            });
+            let answerer = run.as_ref().and_then(answerer_of);
             let job = run.into_iter().flat_map(|run| run.jobs).find_map(|job| {
                 let holds = job.slots.iter().any(|one| one.id == slot.slot_id);
                 holds.then_some(job.id)

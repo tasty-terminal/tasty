@@ -3,7 +3,7 @@
 
 use serde_json::{Value, json};
 use tasty_agent::task::input_wait::Responder;
-use tasty_agent::task::{AnswerOutcome, AnswerRefusal, AnswerRequest, InputAnswer};
+use tasty_agent::task::{AnswerOutcome, AnswerRefusal};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
 
@@ -103,16 +103,14 @@ pub fn handle_task_answer(
         return JsonRpcResponse::invalid_params(id, "Give exactly one of 'answer' and 'choice'");
     }
     let (by, caller_surface) = responder(caller);
-    let request = AnswerRequest {
-        wait_id: wait_id.clone(),
-        answer: InputAnswer {
-            answer,
-            choice,
-            comment,
-        },
+    let request = crate::app::services::task_answer::request(
+        wait_id.clone(),
+        choice,
+        comment,
+        answer,
         by,
         caller_surface,
-    };
+    );
     let scope = engine.task_scope.clone();
     let task_for_reply = task_id.clone();
     reply_task(

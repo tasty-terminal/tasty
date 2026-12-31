@@ -22,7 +22,7 @@ pub mod wait;
 
 pub use budget::BudgetWaitData;
 pub use run::{JobData, JobStatus, RunData, job_key, run_count_suffix};
-pub use wait::{InputWaitData, WaitClosedWhy, WaitFrom};
+pub use wait::{InputWaitData, WaitClosedWhy, WaitFrom, WaitOwner};
 
 /// 색·기호·번역 라벨로 함께 표시하는 노드 상태. 색·기호는 공통 workflow 카드가 가진다.
 pub use tasty_ui_widgets::WorkflowStatus;
@@ -485,6 +485,13 @@ impl WorkflowNodeData {
                 &format_clock(deadline),
             ));
         }
+        if let Some(role) = wait.owner.role() {
+            return Some(t_fmt2(
+                "workflow.input.owner_agent",
+                role,
+                &waited(wait.since),
+            ));
+        }
         Some(match &wait.from {
             WaitFrom::Node => t_fmt("workflow.why.input_node", &waited(wait.since)),
             WaitFrom::DeclaredAgent { provider, .. } => t_fmt2(
@@ -615,6 +622,7 @@ pub fn build_graph(run: &WorkflowRun, cards: &Cards, defs: &TaskDefs) -> Workflo
         incoming[edge.to].push((edge.from, edge.relation));
     }
 
+    let answerer = crate::runtime::task_questions::answerer_of(run);
     let run_data = RunData::build(run, &index);
     let nodes = slots
         .into_iter()
@@ -625,7 +633,7 @@ pub fn build_graph(run: &WorkflowRun, cards: &Cards, defs: &TaskDefs) -> Workflo
                 name: run_data.jobs[j].id.clone(),
                 status: run_data.jobs[j].status,
             };
-            node_data(slot, cards, defs, incoming, job)
+            node_data(slot, cards, defs, incoming, job, answerer.as_ref())
         })
         .collect();
 
@@ -678,6 +686,7 @@ fn node_data(
     defs: &TaskDefs,
     incoming: Vec<(usize, WorkflowRelation)>,
     job: NodeJob,
+    answerer: Option<&tasty_task_runtime::question_watch::Answerer>,
 ) -> WorkflowNodeData {
     let card = card_of(slot, cards);
     // 함께 맡긴 실행의 보기는 여러 자리의 것이다. 이 자리의 끝난 모양은 자리에 있다.
@@ -740,7 +749,9 @@ fn node_data(
             _ => None,
         },
         job,
-        wait: card.filter(|_| running).and_then(InputWaitData::from_card),
+        wait: card
+            .filter(|_| running)
+            .and_then(|card| InputWaitData::from_card(card, answerer)),
         wait_closed: card.and_then(WaitClosedWhy::from_card),
         budget: card
             .filter(|_| status == WorkflowStatus::Ready)

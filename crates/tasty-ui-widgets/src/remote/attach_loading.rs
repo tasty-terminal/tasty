@@ -75,7 +75,9 @@ impl PendingIndicator<'_> {
             theme.pending_indicator_time_fg().to_egui(),
         );
         let available = LogicalPx(ui.available_width());
-        let compact = self.compact || available < theme.pending_indicator_compact_below();
+        let label_only = self.time.is_empty();
+        let compact =
+            !label_only && (self.compact || available < theme.pending_indicator_compact_below());
         let label = ui.painter().layout_no_wrap(
             self.label.to_owned(),
             font.clone(),
@@ -86,7 +88,9 @@ impl PendingIndicator<'_> {
             font,
             theme.pending_indicator_sep_fg().to_egui(),
         );
-        let extra = if compact {
+        let extra = if label_only {
+            LogicalPx(label.size().x)
+        } else if compact {
             LogicalPx(0.0)
         } else {
             LogicalPx(label.size().x + separator.size().x) + gap + gap
@@ -118,6 +122,15 @@ impl PendingIndicator<'_> {
             .color(theme.loading_overlay_indicator().to_egui())
             .paint_in(ui, theme, slot);
         x += spinner + gap;
+        if label_only {
+            ui.painter().galley(
+                egui::pos2(x.value(), rect.center().y - label.size().y * 0.5),
+                label,
+                theme.pending_indicator_fg().to_egui(),
+            );
+            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, self.label));
+            return response;
+        }
         if !compact {
             let budget = (LogicalPx(rect.right())
                 - padding

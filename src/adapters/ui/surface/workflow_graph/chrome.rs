@@ -241,16 +241,64 @@ fn workflow_picker(ui: &mut egui::Ui, theme: &Theme, data: &WorkflowData) -> Opt
     picked
 }
 
+fn runner_text(runner: &RunnerBadgeData) -> String {
+    if runner.crashed {
+        t_fmt("workflow.runner.crashed", &runner.ready.to_string())
+    } else if runner.is_stalled() {
+        t_fmt("workflow.runner.stalled", &runner.ready.to_string())
+    } else if !runner.running {
+        t("workflow.runner.idle").to_string()
+    } else if runner.waiting_count == 0 {
+        t_fmt2(
+            "workflow.runner.running",
+            &runner.running_count.to_string(),
+            &runner.ready.to_string(),
+        )
+    } else {
+        crate::i18n::t_args(
+            "workflow.runner.split",
+            &[
+                &runner.running_count.to_string(),
+                &runner.waiting_count.to_string(),
+                &runner.ready.to_string(),
+            ],
+        )
+    }
+}
+
+fn runner_width(ui: &egui::Ui, theme: &Theme, runner: &RunnerBadgeData) -> f32 {
+    let text = ui.painter().layout_no_wrap(
+        runner_text(runner),
+        tasty_ui_widgets::label_font(theme.font_size_caption.value()),
+        egui::Color32::PLACEHOLDER,
+    );
+    text.size().x
+        + theme.status_dot_size().value()
+        + theme.workflow_runner_gap().value()
+        + 2. * (theme.workflow_runner_padding_x().value() + theme.border_width.value())
+}
+
+pub fn wrap_backbar(ui: &egui::Ui, theme: &Theme, runner: &RunnerBadgeData) -> bool {
+    runner_width(ui, theme, runner)
+        + theme.spacing_sm.value()
+        + graph_zoom_cluster_size(theme, true).x
+        > ui.available_width() - theme.workflow_row_name_min_width().value()
+}
+
 /// 점과 문구로 러너 상태를 함께 표시한다. 재개 안내는 별도로 그린다.
 fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
+    draw_badge(ui, theme, runner, false);
+}
+
+fn draw_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData, compact: bool) {
     let stalled = runner.is_stalled();
-    let (bg, border, fg, dot, text) = if runner.crashed {
+    let text = runner_text(runner);
+    let (bg, border, fg, dot) = if runner.crashed {
         (
             theme.workflow_runner_crashed_bg(),
             theme.workflow_runner_crashed_border(),
             theme.workflow_runner_crashed_fg(),
             theme.status_dot_danger(),
-            t_fmt("workflow.runner.crashed", &runner.ready.to_string()),
         )
     } else if stalled {
         (
@@ -258,7 +306,6 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.workflow_runner_stalled_border(),
             theme.workflow_runner_stalled_fg(),
             theme.status_dot_warning(),
-            t_fmt("workflow.runner.stalled", &runner.ready.to_string()),
         )
     } else if runner.running {
         (
@@ -266,22 +313,6 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.workflow_runner_border(),
             theme.workflow_runner_fg(),
             theme.status_dot_success(),
-            if runner.waiting_count == 0 {
-                t_fmt2(
-                    "workflow.runner.running",
-                    &runner.running_count.to_string(),
-                    &runner.ready.to_string(),
-                )
-            } else {
-                crate::i18n::t_args(
-                    "workflow.runner.split",
-                    &[
-                        &runner.running_count.to_string(),
-                        &runner.waiting_count.to_string(),
-                        &runner.ready.to_string(),
-                    ],
-                )
-            },
         )
     } else {
         (
@@ -289,7 +320,6 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
             theme.workflow_runner_border(),
             theme.workflow_runner_idle_fg(),
             theme.status_dot_idle(),
-            t("workflow.runner.idle").to_string(),
         )
     };
 
@@ -302,14 +332,24 @@ fn runner_badge(ui: &mut egui::Ui, theme: &Theme, runner: &RunnerBadgeData) {
         .corner_radius(theme.workflow_runner_radius().value())
         .inner_margin(margin_sym(
             theme.workflow_runner_padding_x(),
-            theme.spacing_xs,
+            if compact {
+                tasty_type_geometry::length::LogicalPx(0.)
+            } else {
+                theme.spacing_xs
+            },
         ))
         .show(ui, |ui| {
             // 필요한 폭만 확보해 헤더를 밀지 않는다.
             let font = tasty_ui_widgets::label_font(theme.font_size_caption.value());
-            let galley = ui.painter().layout_no_wrap(text, font, fg.to_egui());
             let d = theme.status_dot_size().value();
             let gap = theme.workflow_runner_gap().value();
+            let mut job = egui::text::LayoutJob::simple_singleline(text, font, fg.to_egui());
+            if compact {
+                job.wrap = egui::text::TextWrapping::truncate_at_width(
+                    (ui.available_width() - d - gap).max(0.),
+                );
+            }
+            let galley = ui.painter().layout_job(job);
             let (rect, _) = ui.allocate_exact_size(
                 egui::vec2(
                     d + gap + galley.size().x,
@@ -410,13 +450,44 @@ pub fn draw_detail_backbar_actions(
     data: &WorkflowData,
     view: &GraphView,
     direction: WorkflowDirection,
+    wrap: bool,
 ) -> Option<ChromeAction> {
-    runner_badge(ui, theme, &data.runner);
-    let (rect, _) =
-        ui.allocate_exact_size(graph_zoom_cluster_size(theme, true), egui::Sense::hover());
-    let labels = graph_chrome_labels();
-    draw_zoom_cluster(ui, theme, rect, view, orientation_of(direction), &labels)
+    let cluster = graph_zoom_cluster_size(theme, true);
+    let zoom = |ui: &mut egui::Ui| {
+        let (rect, _) = ui.allocate_exact_size(cluster, egui::Sense::hover());
+        draw_zoom_cluster(
+            ui,
+            theme,
+            rect,
+            view,
+            orientation_of(direction),
+            &graph_chrome_labels(),
+        )
         .map(ChromeAction::from)
+    };
+    if !wrap {
+        draw_badge(ui, theme, &data.runner, true);
+        return zoom(ui);
+    }
+    let max_width = ui.available_width() - theme.workflow_row_name_min_width().value();
+    let width = runner_width(ui, theme, &data.runner)
+        .min(max_width)
+        .max(cluster.x);
+    let height = cluster.y
+        + theme.spacing_xs.value()
+        + theme.workflow_runner_height().value()
+        + 2. * theme.border_width.value();
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, height),
+        egui::Layout::top_down(egui::Align::Max),
+        |ui| {
+            ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
+            let action = zoom(ui);
+            draw_badge(ui, theme, &data.runner, true);
+            action
+        },
+    )
+    .inner
 }
 
 /// workflow가 없거나 지정한 workflow가 사라진 경우를 구분해 가운데 안내한다.

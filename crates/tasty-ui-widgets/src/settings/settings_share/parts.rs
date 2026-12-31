@@ -643,66 +643,87 @@ pub(in crate::settings) struct NoticeDrawn {
     pub(in crate::settings) title_shown: bool,
 }
 
+pub(crate) fn notice_box(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    tone: ShareTone,
+    title: &str,
+    path: Option<&str>,
+    lines: &[String],
+    detail: Option<&str>,
+) -> bool {
+    let (glyph, ink, fill, edge) = match tone {
+        ShareTone::Danger => (
+            tasty_icons::ALERT_CIRCLE,
+            theme.accent_danger_raised(),
+            theme.tint_danger_bg(),
+            theme.tint_danger_border(),
+        ),
+        ShareTone::Warning => (
+            tasty_icons::ALERT_TRIANGLE,
+            theme.accent_warning_raised(),
+            theme.tint_warning_bg(),
+            theme.tint_warning_border(),
+        ),
+        ShareTone::Info => (
+            tasty_icons::INFO,
+            theme.accent_info_raised(),
+            theme.tint_info_bg(),
+            theme.tint_info_border(),
+        ),
+    };
+    let ink = ink.to_egui();
+    let body = theme.text_primary().to_egui();
+    let border = theme.border_width.value();
+    let mut title_shown = false;
+    egui::Frame::new()
+        .fill(fill.to_egui())
+        .stroke(egui::Stroke::new(border, edge.to_egui()))
+        .corner_radius(theme.corner_radius.value())
+        .inner_margin(margin_sym(theme.spacing_md, theme.spacing_sm))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
+                let size = theme.icon_glyph_size_md.value();
+                let (rect, _) = ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
+                glyph.image(size, ink).paint_at(ui, rect);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
+                    if !title.is_empty() {
+                        let title = text(ui, theme, title, Face::Body, ink).rect;
+                        title_shown = in_view(ui, title);
+                    }
+                    if let Some(path) = path {
+                        text(ui, theme, path, Face::Mono, body);
+                    }
+                    for words in lines {
+                        text(ui, theme, words, Face::Caption, body);
+                    }
+                    if let Some(detail) = detail {
+                        let line = one_line(ui, theme, detail, Face::Mono, body);
+                        hover_tooltip_above_end(ui, theme, &line, detail);
+                    }
+                });
+            });
+        });
+    title_shown
+}
+
 impl Notice<'_> {
     pub(in crate::settings) fn show(self, ui: &mut egui::Ui, theme: &Theme) -> NoticeDrawn {
-        let (glyph, ink, fill, edge) = match self.tone {
-            ShareTone::Danger => (
-                tasty_icons::ALERT_CIRCLE,
-                theme.accent_danger_raised(),
-                theme.tint_danger_bg(),
-                theme.tint_danger_border(),
-            ),
-            ShareTone::Warning => (
-                tasty_icons::ALERT_TRIANGLE,
-                theme.accent_warning_raised(),
-                theme.tint_warning_bg(),
-                theme.tint_warning_border(),
-            ),
-            ShareTone::Info => (
-                tasty_icons::INFO,
-                theme.accent_info_raised(),
-                theme.tint_info_bg(),
-                theme.tint_info_border(),
-            ),
-        };
-        let ink = ink.to_egui();
-        let body = theme.text_primary().to_egui();
-        let border = theme.border_width.value();
         let mut title_shown = false;
         let drawn = ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
-            egui::Frame::new()
-                .fill(fill.to_egui())
-                .stroke(egui::Stroke::new(border, edge.to_egui()))
-                .corner_radius(theme.corner_radius.value())
-                .inner_margin(margin_sym(theme.spacing_md, theme.spacing_sm))
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal_top(|ui| {
-                        ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
-                        let size = theme.icon_glyph_size_md.value();
-                        let (rect, _) =
-                            ui.allocate_exact_size(vec2(size, size), egui::Sense::hover());
-                        glyph.image(size, ink).paint_at(ui, rect);
-                        ui.vertical(|ui| {
-                            ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-                            if !self.title.is_empty() {
-                                let title = text(ui, theme, self.title, Face::Body, ink).rect;
-                                title_shown = in_view(ui, title);
-                            }
-                            if let Some(path) = self.path {
-                                text(ui, theme, path, Face::Mono, body);
-                            }
-                            for words in self.body {
-                                text(ui, theme, words, Face::Caption, body);
-                            }
-                            if let Some(detail) = self.detail {
-                                let line = one_line(ui, theme, detail, Face::Mono, body);
-                                hover_tooltip_above_end(ui, theme, &line, detail);
-                            }
-                        });
-                    });
-                });
+            title_shown = notice_box(
+                ui,
+                theme,
+                self.tone,
+                self.title,
+                self.path,
+                self.body,
+                self.detail,
+            );
             if self.buttons.is_empty() {
                 return None;
             }

@@ -1576,7 +1576,11 @@ Mocha·Latte는 고정 테마(`mocha_fallback`·`latte_theme`)로 위아래에 �
 | `JobFrame` (job 틀과 머리 띠) | 공통 `paint_job_frame` ← `canvas::WorkflowPainter::paint_frame`, 상태는 `model::run::JobStatus` | 같은 `paint_job_frame` ← `SamplePainter::paint_frame`, 상태는 `workflow/run.rs::JobState` (`run-jobs-as-frames` · `job-states-and-a-deferred-result` spec) |
 | job 선(needs · `from_job`) | `WorkflowPainter::frame_edge_ink` + `model::run::RunData::needs_blocked`, `WorkflowRelation::FromJob` | `SamplePainter::frame_edge_ink` + `Run::needs_blocked`, `run::FROM_JOB_DASH` (`job-result-edge-from-job` spec) |
 | `JobDetailBody` | `detail/job.rs::draw_job_detail` | `workflow/run.rs::draw_job_body` (`job-drawer-start-condition-and-why` · `tasks-of-a-pending-job-and-of-a-job-that-did-not-start` spec) |
-| `InputWaitBlock` (질문 · 선택지 · 기한 · 답 명령) · 닫힌 대기 | `detail/input.rs::input_wait_block`, 데이터는 `model::wait::{InputWaitData, WaitClosedWhy}` | `workflow/input.rs::wait_block` (`input-wait-three-sources` · `input-wait-deadline-and-closed` · `input-wait-hover-lines` spec) |
+| `InputWaitBlock` | `detail/input.rs::input_wait_block` → 공통 `WaitBlock` | `workflow/input.rs::wait_block` → 같은 위젯 (`input-wait-three-sources`, `input-wait-deadline-and-closed`) |
+| `WaitAnswerForm` | `WaitBlock::radio` · `WaitBlock::field` | `input-wait-answer-form` |
+| `WaitAnswerResult` | `WaitBlock::result` | `input-wait-answer-result` |
+| `WaitOwnerLine` | `detail/input.rs::owner_notice` → 공통 `WaitNotice` | `input-wait-owner`, `input-wait-answer-in-session` |
+| `WorkflowQuestions` | `workflow_list/questions.rs` → 공통 `workflow_questions` | `workflow/window.rs::draw_questions` (`open-questions-section`) |
 | 실행의 헤더 집계 · 목록 행 job 집계 | `chrome::draw_header`(`RunData::header_count`) · `popup::workflow_list`(`RunRow::jobs`) | `workflow/surface.rs` · `workflow/rows.rs` (`run-row-and-header` spec) |
 | `budgetWaiting` / `BudgetWhy` (예산 대기 라벨 · 이유 · 몫이 잡힌 요청) | `model::budget::{BudgetWaitData, apply_budget_waits}` + `detail/budget.rs::budget_why`. 데이터는 `tasty_agent::budget::task_waits` 가 장부 조회에서 줄인다 | `workflow/budget.rs::{Budget, why_block}` (`budget-wait-card-and-reasons` · `budget-wait-drawer` spec) |
 | `WorkflowRowSummary` (목록 행 오른쪽 요약과 빠지는 순서) | `popup::workflow_list::draw_row_trailing` → 공통 `tasty_ui_widgets::draw_workflow_row_summary` | `workflow/rows.rs::trailing` → 같은 `draw_workflow_row_summary` (`workflow-rows` · `row-narrow-the-name-keeps-120` spec) |

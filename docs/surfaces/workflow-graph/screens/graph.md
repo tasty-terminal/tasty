@@ -4,9 +4,9 @@
 - **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/workflow_view.jsx` · `vendor/ui_kits/terminal/overlays/workflow_surfaces.jsx` · `vendor/gallery/workflow/index.jsx` · `vendor/gallery/workflow/run-jobs.jsx`
 - **kind**: `workflow_graph` (host builtin)
 
-호스트의 workflow 실행을 노드/엣지 그래프로 **관찰**하는 화면이다. 노드 편집기가 아니다 —
-연결 포트나 소켓이 없으며 노드를 드래그하거나 연결할 수 없다. runner 가 진행하는 동안 스스로
-갱신되며, 사용자 조작은 pan / zoom / 선택 / 대상 workflow 전환 / 방향 전환뿐이다.
+호스트의 workflow 실행을 노드와 엣지로 보여 준다. 실행 중에는 그래프가 자동으로 갱신된다.
+사용자는 화면을 이동하거나 확대하고, 실행과 방향을 바꾸고, task를 선택해 질문에 답할 수 있다.
+노드를 끌거나 연결하는 편집 기능은 없다.
 
 ## 트리거
 
@@ -25,7 +25,7 @@ tasty split --level surface --surface <SID> --type workflow_graph
 |------|------|
 | 헤더 | workflow 선택(목록이 2 개 이상일 때만 드롭다운) · job 진척(`{done} / {total} jobs done · {n} not started · open\|closed`. `font-label` caption 글꼴, `workflow-header-count-fg` 색) · 러너 배지 · 재개 힌트 · 새로고침 |
 | 캔버스 | 점 격자 배경(탭 surface는 포커스 바탕 쌍, 팝업은 `workflow-canvas-bg`) · job 틀과 job 선 · 노드 카드 · 직교 엣지 · LOD 칩(좌하단) · 미니맵 + 줌 클러스터(`− % + \| fit dir`, 우하단) |
-| 상세 | 선택 노드의 이름 · 닫기 · 상태 + 종류 태그 · (입력 대기면) 알림 · 질문 · 선택지 · 기한 · 답 명령 + 복사, 세션이 있으면 세션 열기 버튼 · (알 수 없음이면) 이유 · 실패정책/시작/소요/대기 시간/실행 시간/미측정 시간(있을 때)/종료코드/작업 실행 ID · 명령/의존(개수)/에러/출력(에러·출력은 복사 버튼. 버린 출력이 있으면 머리글 아래 한 줄, 남긴 출력이 없으면 그 한 줄만 있고 복사 버튼이 없다) |
+| 상세 | 선택 노드의 이름 · 닫기 · 상태 + 종류 태그 · (입력 대기면) 담당자와 넘김 사유 · 질문 · 선택지 · 기한 · 답변 폼 또는 결과 · 답 명령과 복사 버튼 · 세션 열기 · (알 수 없음이면) 이유 · 실패정책/시작/소요/대기 시간/실행 시간/미측정 시간(있을 때)/종료코드/작업 실행 ID · 명령/의존(개수)/에러/출력(에러·출력은 복사 버튼. 버린 출력이 있으면 머리글 아래 한 줄, 남긴 출력이 없으면 그 한 줄만 있고 복사 버튼이 없다) |
 
 - **노드**는 실행의 자리 하나다. 자리 상태는 다음 모양을 쓴다. `pending` 은 waiting, `requesting` 과 task 실행이 아직
   시작하지 않은 `requested` 는 ready, 그 밖의 `requested` 는 running 이고 `succeeded`·`failed`·`cancelled`·`skipped`·`unknown` 은 이름이 같은 모양이다.
@@ -69,11 +69,11 @@ tasty split --level surface --surface <SID> --type workflow_graph
   `stopped`는 할 일이 남았는데 러너가 없는 상태다. `stopped`·`crashed`는 경고색을 쓰고,
   배지 옆에 재개 명령 `tasty agent task-run --action start`를 표시한다.
   안내는 비례폭 글꼴, 복사할 명령은 고정폭 글꼴을 쓴다. 폭이 640px 미만이면 이 설명을
-  숨긴다. 이 화면은 관찰 전용이므로 러너를 실행하는 버튼은 없다.
+  숨긴다. 러너를 실행하는 버튼은 없다.
 - **노드 상세**에서는 현재 회차의 경과·대기·실행 시간을 구분한다. 실행 구간을 알 수 없으면 미측정 시간을 함께 표시한다.
-- **노드 상세**에서는 상태 옆에 종류 태그를 표시한다. 입력 대기 노드는 그 아래 노란 알림에
+- **노드 상세**에서는 상태 옆에 종류 태그를 표시한다. provider가 직접 물은 노드는 그 아래 노란 알림에
   "The {provider} session is waiting for a person · {대기 시간}. The graph continues after you answer
-  it." 과 **세션 열기**(Open session) 버튼을 둔다. 알 수 없음 노드는 `Why unknown` 아래 기록된 이유와
+  it." 과 세션에서 직접 답하라는 안내, **세션 열기**(Open session) 버튼을 둔다. 알 수 없음 노드는 `Why unknown` 아래 기록된 이유와
   다시 실행하거나 취소해야 그래프가 이어진다는 안내를 둔다. 구역 캡션(명령 · 의존(Depends on · 개수) · Why unknown ·
   에러 · 출력)은 번역 문구의 대소문자를 그대로 쓰고 caption 크기(11)로 그린다. 실패정책·시작·소요·대기 시간·실행 시간·미측정 시간·종료코드·작업 실행 ID
   행과 명령·에러·출력 본문도 caption 크기다. 작업 실행 ID 값은 mono 이며 선택해 복사할 수 있다. 의존성 줄의 관계 라벨은 micro 크기다. 상세는 캔버스 오른쪽에서 288px 폭으로 겹쳐 열린다. 캔버스 폭이 480px 미만이면 전체를 덮는다. 제목과 닫기 버튼은 본문을 스크롤해도 남는다.
@@ -93,6 +93,8 @@ tasty split --level surface --surface <SID> --type workflow_graph
 | 휠 | 세로 pan · `Shift`+휠 가로 pan · `Ctrl`(macOS `Cmd`)+휠 줌(포인터 아래 지점 고정) |
 | 노드 클릭 | 선택 → 상세 표시. 빈 곳 클릭 또는 `Esc` 로 해제 |
 | 상세의 의존성 행 클릭 | 그 노드로 선택 점프 |
+| 선택지 클릭 또는 방향키 | 선택 하나를 고른다. 마지막과 첫 선택지 사이에서도 이동한다 |
+| 보내기 또는 입력란에서 Enter | 작성한 답을 한 번 보낸다. 팝업은 열린 채로 결과를 표시한다 |
 | 상세의 세션 열기 | 입력을 기다리는 agent 세션의 surface 가 보이도록 그 workspace·pane·탭·surface 를 선택한다. 사용자 조작으로만 일어나며 IPC·CLI 경로는 없다. workflow 목록 popup 에서 누르면 popup 을 닫는다 |
 | 줌 클러스터 `fit` | 그래프 전체가 들어오게 맞춤(100% 를 넘겨 확대하지는 않는다) |
 | 줌 클러스터 방향 버튼 | 좌→우 ↔ 위→아래 전환. 선택은 유지된다. 전환 버튼은 양방향 화살표다 |
@@ -102,6 +104,10 @@ tasty split --level surface --surface <SID> --type workflow_graph
 방향·fit·줌에는 키 단축키가 없고 캔버스 우하단 줌 클러스터가 담당한다. tasty 의 단축키는
 전부 `KeybindingSettings` 를 거쳐야 하므로([key-mapping](../../../design/policies/key-mapping.md)),
 캔버스가 자체 조합을 박으면 이미 배정된 전역 액션과 조용히 겹친다.
+
+그래프 탭(`workflow_graph`·`child_graph` surface)에서 의견이나 글 답 입력란에 포커스가 있으면
+[입력란이 쓰는 키](../../../design/policies/key-mapping.md#host-egui-입력칸)를 앱 단축키보다 먼저 받는다.
+기본 프리셋의 `Ctrl+W`도 입력란에서 편집할 때는 탭을 닫지 않는다.
 
 포커스된 workflow의 상세가 열려 있으면 포인터 위치와 무관하게 `Esc`로 닫는다. 팝업 안에서는 상태 필터, 노드 상세, workflow 목록 순으로 돌아간다. 상세 위의 드래그와 휠은 그래프에 전달되지 않는다.
 
@@ -120,6 +126,8 @@ tasty split --level surface --surface <SID> --type workflow_graph
 | 상세에 가리지 않은 폭 < 400px | 줌 퍼센트 숫자를 숨긴다 — ± 버튼만 있어도 조작은 된다. 기준은 surface 폭이 아니라 **캔버스 폭**이다(상세가 열려 캔버스만 좁아진 경우도 같이 접힌다) |
 
 접는 순서는 밀도가 아니라 **우선순위**다. 러너 배지(그래프가 진행 중인가)는 마지막까지 남는다.
+
+팝업의 뒤로 가기 줄에서는 이름 열의 최소 폭을 남긴다. 나머지 폭에 확대·축소 도구와 러너 배지를 함께 놓을 수 없으면 배지를 도구 아래로 옮기고 줄 높이를 늘린다.
 
 ### LOD
 
@@ -148,12 +156,20 @@ task 를 job 단위로 묶어 그린다. 원격 Tasty 의 실행도 같다.
 
 ### 답을 기다리는 task
 
-답을 기다리는 출처는 셋이다: `human_input` task(키보드 아이콘, 종류 태그 `Human input`), 대기를 선언한 agent·run task, provider 가 알린 agent 세션(전과 같다). 셋 모두 카드는 needs-input 모양이다.
+세션이 자기 화면에서 물은 질문(provider)은 누가 얼마나 기다렸는지와 **세션에서 직접 답** 안내를 표시한다. **세션 열기**로 이동해서 답한다.
 
-- 상세에는 알림(누가 물었는지와 기다린 시간), 질문(Question), 선택지(Choices — 키와 라벨), 기한(Deadline — 시각과 남은 시간), 답 명령(Answer with — `tasty agent task-answer …` 한 줄과 복사 버튼)이 차례로 온다. 이 화면에는 답 입력란이 없다. 세션이 있는 출처(선언한 agent, provider)는 세션 열기 버튼도 갖는다.
-- `human_input` task 는 명령·출력 구역이 없다.
-- 기한이 지난 대기는 카드 모양을 유지하고 라벨만 `DEADLINE PASSED` 로 바뀌며 답 명령을 숨긴다.
-- 대기가 답 없이 닫힌 task 는 상세의 "Why the wait closed" 와 호버 이유 줄에 닫힌 이유(취소 · 기한 경과 · 실행 종료 · Tasty 재시작)를 적는다.
+`human_input` task와 agent·run task가 선언한 대기에는 담당자 알림, 질문, 선택지, 기한이 나온다. 질문의 줄바꿈은 유지한다. `human_input`에는 실행 명령과 출력 구역이 없다.
+
+- **사용자 몫**이면 이 호스트의 상세에서 답한다. 선택지 하나를 고른 뒤 의견을 덧붙일 수 있다. 선택지가 없으면 한 줄로 답한다. 폼 아래의 답 명령은 복사할 수 있다. 원격 실행에는 선택지와 기한, 복사할 명령만 나온다.
+- **agent 몫**이면 담당 역할과 기다린 시간을 표시하고 **세션 열기**로 답할 세션을 연다. 폼과 답 명령은 숨긴다. 사용자가 답하는 선언 대기에서는 질문한 agent의 세션을 열 수 있다.
+- **사용자에게 넘어오면** 시간 초과(`timeout`), 세션 없음(`no_session`), 직접 넘김(`handed_over`) 중 해당 이유를 알린다. 직접 넘겼으면 agent가 적은 말도 보인다.
+- 기한이 지나면 카드에 `DEADLINE PASSED`를 표시하고 폼, 답 명령, 세션 버튼을 숨긴다. 담당 역할이 있으면 그 역할과 기한 경과를 함께 알린다.
+
+처음에는 보내기가 꺼져 있다(`idle`). 선택하거나 공백 이외의 글을 쓰면 보낼 수 있다(`ready`). 의견만으로는 보낼 수 없다. 보내는 중(`sending`)에는 편집과 중복 전송을 막고 200ms가 지나면 진행 표시를 띄운다. 성공하면 누가 어떤 답을 보냈는지 표시한다(`sent`). 선언한 agent는 다음 턴에 답을 읽는다.
+
+다른 사람이 먼저 답했으면(`already_answered`) 응답자와 기록된 답을 표시한다. 대기가 닫혔으면(`wait_closed`) 알려진 이유를 표시한다. 대기 기록이 없으면(`not_waiting`) 제목만 남는다. 이 두 경우와 전송 성공에는 폼과 명령이 없다. 형식 오류(`invalid_answer`)에는 초안을 남기고 선택지나 입력란 아래에 오류를 표시한다. 수정하면 오류가 사라진다. 저장에 실패하면 초안을 다시 보낼 수 있다.
+
+결과는 그래프 뷰가 유지되는 동안 남는다. 같은 task 실행에 새 대기가 열리면 이전 초안과 결과를 버린다. 실패·취소된 task의 “Why the wait closed”와 호버 이유에는 취소, 기한 경과, Tasty 재시작이 나온다. 실행 회차 종료(`attempt_ended`)는 답이 거절됐을 때만 표시한다.
 
 ### 예산을 기다리는 task
 
@@ -205,9 +221,10 @@ workflow 없음과 사라진 workflow 두 빈 상태는 공용 `tasty_ui_widgets
 `Workflows · running phase & unknown reason` / `Workflows · runs and jobs` / `Workflows · input waits` / `Workflows · budget wait` /
 `Workflows · chrome, detail & surface` 섹션. 캔버스 · 노드 8 상태 · 종류 5 · LOD 3 티어 ·
 엣지 5 관계 · 전이 선택 4 상태와 미선택 노드 · 줌 클러스터 + 미니맵 · 러너 배지 5 상태 · 노드 상세 · 빈 상태 ·
-풀탭 서피스(넓은/320px) · 실행의 job 틀과 job 선 · job 상세 · 답 대기 출처별 상세 를 전시한다.
+풀탭 서피스(넓은/320px) · 실행의 job 틀과 job 선 · job 상세 · 답 대기 출처별 상세를 전시한다.
+`input-wait-answer-form`, `input-wait-answer-result`, `input-wait-owner`, `input-wait-answer-in-session`에서 폼과 결과, 담당자, 세션 안내를 본다. `input-wait-and-jobs-narrow`에는 320px 팝업도 있다.
 
-캔버스 · 카드 · 미니맵 · 줌 클러스터 · 상세 자리는 본체와 같은 공통 그래프 뷰(`crates/tasty-ui-widgets/src/lists/graph_view/`)를
+캔버스 · 카드 · 미니맵 · 줌 클러스터 · 상세 자리 · 답변 폼과 결과는 본체와 같은 공통 그래프 뷰(`crates/tasty-ui-widgets/src/lists/graph_view/`)를
 부른다. 갤러리는 main 바이너리를 의존할 수 없어 workflow 헤더 · 러너 배지 · 상세 내용 · 엣지 잉크 규칙은
 **별도 구현**이다. 미러가 본체와 어긋난 지점,
 시안 대비 의도적 차이(글리프 치환 · 재개 힌트 문구 · 기본 방향)는

@@ -219,6 +219,7 @@ pub use lists::graph_view::{
     GraphCanvasProps, GraphChromeAction, GraphChromeLabels, GraphData, GraphDrawerSplit,
     GraphEdgeData, GraphFrame, GraphMinimap, GraphNodeData, GraphNodeKind, GraphPainter, GraphView,
     JobFrameView, Lod as GraphLod, NodeVisual as GraphNodeVisual, Transform as GraphTransform,
+    WaitAnswer, WaitBlock, WaitDraft, WaitEvent, WaitNotice, WaitPreview, WaitResponse,
     WorkflowCardView, WorkflowStatus, ZOOM_FIT_MAX as GRAPH_ZOOM_FIT_MAX,
     ZOOM_MAX as GRAPH_ZOOM_MAX, ZOOM_MIN as GRAPH_ZOOM_MIN, ZOOM_STEP as GRAPH_ZOOM_STEP,
     draw_graph_canvas, draw_zoom_cluster, drawer_body, drawer_heading, drawer_log_block,
@@ -339,6 +340,7 @@ pub use popups::workflow_empty::{
     WORKFLOW_EMPTY_ICON_SIZE, WorkflowEmptyView, paint_workflow_empty,
 };
 pub use popups::workflow_notices::workflow_notices;
+pub use popups::workflow_questions::{WorkflowQuestion, workflow_questions};
 pub use remote::attach_loading::{LoadingPlacement, PendingIndicator, paint_loading_overlay};
 pub use remote::attach_refusal::{
     attach_refusal_mark, attach_refusal_mark_size, paint_attach_refusal_mark,

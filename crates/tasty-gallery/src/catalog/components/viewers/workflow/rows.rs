@@ -103,7 +103,12 @@ pub fn entries() -> Vec<Entry> {
         },
         Entry {
             graph: super::index_workflow(),
-            awaiting: 1,
+            awaiting: 0,
+            cancelled: false,
+        },
+        Entry {
+            graph: super::input::checks_graph(),
+            awaiting: 4,
             cancelled: false,
         },
         Entry {

@@ -49,12 +49,12 @@ fn button(p: Pos2, pressed: bool) -> Event {
     }
 }
 
-/// 한 프레임을 그리고 (세션 열기 결과, 그려진 글자와 그 위치)를 돌려준다.
-fn frame(
+/// 한 프레임을 그리고 상세 조작과 그려진 글자의 위치를 돌려준다.
+fn action_frame(
     ctx: &egui::Context,
     view: &mut WorkflowGraphView,
     events: Vec<Event>,
-) -> (Option<u32>, Vec<(String, Rect)>) {
+) -> (Option<super::WorkflowAction>, Vec<(String, Rect)>) {
     let mut workflow_id = None;
     let mut direction = WorkflowDirection::LeftRight;
     let mut opened = None;
@@ -89,6 +89,21 @@ fn frame(
         })
         .collect();
     (opened, texts)
+}
+
+fn frame(
+    ctx: &egui::Context,
+    view: &mut WorkflowGraphView,
+    events: Vec<Event>,
+) -> (Option<u32>, Vec<(String, Rect)>) {
+    let (opened, texts) = action_frame(ctx, view, events);
+    (
+        opened.and_then(|a| match a {
+            super::WorkflowAction::OpenSession(id) => Some(id),
+            super::WorkflowAction::Answer(_) => None,
+        }),
+        texts,
+    )
 }
 
 /// 화면에 그려진 글자 중 `text`와 같은 것의 가운데.
@@ -175,6 +190,10 @@ fn opening_the_awaiting_session_returns_its_surface_id() {
     let ctx = tasty_egui_theme::new_context();
     let mut view = view_with_waiter_selected();
     let (_, texts) = frame(&ctx, &mut view, Vec::new());
+    center_of(&texts, crate::i18n::t("workflow.input.answer_in_session"));
+    for key in ["workflow.input.send", "workflow.input.answer_with"] {
+        assert!(!texts.iter().any(|(text, _)| text == crate::i18n::t(key)));
+    }
     let at = center_of(&texts, crate::i18n::t("workflow.detail.open_session"));
 
     let opened = click(&ctx, &mut view, at);
@@ -226,4 +245,134 @@ fn the_drawer_owns_pointer_input_and_bare_escape_even_away_from_the_canvas() {
     );
     assert!(view.canvas.selected.is_none());
     assert_eq!((view.canvas.zoom, view.canvas.offset), (zoom, offset));
+}
+
+fn waiter(view: &mut WorkflowGraphView) -> &mut super::model::WorkflowNodeData {
+    &mut view
+        .source
+        .data
+        .as_mut()
+        .unwrap()
+        .current
+        .as_mut()
+        .unwrap()
+        .nodes[1]
+}
+
+fn question(choices: Vec<(String, Option<String>)>) -> WorkflowGraphView {
+    use super::model::{InputWaitData, WaitFrom, WaitOwner};
+    crate::i18n::init("en");
+    let mut view = view_with_waiter_selected();
+    let node = waiter(&mut view);
+    node.command_kind = Some("human_input".into());
+    node.phase = None;
+    node.task_run = Some("task".into());
+    node.wait = Some(InputWaitData {
+        from: WaitFrom::Node,
+        wait_id: "1.1".into(),
+        owner: WaitOwner::User,
+        handoff: None,
+        prompt: "Ship?".into(),
+        choices,
+        since: 0,
+        deadline_ms: None,
+        answer_command: "answer".into(),
+    });
+    view
+}
+
+pub(crate) fn answer_view(focused: bool) -> WorkflowGraphView {
+    let mut view = question(vec![]);
+    let ctx = tasty_egui_theme::new_context();
+    let (_, labels) = frame(&ctx, &mut view, vec![]);
+    let field = center_of(&labels, crate::i18n::t("workflow.input.answer_placeholder"));
+    if focused {
+        click(&ctx, &mut view, field);
+    }
+    view
+}
+
+#[test]
+fn closing_the_drawer_clears_answer_focus() {
+    let mut view = answer_view(true);
+    assert!(view.text_input_active());
+    view.canvas.selected = None;
+    frame(&tasty_egui_theme::new_context(), &mut view, vec![]);
+    assert!(!view.text_input_active());
+}
+
+fn key(key: egui::Key) -> Event {
+    Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+#[test]
+fn arrows_change_the_choice_and_enter_sends_the_optional_comment() {
+    let mut view = question(vec![
+        ("ship".into(), Some("Ship".into())),
+        ("hold".into(), Some("Hold".into())),
+    ]);
+    let ctx = tasty_egui_theme::new_context();
+    let (_, texts) = frame(&ctx, &mut view, vec![]);
+    click(&ctx, &mut view, center_of(&texts, "Ship"));
+    let (_, texts) = frame(&ctx, &mut view, vec![key(egui::Key::ArrowUp)]);
+    click(
+        &ctx,
+        &mut view,
+        center_of(&texts, crate::i18n::t("workflow.input.comment_placeholder")),
+    );
+    frame(&ctx, &mut view, vec![Event::Text("later".into())]);
+    assert!(view.text_input_active());
+    let (action, _) = action_frame(&ctx, &mut view, vec![key(egui::Key::Enter)]);
+    let Some(super::WorkflowAction::Answer(intent)) = action else {
+        panic!("choice")
+    };
+    let crate::intent::Intent::AnswerTaskQuestion {
+        choice, comment, ..
+    } = *intent
+    else {
+        panic!()
+    };
+    assert_eq!(choice.as_deref(), Some("hold"));
+    assert_eq!(comment.as_deref(), Some("later"));
+}
+
+#[test]
+fn enter_in_the_surface_answer_field_submits_and_keeps_the_receipt() {
+    use crate::i18n::t;
+    let ctx = tasty_egui_theme::new_context();
+    let mut view = question(vec![]);
+    let (_, texts) = frame(&ctx, &mut view, vec![]);
+    click(
+        &ctx,
+        &mut view,
+        center_of(&texts, t("workflow.input.answer_placeholder")),
+    );
+    frame(&ctx, &mut view, vec![Event::Text("go".into())]);
+    let (action, _) = action_frame(&ctx, &mut view, vec![key(egui::Key::Enter)]);
+    let Some(super::WorkflowAction::Answer(intent)) = action else {
+        panic!("Enter must submit the text")
+    };
+    let crate::intent::Intent::AnswerTaskQuestion { text, reply, .. } = *intent else {
+        panic!()
+    };
+    assert_eq!(text.as_deref(), Some("go"));
+    reply.send(Ok(())).unwrap();
+    let node = waiter(&mut view);
+    node.status = WorkflowStatus::Succeeded;
+    node.wait = None;
+    node.output_tail = Some("go".into());
+    let (_, texts) = frame(&ctx, &mut view, vec![]);
+    center_of(&texts, "Answer sent · You");
+    center_of(&texts, "go");
+    assert!(
+        !texts
+            .iter()
+            .any(|(text, _)| text == t("workflow.detail.output"))
+    );
 }

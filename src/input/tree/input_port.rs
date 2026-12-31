@@ -58,8 +58,8 @@ impl InputPort {
 /// Operations available to the receiving editor after the event path has settled.
 #[cfg(feature = "gui")]
 pub(crate) trait NodeEditor {
-    fn host(&mut self, typing: bool, explorer: bool) -> crate::gfx::gpu::edit_keys::EguiKey;
-    fn explorer(&mut self, surface: SurfacePort) -> crate::gfx::gpu::edit_keys::EguiKey;
+    fn host(&mut self, typing: bool, input_surface: bool) -> crate::gfx::gpu::edit_keys::EguiKey;
+    fn egui_surface(&mut self, surface: SurfacePort) -> crate::gfx::gpu::edit_keys::EguiKey;
     fn popup(&mut self, id: u64) -> Option<crate::gfx::gpu::edit_keys::EguiKey>;
     fn surface(&mut self, port: SurfacePort) -> Option<crate::gfx::gpu::edit_keys::EguiKey>;
 }
@@ -75,7 +75,7 @@ impl InputPort {
             Self::Surface(port) => editor
                 .surface(port)
                 .unwrap_or_else(|| editor.host(false, false)),
-            Self::EguiSurface(port) => editor.explorer(port),
+            Self::EguiSurface(port) => editor.egui_surface(port),
             Self::Widget | Self::Tutorial | Self::Popup(PopupNode::Host(_)) => {
                 editor.host(true, false)
             }

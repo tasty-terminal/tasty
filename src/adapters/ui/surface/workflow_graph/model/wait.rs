@@ -1,7 +1,8 @@
-//! task 의 입력 대기를 화면 데이터로 바꾼다. 화면에는 답 입력란이 없고 기다리는 내용과 답할 명령만 보인다.
+//! task 의 입력 대기를 화면 데이터로 바꾼다.
 
 use tasty_agent::TaskState;
-use tasty_agent::task::input_wait::{WaitClosed, WaitSource};
+use tasty_agent::task::input_wait::{Handoff, WaitClosed, WaitSource};
+use tasty_task_runtime::question_watch::{AnswerSession, Answerer, answering_session};
 use tasty_task_runtime::run_card::TaskRunCard;
 
 use crate::i18n::t;
@@ -20,9 +21,30 @@ pub enum WaitFrom {
     DeclaredRun,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WaitOwner {
+    User,
+    Agent {
+        role: String,
+        session: AnswerSession,
+    },
+}
+
+impl WaitOwner {
+    pub fn role(&self) -> Option<&str> {
+        match self {
+            Self::User => None,
+            Self::Agent { role, .. } => Some(role),
+        }
+    }
+}
+
 /// 열려 있는 대기.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InputWaitData {
+    pub wait_id: String,
+    pub owner: WaitOwner,
+    pub handoff: Option<Handoff>,
     pub from: WaitFrom,
     /// 기다리기 시작한 시각(epoch ms).
     pub since: u64,
@@ -35,7 +57,7 @@ pub struct InputWaitData {
 }
 
 impl InputWaitData {
-    pub fn from_card(card: &TaskRunCard) -> Option<Self> {
+    pub fn from_card(card: &TaskRunCard, answerer: Option<&Answerer>) -> Option<Self> {
         let wait = card.input_wait.as_ref()?;
         let from = match (wait.source, &card.provider) {
             (WaitSource::Node, _) => WaitFrom::Node,
@@ -46,6 +68,14 @@ impl InputWaitData {
             (WaitSource::Declared, None) => WaitFrom::DeclaredRun,
         };
         Some(Self {
+            wait_id: wait.wait_id.clone(),
+            owner: answering_session(wait, answerer).map_or(WaitOwner::User, |(a, session)| {
+                WaitOwner::Agent {
+                    role: a.role.clone(),
+                    session: session.clone(),
+                }
+            }),
+            handoff: wait.handoff.clone(),
             from,
             since: wait.opened_at,
             prompt: wait.prompt.clone(),
@@ -72,6 +102,7 @@ pub enum WaitClosedWhy {
     InputTimeout,
     Cancelled,
     HostRestart,
+    AttemptEnded,
 }
 
 impl WaitClosedWhy {
@@ -92,6 +123,7 @@ impl WaitClosedWhy {
         match self {
             WaitClosedWhy::InputTimeout => t("workflow.input.closed.input_timeout"),
             WaitClosedWhy::Cancelled => t("workflow.input.closed.cancelled"),
+            WaitClosedWhy::AttemptEnded => t("workflow.input.closed.attempt_ended"),
             WaitClosedWhy::HostRestart => t("workflow.input.closed.host_restart"),
         }
     }

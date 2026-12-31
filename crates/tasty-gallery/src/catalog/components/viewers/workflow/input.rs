@@ -1,13 +1,16 @@
 //! 입력 대기 예제. task 가 사람을 기다리는 길은 넷이다: human_input task 자체(`node`), agent 세션이나
 //! run 명령이 선언한 대기(`declared`), 세션 자체의 입력 요청(`provider`, 기존 알림).
-//! 화면에는 답 입력란이 없다. 상세가 누가 무엇을 기다리는지와 답할 명령 한 줄을 보인다.
+mod samples;
+use crate::i18n::{t, t_args, t_fmt, t_fmt2};
+pub use samples::node_wait;
+use samples::*;
 
-use tasty_icons as icons;
+use std::time::{Duration, Instant};
 use tasty_type_appearance::theme::Theme;
 use tasty_type_geometry::length::LogicalPx;
-use tasty_ui_widgets::{Button, ButtonVariant, ControlSize, IconButton};
+use tasty_ui_widgets::{WaitAnswer, WaitBlock, WaitDraft, WaitEvent, WaitNotice, WaitPreview};
 
-use super::detail::{block_label, caption, code_block, draw_docked};
+use super::detail::{caption, draw_docked};
 use super::node::{NodeVis, node_box, sample};
 use super::phase::{Phase, single};
 use super::{Kind, Node, Status};
@@ -36,6 +39,11 @@ pub struct Wait {
     /// 기한 시각과 남은 시간.
     pub deadline: Option<(&'static str, &'static str)>,
     pub deadline_passed: bool,
+    pub owner: Owner,
+    pub handoff: Option<(&'static str, &'static str, &'static str)>,
+    pub remote: bool,
+    pub answered: bool,
+    pub answer: Answer,
     pub answer_command: &'static str,
 }
 
@@ -45,392 +53,212 @@ pub enum Closed {
     InputTimeout,
     Cancelled,
     HostRestart,
+    AttemptEnded,
 }
 
 impl Closed {
     pub fn text(self) -> &'static str {
         match self {
-            Closed::InputTimeout => "No answer received before the deadline",
-            Closed::Cancelled => "Cancelled while waiting for an answer",
-            Closed::HostRestart => {
-                "Tasty restarted during the wait, so the session that requested the answer is unavailable"
-            }
+            Closed::InputTimeout => t("workflow.input.closed.input_timeout"),
+            Closed::Cancelled => t("workflow.input.closed.cancelled"),
+            Closed::HostRestart => t("workflow.input.closed.host_restart"),
+            Closed::AttemptEnded => t("workflow.input.closed.attempt_ended"),
         }
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum Owner {
+    User,
+    Agent {
+        role: &'static str,
+        provider: &'static str,
+        surface: u32,
+    },
+}
+const REVIEW: Owner = Owner::Agent {
+    role: "review",
+    provider: "Claude",
+    surface: 7,
+};
+
+#[derive(Default, Debug, Clone)]
+pub struct Answer {
+    draft: WaitDraft,
+    state: WaitAnswer<'static>,
+    preview: WaitPreview,
+    started: Option<Instant>,
+}
+
+impl Wait {
+    pub(super) fn role(&self) -> Option<&'static str> {
+        match self.owner {
+            Owner::Agent { role, .. } if self.handoff.is_none() => Some(role),
+            _ => None,
+        }
+    }
+}
 impl Node {
-    /// 카드를 입력 대기로 바꾸는 대기.
     pub fn open_wait(&self) -> Option<&Wait> {
         self.wait
             .as_ref()
-            .filter(|_| self.status == Status::Running)
+            .filter(|w| self.status == Status::Running && !w.answered && !w.answer.state.finished())
     }
-
     fn provider(&self) -> &str {
         match &self.phase {
             Some(Phase::AwaitingInput { provider, .. }) => provider,
             _ => "Claude",
         }
     }
-
-    /// 시안 `waitWhy` — 출처마다 있는 것만 적는 이유 줄.
     pub fn wait_why(&self) -> Option<String> {
-        let wait = self.open_wait()?;
-        Some(match (wait.deadline_passed, wait.source, self.kind) {
-            (true, _, _) => format!(
-                "The answer deadline passed at {}",
-                wait.deadline.map_or("", |d| d.0)
-            ),
-            (false, Source::Node, _) => format!("Waiting for your answer \u{b7} {}", wait.since),
-            (false, Source::Declared, Kind::Agent) => format!(
-                "The {} session requested an answer \u{b7} {}",
-                self.provider(),
-                wait.since
-            ),
-            (false, Source::Declared, _) => {
-                format!("The command requested an answer \u{b7} {}", wait.since)
+        let w = self.open_wait()?;
+        Some(if w.deadline_passed {
+            t_fmt(
+                "workflow.why.deadline_passed",
+                w.deadline.map_or("", |d| d.0),
+            )
+        } else if let Some(role) = w.role() {
+            t_fmt2("workflow.input.owner_agent", role, w.since)
+        } else {
+            match (w.source, self.kind) {
+                (Source::Node, _) => t_fmt("workflow.why.input_node", w.since),
+                (Source::Declared, Kind::Agent) => t_fmt2(
+                    "workflow.why.input_declared_agent",
+                    self.provider(),
+                    w.since,
+                ),
+                _ => t_fmt("workflow.why.input_declared_run", w.since),
             }
         })
     }
+}
 
-    fn wait_notice(&self, wait: &Wait) -> String {
-        const TAIL: &str = "The graph continues after you answer with the command below.";
-        match (wait.deadline_passed, wait.source, self.kind) {
-            (true, _, _) => format!(
-                "The deadline passed at {}. Answers are no longer accepted. The wait closes when \
-                 the runner resumes.",
-                wait.deadline.map_or("", |d| d.0)
+type CopyFn = fn(&'static str) -> &'static str;
+fn block<'a>(node: &Node, w: &'a Wait, state: WaitAnswer<'a>, copy: CopyFn) -> WaitBlock<'a> {
+    let assigned = w.role().is_some();
+    let declared = w.source == Source::Declared && node.kind == Kind::Agent;
+    let mut notice = WaitNotice::default();
+    if let Some(role) = w.role() {
+        notice
+            .lines
+            .push(t_fmt2("workflow.input.owner_agent", role, w.since));
+    } else if !w.deadline_passed {
+        notice.lines.push(if declared {
+            t_fmt2(
+                "workflow.input.notice_declared_agent",
+                node.provider(),
+                w.since,
+            )
+        } else {
+            tasty_i18n::fill_args(
+                copy(if w.source == Source::Node {
+                    "workflow.input.notice_node"
+                } else {
+                    "workflow.input.notice_declared_run"
+                }),
+                &[w.since],
+            )
+        });
+    }
+    if w.deadline_passed {
+        notice.lines.push(t_fmt(
+            "workflow.input.deadline_passed_notice",
+            w.deadline.map_or("", |d| d.0),
+        ));
+    } else if assigned || declared {
+        notice.session = Some(if assigned {
+            copy("workflow.input.owner_agent_session")
+        } else {
+            copy("workflow.detail.open_session")
+        });
+    }
+    if let Some((reason, role, note)) = w.handoff {
+        notice.caption = Some((
+            copy("workflow.input.handoff_caption"),
+            t_args(
+                match reason {
+                    "timeout" => "task_question_notice.timeout",
+                    "no_session" => "task_question_notice.no_session",
+                    _ => "task_question_notice.handed_over",
+                },
+                &[role, note],
             ),
-            (false, Source::Node, _) => {
-                format!("Waiting for your answer \u{b7} {}. {TAIL}", wait.since)
-            }
-            (false, Source::Declared, Kind::Agent) => format!(
-                "The {} session requested an answer \u{b7} {}. {TAIL}",
-                self.provider(),
-                wait.since
-            ),
-            (false, Source::Declared, _) => {
+        ));
+    }
+    WaitBlock {
+        t: copy,
+        prompt: w.prompt,
+        choices: w.choices.clone(),
+        deadline: w.deadline.map(|(at, left)| {
+            if w.deadline_passed {
+                at.to_string()
+            } else {
                 format!(
-                    "The command requested an answer \u{b7} {}. {TAIL}",
-                    wait.since
+                    "{at} · {}",
+                    tasty_i18n::fill_args(copy("workflow.input.time_left"), &[left])
                 )
             }
+        }),
+        command: w.answer_command,
+        notice,
+        assigned,
+        passed: w.deadline_passed,
+        remote: w.remote,
+        declared_agent: declared,
+        answer: state,
+        preview: w.answer.preview,
+    }
+}
+
+pub fn wait_block(ui: &mut egui::Ui, theme: &Theme, node: &Node) {
+    if let Some(w) = &node.wait
+        && (node.status == Status::Running || w.answer.state.finished())
+    {
+        if w.answered {
+            ui.label(
+                egui::RichText::new(t("workflow.input.answered_note"))
+                    .size(caption(theme))
+                    .color(theme.text_secondary().to_egui()),
+            );
+        } else {
+            show(ui, theme, node, w, t);
         }
     }
 }
 
-/// 시안 `InputWaitBlock` — 알림 상자, 질문, 선택지, 기한, 답 명령.
-pub fn wait_block(ui: &mut egui::Ui, theme: &Theme, node: &Node) {
-    let Some(wait) = node
-        .wait
-        .as_ref()
-        .filter(|_| node.status == Status::Running)
-    else {
-        return;
+fn show(ui: &mut egui::Ui, theme: &Theme, node: &Node, w: &Wait, copy: CopyFn) {
+    let key = ui.make_persistent_id(("answer", &node.id));
+    let mut a = ui
+        .data(|d| d.get_temp::<Answer>(key))
+        .unwrap_or_else(|| w.answer.clone());
+    if let Some(started) = a.started {
+        let elapsed = started.elapsed();
+        if elapsed >= Duration::from_secs(1) {
+            a.state = WaitAnswer::Sent;
+            a.started = None;
+        } else {
+            a.state = WaitAnswer::Sending(elapsed);
+        }
+    }
+    let by;
+    let state = if let WaitAnswer::AlreadyAnswered(id) = a.state {
+        by = tasty_i18n::fill_args(copy("workflow.input.rejected.already_answered"), &[id]);
+        WaitAnswer::AlreadyAnswered(&by)
+    } else {
+        a.state
     };
-    let agent = wait.source == Source::Declared && node.kind == Kind::Agent;
-    egui::Frame::NONE
-        .fill(theme.workflow_phase_awaiting_bg().to_egui())
-        .stroke(egui::Stroke::new(
-            theme.border_width.value(),
-            theme.workflow_phase_awaiting().to_egui(),
-        ))
-        .corner_radius(theme.corner_radius_sm.value())
-        .inner_margin(theme.spacing_sm.value())
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(node.wait_notice(wait))
-                        .size(caption(theme))
-                        .color(theme.text_primary().to_egui()),
-                )
-                .wrap(),
-            );
-            if agent && !wait.deadline_passed {
-                Button::new("Open session")
-                    .variant(ButtonVariant::Secondary)
-                    .size(ControlSize::Sm)
-                    .show(ui, theme);
-            }
-        });
-    let id = node.id.as_str();
-    if !wait.prompt.is_empty() {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-            block_label(ui, theme, "Question");
-            prose_block(ui, theme, id, wait.prompt);
-        });
+    match block(node, w, state, copy)
+        .show(ui, theme, &mut a.draft)
+        .event
+    {
+        WaitEvent::Edited => a.state = WaitAnswer::Editing,
+        WaitEvent::Send => {
+            a.started = Some(Instant::now());
+            ui.ctx().request_repaint();
+        }
+        _ => {}
     }
-    if !wait.choices.is_empty() {
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = theme.spacing_xs.value();
-            block_label(ui, theme, "Choices");
-            egui::Grid::new(("workflow_input_choices", id))
-                .num_columns(2)
-                .spacing(egui::vec2(
-                    theme.spacing_md.value(),
-                    theme.spacing_xs.value(),
-                ))
-                .show(ui, |ui| {
-                    for (key, label) in &wait.choices {
-                        ui.label(
-                            egui::RichText::new(*key)
-                                .size(caption(theme))
-                                .monospace()
-                                .color(theme.text_primary().to_egui()),
-                        );
-                        ui.label(
-                            egui::RichText::new(*label)
-                                .size(caption(theme))
-                                .color(theme.text_secondary().to_egui()),
-                        );
-                        ui.end_row();
-                    }
-                });
-        });
-    }
-    if let Some((at, left)) = wait.deadline {
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = theme.spacing_md.value();
-            ui.label(
-                egui::RichText::new("Deadline")
-                    .size(caption(theme))
-                    .color(theme.text_muted().to_egui()),
-            );
-            let value = if wait.deadline_passed {
-                at.to_owned()
-            } else {
-                format!("{at} \u{b7} {left} left")
-            };
-            ui.label(
-                egui::RichText::new(value)
-                    .size(caption(theme))
-                    .monospace()
-                    .color(theme.text_secondary().to_egui()),
-            );
-        });
-    }
-    // 기한이 지난 대기는 답을 받지 않으므로 명령을 보이지 않는다.
-    if !wait.deadline_passed {
-        ui.vertical(|ui| {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = theme.spacing_sm.value();
-                block_label(ui, theme, "Answer with");
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    IconButton::new()
-                        .size(ControlSize::Sm)
-                        .show(ui, theme, &|ui, rect, c| {
-                            icons::COPY.image(rect.height(), c).paint_at(ui, rect);
-                        })
-                        .on_hover_text("Copy answer command");
-                });
-            });
-            ui.add_space(theme.spacing_xs.value());
-            code_block(
-                ui,
-                theme,
-                ("workflow_input_cmd", id),
-                wait.answer_command,
-                None,
-            );
-        });
-    }
-}
-
-/// 질문 상자 — 로그 바탕 위의 산문. 줄바꿈은 그대로 두고 160 을 넘으면 스크롤한다.
-fn prose_block(ui: &mut egui::Ui, theme: &Theme, id: &str, text: &str) {
-    egui::Frame::new()
-        .fill(theme.workflow_detail_log_bg().to_egui())
-        .stroke(egui::Stroke::new(
-            theme.border_width.value(),
-            theme.border_default().to_egui(),
-        ))
-        .corner_radius(theme.corner_radius_sm.value())
-        .inner_margin(egui::Margin::same(theme.spacing_sm.value() as i8))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            egui::ScrollArea::vertical()
-                .id_salt(("workflow_input_prompt", id))
-                .max_height(theme.workflow_detail_log_max_height().value())
-                .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
-                .show(ui, |ui| {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(text)
-                                .size(caption(theme))
-                                .color(theme.text_secondary().to_egui()),
-                        )
-                        .wrap(),
-                    );
-                });
-        });
-}
-
-fn wait(source: Source, since: &'static str, prompt: &'static str, cmd: &'static str) -> Wait {
-    Wait {
-        source,
-        since,
-        prompt,
-        choices: Vec::new(),
-        deadline: None,
-        deadline_passed: false,
-        answer_command: cmd,
-    }
-}
-
-fn running(id: &str, name: &str, kind: Kind, dur: &str, cmd: &str) -> Node {
-    let mut n = sample(Status::Running, name, Some(dur));
-    n.id = id.into();
-    n.kind = kind;
-    n.cmd = cmd.into();
-    n
-}
-
-/// human_input task 의 대기. 실행 표본의 review job 이 이 task 를 가진다.
-pub fn node_wait() -> Node {
-    let mut n = running(
-        "r_check",
-        "approve:release",
-        Kind::HumanInput,
-        "3m 10s",
-        "human_input",
-    );
-    n.wait = Some(Wait {
-        choices: vec![("ship", "Ship to stable"), ("hold", "Hold for another day")],
-        deadline: Some(("11:44:00", "59m")),
-        ..wait(
-            Source::Node,
-            "3m 10s",
-            "Release 1.8.0 is built and signed. Ship it to the stable channel?\nThe changelog and \
-             the artifact list are in the build job's result.",
-            "tasty agent task-answer --task r_check --wait w_7f3a --choice <key>",
-        )
-    });
-    n
-}
-
-fn agent_wait() -> Node {
-    let mut n = running(
-        "a_migrate",
-        "agent:migrate-store",
-        Kind::Agent,
-        "1m 12s",
-        "codex: migrate the store schema",
-    );
-    n.phase = Some(Phase::AwaitingInput {
-        provider: "Codex".into(),
-        since: "1m 12s".into(),
-    });
-    n.wait = Some(Wait {
-        choices: vec![("one", "One transaction"), ("separate", "Apply separately")],
-        ..wait(
-            Source::Declared,
-            "1m 12s",
-            "Two migrations touch the sessions table. Run them in one transaction, or apply them \
-             separately so the first can ship today?",
-            "tasty agent task-answer --task a_migrate --wait w_19c2 --choice <key>",
-        )
-    });
-    n
-}
-
-fn run_wait() -> Node {
-    let mut n = running(
-        "deploy_prod",
-        "deploy:prod",
-        Kind::Run,
-        "45s",
-        "./deploy.sh prod",
-    );
-    n.wait = Some(Wait {
-        deadline: Some(("10:58:00", "14m")),
-        ..wait(
-            Source::Declared,
-            "45s",
-            "Deploy to production now? The canary has been healthy for 30 minutes.",
-            "tasty agent task-answer --task deploy_prod --wait w_2b81 --answer <text>",
-        )
-    });
-    n
-}
-
-fn provider_wait() -> Node {
-    let mut n = running(
-        "p_review",
-        "agent:review",
-        Kind::Agent,
-        "2m 4s",
-        "claude: review the diff",
-    );
-    n.phase = Some(Phase::AwaitingInput {
-        provider: "Claude".into(),
-        since: "2m 4s".into(),
-    });
-    n
-}
-
-fn passed_wait() -> Node {
-    let mut n = running(
-        "h_passed",
-        "approve:hotfix",
-        Kind::HumanInput,
-        "1h 2m",
-        "human_input",
-    );
-    n.wait = Some(Wait {
-        choices: vec![("apply", "Apply"), ("skip", "Skip")],
-        deadline: Some(("10:30:00", "")),
-        deadline_passed: true,
-        ..wait(
-            Source::Node,
-            "1h 2m",
-            "Apply the hotfix to the 1.7 branch?",
-            "tasty agent task-answer --task h_passed --wait w_0d44 --choice <key>",
-        )
-    });
-    n
-}
-
-fn closed(id: &str, name: &str, kind: Kind, status: Status, why: Closed, cmd: &str) -> Node {
-    let mut n = sample(status, name, Some("1h"));
-    n.id = id.into();
-    n.kind = kind;
-    n.cmd = cmd.into();
-    n.wait_closed = Some(why);
-    n
-}
-
-fn closed_waits() -> [Node; 3] {
-    let mut timeout = closed(
-        "h_timeout",
-        "approve:hotfix",
-        Kind::HumanInput,
-        Status::Failed,
-        Closed::InputTimeout,
-        "human_input",
-    );
-    timeout.err = Some("code: input_timeout".into());
-    let cancelled = closed(
-        "h_cancel",
-        "approve:rollout",
-        Kind::HumanInput,
-        Status::Cancelled,
-        Closed::Cancelled,
-        "human_input",
-    );
-    let mut restart = closed(
-        "a_restart",
-        "agent:triage",
-        Kind::Agent,
-        Status::Failed,
-        Closed::HostRestart,
-        "claude: triage the crash reports",
-    );
-    restart.err = Some("code: agent_unavailable".into());
-    [timeout, cancelled, restart]
+    ui.data_mut(|d| d.insert_temp(key, a));
 }
 
 /// 상세 본문 여럿을 나란히. 시안의 `Panels`.
@@ -502,7 +330,13 @@ pub fn draw_sources(ui: &mut egui::Ui, theme: &Theme) {
     panels(
         ui,
         theme,
-        vec![node_wait(), agent_wait(), run_wait(), provider_wait()],
+        vec![
+            node_wait(),
+            agent_wait(),
+            run_wait(),
+            provider_wait(),
+            answered_agent(),
+        ],
         SOURCES_HEIGHT.value(),
     );
     spec::meta(
@@ -511,31 +345,39 @@ pub fn draw_sources(ui: &mut egui::Ui, theme: &Theme) {
         &[
             (
                 "notice",
-                "awaiting box · text-primary caption · who asked + the time waited",
+                "awaiting box (the existing notice's wash and edge) · text-primary caption · node: Waiting for your answer · declared agent: The {provider} session requested an answer · declared run: The command requested an answer · + the time waited",
             ),
             (
-                "Open session",
-                "declared agent only (and provider, as before) · secondary sm",
+                t("workflow.detail.open_session"),
+                "declared agent, assigned role or provider · secondary sm",
             ),
             (
-                "Question",
-                "caption · prose box on the log bed, max 160, scrolls",
+                t("workflow.input.prompt"),
+                "caption · prose box on the log bed, pre-wrap, max 160, scrolls",
             ),
             (
-                "Choices",
-                "key mono text-primary · label text-secondary · only when present",
+                t("workflow.input.choices"),
+                "Radio rows for a local reply. Read-only rows show the key and label.",
             ),
             (
-                "Deadline",
-                "{time} · {left} left · only when the wait has one",
+                "Reply",
+                "Select or type, then send. Provider prompts offer only Open session.",
             ),
             (
-                "Answer with",
-                "caption + copy button · mono box on the log bed, wrapped, never cut · the string as received",
+                t("workflow.input.deadline"),
+                "row · {time} · {left} left · only when the wait has one",
+            ),
+            (
+                t("workflow.input.answer_with"),
+                "caption + copy IconButton (Copy answer command) · mono box on the log bed, break-all, never truncated · the string as received (the command's form is the CLI's)",
             ),
             (
                 "human input",
                 "kind tag Human input · keyboard glyph · no Command or Output block",
+            ),
+            (
+                "answered",
+                "declared agent only · plain running card · one secondary line, no box",
             ),
         ],
         &[
@@ -555,8 +397,7 @@ pub fn draw_sources(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "This screen has no answer field: the user answers with the command, shown whole with a \
-         copy button. The sample commands are placeholders; the app shows the one line it receives.",
+        "The sample commands are placeholders: the app shows the one line it receives, and where a choice key goes in it is the command's own form.",
     );
 }
 
@@ -576,7 +417,13 @@ pub fn draw_deadline_and_closed(ui: &mut egui::Ui, theme: &Theme) {
     panels(
         ui,
         theme,
-        vec![passed_wait(), timeout, cancelled, restart],
+        vec![
+            passed_wait(),
+            case("expired_role"),
+            timeout,
+            cancelled,
+            restart,
+        ],
         CLOSED_HEIGHT.value(),
     );
     spec::meta(
@@ -585,13 +432,16 @@ pub fn draw_deadline_and_closed(ui: &mut egui::Ui, theme: &Theme) {
         &[
             (
                 "deadline passed",
-                "needs-input card · ! · DEADLINE PASSED · notice names the time · no command, no Open session",
+                "needs-input card · ! · DEADLINE PASSED (workflow.phase.deadline_passed) · notice names the time · no form, command or session action",
             ),
             (
                 "closed",
                 "failed or cancelled card, unchanged · caption Why the wait closed + the reason · tooltip Why: {reason}",
             ),
-            ("reasons", "input_timeout · cancelled · host_restart"),
+            (
+                "reasons",
+                "input_timeout · cancelled · attempt_ended · host_restart (workflow.input.closed.*)",
+            ),
         ],
         &[],
     );
@@ -612,9 +462,223 @@ pub fn draw_hover(ui: &mut egui::Ui, theme: &Theme) {
     );
 }
 
+pub(super) fn checks_graph() -> super::Graph {
+    let mut g = single(node_wait());
+    g.id = "preflight".into();
+    g.name = "release-preflight".into();
+    g.updated = "8s ago".into();
+    g.runner.active = 4;
+    g.nodes = checks();
+    g.in_one_job()
+}
+
+fn views(ui: &mut egui::Ui, theme: &Theme, cases: &[&str]) {
+    spec::stage(ui, theme, StageVariant::Wrap, |ui| {
+        for name in cases {
+            let label = match *name {
+                "choose" => "Choose and send",
+                "write" => "Write and send",
+                "remote" => "Remote workflow · read only",
+                "choice-idle" => "Choices · idle",
+                "choice-hover" => "Choices · hover",
+                "choice-focus" => "Choices · focus",
+                "choice-ready" => "Choices · ready with a comment",
+                "text-idle" => "Text · idle",
+                "text-ready" => "Text · ready",
+                "sending" => "Sending · after the busy delay",
+                "sent-node" => "Sent · human input",
+                "sent-agent" => "Sent · declared by an agent",
+                "already-answered" => "Already answered · recorded choice",
+                "wait-closed" => "Wait closed · attempt ended",
+                "invalid-choice" => "Invalid choice",
+                "invalid-text" => "Invalid text",
+                "user" => t("remote_tool.field_user"),
+                "agent" => "Agent role · read only",
+                "timeout" => "Handoff · timeout",
+                "no_session" => "Handoff · no_session",
+                "handed_over" => "Handoff · handed_over",
+                _ => name,
+            };
+            spec::cluster(ui, theme, label, |ui| {
+                ui.push_id(name, |ui| {
+                    ui.vertical(|ui| {
+                        ui.set_width(theme.workflow_detail_width().value());
+                        let n = case(name);
+                        show(ui, theme, &n, n.wait.as_ref().unwrap(), t);
+                    });
+                });
+            });
+        }
+    });
+}
+
+pub fn draw_form(ui: &mut egui::Ui, theme: &Theme) {
+    views(ui, theme, &["choose", "write", "remote"]);
+    views(
+        ui,
+        theme,
+        &[
+            "choice-idle",
+            "choice-hover",
+            "choice-focus",
+            "choice-ready",
+            "text-idle",
+            "text-ready",
+            "sending",
+        ],
+    );
+    spec::meta(
+        ui,
+        theme,
+        &[
+            (
+                crate::i18n::t("workflow.input.choices"),
+                "One radio group. Arrow keys move and select. The selected row has an active fill, a left edge and a check.",
+            ),
+            (
+                "Choice states",
+                "Hover uses an overlay-hover fill and text-primary ink. Keyboard focus adds a border-focus ring.",
+            ),
+            (
+                t("settings.terminal.input"),
+                "Single line. A comment alone or blank text leaves Send disabled.",
+            ),
+            (
+                crate::i18n::t("workflow.input.send"),
+                "Primary small button. While sending, disable the form and replace Send with PendingIndicator after 200ms.",
+            ),
+            (
+                crate::i18n::t("workflow.input.answer_with"),
+                "Keep the command below the form. Remote workflows show the command and read-only choices.",
+            ),
+        ],
+        &[],
+    );
+}
+
+pub fn draw_result(ui: &mut egui::Ui, theme: &Theme) {
+    views(
+        ui,
+        theme,
+        &[
+            "sent-node",
+            "sent-agent",
+            "already-answered",
+            "wait-closed",
+            "invalid-choice",
+            "invalid-text",
+        ],
+    );
+    spec::meta(
+        ui,
+        theme,
+        &[
+            (
+                "sent",
+                "Show the key and label with any comment, or the submitted text. A declared agent reads the answer on its next turn.",
+            ),
+            (
+                "already_answered",
+                "Info notice and recorded answer. Hide the form and command.",
+            ),
+            (
+                "wait_closed",
+                "Warning notice with the closure reason. Hide the form and command.",
+            ),
+            (
+                "invalid_answer",
+                "Danger text below the group or invalid field. Editing clears the error and enables Send for a complete answer.",
+            ),
+        ],
+        &[],
+    );
+}
+pub fn draw_owner(ui: &mut egui::Ui, theme: &Theme) {
+    views(
+        ui,
+        theme,
+        &["user", "agent", "timeout", "no_session", "handed_over"],
+    );
+    spec::meta(
+        ui,
+        theme,
+        &[
+            ("user", "Local answer form and copyable command."),
+            (
+                "agent",
+                "Keep the question, choices and deadline read only. Open session targets the role assigned to answer.",
+            ),
+            (
+                "handoff",
+                "A timeout or unavailable session explains the transfer. A deliberate handoff includes the agent’s own words.",
+            ),
+        ],
+        &[],
+    );
+}
+pub fn draw_session(ui: &mut egui::Ui, theme: &Theme) {
+    ui.push_id("provider-session", |ui| {
+        panels(ui, theme, vec![provider_wait()], LogicalPx(420.).value())
+    });
+    spec::meta(
+        ui,
+        theme,
+        &[(
+            "provider",
+            "Show the provider and elapsed time. Open session is the only answer action. No form or command.",
+        )],
+        &[],
+    );
+}
+
+pub(super) fn languages(ui: &mut egui::Ui, theme: &Theme) {
+    use crate::i18n::t_lang;
+    let langs: [(&str, CopyFn); 3] = [
+        ("ko", |k| t_lang("ko", k)),
+        ("ja", |k| t_lang("ja", k)),
+        ("zh-Hans", |k| t_lang("zh-Hans", k)),
+    ];
+    spec::stage(ui, theme, StageVariant::Wrap, |ui| {
+        for name in ["choice-idle", "already-answered"] {
+            for (lang, copy) in langs {
+                spec::cluster(ui, theme, &format!("{lang} — {name}"), |ui| {
+                    ui.push_id((lang, name), |ui| {
+                        ui.set_width(theme.workflow_detail_width().value());
+                        let n = case(name);
+                        show(ui, theme, &n, n.wait.as_ref().unwrap(), copy);
+                    });
+                });
+            }
+        }
+    });
+}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_local_user_questions_have_a_form() {
+        for (name, form, command) in [
+            ("choice-idle", true, true),
+            ("agent", false, false),
+            ("remote", false, true),
+            ("expired_role", false, false),
+            ("sent-agent", false, false),
+            ("already-answered", false, false),
+            ("wait-closed", false, false),
+            ("invalid-choice", true, true),
+            ("timeout", true, true),
+        ] {
+            let n = case(name);
+            let w = n.wait.as_ref().unwrap();
+            let b = block(&n, w, w.answer.state, t);
+            assert_eq!((b.form(), b.open()), (form, command), "{name}");
+        }
+        assert_eq!(
+            case("agent").wait_why().unwrap(),
+            t_fmt2("workflow.input.owner_agent", "review", "3m 10s")
+        );
+    }
 
     /// 시안 `nodeTitle`·`waitWhy` 와 같은 문구.
     #[test]

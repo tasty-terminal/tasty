@@ -11,7 +11,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, MutexGuard};
 
 use serde_json::{Value, json};
-use tasty_agent::task::input_wait::{question_key, question_view};
+use tasty_agent::task::input_wait::{InputWait, question_key, question_view};
 use tasty_agent::{Task, TaskId};
 use tasty_memory::MemoryStorage;
 
@@ -62,17 +62,26 @@ enum Owner<'a> {
     Agent(&'a Answerer, &'a AnswerSession),
 }
 
+/// A handoff ends the session's responsibility for this wait only.
+pub fn answering_session<'a>(
+    wait: &InputWait,
+    answerer: Option<&'a Answerer>,
+) -> Option<(&'a Answerer, &'a AnswerSession)> {
+    let answerer = answerer.filter(|_| wait.handoff.is_none())?;
+    Some((answerer, answerer.session.as_ref()?))
+}
+
 fn owner_of<'a>(task: &Task, place: Option<&'a Place>) -> Owner<'a> {
     let Some(wait) = task.attempt.as_ref().and_then(|a| a.input_wait.as_ref()) else {
         return Owner::User;
     };
-    let Some(answerer) = place.and_then(|p| p.answerer.as_ref()) else {
-        return Owner::User;
-    };
-    match &answerer.session {
-        _ if wait.handoff.is_some() => Owner::User,
-        None => Owner::Unbound(&answerer.role),
-        Some(session) => Owner::Agent(answerer, session),
+    let answerer = place.and_then(|p| p.answerer.as_ref());
+    if let Some((a, session)) = answering_session(wait, answerer) {
+        Owner::Agent(a, session)
+    } else if let Some(a) = answerer.filter(|_| wait.handoff.is_none()) {
+        Owner::Unbound(&a.role)
+    } else {
+        Owner::User
     }
 }
 

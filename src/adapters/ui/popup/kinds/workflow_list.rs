@@ -3,6 +3,7 @@
 //! 목록은 이 호스트의 실행과, 이 창의 mirror 워크스페이스가 보여 주는 원격 호스트의 실행을 모두 담는다.
 //! release IPC로 팝업을 강제로 열지는 않는다. 에이전트는 agent.workflow_list/get으로 데이터를 읽는다.
 
+mod questions;
 use crate::runtime::engine::engine_read::EngineRead;
 use std::time::Instant;
 
@@ -19,8 +20,8 @@ use tasty_ui_widgets::{
 use super::super::PopupAction;
 use crate::adapters::ui::surface::graph_source::GraphSource as _;
 use crate::adapters::ui::surface::workflow_graph::{
-    WorkflowChrome, WorkflowTarget,
-    chrome::{ChromeAction, draw_detail_backbar_actions},
+    WorkflowAction, WorkflowChrome, WorkflowTarget,
+    chrome::{ChromeAction, draw_detail_backbar_actions, wrap_backbar},
     draw_workflow_graph,
     model::{
         WorkflowStatus, WorkflowStatusText as _, format_clock_dated, format_duration_ms,
@@ -89,6 +90,8 @@ pub struct WorkflowListState {
     direction: WorkflowDirection,
     graph: WorkflowGraphView,
     rows: Vec<WorkflowRow>,
+    questions: Vec<questions::QuestionRow>,
+    questions_collapsed: bool,
     last_list_poll: Option<Instant>,
     list_query: Option<crate::runtime::workflow_query::WorkflowQuery>,
     list_mirrors: Vec<u32>,
@@ -143,6 +146,7 @@ impl WorkflowListState {
             self.list_query = None;
             self.last_list_poll = None;
             self.rows.clear();
+            self.questions.clear();
             self.list_mirrors = mirrors;
             self.list_error = None;
             self.notices.clear();
@@ -166,6 +170,13 @@ impl WorkflowListState {
                 Ok(hosts) => {
                     self.list_error = None;
                     self.notices = notices(engine, unread, &hosts);
+                    self.questions = hosts
+                        .iter()
+                        .find(|(id, _)| *id == HostRef::Local)
+                        .map(|(_, host)| {
+                            questions::rows(host, &host_name(engine, HostRef::Local), now_ms())
+                        })
+                        .unwrap_or_default();
                     let fresh: Vec<WorkflowRow> = hosts
                         .into_iter()
                         .flat_map(|(host, workflows)| {
@@ -189,6 +200,7 @@ impl WorkflowListState {
                     if matches!(e, ReadError::Retired | ReadError::Remote(_)) {
                         self.notices = notices(engine, unread, &Vec::new());
                         self.rows.retain(|row| keeps(row.host));
+                        self.questions.clear();
                         self.list_error = self.rows.is_empty().then(|| read_error_text(&e));
                     }
                     // 일시적인 실패에는 마지막으로 읽은 목록을 유지한다.
@@ -304,6 +316,7 @@ fn status_matches(selected: &[bool], rollup: WorkflowStatus) -> bool {
 pub fn draw_workflow_list_popup(
     ui: &mut egui::Ui,
     reveal_surface: impl FnOnce(u32) -> bool,
+    submit: impl FnOnce(crate::intent::Intent),
     engine: &EngineRead<'_>,
     cx: &mut crate::adapters::ui::popup::PopupCx<'_>,
 ) -> PopupAction {
@@ -362,8 +375,14 @@ pub fn draw_workflow_list_popup(
     // back bar에서 받은 동작을 본문에 전달한다.
     let backbar_action: std::cell::RefCell<Option<ChromeAction>> = std::cell::RefCell::new(None);
     // DrillDown은 두 Fn 클로저 중 하나만 실행하므로 공유 상태를 RefCell로 빌린다.
+    let wrap = workflow
+        .graph
+        .source
+        .data
+        .as_ref()
+        .is_some_and(|d| wrap_backbar(ui, theme, &d.runner));
     let cell = std::cell::RefCell::new(workflow);
-    let open_session = std::cell::Cell::new(None);
+    let graph_action = std::cell::Cell::new(None);
     let actions = |ui: &mut egui::Ui, theme: &Theme| {
         let workflow = cell.borrow();
         let Some(data) = workflow.graph.source.data.clone() else {
@@ -371,13 +390,14 @@ pub fn draw_workflow_list_popup(
         };
         let direction = workflow.direction;
         if let Some(action) =
-            draw_detail_backbar_actions(ui, theme, &data, &workflow.graph.canvas, direction)
+            draw_detail_backbar_actions(ui, theme, &data, &workflow.graph.canvas, direction, wrap)
         {
             *backbar_action.borrow_mut() = Some(action);
         }
     };
     let out = DrillDown::new(WORKFLOW_LIST_POPUP_ID)
         .view(view)
+        .action_rows(if wrap { 2 } else { 1 })
         .title(&title)
         .back_label(t("workflow_list.back"))
         .show(
@@ -388,7 +408,7 @@ pub fn draw_workflow_list_popup(
             },
             |ui, theme| {
                 let pending = backbar_action.borrow_mut().take();
-                open_session.set(draw_detail_graph(
+                graph_action.set(draw_detail_graph(
                     ui,
                     theme,
                     &mut cell.borrow_mut(),
@@ -402,12 +422,16 @@ pub fn draw_workflow_list_popup(
         back_to_list(cell.into_inner());
     }
 
-    // 사용자가 상세에서 누른 세션 열기다. 세션이 보이도록 포커스를 옮기고 popup 을 닫는다.
-    if let Some(session) = open_session.get() {
-        if reveal_surface(session) {
-            return PopupAction::Close;
+    // 세션을 열 때만 팝업을 닫는다. 답변 결과는 이 상세에서 보여 준다.
+    match graph_action.take() {
+        Some(WorkflowAction::Answer(intent)) => submit(*intent),
+        None => {}
+        Some(WorkflowAction::OpenSession(session)) => {
+            if reveal_surface(session) {
+                return PopupAction::Close;
+            }
+            tracing::warn!(session, "Workflow open session: surface not found");
         }
-        tracing::warn!(session, "Workflow open session: surface not found");
     }
 
     if close {
@@ -519,8 +543,9 @@ fn draw_list(
     let list_h = (full.bottom() - ui.cursor().top() - footer_h).max(0.0);
 
     let mut picked = None;
+    let questions = workflow.visible_questions();
     ui.allocate_ui(egui::vec2(full.width(), list_h), |ui| {
-        if visible.is_empty() {
+        if visible.is_empty() && questions.is_empty() {
             if let Some(error) = &workflow.list_error {
                 ui.label(error);
                 return;
@@ -535,6 +560,7 @@ fn draw_list(
             .auto_shrink([false, false])
             .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
             .show(ui, |ui| {
+                workflow.draw_questions(ui, theme, &questions);
                 // ListCtrlItem이 빌리는 문자열·클로저를 항목보다 먼저 만든다.
                 let now_ms = now_ms();
                 let prepared: Vec<(String, &WorkflowRow)> = visible
@@ -719,7 +745,7 @@ fn draw_detail_graph(
     theme: &Theme,
     workflow: &mut WorkflowListState,
     pending: Option<ChromeAction>,
-) -> Option<u32> {
+) -> Option<WorkflowAction> {
     if workflow.open_workflow.is_none() {
         ui.painter()
             .rect_filled(ui.max_rect(), 0.0, theme.workflow_canvas_bg().to_egui());

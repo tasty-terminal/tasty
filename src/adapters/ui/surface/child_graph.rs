@@ -64,6 +64,20 @@ impl ChildView {
             visible_until: None,
         }
     }
+    #[cfg(test)]
+    pub(crate) fn with_workflow(view: WorkflowGraphView) -> Self {
+        Self {
+            page: Page::Workflow {
+                creator: 1,
+                host: HostRef::Local,
+                id: None,
+                direction: WorkflowDirection::TopDown,
+                view: Box::new(view),
+            },
+            ..Self::new(None, false)
+        }
+    }
+
     pub(crate) fn take_reconnect(&mut self) -> Option<crate::intent::Intent> {
         self.reconnect.request.take()
     }
@@ -73,8 +87,13 @@ impl ChildView {
         self.next_read = None;
         self.query = None;
         if let Page::Workflow { view, .. } = &mut self.page {
+            view.clear_input_focus();
             view.source.invalidate_poll();
         }
+    }
+
+    pub(crate) fn text_input_active(&self) -> bool {
+        matches!(&self.page, Page::Workflow { view, .. } if view.text_input_active())
     }
 
     pub fn takes_escape(&self) -> bool {
@@ -125,7 +144,7 @@ impl ChildView {
         engine: &EngineRead<'_>,
         can_pick: bool,
         catalog: &catalog::Catalog,
-    ) -> Option<u32> {
+    ) -> Option<workflow_graph::WorkflowAction> {
         let th = crate::theme::theme();
         let depth = match self.page {
             Page::Children => 0.0,
@@ -158,13 +177,16 @@ impl ChildView {
         engine: &EngineRead<'_>,
         can_pick: bool,
         catalog: &catalog::Catalog,
-    ) -> Option<u32> {
+    ) -> Option<workflow_graph::WorkflowAction> {
         if self.visible_until.is_none() && catalog.stale() {
             ui.ctx().request_repaint();
         }
         self.visible_until = Some(Instant::now() + Duration::from_millis(500));
         let th = crate::theme::theme();
         if !catalog.ready() {
+            if let Page::Workflow { view, .. } = &mut self.page {
+                view.clear_input_focus();
+            }
             tasty_ui_widgets::Spinner::new().show(ui, &th);
             return None;
         }
@@ -187,6 +209,7 @@ impl ChildView {
                             data,
                             &view.canvas,
                             *direction,
+                            workflow_graph::chrome::wrap_backbar(ui, &th, &data.runner),
                         );
                     }
                 });

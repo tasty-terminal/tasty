@@ -3,21 +3,21 @@
 - **Status**: Implemented
 - **kind**: `workflow_graph` — host 내장
 - **렌더 경로**: host-egui
-- **주체**: 로컬 사용자(관찰) · AI Agent(생성)
+- **주체**: 로컬 사용자(관찰·답변) · AI Agent(생성)
 - **설계**: [다중 에이전트 협업 (Agent collaboration)](../../features/agent-collaboration/index.md)
 - **코드**: 등록 `register_workflow_graph`(`src/runtime/surfaces/surface_registry/builtins.rs`), 모델 `WorkflowGraphSurface`(`crates/tasty-model/src/surface/workflow_graph_surface.rs`), 화면 `src/adapters/ui/surface/workflow_graph/` — 캔버스·조작 도구·상세 틀은 [공통 그래프 뷰](../../design/systems/graph-view.md)(`crates/tasty-ui-widgets/src/lists/graph_view/`), workflow 조회는 `GraphSource` 구현 `WorkflowGraphSource`
 - **화면**: [screens/graph.md](screens/graph.md)
 
 ## 목적·지원 범위
 
-호스트의 workflow 실행 하나를 노드/엣지 그래프로 관찰하는 surface 다. 노드를 편집하거나 task 를 실행하지 않는다. workflow 의 도메인·실행·협업 API(`agent.*`)와 workflow 목록 popup 은 [다중 에이전트 협업](../../features/agent-collaboration/index.md)에 있고, 이 문서는 그 데이터를 보여 주는 surface 의 계약만 다룬다.
+호스트의 workflow 실행 하나를 노드/엣지 그래프로 보여 주는 surface다. 이 호스트에서 사용자의 답을 기다리는 task는 [상세에서 답할 수 있다](screens/graph.md#답을-기다리는-task). 노드를 편집하거나 task 를 실행하지 않는다. workflow 의 도메인·실행·협업 API(`agent.*`)와 workflow 목록 popup 은 [다중 에이전트 협업](../../features/agent-collaboration/index.md)에 있고, 이 문서는 그 데이터를 보여 주는 surface 의 계약만 다룬다.
 
 ## 상태 소유자
 
 - 구조 트리의 leaf 는 다른 kind 와 같이 `SurfaceDescriptor` 와 실행 객체 칸을 든 `SurfaceLeaf` 다.
 - 관찰 대상(`workflow_id`, 실행 id)과 방향은 engine 의 surface 실행 객체 `WorkflowGraphSurface` 가 가진다. 화면에서 다른 workflow 를 고르거나 방향을 바꾸면 View 가 `EngineAction::WorkflowSelection` 을 보내고, App 이 요청에 담긴 `SurfaceBinding` 이 아직 그 surface 를 가리킬 때만 적용한 뒤 레이아웃을 dirty 로 표시한다(`src/app/engine_action.rs`).
 - workflow 데이터는 호스트의 workflow 실행 기록과 task 실행 기록이다. surface 는 아래 조회 서비스로 읽기만 한다. 노드를 바꾸거나 task 를 실행하는 경로는 없다.
-- 줌·팬·선택·마지막 조회 결과는 창의 View 상태 `MainViewState::workflow_graph_views`(surface id 별 `WorkflowGraphView`)에 있고 저장하지 않는다(아래 저장·복원).
+- 답 초안과 전송 결과·줌·팬·선택·마지막 조회 결과는 창의 View 상태 `MainViewState::workflow_graph_views`(surface id 별 `WorkflowGraphView`)에 있고 저장하지 않는다(아래 저장·복원).
 
 ### 조회 소유와 취소
 

@@ -17,14 +17,25 @@ use crate::adapters::ui::surface::graph_source::GraphSource as _;
 /// workflow 그래프를 담는 틀. surface는 자체 헤더·줌 버튼을 그리고 팝업은 back bar의 버튼 동작을 넘긴다.
 pub type WorkflowChrome = GraphFrame<ChromeAction>;
 
+pub enum WorkflowAction {
+    OpenSession(u32),
+    Answer(Box<crate::intent::Intent>),
+}
+
 /// 공용 그래프 렌더링. 상세는 캔버스 오른쪽에서 겹쳐 열린다.
-/// 사용자가 상세에서 세션 열기를 누르면 그 세션의 surface id 를 돌려준다. 포커스는 호출부가 옮긴다.
+/// 호출부가 세션을 열거나 답변 요청을 보낼 수 있도록 상세에서 나온 조작을 돌려준다.
 pub fn draw_workflow_graph(
     ui: &mut egui::Ui,
     target: WorkflowTarget<'_>,
     view: &mut WorkflowGraphView,
     frame: WorkflowChrome,
-) -> Option<u32> {
+) -> Option<WorkflowAction> {
+    view.clear_input_focus();
+    if view.answers.poll() {
+        view.source.invalidate_poll();
+        ui.ctx().request_repaint();
+    }
+    let remote = view.source.remote();
     let th = crate::theme::theme();
     let theme = &th;
     ui.set_min_size(ui.available_size());
@@ -102,7 +113,19 @@ pub fn draw_workflow_graph(
         theme,
         selected.as_deref(),
         |ui, key| match (graph.index_of(key), graph.frame_index_of(key)) {
-            (Some(i), _) => draw_detail(ui, theme, graph, &graph.nodes[i], now),
+            (Some(i), _) => {
+                let (action, focused) = draw_detail(
+                    ui,
+                    theme,
+                    graph,
+                    &graph.nodes[i],
+                    now,
+                    &mut view.answers,
+                    remote,
+                );
+                view.answer_focused = focused;
+                action
+            }
             (None, Some(j)) => graph
                 .run
                 .jobs
@@ -127,11 +150,20 @@ pub fn draw_workflow_graph(
     let viewport = split.viewport;
     let canvas_action = split.canvas.map(ChromeAction::from);
 
-    let mut open_session = None;
+    let mut result = None;
     match split.drawer.flatten() {
         Some(DetailAction::Select(id)) => view.canvas.selected = Some(id),
         Some(DetailAction::Close) => view.canvas.selected = None,
-        Some(DetailAction::OpenSession(surface)) => open_session = Some(surface),
+        Some(DetailAction::OpenSession(surface)) => {
+            result = Some(WorkflowAction::OpenSession(surface))
+        }
+        Some(DetailAction::Answer(task)) => {
+            result = view
+                .answers
+                .send(task)
+                .map(|intent| WorkflowAction::Answer(Box::new(intent)));
+            ui.ctx().request_repaint();
+        }
         None => {}
     }
     apply_chrome(
@@ -142,7 +174,7 @@ pub fn draw_workflow_graph(
         viewport,
         theme,
     );
-    open_session
+    result
 }
 
 fn apply_chrome(

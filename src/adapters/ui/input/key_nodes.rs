@@ -19,7 +19,7 @@ use crate::input::tree::dispatch::LayoutAccess;
 use crate::input::tree::{
     KeyEvent, KeyPath, SurfaceKeyHandler, WindowAccess, route_window_key, surface_handler,
 };
-use crate::runtime::engine::engine_read::EngineRead;
+use crate::runtime::engine::engine_read::{EngineRead, SurfaceRead};
 use crate::settings::KeybindingSettings;
 use crate::shortcuts::captured::HostCommands;
 use crate::state::MainViewState;
@@ -619,7 +619,24 @@ pub(crate) fn separate_window_attached(
         .collect()
 }
 
-/// 포커스 surface 내용. egui surface(explorer·workflow graph)는 입력칸이 활성일 때 그 입력칸이 쓰는 키를 받는다.
+/// 그래프 탭이면 직전 렌더에서 답 입력란에 포커스가 있었는지 돌려준다.
+pub(crate) fn graph_text_input_active(
+    state: &MainViewState,
+    surface: SurfaceRead<'_>,
+) -> Option<bool> {
+    if let Some(panel) = surface.workflow() {
+        return Some(state.workflow_graph_views.text_input_active(panel.id));
+    }
+    let panel = surface.child_graph()?;
+    Some(
+        state
+            .child_graph_views
+            .get(&panel.id)
+            .is_some_and(|view| view.text_input_active()),
+    )
+}
+
+/// 탐색기 입력칸과 workflow_graph·child_graph의 답 입력란은 편집에 쓰는 키를 단축키보다 먼저 받는다.
 /// 그 밖의 surface 는 조상 바인딩에 양보하고 남은 키를 받는다(터미널 PTY·mesh·WebView).
 fn surface_content(
     state: &MainViewState,
@@ -632,15 +649,23 @@ fn surface_content(
     if !egui {
         return ScopeContent::Yielding(sid);
     }
-    let typing = crate::shortcuts::focused_explorer_typing(state, engine);
+    let surface = engine.find_surface_by_id(sid);
+    let graph_typing = surface.and_then(|s| graph_text_input_active(state, s)) == Some(true);
+    let typing = graph_typing || crate::shortcuts::focused_explorer_typing(state, engine);
     let edits = EditBindings::from_settings(&engine.settings.keybindings).with_judged(replay_edit);
+    // macOS에서는 command가 Cmd지만 egui의 단어 지우기는 물리 Ctrl을 읽는다.
+    let delete_word = cfg!(target_os = "macos")
+        && graph_typing
+        && key.key == Some(egui::Key::W)
+        && key.modifiers == egui::Modifiers::CTRL;
     let takes = typing
         && (key.consumed_by(PopupKeyboard::Text, &edits)
-            || key.key.is_some_and(|k| text_edit_builtin(k, key.modifiers)));
+            || key.key.is_some_and(|k| text_edit_builtin(k, key.modifiers))
+            || delete_word);
     let drawer_escape = key.key == Some(egui::Key::Escape)
         && key.modifiers == egui::Modifiers::NONE
         && !key.super_held
-        && engine.find_surface_by_id(sid).is_some_and(|s| {
+        && surface.is_some_and(|s| {
             (s.workflow().is_some() && state.workflow_graph_views.drawer_open(sid))
                 || (s.child_graph().is_some()
                     && state
@@ -661,3 +686,7 @@ mod tests;
 #[cfg(test)]
 #[path = "tests/explorer_escape_tests.rs"]
 mod explorer_escape_tests;
+
+#[cfg(test)]
+#[path = "tests/graph_input_tests.rs"]
+pub(crate) mod graph_input_tests;

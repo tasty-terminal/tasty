@@ -239,6 +239,7 @@ fn route_non_domain(
         | Intent::Frame(_)
         | Intent::ForwardMirror { .. }
         | Intent::RespondApproval { .. }
+        | Intent::AnswerTaskQuestion { .. }
         | Intent::Ui(_)
         | Intent::NewTabWithFollowup { .. }
         | Intent::PrepareTutorial { .. } => {

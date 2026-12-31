@@ -612,6 +612,7 @@ src/catalog/components/viewers/md_address.rs	No matching path	explorer.address.e
 src/catalog/components/viewers/md_address.rs	Reload	html_address.reload
 src/catalog/components/viewers/md_address.rs	disabled	settings.file_handler.common.disabled
 src/catalog/components/viewers/md_address.rs	disconnected	status_bar.remote_disconnected
+src/catalog/components/viewers/md_address.rs	{} · {} · {}	workflow_list.question_meta
 src/catalog/components/viewers/md_large_file.rs	Cancel	button.cancel,download_run.dialog.cancel,explorer.op.cancel,hub.install.cancel,preset.popup.cancel_button,quit_modal.cancel_button,remote_attach.cancel,remote_tool.cancel,settings.keybindings.key_recorder_cancel,settings.share.cancel,setup.cancel,transfer.progress.cancel
 src/catalog/components/viewers/md_large_file.rs	Open	button.open,display_window.list_open,display_window.list_state_open,explorer.props.open,file_handler.picker.open_button,filepicker.open_button,port_scanner.state_open,settings.share.kb_import_button
 src/catalog/components/viewers/workflow.rs	Cancelled	workflow.job_status.cancelled,workflow.job_tooltip.cancelled,workflow.tooltip.cancelled
@@ -646,29 +647,12 @@ src/catalog/components/viewers/workflow/detail.rs	Duration	workflow.detail.durat
 src/catalog/components/viewers/workflow/detail.rs	Error	workflow.detail.error
 src/catalog/components/viewers/workflow/detail.rs	Exit code	workflow.detail.exit_code
 src/catalog/components/viewers/workflow/detail.rs	Job	workflow.detail.job,workflow.job_detail.kind_tag
-src/catalog/components/viewers/workflow/detail.rs	Open session	workflow.detail.open_session
 src/catalog/components/viewers/workflow/detail.rs	Started	workflow.detail.started
 src/catalog/components/viewers/workflow/detail.rs	Why the wait closed	workflow.detail.wait_closed
 src/catalog/components/viewers/workflow/detail.rs	Why unknown	workflow.detail.why_unknown
 src/catalog/components/viewers/workflow/detail.rs	job result	workflow.rel.from_job
 src/catalog/components/viewers/workflow/detail.rs	—	port_scanner.external_dash,workflow.detail.none
 src/catalog/components/viewers/workflow/edges.rs	fallback	workflow.rel.fallback
-src/catalog/components/viewers/workflow/input.rs	Answer with	workflow.input.answer_with
-src/catalog/components/viewers/workflow/input.rs	Apply	explorer.props.perm.apply,gallery_plugin_setup.apply,port_scanner.state_filter_apply,preset.popup.apply_button,remote_tool.filter_apply,settings.file_handler.hook_handlers.seq_apply,settings.keybindings.apply_button
-src/catalog/components/viewers/workflow/input.rs	Cancelled while waiting for an answer	workflow.input.closed.cancelled
-src/catalog/components/viewers/workflow/input.rs	Choices	workflow.input.choices
-src/catalog/components/viewers/workflow/input.rs	Copy answer command	workflow.input.copy_command
-src/catalog/components/viewers/workflow/input.rs	Deadline	workflow.input.deadline
-src/catalog/components/viewers/workflow/input.rs	No answer received before the deadline	workflow.input.closed.input_timeout
-src/catalog/components/viewers/workflow/input.rs	Open session	workflow.detail.open_session
-src/catalog/components/viewers/workflow/input.rs	Question	workflow.input.prompt
-src/catalog/components/viewers/workflow/input.rs	Skip	explorer.conflict.skip,setup.plugins_skip
-src/catalog/components/viewers/workflow/input.rs	Tasty restarted during the wait, so the session that requested the answer is unavailable	workflow.input.closed.host_restart
-src/catalog/components/viewers/workflow/input.rs	The answer deadline passed at {}	workflow.why.deadline_passed
-src/catalog/components/viewers/workflow/input.rs	The command requested an answer · {}	workflow.why.input_declared_run
-src/catalog/components/viewers/workflow/input.rs	The deadline passed at {}. Answers are no longer accepted. The wait closes when the runner resumes.	workflow.input.deadline_passed_notice
-src/catalog/components/viewers/workflow/input.rs	The {} session requested an answer · {}	workflow.why.input_declared_agent
-src/catalog/components/viewers/workflow/input.rs	Waiting for your answer · {}	workflow.why.input_node
 src/catalog/components/viewers/workflow/input.rs	closed	workflow.run_state.closed
 src/catalog/components/viewers/workflow/node.rs	run	command_palette.hint_run
 src/catalog/components/viewers/workflow/phase.rs	Budget wait	workflow.budget.label

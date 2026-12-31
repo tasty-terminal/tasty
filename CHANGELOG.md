@@ -21,6 +21,7 @@
 
 ### Added
 
+- [Workflows 팝업](docs/features/agent-collaboration/screens/workflow-list-popup.md#열린-질문)에서 열린 질문을 고르면 해당 task의 상세가 열린다. 이 호스트에서 사용자의 답을 기다리는 질문에는 팝업이나 [그래프 탭](docs/surfaces/workflow-graph/screens/graph.md#답을-기다리는-task)에서 바로 답할 수 있다.
 - [첫 실행 마법사](docs/features/settings/index.md#첫-실행-설정)에서 **공식 플러그인 모두 설치**를 누르면 동봉되거나 이미 설치된 항목을 제외한 공식 플러그인을 GitHub 최신 릴리스에서 한꺼번에 받는다. GitHub 연결 실패, 시간 초과, 서버 오류를 구분해 알리고, 받을 항목이 없으면 Hub 목록을 보거나 다음 단계로 넘어갈 수 있다.
 - 로컬 workflow를 제출할 때 [질문에 답할 에이전트 세션](docs/features/agent-collaboration/index.md)을 지정할 수 있다. 세션이 없거나 답이 늦으면 사용자에게 알린다. 담당 에이전트는 `task-handoff`로 이유와 함께 바로 넘길 수 있다.
 - 도구 메뉴의 [포트…](docs/features/listening-ports/index.md)를 열면 즐겨찾기가 먼저 보인다. 서버를 켜기 전에 번호로 등록하고 열림과 닫힘을 확인할 수 있다. Tasty에서 동작 중인 포트와 전체 포트는 각각 별도 탭에서 본다.

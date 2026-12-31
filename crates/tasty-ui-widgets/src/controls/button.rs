@@ -121,6 +121,7 @@ pub struct Button<'a> {
     enabled: bool,
     /// 컨테이너 폭을 채운다(디자인 `block`).
     block: bool,
+    align_start: bool,
     /// 라벨 앞 leading 아이콘(디자인 `leadingIcon`). icon-size-md, fg 색으로 그려짐.
     leading_icon: Option<IconPainter<'a>>,
     /// leading 아이콘 칸의 변 길이. `None` 이면 icon-size-md.
@@ -149,6 +150,7 @@ impl<'a> Button<'a> {
             size: ControlSize::Md,
             enabled: true,
             block: false,
+            align_start: false,
             leading_icon: None,
             leading_icon_size: None,
             trailing_icon: None,
@@ -204,6 +206,11 @@ impl<'a> Button<'a> {
 
     pub fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
+        self
+    }
+
+    pub(crate) fn align_start(mut self) -> Self {
+        self.align_start = true;
         self
     }
 
@@ -431,7 +438,11 @@ impl<'a> Button<'a> {
                 0.0
             })
             + (if has_trailing { icon_glyph + gap } else { 0.0 });
-        let mut x = rect.center().x - group_w * 0.5;
+        let mut x = if self.align_start {
+            rect.left() + self.size.pad_x(theme)
+        } else {
+            rect.center().x - group_w * 0.5
+        };
         let cy = rect.center().y;
         let fg_col = self.label_ink(theme, fg);
         let icon_col = self.icon_ink(theme, fg_col);

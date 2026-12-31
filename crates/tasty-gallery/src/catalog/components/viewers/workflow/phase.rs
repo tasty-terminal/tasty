@@ -26,7 +26,7 @@ fn retry_or_cancel() -> &'static str {
 const LOST_REASON: &str = "run result lost: pid 4242 ended after a host restart and its exit status could not be collected";
 
 impl Node {
-    fn awaiting(&self) -> Option<(&str, &str)> {
+    pub(super) fn awaiting(&self) -> Option<(&str, &str)> {
         match (&self.status, &self.phase) {
             (Status::Running, Some(Phase::AwaitingInput { provider, since })) => {
                 Some((provider, since))
@@ -155,9 +155,10 @@ impl Node {
     /// 상세 패널의 입력 대기 알림 문구.
     pub fn awaiting_notice(&self) -> Option<String> {
         let (provider, since) = self.awaiting()?;
-        Some(format!(
-            "The {provider} session is waiting for a person \u{b7} {since}. \
-             The graph continues after you answer it."
+        Some(crate::i18n::t_fmt2(
+            "workflow.detail.awaiting_notice",
+            provider,
+            since,
         ))
     }
 }
@@ -270,10 +271,7 @@ pub fn draw_phases(ui: &mut egui::Ui, theme: &Theme) {
     spec::note(
         ui,
         theme,
-        "Click. Selecting an awaiting node opens the detail panel with a yellow notice and an Open \
-         session button (secondary sm) that focuses the agent session surface. It is a user action \
-         only; agents never trigger it. The workflow list row adds a mono ! 1 needs input before the \
-         rollup chip; the rollup itself stays running.",
+        "Selecting a waiting task shows who should answer. Local user questions have a form. A provider prompt offers Open session. The workflow row counts open questions before the rollup, which stays running.",
     );
 }
 

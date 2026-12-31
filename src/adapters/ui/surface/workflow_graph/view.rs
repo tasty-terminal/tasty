@@ -68,6 +68,10 @@ pub(crate) struct WorkflowSourceTarget<'a> {
 }
 
 impl WorkflowGraphSource {
+    pub(super) fn remote(&self) -> bool {
+        matches!(self.target, Some((HostRef::Mirror(_), _)))
+    }
+
     /// 이 프레임에 새로 읽어야 하는지.
     fn is_stale(&self, now: Instant) -> bool {
         self.last_poll
@@ -174,9 +178,19 @@ pub(crate) fn read_error_text(error: &crate::runtime::workflow_query::ReadError)
 pub struct WorkflowGraphView {
     pub source: WorkflowGraphSource,
     pub canvas: GraphView,
+    pub(super) answers: super::answer::Answers,
+    pub(super) answer_focused: bool,
 }
 
 impl WorkflowGraphView {
+    pub(crate) fn text_input_active(&self) -> bool {
+        self.answer_focused
+    }
+
+    pub(crate) fn clear_input_focus(&mut self) {
+        self.answer_focused = false;
+    }
+
     /// surface 세대가 바뀌면(닫혔다 다시 열림·교체) 소스와 화면 상태를 함께 버린다.
     fn bind_surface_activation(&mut self, activation: Option<u64>) {
         if self.source.surface_activation != activation {
@@ -198,6 +212,12 @@ pub struct WorkflowGraphViewStore {
 impl WorkflowGraphViewStore {
     pub(crate) fn cached_surfaces(&self) -> impl Iterator<Item = SurfaceId> + '_ {
         self.views.keys().copied()
+    }
+
+    pub(crate) fn text_input_active(&self, sid: SurfaceId) -> bool {
+        self.views
+            .get(&sid)
+            .is_some_and(WorkflowGraphView::text_input_active)
     }
 
     pub(crate) fn drawer_open(&self, sid: SurfaceId) -> bool {
@@ -256,6 +276,7 @@ impl WorkflowGraphViewStore {
     /// 이전 대상의 타이머가 다시 등록되지 않는다.
     fn note_visible(&mut self, requests: &[WorkflowPollRequest]) {
         for (id, view) in &mut self.views {
+            view.clear_input_focus();
             if !requests.iter().any(|request| request.surface_id == *id) {
                 view.source.query = None;
             }

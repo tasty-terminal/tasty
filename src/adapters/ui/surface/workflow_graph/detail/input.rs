@@ -1,155 +1,207 @@
-//! 입력 대기 블록. 답 입력란은 없고, 누가 무엇을 기다리는지와 답할 명령 한 줄을 보인다.
-//! provider 대기(세션 자체의 입력 요청)는 기존 알림이 맡고 여기서는 답 명령이 있는 대기만 그린다.
-
-use tasty_type_appearance::theme::Theme;
-use tasty_ui_widgets::{
-    Button, ButtonVariant, ControlSize, drawer_mono_row, drawer_prose_block, drawer_section,
-    drawer_text_block, margin_all, vspace,
-};
-
-use super::super::model::{
-    InputWaitData, WaitFrom, WorkflowNodeData, format_clock, format_duration_ms,
-};
+//! Map the local wait and the current answer receipt to the shared drawer.
+use super::super::answer::Answer;
+use super::super::model::{InputWaitData, WaitFrom, WaitOwner, format_clock, format_duration_ms};
+use super::DetailAction;
 use crate::i18n::{t, t_fmt, t_fmt2};
+use tasty_agent::task::input_wait::HandoffReason;
+use tasty_type_appearance::theme::Theme;
+use tasty_ui_widgets::{WaitBlock, WaitEvent, WaitNotice, WaitPreview, vspace};
 
-/// 열린 대기를 그린다. 선언한 agent 세션을 여는 버튼이 눌리면 그 세션의 surface id.
-pub fn input_wait_block(
-    ui: &mut egui::Ui,
-    theme: &Theme,
-    node: &WorkflowNodeData,
-    now_ms: u64,
-) -> Option<u32> {
-    let wait = node.wait.as_ref()?;
-    let passed = wait.deadline_passed(now_ms);
-    let open = notice_box(ui, theme, wait, passed, now_ms);
-    vspace(ui, theme.spacing_sm);
+fn owner_notice(wait: &InputWaitData, now: u64) -> (WaitNotice<'static>, Option<u32>) {
+    let mut notice = WaitNotice::default();
+    let passed = wait.deadline_passed(now);
+    let waited = format_duration_ms(now.saturating_sub(wait.since));
+    let mut session = None;
+    if let WaitOwner::Agent {
+        role,
+        session: owner,
+    } = &wait.owner
+    {
+        notice
+            .lines
+            .push(t_fmt2("workflow.input.owner_agent", role, &waited));
+        if !passed {
+            session = Some(owner.surface_id);
+            notice.session = Some(t("workflow.input.owner_agent_session"));
+        }
+    } else if !passed {
+        notice.lines.push(match &wait.from {
+            WaitFrom::Node => t_fmt("workflow.input.notice_node", &waited),
+            WaitFrom::DeclaredAgent {
+                provider,
+                surface_id,
+            } => {
+                session = *surface_id;
+                notice.session = session.map(|_| t("workflow.detail.open_session"));
+                t_fmt2("workflow.input.notice_declared_agent", provider, &waited)
+            }
+            WaitFrom::DeclaredRun => t_fmt("workflow.input.notice_declared_run", &waited),
+        });
+    }
+    if let Some(deadline) = wait.deadline_ms.filter(|_| passed) {
+        notice.lines.push(t_fmt(
+            "workflow.input.deadline_passed_notice",
+            &format_clock(deadline),
+        ));
+    }
+    if let Some(h) = &wait.handoff {
+        notice.caption = Some((
+            t("workflow.input.handoff_caption"),
+            match h.reason {
+                HandoffReason::Timeout => t_fmt("task_question_notice.timeout", &h.role),
+                HandoffReason::NoSession => t_fmt("task_question_notice.no_session", &h.role),
+                HandoffReason::HandedOver => t_fmt2(
+                    "task_question_notice.handed_over",
+                    &h.role,
+                    h.note.as_deref().unwrap_or_default(),
+                ),
+            },
+        ));
+    }
+    (notice, session)
+}
 
-    if !wait.prompt.is_empty() {
-        drawer_prose_block(
-            ui,
-            theme,
-            t("workflow.input.prompt"),
-            &wait.prompt,
-            theme.workflow_detail_log_max_height(),
-        );
-        vspace(ui, theme.spacing_sm);
-    }
-    if !wait.choices.is_empty() {
-        drawer_section(ui, theme, t("workflow.input.choices"));
-        choices(ui, theme, wait);
-        vspace(ui, theme.spacing_sm);
-    }
-    if let Some(deadline) = wait.deadline_ms {
+fn block<'a>(
+    wait: &'a InputWaitData,
+    answer: tasty_ui_widgets::WaitAnswer<'a>,
+    now: u64,
+    remote: bool,
+) -> (WaitBlock<'a>, Option<u32>) {
+    let (notice, session) = owner_notice(wait, now);
+    let passed = wait.deadline_passed(now);
+    let deadline = wait.deadline_ms.map(|deadline| {
         let at = format_clock(deadline);
-        let value = if passed {
+        if passed {
             at
         } else {
             format!(
-                "{at} \u{b7} {}",
+                "{at} · {}",
                 t_fmt(
                     "workflow.input.time_left",
-                    &format_duration_ms(deadline.saturating_sub(now_ms))
+                    &format_duration_ms(deadline.saturating_sub(now))
                 )
             )
-        };
-        drawer_mono_row(ui, theme, t("workflow.input.deadline"), &value);
-        vspace(ui, theme.spacing_sm);
-    }
-    // 기한이 지난 대기는 답을 받지 않으므로 명령을 보이지 않는다.
-    if !passed {
-        drawer_text_block(
-            ui,
-            theme,
-            t("workflow.input.answer_with"),
-            &wait.answer_command,
-            theme.workflow_detail_out_max_height(),
-            Some(t("workflow.input.copy_command")),
-        );
-        vspace(ui, theme.spacing_sm);
-    }
-    open
+        }
+    });
+    let view = WaitBlock {
+        t,
+        notice,
+        prompt: &wait.prompt,
+        choices: wait
+            .choices
+            .iter()
+            .map(|(key, label)| (key.as_str(), label.as_deref().unwrap_or_default()))
+            .collect(),
+        deadline,
+        command: &wait.answer_command,
+        assigned: wait.owner.role().is_some(),
+        passed,
+        remote,
+        declared_agent: matches!(wait.from, WaitFrom::DeclaredAgent { .. }),
+        answer,
+        preview: WaitPreview::Live,
+    };
+    (view, session)
 }
 
-/// 입력 대기 색의 알림 상자. 선언한 agent 대기는 세션을 여는 버튼을 함께 둔다.
-fn notice_box(
+pub(super) fn input_wait_block(
     ui: &mut egui::Ui,
     theme: &Theme,
-    wait: &InputWaitData,
-    passed: bool,
-    now_ms: u64,
-) -> Option<u32> {
-    let waited = format_duration_ms(now_ms.saturating_sub(wait.since));
-    let text = match (&wait.from, wait.deadline_ms.filter(|_| passed)) {
-        (_, Some(deadline)) => t_fmt(
-            "workflow.input.deadline_passed_notice",
-            &format_clock(deadline),
-        ),
-        (WaitFrom::Node, None) => t_fmt("workflow.input.notice_node", &waited),
-        (WaitFrom::DeclaredAgent { provider, .. }, None) => {
-            t_fmt2("workflow.input.notice_declared_agent", provider, &waited)
+    task: &str,
+    answer: &mut Answer,
+    now: u64,
+    remote: bool,
+) -> (Option<DetailAction>, bool) {
+    let (view, session) = block(&answer.wait, answer.display(), now, remote);
+    let mut draft = answer.draft.clone();
+    let response = ui
+        .push_id((task, &answer.wait.wait_id), |ui| {
+            view.show(ui, theme, &mut draft)
+        })
+        .inner;
+    vspace(ui, theme.spacing_sm);
+    let action = match response.event {
+        WaitEvent::Session => session.map(DetailAction::OpenSession),
+        WaitEvent::Send | WaitEvent::Edited => {
+            answer.draft = draft;
+            answer.edit();
+            (response.event == WaitEvent::Send).then(|| DetailAction::Answer(task.to_owned()))
         }
-        (WaitFrom::DeclaredRun, None) => t_fmt("workflow.input.notice_declared_run", &waited),
+        WaitEvent::None => None,
     };
-    let session = match &wait.from {
-        WaitFrom::DeclaredAgent { surface_id, .. } if !passed => *surface_id,
-        _ => None,
-    };
-    let mut open = false;
-    egui::Frame::NONE
-        .fill(theme.workflow_phase_awaiting_bg().to_egui())
-        .stroke(egui::Stroke::new(
-            theme.border_width.value(),
-            theme.workflow_phase_awaiting().to_egui(),
-        ))
-        .corner_radius(theme.corner_radius_sm.value())
-        .inner_margin(margin_all(theme.spacing_sm))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(text)
-                        .size(theme.font_size_caption.value())
-                        .color(theme.text_primary().to_egui()),
-                )
-                .wrap(),
-            );
-            if session.is_some() {
-                open = Button::new(t("workflow.detail.open_session"))
-                    .variant(ButtonVariant::Secondary)
-                    .size(ControlSize::Sm)
-                    .show(ui, theme)
-                    .clicked();
-            }
-        });
-    session.filter(|_| open)
+    (action, response.text_input_active)
 }
 
-/// 선택지 — key(mono) 와 label 의 두 열.
-fn choices(ui: &mut egui::Ui, theme: &Theme, wait: &InputWaitData) {
-    egui::Grid::new(("workflow_input_choices", &wait.answer_command))
-        .num_columns(2)
-        .spacing(egui::vec2(
-            theme.spacing_md.value(),
-            theme.spacing_xs.value(),
-        ))
-        .show(ui, |ui| {
-            for (key, label) in &wait.choices {
-                ui.label(
-                    egui::RichText::new(key)
-                        .monospace()
-                        .size(theme.font_size_caption.value())
-                        .color(theme.text_primary().to_egui()),
-                );
-                ui.add(
-                    egui::Label::new(
-                        egui::RichText::new(label.as_deref().unwrap_or_default())
-                            .size(theme.font_size_caption.value())
-                            .color(theme.text_secondary().to_egui()),
-                    )
-                    .wrap(),
-                );
-                ui.end_row();
-            }
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::workflow_query::fixtures::card;
+    use tasty_agent::task::input_wait::{Handoff, InputWait, WaitSource};
+    use tasty_task_runtime::question_watch::{AnswerSession, Answerer};
+    use tasty_ui_widgets::WaitAnswer;
+
+    #[test]
+    fn agent_session_handoffs_deadline_and_remote_paths() {
+        crate::i18n::init("en");
+        let mut c = card("tr", tasty_agent::TaskState::Running);
+        c.input_wait = Some(InputWait {
+            wait_id: "1.1".into(),
+            source: WaitSource::Declared,
+            prompt: "Ship?".into(),
+            choices: None,
+            opened_at: 1,
+            deadline_ms: Some(100),
+            handoff: None,
         });
+        c.provider = Some("codex".into());
+        c.surface_id = Some(1);
+        let owner = Answerer {
+            role: "review".into(),
+            session: Some(AnswerSession {
+                provider: "claude".into(),
+                surface_id: 7,
+            }),
+            handoff_after_ms: 5,
+        };
+        let user = InputWaitData::from_card(&c, None).unwrap();
+        let (local, id) = block(&user, WaitAnswer::Editing, 5, false);
+        assert!(local.form() && local.open());
+        assert_eq!(id, Some(1));
+        let (remote, _) = block(&user, WaitAnswer::Editing, 5, true);
+        assert!(!remote.form() && remote.open());
+        let (expired, id) = block(&user, WaitAnswer::Editing, 100, false);
+        assert!(!expired.form() && !expired.open());
+        assert_eq!(id, None);
+        let agent = InputWaitData::from_card(&c, Some(&owner)).unwrap();
+        let (assigned, id) = block(&agent, WaitAnswer::Editing, 5, false);
+        assert!(!assigned.form() && !assigned.open());
+        assert_eq!(id, Some(7));
+        let (expired, id) = block(&agent, WaitAnswer::Editing, 101, false);
+        assert_eq!(expired.notice.lines.len(), 2);
+        assert!(id.is_none());
+        for reason in [
+            HandoffReason::Timeout,
+            HandoffReason::NoSession,
+            HandoffReason::HandedOver,
+        ] {
+            c.input_wait.as_mut().unwrap().handoff = Some(Handoff {
+                reason,
+                role: "review".into(),
+                note: Some("please check".into()),
+                at: 4,
+                by: None,
+            });
+            let handed = InputWaitData::from_card(&c, Some(&owner)).unwrap();
+            let (v, id) = block(&handed, WaitAnswer::Editing, 6, false);
+            assert!(v.form());
+            assert_eq!(id, Some(1));
+            let (caption, line) = v.notice.caption.unwrap();
+            assert_eq!(caption, t("workflow.input.handoff_caption"));
+            assert!(line.contains("review"));
+            assert_eq!(
+                line.contains("please check"),
+                reason == HandoffReason::HandedOver
+            );
+        }
+    }
 }

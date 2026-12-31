@@ -3433,6 +3433,7 @@ job_not_started_note = "作业 {} 未开始，已跳过此任务。"
 wait_closed = "等待结束的原因"
 
 [workflow.input.closed]
+attempt_ended = "等待回复时本次任务执行已结束"
 input_timeout = "截止时间前未收到回复"
 cancelled = "等待回复时已取消"
 host_restart = "等待回复期间 Tasty 重启，发起请求的会话已不可用"
@@ -3452,11 +3453,31 @@ no_candidate = "请求量超出资源预算总量，等待资源预算调整"
 memory_pressure = "本机空闲内存低于新请求的准入阈值"
 blocked_by_direct = "直接启动的会话占用了为此请求预留的资源"
 
+[workflow.input.rejected]
+already_answered = "{} 已回复此问题。"
+wait_closed = "已停止等待回复。"
+invalid_answer = "回复不符合指定格式。"
+
 [workflow.input]
+answer = "回复"
+comment = "备注（可选）"
+comment_placeholder = "添加备注"
+answer_placeholder = "输入回复"
+send = "发送"
+sending = "正在发送"
+sent = "回复已发送"
+sent_by_you = "你"
+recorded_answer = "已记录的回复"
+answered_note = "已收到回复。会话将在下一轮读取回复。"
+# owner_agent takes the role and time waited.
+owner_agent = "由角色 {} 负责回复 · {}。"
+owner_agent_session = "打开会话"
+handoff_caption = "已转交给你"
+answer_in_session = "在会话中回复"
 # notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
-notice_node = "正在等待回复 · {}。使用下方命令回复后，图将继续执行。"
-notice_declared_agent = "{} 会话已请求回复 · {}。使用下方命令回复后，图将继续执行。"
-notice_declared_run = "命令已请求回复 · {}。使用下方命令回复后，图将继续执行。"
+notice_node = "正在等待回复 · {}。回复后，图将继续执行。"
+notice_declared_agent = "{} 会话已请求回复 · {}。回复后，图将继续执行。"
+notice_declared_run = "命令已请求回复 · {}。回复后，图将继续执行。"
 prompt = "问题"
 choices = "选项"
 deadline = "截止时间"
@@ -3516,6 +3537,11 @@ not_started = "未开始"
 judgment_pending = "结果待定"
 
 [workflow_list]
+questions = "待回复问题"
+questions_count = "待回复问题 · {}"
+# question_meta takes the task name, workflow name and time waited.
+question_meta = "{} · {} · {}"
+question_role = "角色 {}"
 times = "等待 {} · 执行 {}"
 attention = "需要处理"
 tools_menu_item = "工作流"

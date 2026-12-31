@@ -3417,6 +3417,7 @@ job_not_started_note = "ジョブ {} が開始されなかったため、スキ�
 wait_closed = "待機が終了した理由"
 
 [workflow.input.closed]
+attempt_ended = "応答待機中にタスクの試行が終了"
 input_timeout = "期限内に応答なし"
 cancelled = "応答待機中に取消"
 host_restart = "応答待機中に Tasty が再起動し、応答を求めたセッションが利用できなくなりました"
@@ -3436,11 +3437,31 @@ no_candidate = "要求量がリソース上限を超えているため、上限�
 memory_pressure = "システムの空きメモリが新規リクエストの受付しきい値未満"
 blocked_by_direct = "このリクエスト用に確保したリソースを、直接開始したセッションが使用中"
 
+[workflow.input.rejected]
+already_answered = "この質問には {} がすでに応答しました。"
+wait_closed = "応答待機は終了しました。"
+invalid_answer = "応答が指定の形式と一致しません。"
+
 [workflow.input]
+answer = "応答"
+comment = "コメント（任意）"
+comment_placeholder = "コメントを追加"
+answer_placeholder = "応答を入力"
+send = "送信"
+sending = "送信中"
+sent = "応答を送信済み"
+sent_by_you = "あなた"
+recorded_answer = "記録された応答"
+answered_note = "応答を受け取りました。セッションは次のターンで応答を読み取ります。"
+# owner_agent takes the role and time waited.
+owner_agent = "{} 役割が応答を担当します · {}。"
+owner_agent_session = "セッションを開く"
+handoff_caption = "あなたに引き継ぎ済み"
+answer_in_session = "セッションで応答"
 # notice_* 의 마지막 자리표시자는 기다린 시간이고, declared_agent 의 첫 자리표시자는 provider 다.
-notice_node = "応答待ち · {}。下のコマンドで応答するとグラフが続行します。"
-notice_declared_agent = "{} セッションが応答を求めました · {}。下のコマンドで応答するとグラフが続行します。"
-notice_declared_run = "コマンドが応答を求めました · {}。下のコマンドで応答するとグラフが続行します。"
+notice_node = "応答待ち · {}。応答するとグラフが続行します。"
+notice_declared_agent = "{} セッションが応答を求めました · {}。応答するとグラフが続行します。"
+notice_declared_run = "コマンドが応答を求めました · {}。応答するとグラフが続行します。"
 prompt = "質問"
 choices = "選択肢"
 deadline = "応答期限"
@@ -3500,6 +3521,11 @@ not_started = "未開始"
 judgment_pending = "結果確定待ち"
 
 [workflow_list]
+questions = "未回答の質問"
+questions_count = "未回答の質問 · {}"
+# question_meta takes the task name, workflow name and time waited.
+question_meta = "{} · {} · {}"
+question_role = "役割 {}"
 times = "待機 {} · 実行 {}"
 attention = "要対応"
 tools_menu_item = "ワークフロー"

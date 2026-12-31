@@ -146,7 +146,15 @@ mod tests {
         let mut out = ctx.run_pass(input, |ctx| {
             ctx.root_ui(|root_ui| {
                 egui::CentralPanel::default().show(root_ui, |ui| {
-                    super::super::draw_detail(ui, &theme, &graph, &graph.nodes[0], 0);
+                    super::super::draw_detail(
+                        ui,
+                        &theme,
+                        &graph,
+                        &graph.nodes[0],
+                        0,
+                        &mut Default::default(),
+                        false,
+                    );
                 })
             });
         });

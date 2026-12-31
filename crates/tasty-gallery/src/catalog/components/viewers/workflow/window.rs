@@ -22,11 +22,6 @@ fn popup_size(theme: &Theme) -> egui::Vec2 {
     )
 }
 
-/// back bar 높이 — `--tasty-drilldown-backbar-height`.
-fn backbar_height(theme: &Theme) -> f32 {
-    theme.drilldown_backbar_height().value()
-}
-
 /// 창 껍데기 — 보더 + 타이틀바. 내용 rect 를 돌려준다.
 fn chrome(ui: &mut egui::Ui, theme: &Theme, rect: egui::Rect, title: &str) -> egui::Rect {
     let radius = theme.corner_radius.value();
@@ -109,6 +104,9 @@ fn list_view(
     let toggle_h = theme.checkbox_size().value() + theme.spacing_xs.value() * 2.0;
     let footer_h = theme.item_height_interactive.value() + theme.spacing_sm.value() * 2.0;
 
+    let mut query = ui
+        .data(|d| d.get_temp::<String>(ui.make_persistent_id((salt, "query"))))
+        .unwrap_or_default();
     let filter = egui::Rect::from_min_size(body.min, egui::vec2(body.width(), filter_h));
     let mut fu = ui.new_child(
         egui::UiBuilder::new()
@@ -127,7 +125,7 @@ fn list_view(
                 - filter_w
                 - theme.spacing_sm.value())
             .max(0.0);
-            let mut query = String::new();
+
             Input::new()
                 .icon(&|ui, rect, color| {
                     icons::SEARCH.image(rect.height(), color).paint_at(ui, rect);
@@ -208,7 +206,17 @@ fn list_view(
             .layout(egui::Layout::top_down(egui::Align::Min)),
     );
     lu.set_clip_rect(list);
-    rows::list(&mut lu, theme, entries, list.width(), salt);
+    let id = ui.make_persistent_id((salt, "query"));
+    ui.data_mut(|d| d.insert_temp(id, query.clone()));
+    egui::ScrollArea::vertical()
+        .id_salt(salt)
+        .max_height(list.height())
+        .scroll_source(tasty_egui_theme::NO_DRAG_SCROLL)
+        .show(&mut lu, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.;
+            questions(ui, theme, entries, &query, salt);
+            rows::list(ui, theme, entries, list.width(), salt);
+        });
 
     ui.painter().hline(body.x_range(), list.max.y, sep);
     let footer = egui::Rect::from_min_max(egui::pos2(body.min.x, list.max.y), body.max);
@@ -237,79 +245,83 @@ fn list_view(
 /// 뒤로 가기 바에 줌 도구와 러너 배지를 두고 그 아래에 캔버스·상세를 그린다.
 /// 목록에서 이미 workflow를 선택했으므로 별도 workflow 선택기는 두지 않는다.
 fn detail_view(ui: &mut egui::Ui, theme: &Theme, body: egui::Rect, entry: &Entry, salt: &str) {
-    let bar_h = backbar_height(theme);
-    let bar = egui::Rect::from_min_size(body.min, egui::vec2(body.width(), bar_h));
-    ui.painter().hline(
-        bar.x_range(),
-        bar.max.y,
-        egui::Stroke::new(
-            theme.border_width.value(),
-            theme.drilldown_backbar_border().to_egui_premultiplied(),
-        ),
-    );
-    let pad = theme.drilldown_backbar_padding_x().value();
-    let glyph_w = theme.item_height_tab.value();
-    ui.painter().text(
-        egui::pos2(bar.min.x + pad + glyph_w / 2.0, bar.center().y),
-        egui::Align2::CENTER_CENTER,
-        "\u{2039}",
-        egui::FontId::proportional(theme.font_size_body.value()),
-        theme.text_muted().to_egui(),
-    );
-    ui.painter().text(
-        egui::pos2(
-            bar.min.x + pad + glyph_w + theme.drilldown_backbar_gap().value(),
-            bar.center().y,
-        ),
-        egui::Align2::LEFT_CENTER,
-        &entry.graph.name,
-        egui::FontId::proportional(theme.font_size_body.value()),
-        theme.text_primary().to_egui(),
-    );
-
-    let rest = egui::Rect::from_min_max(egui::pos2(body.min.x, bar.max.y), body.max);
-    let key = ui.scope_id().with(("popup_view", salt, &entry.graph.id));
-    let (mut view, mut dir) = ui.data(|d| d.get_temp(key)).unwrap_or_else(|| {
-        let mut view = tasty_ui_widgets::GraphView::default();
-        view.selected = Some("unit".to_owned());
-        (view, Orientation::TopDown)
-    });
     let cluster = tasty_ui_widgets::graph_zoom_cluster_size(theme, true);
     let badge_w = runner::badge_width(ui, theme, &entry.graph.runner);
     let badge_h = theme.workflow_runner_height().value();
     let gap = theme.spacing_sm.value();
-    let badge_rect = egui::Rect::from_min_size(
-        egui::pos2(bar.max.x - pad - badge_w, bar.center().y - badge_h / 2.0),
-        egui::vec2(badge_w, badge_h),
-    );
-    let cluster_rect = egui::Rect::from_min_size(
-        egui::pos2(
-            badge_rect.min.x - gap - cluster.x,
-            bar.center().y - cluster.y / 2.0,
-        ),
-        cluster,
-    );
-    if let Some(action) = tasty_ui_widgets::draw_zoom_cluster(
-        ui,
-        theme,
-        cluster_rect,
-        &view,
-        dir,
-        &canvas::chrome_labels(),
-    ) {
+    let wrap =
+        cluster.x + gap + badge_w > body.width() - theme.workflow_row_name_min_width().value();
+    let key = ui.scope_id().with(("popup_view", salt, &entry.graph.id));
+    let (mut view, mut dir) = ui.data(|d| d.get_temp(key)).unwrap_or_else(|| {
+        let mut view = tasty_ui_widgets::GraphView::default();
+        view.selected = Some(
+            if salt == "input-wait-popup-narrow" {
+                "r_check"
+            } else {
+                "unit"
+            }
+            .to_owned(),
+        );
+        (view, Orientation::TopDown)
+    });
+    let action = std::cell::Cell::new(None);
+    let initial = view.clone();
+    let actions = |ui: &mut egui::Ui, theme: &Theme| {
+        let size = if wrap {
+            egui::vec2(
+                cluster.x.max(badge_w),
+                cluster.y + theme.spacing_xs.value() + badge_h,
+            )
+        } else {
+            egui::vec2(cluster.x + gap + badge_w, cluster.y.max(badge_h))
+        };
+        let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+        let cluster_rect = egui::Rect::from_min_size(
+            if wrap {
+                egui::pos2(rect.right() - cluster.x, rect.top())
+            } else {
+                rect.min
+            },
+            cluster,
+        );
+        let badge_rect = egui::Rect::from_min_size(
+            egui::pos2(
+                rect.right() - badge_w,
+                if wrap {
+                    rect.bottom() - badge_h
+                } else {
+                    rect.center().y - badge_h / 2.
+                },
+            ),
+            egui::vec2(badge_w, badge_h),
+        );
+        action.set(tasty_ui_widgets::draw_zoom_cluster(
+            ui,
+            theme,
+            cluster_rect,
+            &initial,
+            dir,
+            &canvas::chrome_labels(),
+        ));
+        runner::paint_badge(ui, theme, badge_rect, &entry.graph.runner);
+    };
+    tasty_ui_widgets::DrillDown::new(salt)
+        .view(tasty_ui_widgets::DrillDownView::Detail)
+        .action_rows(if wrap { 2 } else { 1 })
+        .title(&entry.graph.name)
+        .show(
+            ui,
+            theme,
+            |_, _| {},
+            |ui, theme| {
+                canvas::draw_with_details(ui, theme, &entry.graph, &mut view, false, None, dir);
+            },
+            Some(&actions),
+        );
+    if let Some(action) = action.take() {
         let layout = super::layout(&entry.graph, theme, dir);
-        canvas::apply_action(&mut view, &mut dir, action, &layout, rest.size(), theme);
+        canvas::apply_action(&mut view, &mut dir, action, &layout, body.size(), theme);
     }
-    runner::paint_badge(ui, theme, badge_rect, &entry.graph.runner);
-
-    let mut tile = ui.new_child(
-        egui::UiBuilder::new()
-            .id_salt(salt)
-            .max_rect(rest)
-            .layout(egui::Layout::top_down(egui::Align::Min)),
-    );
-    tile.shrink_clip_rect(rest);
-    canvas::draw_with_details(&mut tile, theme, &entry.graph, &mut view, false, None, dir);
     ui.data_mut(|data| data.insert_temp(key, (view, dir)));
 }
 
@@ -458,3 +470,160 @@ pub fn draw_detail(ui: &mut egui::Ui, theme: &Theme) {
 
 /// 무대 높이 참고값 — popup 한 장 그대로.
 pub const STAGE_HEIGHT: LogicalPx = LogicalPx(460.0);
+
+fn question_rows(entries: &[Entry], query: &str) -> Vec<tasty_ui_widgets::WorkflowQuestion> {
+    use crate::i18n::{t, t_args, t_fmt};
+    ["hotfix", "canary", "schema", "r_check", "review"]
+        .into_iter()
+        .filter_map(|id| {
+            let (g, n) = entries
+                .iter()
+                .filter(|e| e.awaiting > 0)
+                .find_map(|e| e.graph.node(id).map(|n| (&e.graph, n)))?;
+            let mut row = tasty_ui_widgets::WorkflowQuestion::default();
+            let (prompt, since) = if let Some(w) = n.open_wait() {
+                row.label = w.prompt.lines().next()?.to_string();
+                row.role = w.role().map(|r| t_fmt("workflow_list.question_role", r));
+                row.passed = w.deadline_passed;
+                row.deadline = w.deadline.map(|(_, left)| {
+                    if row.passed {
+                        t("workflow.phase.deadline_passed").to_uppercase()
+                    } else {
+                        t_fmt("workflow.input.time_left", left)
+                    }
+                });
+                (w.prompt, w.since)
+            } else {
+                row.label = n.awaiting_notice()?;
+                row.session = Some(t("workflow.input.answer_in_session").into());
+                ("", n.awaiting()?.1)
+            };
+            row.meta = t_args("workflow_list.question_meta", &[&n.name, &g.name, since]);
+            row.matches(query, prompt, &n.name, &g.name, &g.workspace)
+                .then_some(row)
+        })
+        .collect()
+}
+
+fn questions(ui: &mut egui::Ui, theme: &Theme, entries: &[Entry], query: &str, salt: &str) {
+    let rows = question_rows(entries, query);
+    let id = ui.make_persistent_id(("questions", salt));
+    let mut collapsed = ui
+        .data(|d| d.get_temp(id))
+        .unwrap_or(salt == "questions-collapsed");
+    let heading = crate::i18n::t_fmt("workflow_list.questions_count", &rows.len().to_string());
+    tasty_ui_widgets::workflow_questions(
+        ui,
+        theme,
+        &heading,
+        &mut collapsed,
+        &rows.iter().collect::<Vec<_>>(),
+    );
+    ui.data_mut(|d| d.insert_temp(id, collapsed));
+}
+
+pub fn draw_questions(ui: &mut egui::Ui, theme: &Theme) {
+    for salt in [
+        "questions-expanded",
+        "questions-collapsed",
+        "questions-empty",
+        "questions-narrow",
+        "questions-popup",
+    ] {
+        let mut entries = rows::entries();
+        if salt == "questions-empty" {
+            entries.retain(|e| e.awaiting == 0);
+        }
+        spec::stage(ui, theme, StageVariant::Tight, |ui| {
+            let mut size = popup_size(theme);
+            if salt == "questions-narrow" {
+                size.x = LogicalPx(320.).value();
+            }
+            if salt == "questions-expanded" {
+                ui.vertical(|ui| {
+                    ui.set_width(size.x);
+                    ui.spacing_mut().item_spacing.y = 0.;
+                    entries.retain(|e| e.awaiting > 0);
+                    questions(ui, theme, &entries, "", salt);
+                    rows::list(ui, theme, &entries, size.x, salt);
+                });
+            } else {
+                let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                paint(ui, theme, rect, &entries, None, &[], salt);
+            }
+        });
+    }
+    spec::meta(
+        ui,
+        theme,
+        &[
+            (
+                "Scope",
+                "Open questions with a workflow, in the order returned by the app. Hide the section when empty.",
+            ),
+            (
+                crate::i18n::t("remote_tool.filter"),
+                "Text matches questions and workflows. Status and Needs attention apply only to workflows.",
+            ),
+            (
+                "Row",
+                "First line of the question above task, workflow and time waiting. A provider supplies a session notice in place of the prompt.",
+            ),
+            (
+                crate::i18n::t("explorer.props.perm.owner"),
+                "Show a role tag for an assigned agent or Answer in the session for a provider. User and handoff rows have no tag.",
+            ),
+            (
+                crate::i18n::t("workflow.input.deadline"),
+                "Time left in muted ink. Deadline passed uses the needs-input label color.",
+            ),
+        ],
+        &[],
+    );
+}
+
+pub(super) fn narrow_input(ui: &mut egui::Ui, theme: &Theme) {
+    let entries = rows::entries();
+    let run = entries.iter().find(|e| e.graph.id == "release-run");
+    spec::stage(ui, theme, StageVariant::Tight, |ui| {
+        let (rect, _) = ui.allocate_exact_size(
+            egui::vec2(LogicalPx(320.).value(), STAGE_HEIGHT.value()),
+            egui::Sense::hover(),
+        );
+        paint(
+            ui,
+            theme,
+            rect,
+            &entries,
+            run,
+            &[],
+            "input-wait-popup-narrow",
+        );
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn questions_keep_the_design_order_and_search_the_entire_prompt() {
+        let e = rows::entries();
+        let rows = question_rows(&e, "");
+        assert_eq!(rows.len(), 5);
+        for (row, name) in rows.iter().zip([
+            "approve:hotfix",
+            "deploy:canary",
+            "check:schema",
+            "approve:release",
+            "agent:review",
+        ]) {
+            assert!(row.meta.contains(name), "missing task {name}");
+        }
+        assert_eq!(question_rows(&e, "CHANGELOG").len(), 1);
+        assert_eq!(question_rows(&e, "role review").len(), 1);
+        assert_eq!(
+            question_rows(&e, crate::i18n::t("workflow.input.answer_in_session")).len(),
+            1
+        );
+    }
+}

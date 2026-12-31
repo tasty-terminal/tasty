@@ -495,12 +495,20 @@ pub fn all_defs() -> &'static [PopupDef] {
                 sizer: Some(super::kinds::workflow_list::workflow_list_sizer),
                 drag_region: None,
                 on_open: None,
-                draw_fn: |ui, state, engine, cx| super::kinds::workflow_list::draw_workflow_list_popup(
-                    ui,
-                    |surface| state.reveal_surface(engine, surface),
-                    engine,
-                    cx,
-                ),
+                draw_fn: |ui, state, engine, cx| {
+                    let mut answer = None;
+                    let action = super::kinds::workflow_list::draw_workflow_list_popup(
+                        ui,
+                        |surface| state.reveal_surface(engine, surface),
+                        |intent| answer = Some(intent),
+                        engine,
+                        cx,
+                    );
+                    if let Some(intent) = answer {
+                        state.dispatch_intent(intent.from_user_menu("workflow_list"));
+                    }
+                    action
+                },
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,

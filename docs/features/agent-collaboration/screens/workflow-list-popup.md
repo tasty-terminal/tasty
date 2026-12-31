@@ -4,7 +4,7 @@
 - **시각 소스**: tasty-page `vendor/ui_kits/terminal/overlays/workflow_surfaces.jsx` 의 `WorkflowWindow` · `WorkflowList` · `WorkflowRowSummary`
 - **popup id**: `workflow_list` · **스코프**: `PopupScope::Workspace`
 
-workflow 를 **잠깐 확인하고 닫는** 관측 창이다. 탭 하나를 통째로 점유하는
+workflow를 확인하고 task의 질문에 답하는 팝업이다. 탭 하나를 통째로 점유하는
 [workflow 그래프 surface](../../../surfaces/workflow-graph/index.md) 와 같은 데이터를 보지만, 목록에서 시작해
 하나를 고르면 같은 영역이 그 그래프로 교체된다(`DrillDown`). back bar 로 목록에 돌아온다.
 
@@ -33,9 +33,18 @@ release에는 에이전트가 이 popup을 강제로 여는 IPC가 없다. 사�
 | 검색·필터 줄 | 검색 입력(실행 이름 / 도는 곳의 이름) · 상태 **다중선택** 드롭다운(rollup 8 종) |
 | 토글 줄 | "조치 필요" 체크박스. 검색·상태 필터와 함께 적용한다. |
 | 안내 줄 | 읽지 못한 원격 호스트와 그 이유, 오래된 실행을 뺀 호스트와 그 수. 있을 때만 토글 줄과 목록 사이에 놓인다 |
-| 목록 | workflow 행(스크롤). 비면 빈 상태 3 종 |
+| 열린 질문 | 개수가 표시된 접기 버튼과 질문 행. 질문이 없으면 숨긴다 |
+| 목록 | 질문과 workflow 행이 함께 스크롤된다. 둘 다 없으면 빈 상태를 표시한다 |
 | 푸터 | `보이는 수 of 전체 수 workflows`(caption) · 닫기 버튼 |
 | 디테일 | back bar(← + workflow 이름 + actions 슬롯에 줌 클러스터 · 러너 배지) + [그래프 화면 한 벌](../../../surfaces/workflow-graph/screens/graph.md)의 캔버스·시트 |
+
+### 열린 질문
+
+필터와 안내 아래, workflow 행 위에 이 호스트의 열린 질문을 모은다. 먼저 열린 순서이며 시각이 같으면 task 실행 ID순이다. 팝업이 조회한 로컬 실행과 task 기록에서 읽으므로 원격 호스트의 질문과 workflow에 속하지 않은 task는 들어오지 않는다.
+
+질문 첫 줄 아래에는 task 이름, workflow 이름, 기다린 시간을 표시한다. 오른쪽에는 담당 역할과 남은 시간 또는 기한 경과를 표시한다. 세션 자체의 질문에는 질문 대신 세션의 대기 안내와 세션에서 직접 답하라는 문구가 나온다.
+
+글 필터는 질문 전문, 표시 문구, task·workflow·workspace 이름, 담당 역할과 세션 안내를 대소문자 구분 없이 찾는다. 상태 필터와 조치 필요 체크박스는 workflow 행에만 적용한다. 푸터의 수도 workflow만 센다.
 
 ### 목록 행
 
@@ -116,7 +125,9 @@ task 실행의 시작·종료 시각 가운데 가장 늦은 것의 내림차순
 
 | 조작 | 결과 |
 |------|------|
-| 행 클릭 | 디테일로 전환(0ms). 줌/선택/레이아웃은 새 그래프 기준으로 새로 시작 |
+| 열린 질문 머리글 클릭 | 질문 목록을 접거나 펼친다. 접어도 개수는 표시한다 |
+| 질문 행 클릭 | 해당 실행의 그래프를 열고 질문한 task를 선택한다. [상세에서 답하기](../../../surfaces/workflow-graph/screens/graph.md#답을-기다리는-task)를 따라 답해도 팝업은 닫히지 않는다 |
+| workflow 행 클릭 | 디테일로 전환(0ms). 줌/선택/레이아웃은 새 그래프 기준으로 새로 시작 |
 | back bar `←` | 목록 복귀. 디테일이 들고 있던 그래프 상태는 버린다 |
 | `Esc`(상태 필터 열림) | 드롭다운만 닫는다. 창도 디테일도 그대로고, 포커스는 트리거에 남아 `↓` 로 바로 다시 열린다 |
 | `Esc`(디테일) | 목록으로 한 걸음. 창이 바로 닫히지 않는다 |
@@ -135,7 +146,7 @@ popup 은 workspace 범위를 덮으므로 포커스를 쥔 동안 덮인 범위
 건너뛰면 드롭다운이 키를 처리할 수 없으므로 본문은 계속 그린다.
 
 디테일은 surface와 같은 `draw_workflow_graph`를 사용하고, 대상 `workflow_id`와 `direction`은
-popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽 288px를 덮고 본문 폭 480px 미만에서는 캔버스 전체를 덮는다. `Esc`를 누르면 노드 상세가 먼저 닫힌다. 그래프에서 다시 누르면 목록으로 돌아간다.
+popup 상태에서 받는다. 뒤로 가기 줄이 좁으면 러너 배지는 확대·축소 도구 아래로 내려간다. 기본 폭 560에서는 노드 상세가 오른쪽 288px를 덮고 본문 폭 480px 미만에서는 캔버스 전체를 덮는다. `Esc`를 누르면 노드 상세가 먼저 닫힌다. 그래프에서 다시 누르면 목록으로 돌아간다.
 
 `WorkflowChrome::Popup`에서는 그래프 헤더와 캔버스의 줌 버튼을 숨기고 back bar에 줌 버튼과
 러너 배지를 배치한다. back bar는 본문보다 먼저 그리므로 조작 결과를 같은 프레임에
@@ -186,4 +197,4 @@ popup 상태에서 받는다. 기본 폭 560에서는 노드 상세가 오른쪽
 ## 갤러리 specimen
 
 `cargo run -p tasty-gallery` → **Layouts** 페이지의 `Workflows · list rows & workspace popup`
-섹션. 목록 행(`workflow-rows`, 부분 실패 `docs-publish` · 취소한 실행 `migrate-store` · 입력 대기 표시 포함), 다섯 폭의 좁은 행(`row-narrow-the-name-keeps-120`), 560 × 460 popup 목록 뷰와 안내 줄이 있는 목록 뷰(`workflow-window`), 목록·디테일 두 뷰를 나란히 놓은 Detail view(`workflow-window-detail`)를 전시한다.
+섹션. 열린 질문의 펼침·접힘·빈 목록·320px·기본 팝업(`open-questions-section`), 목록 행(`workflow-rows`, 부분 실패 `docs-publish` · 취소한 실행 `migrate-store` · 입력 대기 표시 포함), 다섯 폭의 좁은 행(`row-narrow-the-name-keeps-120`), 560 × 460 popup 목록 뷰와 안내 줄이 있는 목록 뷰(`workflow-window`), 목록·디테일 두 뷰를 나란히 놓은 Detail view(`workflow-window-detail`)를 전시한다.

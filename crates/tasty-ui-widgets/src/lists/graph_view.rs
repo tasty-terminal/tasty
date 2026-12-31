@@ -13,7 +13,11 @@ mod frame;
 mod job_frame;
 mod model;
 mod state;
+mod wait_answer;
 mod workflow_card;
+pub use wait_answer::{
+    WaitAnswer, WaitBlock, WaitDraft, WaitEvent, WaitNotice, WaitPreview, WaitResponse,
+};
 
 pub use canvas::{
     EdgeInk, FrameVisual, GraphCanvasProps, GraphPainter, NodeVisual, Transform, draw_graph_canvas,

@@ -48,6 +48,7 @@ pub struct DrillDown<'a> {
     height: Option<f32>,
     /// 전체 폭. `None` 이면 가용 폭.
     width: Option<f32>,
+    action_rows: usize,
 }
 
 impl<'a> DrillDown<'a> {
@@ -60,7 +61,22 @@ impl<'a> DrillDown<'a> {
             focus_back: false,
             height: None,
             width: None,
+            action_rows: 1,
         }
+    }
+
+    pub fn action_rows(mut self, rows: usize) -> Self {
+        self.action_rows = rows.max(1);
+        self
+    }
+
+    pub fn bar_height(theme: &Theme, rows: usize) -> LogicalPx {
+        let button = LogicalPx(ControlSize::Sm.height(theme));
+        backbar_height(
+            theme.drilldown_backbar_height(),
+            button + (button + theme.spacing_xs) * rows.saturating_sub(1) as f32,
+            theme.drilldown_backbar_padding_y(),
+        )
     }
 
     /// 현재 뷰 (호출측 소유 상태).
@@ -116,11 +132,7 @@ impl<'a> DrillDown<'a> {
             ui.set_width(width);
             ui.spacing_mut().item_spacing.y = 0.0;
             if self.view.is_detail() {
-                let bar_h = backbar_height(
-                    theme.drilldown_backbar_height(),
-                    LogicalPx(ControlSize::Sm.height(theme)),
-                    theme.drilldown_backbar_padding_y(),
-                );
+                let bar_h = Self::bar_height(theme, self.action_rows);
                 (back_clicked, back_focused) =
                     self.backbar(ui, theme, width, bar_h.value(), actions);
                 egui::ScrollArea::vertical()
@@ -243,6 +255,12 @@ fn body_height(total: LogicalPx, backbar: LogicalPx) -> LogicalPx {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn actions_wrap_below_the_first_row() {
+        let theme = Theme::with_colors_and_zoom(tasty_themes::mocha_fallback_colors(), false, 1.0);
+        assert!(DrillDown::bar_height(&theme, 2) > DrillDown::bar_height(&theme, 1));
+    }
 
     #[test]
     fn backbar_height_는_최소_36() {

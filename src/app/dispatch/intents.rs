@@ -280,6 +280,31 @@ impl App {
             }
             Intent::Engine(action) => action.apply(engine),
             Intent::Frame(effect) => effect.apply(engine, plugins, &intent.origin),
+            Intent::AnswerTaskQuestion {
+                task_run,
+                wait_id,
+                choice,
+                comment,
+                text,
+                reply,
+            } => {
+                use crate::app::services::task_answer;
+                let request = task_answer::request(
+                    wait_id.clone(),
+                    choice.clone(),
+                    comment.clone(),
+                    text.clone().map(serde_json::Value::String),
+                    tasty_agent::task::input_wait::Responder::User,
+                    None,
+                );
+                task_answer::submit(
+                    core,
+                    engine.task_scope,
+                    task_run.clone(),
+                    request,
+                    reply.clone(),
+                );
+            }
             Intent::RespondApproval { .. } => Self::dispatch_approval_response(core, state, intent),
             Intent::Ui(_) => {
                 crate::intent::popup::handle(state, engine, intent);

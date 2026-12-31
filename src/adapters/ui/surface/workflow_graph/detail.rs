@@ -2,9 +2,8 @@
 
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::{
-    Button, ButtonVariant, ControlSize, TagVariant, drawer_body, drawer_log_block, drawer_mono_row,
-    drawer_row as row, drawer_section as section, drawer_text_block, drop_size, margin_all, tag,
-    vspace,
+    TagVariant, WaitNotice, drawer_body, drawer_log_block, drawer_mono_row, drawer_row as row,
+    drawer_section as section, drawer_text_block, drop_size, tag, vspace,
 };
 use tasty_workflow_runtime::view::FailurePolicy;
 
@@ -29,16 +28,20 @@ pub enum DetailAction {
     Close,
     /// 입력을 기다리는 agent 세션의 surface 를 사용자 앞으로 가져온다. 사용자 조작 전용이다.
     OpenSession(u32),
+    Answer(String),
 }
 
 /// 상세 콘텐츠를 `ui` 안에 채운다.
-pub fn draw_detail(
+pub(super) fn draw_detail(
     ui: &mut egui::Ui,
     theme: &Theme,
     graph: &WorkflowGraphData,
     node: &WorkflowNodeData,
     now_ms: u64,
-) -> Option<DetailAction> {
+    answers: &mut super::answer::Answers,
+    remote: bool,
+) -> (Option<DetailAction>, bool) {
+    let mut answer_focused = false;
     let mut action =
         tasty_ui_widgets::drawer_heading(ui, theme, &node.name, t("workflow.detail.close"))
             .then_some(DetailAction::Close);
@@ -47,10 +50,14 @@ pub fn draw_detail(
         status_header(ui, theme, node, now_ms);
         vspace(ui, theme.spacing_sm);
         job_note(ui, theme, node);
-        if let Some(surface) = awaiting_notice(ui, theme, node, now_ms) {
-            action = Some(DetailAction::OpenSession(surface));
-        }
-        if let Some(surface) = input::input_wait_block(ui, theme, node, now_ms) {
+        if let Some(answer) = answers.for_node(node) {
+            if let Some(task) = &node.task_run {
+                let (result, focused) =
+                    input::input_wait_block(ui, theme, task, answer, now_ms, remote);
+                answer_focused = focused;
+                action = result.or(action.take());
+            }
+        } else if let Some(surface) = awaiting_notice(ui, theme, node, now_ms) {
             action = Some(DetailAction::OpenSession(surface));
         }
         if let Some(closed) = node.wait_closed {
@@ -176,7 +183,9 @@ pub fn draw_detail(
                 Some(t("workflow.detail.copy")),
             );
         }
-        if node.output_tail.is_some() || node.output_dropped.is_some() {
+        if node.command_kind.as_deref() != Some("human_input")
+            && (node.output_tail.is_some() || node.output_dropped.is_some())
+        {
             let cut = node.output_dropped.map(|bytes| {
                 let amount = drop_size(bytes);
                 if node.output_tail.is_some() {
@@ -198,7 +207,7 @@ pub fn draw_detail(
         }
     });
 
-    action
+    (action, answer_focused)
 }
 
 /// 이 task 의 입력으로 결과를 주는 job 들.
@@ -306,38 +315,16 @@ fn awaiting_notice(
     now_ms: u64,
 ) -> Option<u32> {
     let (provider, surface, since) = node.awaiting()?;
-    let mut open = false;
-    egui::Frame::NONE
-        .fill(theme.workflow_phase_awaiting_bg().to_egui())
-        .stroke(egui::Stroke::new(
-            theme.border_width.value(),
-            theme.workflow_phase_awaiting().to_egui(),
-        ))
-        .corner_radius(theme.corner_radius_sm.value())
-        .inner_margin(margin_all(theme.spacing_sm))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.spacing_mut().item_spacing.y = theme.spacing_sm.value();
-            ui.add(
-                egui::Label::new(
-                    egui::RichText::new(t_fmt2(
-                        "workflow.detail.awaiting_notice",
-                        provider,
-                        &format_duration_ms(now_ms.saturating_sub(since)),
-                    ))
-                    .size(theme.font_size_caption.value())
-                    .color(theme.text_primary().to_egui()),
-                )
-                .wrap(),
-            );
-            if surface.is_some() {
-                open = Button::new(t("workflow.detail.open_session"))
-                    .variant(ButtonVariant::Secondary)
-                    .size(ControlSize::Sm)
-                    .show(ui, theme)
-                    .clicked();
-            }
-        });
+    let open = WaitNotice {
+        lines: vec![t_fmt2(
+            "workflow.detail.awaiting_notice",
+            provider,
+            &format_duration_ms(now_ms.saturating_sub(since)),
+        )],
+        caption: Some((t("workflow.input.answer_in_session"), String::new())),
+        session: surface.map(|_| t("workflow.detail.open_session")),
+    }
+    .show(ui, theme);
     vspace(ui, theme.spacing_sm);
     surface.filter(|_| open)
 }

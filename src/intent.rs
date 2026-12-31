@@ -139,6 +139,15 @@ pub enum Intent {
         comment: Option<String>,
     },
     #[cfg(feature = "gui")]
+    AnswerTaskQuestion {
+        task_run: String,
+        wait_id: String,
+        choice: Option<String>,
+        comment: Option<String>,
+        text: Option<String>,
+        reply: std::sync::mpsc::Sender<Result<(), tasty_agent::task::AnswerRefusal>>,
+    },
+    #[cfg(feature = "gui")]
     Ui(UiIntent),
     /// 도메인 명령도 같은 큐에 넣고 AppServices::apply로 전달한다.
     Domain(crate::app::command::DomainIntent),

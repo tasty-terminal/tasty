@@ -5,7 +5,7 @@ pub(crate) const ID: super::PopupId = "child_graph";
 pub(crate) fn draw(
     ui: &mut egui::Ui,
     catalog: std::sync::Arc<crate::adapters::ui::surface::child_graph::catalog::Catalog>,
-    reveal: impl FnOnce(u32) -> bool,
+    handle: impl FnOnce(crate::adapters::ui::surface::workflow_graph::WorkflowAction) -> bool,
     engine: &EngineRead<'_>,
     cx: &mut PopupCx<'_>,
 ) -> PopupAction {
@@ -19,8 +19,8 @@ pub(crate) fn draw(
         view.back();
         return PopupAction::None;
     }
-    if let Some(sid) = view.draw(ui, engine, false, &catalog)
-        && reveal(sid)
+    if let Some(action) = view.draw(ui, engine, false, &catalog)
+        && handle(action)
     {
         return PopupAction::Close;
     }
@@ -81,7 +81,16 @@ pub(super) fn definition(unzoomed: &crate::theme::Theme) -> PopupDef {
             super::child_graph::draw(
                 ui,
                 state.child_graph_catalog.clone(),
-                |sid| state.reveal_surface(engine, sid),
+                |action| {
+                    use crate::adapters::ui::surface::workflow_graph::WorkflowAction;
+                    match action {
+                        WorkflowAction::OpenSession(id) => state.reveal_surface(engine, id),
+                        WorkflowAction::Answer(intent) => {
+                            state.dispatch_intent(intent.from_user_menu("child_graph"));
+                            false
+                        }
+                    }
+                },
                 engine,
                 cx,
             )

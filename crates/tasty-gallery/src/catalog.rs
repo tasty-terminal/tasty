@@ -199,7 +199,7 @@ pub struct Page {
 
 // Each entry keeps the component identity and renderer together, followed by its usage text.
 macro_rules! specs {
-    ($($id:literal, $title:literal, $draw:path => $when:expr;)+) => {
+    ($($id:literal, $title:expr, $draw:path => $when:expr;)+) => {
         vec![$(spec($id, $title, $when, $draw)),+]
     };
 }
@@ -1849,7 +1849,11 @@ pub fn pages() -> Vec<Page> {
                     "Workflows · input waits",
                     specs!{
                         "input-wait-three-sources", "Waiting for an answer — node, declared agent, declared run, provider", components::viewers::workflow::input::draw_sources =>
-                            Some("답 입력란 없음 · 알림 · 질문 · 선택지 · 기한 · 답 명령 한 줄과 복사 버튼");
+                            Some("사용자 질문의 폼과 답 명령, 세션에서 직접 답하는 질문");
+                        "input-wait-answer-form", "Answer a question on this computer", components::viewers::workflow::input::draw_form => Some("선택지와 의견 또는 글로 답하기");
+                        "input-wait-answer-result", "Sent and rejected answers", components::viewers::workflow::input::draw_result => Some("보낸 답과 거절 사유");
+                        "input-wait-owner", "Who answers the question", components::viewers::workflow::input::draw_owner => Some("사용자와 담당 역할, 넘김 사유");
+                        "input-wait-answer-in-session", crate::i18n::t("workflow.input.answer_in_session"), components::viewers::workflow::input::draw_session => Some("세션 자체의 질문");
                         "input-wait-deadline-and-closed", "Deadline passed, and a wait that closed", components::viewers::workflow::input::draw_deadline_and_closed =>
                             Some("기한 경과는 카드 그대로 라벨만 · 닫힌 대기는 이유를 상세와 호버에");
                         "input-wait-hover-lines", "Hover — a why-line per source", components::viewers::workflow::input::draw_hover =>
@@ -1932,12 +1936,13 @@ pub fn pages() -> Vec<Page> {
                     "workflow-list",
                     "Workflows · list rows & workspace popup",
                     specs!{
+                        "open-questions-section", crate::i18n::t("workflow_list.questions"), components::viewers::workflow::window::draw_questions => Some("먼저 열린 질문부터 표시");
                         "workflow-rows", "Workflow list rows", components::viewers::workflow::rows::draw =>
                             Some("조치 필요 · rollup 상태 · mono done/total — 진행 막대는 없다");
                         "row-narrow-the-name-keeps-120", "Narrow row — the name keeps 120px", components::viewers::workflow::rows::draw_narrow =>
                             Some("이름 열은 120 아래로 줄지 않는다 · 오른쪽 요약이 조각째 정해진 순서로 빠진다");
                         "workflow-window", "Workspace popup — list ⇄ single workflow", components::viewers::workflow::window::draw =>
-                            "560 × 460, 목록에서 workflow로 이동하고 선택한 노드의 상세를 오른쪽에 표시";
+                            "열린 질문과 workflow 목록에서 선택한 task의 상세로 이동";
                         "workflow-window-detail", "Detail view — the header keeps the runner badge only", components::viewers::workflow::window::draw_detail =>
                             "No second header — the back bar carries the compact zoom cluster and the runner badge";
                     },

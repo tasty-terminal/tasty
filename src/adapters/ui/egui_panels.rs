@@ -473,20 +473,27 @@ pub fn draw_egui_panels(
                             .from_user_context_menu(),
                         );
                     }
-                    if let Some(sid) = opened {
-                        state.reveal_surface(engine, sid);
+                    use crate::adapters::ui::surface::workflow_graph::WorkflowAction;
+                    match opened {
+                        Some(WorkflowAction::OpenSession(sid)) => {
+                            state.reveal_surface(engine, sid);
+                        }
+                        Some(WorkflowAction::Answer(intent)) => {
+                            state.dispatch_intent(intent.from_user_menu("child_graph"));
+                        }
+                        None => {}
                     }
                 } else if let Some(workflow) = surface.workflow() {
                     let view = workflow_views.get_or_init(workflow.id);
                     let mut workflow_id = workflow.workflow_id.clone();
                     let mut direction = workflow.direction;
-                    let mut open_session = None;
+                    let mut graph_action = None;
                     draw_panel_frame_no_margin(ctx, &body_area("workflow_panel"), info, |ui| {
                         let target = crate::adapters::ui::surface::workflow_graph::WorkflowTarget {
                             workflow_id: &mut workflow_id,
                             direction: &mut direction,
                         };
-                        open_session =
+                        graph_action =
                         crate::adapters::ui::surface::workflow_graph::draw_workflow_graph(
                             ui,
                             target,
@@ -497,6 +504,15 @@ pub fn draw_egui_panels(
                         );
                     });
                     // 사용자가 상세에서 누른 세션 열기다. 사용자 조작이라 포커스를 옮긴다.
+                    use crate::adapters::ui::surface::workflow_graph::WorkflowAction;
+                    let open_session = match graph_action {
+                        Some(WorkflowAction::OpenSession(id)) => Some(id),
+                        Some(WorkflowAction::Answer(intent)) => {
+                            state.dispatch_intent(intent.from_user_menu("workflow_graph"));
+                            None
+                        }
+                        None => None,
+                    };
                     if let Some(session) = open_session
                         && !state.reveal_surface(engine, session)
                     {
