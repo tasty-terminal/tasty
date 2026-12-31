@@ -498,6 +498,10 @@ impl Pilot<'_> {
                 return Ok(None);
             }
         };
+        let here = node.network.nodes.is_here(&node.device_id);
+        if self.board.read_questions(&view, here) {
+            (self.wake)();
+        }
         if let Some(reason) = unknown_reason(&view) {
             let cause = cause_of(reason);
             if self.holds_elements() || !withdraw::others_may_run(&view) {

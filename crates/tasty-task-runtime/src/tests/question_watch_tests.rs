@@ -214,6 +214,7 @@ impl QuestionPlace for Fixed {
             workflow_run_id: "wr-1".into(),
             job: Some("build".into()),
             answerer: None,
+            asked_here: false,
         })
     }
 }
@@ -234,11 +235,12 @@ use crate::runner_host::scripted_ipc::{self, Step};
 struct Assigned(bool);
 
 impl QuestionPlace for Assigned {
-    fn place(&self, _: &dyn MemoryStorage, _: &str) -> Option<Place> {
+    fn place(&self, _: &dyn MemoryStorage, task: &str) -> Option<Place> {
         Some(Place {
+            asked_here: task == "tr-leaf",
             workflow_run_id: "wr".into(),
             job: None,
-            answerer: Some(Answerer {
+            answerer: (task != "tr-leaf").then(|| Answerer {
                 role: "qa".into(),
                 session: self.0.then(|| AnswerSession {
                     provider: "claude".into(),
@@ -390,4 +392,76 @@ fn a_missing_surface_rejected_by_the_provider_is_not_retried() {
     );
     expect_handoff(&host, 1100, "no_session");
     script.assert_all_steps_used();
+}
+
+#[test]
+fn a_remote_question_tells_the_master_session_then_notifies_on_handoff_once() {
+    use crate::task_tx::HandoffCaller;
+    use tasty_agent::task::input_wait::RemoteWait;
+    tasty_test_support::namespace_owners::publish_fixture();
+    for manual in [true, false] {
+        let host = Host::new();
+        host.service.set_question_place(Arc::new(Assigned(true)));
+        let id = "tr-a".to_owned();
+        host.start(
+            1,
+            &id,
+            json!({"command":{"kind":"custom","ipc_method":"machines.run","params":{}}}),
+        );
+        host.start(1, "tr-leaf", sh("true"));
+        assert!(host.declare("tr-leaf", "Ship it?"));
+        assert!(host.tick_at(1, 1099).is_empty());
+        let question: RemoteWait = serde_json::from_value(json!({"wait":{
+            "wait_id":"1.1","source":"declared","prompt":"Ship it?","opened_at":1100
+        }}))
+        .unwrap();
+        host.store(|s| {
+            s.sync_remote_waits(&id, "tr-a#1", [("task".into(), question)].into(), 1100)
+        })
+        .unwrap();
+        let tell = Step::Reply(Box::new(|cmd| {
+            assert_eq!(cmd.request.method, "claude.tell");
+            let message = cmd.request.params["message"].as_str().unwrap();
+            assert!(message.contains("task-answer --id tr-a --wait-id 1:1.1"));
+            assert!(message.contains("task-handoff --id tr-a --wait-id 1:1.1"));
+            json!({})
+        }));
+        let script = scripted_ipc::install(
+            &host.ctx,
+            vec![Step::answer(json!({"state":"idle"})), tell],
+            false,
+        );
+        assert!(host.tick_at(1, 1100).is_empty());
+        script.assert_all_steps_used();
+        let (now, reason) = if manual {
+            let scope = host.scope.clone();
+            let changed = host.service.transact(move |tx| {
+                tx.task_hand_over_input(
+                    &scope,
+                    &"tr-a".into(),
+                    "1:1.1",
+                    HandoffCaller::Session("claude_s7".into()),
+                    "review needed",
+                    1101,
+                )
+            });
+            assert_eq!(changed.unwrap(), Ok(true));
+            (1102, "handed_over")
+        } else {
+            (1200, "timeout")
+        };
+        let events = host.tick_at(1, now);
+        assert_eq!(events.len(), 1);
+        let (run, key, view) = opened(&events[0]);
+        assert_eq!((run, key), ("tr-a", "1:1.1"));
+        assert_eq!(view["owner"]["kind"], "user");
+        assert_eq!(view["awaiting_input"]["handoff"]["reason"], reason);
+        if manual {
+            assert_eq!(view["awaiting_input"]["handoff"]["note"], "review needed");
+        }
+        assert!(host.tick_at(1, now + 1).is_empty());
+        host.store(|s| s.clear_remote_wait(&id, "tr-a#1", "1:1.1", now + 2))
+            .unwrap();
+        assert_eq!(host.tick_at(1, now + 3), [closed("tr-a", "1:1.1")]);
+    }
 }

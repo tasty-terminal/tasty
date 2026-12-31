@@ -163,7 +163,7 @@ mod tests {
             }),
             handoff_after_ms: 5,
         };
-        let user = InputWaitData::from_card(&c, None).unwrap();
+        let user = InputWaitData::from_card(&c, None, None).unwrap();
         let (local, id) = block(&user, WaitAnswer::Editing, 5, false);
         assert!(local.form() && local.open());
         assert_eq!(id, Some(1));
@@ -172,7 +172,7 @@ mod tests {
         let (expired, id) = block(&user, WaitAnswer::Editing, 100, false);
         assert!(!expired.form() && !expired.open());
         assert_eq!(id, None);
-        let agent = InputWaitData::from_card(&c, Some(&owner)).unwrap();
+        let agent = InputWaitData::from_card(&c, None, Some(&owner)).unwrap();
         let (assigned, id) = block(&agent, WaitAnswer::Editing, 5, false);
         assert!(!assigned.form() && !assigned.open());
         assert_eq!(id, Some(7));
@@ -191,7 +191,7 @@ mod tests {
                 at: 4,
                 by: None,
             });
-            let handed = InputWaitData::from_card(&c, Some(&owner)).unwrap();
+            let handed = InputWaitData::from_card(&c, None, Some(&owner)).unwrap();
             let (v, id) = block(&handed, WaitAnswer::Editing, 6, false);
             assert!(v.form());
             assert_eq!(id, Some(1));

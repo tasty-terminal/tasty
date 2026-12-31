@@ -76,6 +76,11 @@ pub trait WorkflowNodes: Send + Sync {
     /// 이 Tasty가 네트워크의 머신을 고르는 마스터인가. 기다리지 않는다.
     fn is_master(&self) -> bool;
 
+    /// 이 호스트가 맡은 실행에만 이 호스트의 세션 번호를 쓸 수 있다.
+    fn is_here(&self, _node: &str) -> bool {
+        false
+    }
+
     /// `needs`의 모든 task를 만족하는 머신을 고른다. `only_here`면 이 머신만 본다. 기다려도 받을 머신이
     /// 생기지 않으면 `Err`다.
     fn choose(&self, needs: &Needs, only_here: bool) -> Result<Choice, String>;
@@ -102,6 +107,15 @@ pub trait WorkflowNodes: Send + Sync {
 
     /// 그 workflow의 실행 입력에 아직 없던 값을 더 채운다. 같은 값을 다시 채워도 된다.
     fn fill(&self, node: &str, key: &str, inputs: &Value) -> Result<(), Failure>;
+
+    /// 맡은 머신의 자리 하나에 답한다. 대기와 응답자의 판정은 그 머신에서 한다.
+    fn answer_slot(
+        &self,
+        node: &str,
+        key: &str,
+        slot: &str,
+        answer: &Value,
+    ) -> Result<Value, Failure>;
 
     /// 자리 하나의 취소를 시작한다. 끝났는지는 [`Self::read`]로 본다.
     fn cancel_slot(&self, node: &str, key: &str, slot: &str) -> Result<(), Failure>;

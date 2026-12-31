@@ -179,6 +179,7 @@ const MARKING_HELPERS: &[(&str, &str)] = &[
     ("reply_after_record", include_str!("../../approval.rs")),
     ("submitted", include_str!("../../agent/workflow_run.rs")),
     ("command_slot", include_str!("../../agent/task.rs")),
+    ("answer_reply", include_str!("../../agent/input_wait.rs")),
 ];
 
 #[test]

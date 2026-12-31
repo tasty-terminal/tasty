@@ -5,6 +5,7 @@ use crate::adapters::ui::surface::workflow_graph::model::{
 };
 use crate::i18n::{t, t_args, t_fmt, t_fmt2};
 use crate::runtime::workflow_query::HostWorkflows;
+use tasty_agent::task::placed::placed_task_run;
 use tasty_type_appearance::theme::Theme;
 use tasty_ui_widgets::WorkflowQuestion;
 
@@ -89,6 +90,14 @@ pub(super) fn rows(host: &HostWorkflows, workspace: &str, now: u64) -> Vec<Quest
         .iter()
         .filter(|r| waiting.contains(r.run_id.as_str()))
     {
+        if run
+            .request_key
+            .as_deref()
+            .and_then(placed_task_run)
+            .is_some_and(|id| host.task_runs.contains_key(id))
+        {
+            continue;
+        }
         let graph = build_graph(run, &host.task_runs, &host.task_defs);
         for node in graph.nodes.iter().filter(|n| n.needs_input()) {
             if let Some(row) = QuestionRow::new(&run.run_id, &graph.name, workspace, node, now) {
@@ -96,8 +105,9 @@ pub(super) fn rows(host: &HostWorkflows, workspace: &str, now: u64) -> Vec<Quest
             }
         }
     }
-    rows.sort_by(|a, b| (a.since, &a.task_run).cmp(&(b.since, &b.task_run)));
-    rows.dedup_by(|a, b| a.task_run == b.task_run);
+    rows.sort_by(|a, b| (a.since, &a.task_run, &a.node).cmp(&(b.since, &b.task_run, &b.node)));
+    let mut seen = std::collections::HashSet::new();
+    rows.retain(|row| seen.insert(row.task_run.clone()));
     rows
 }
 
@@ -137,6 +147,50 @@ mod tests {
     use super::*;
     use crate::runtime::workflow_query::fixtures::{activity, card, host, run, slot};
     use tasty_agent::task::input_wait::{InputWait, WaitSource};
+
+    #[test]
+    fn a_self_placement_shows_one_question_even_if_a_failure_keeps_both_rows() {
+        use crate::runtime::workflow_query::fixtures::slot_in;
+        use tasty_agent::task::placed::submission_key;
+        crate::i18n::init("en");
+        let asking = |id: &str| {
+            let mut c = card(id, tasty_agent::TaskState::Running);
+            c.activity = activity("awaiting_input");
+            c.input_wait = Some(
+                serde_json::from_value(serde_json::json!({
+                    "wait_id": if id == "master" { "1:1.1" } else { "1.1" },
+                    "source":"declared", "prompt":"Ship?", "opened_at":10
+                }))
+                .unwrap(),
+            );
+            c
+        };
+        let master = run(
+            "original",
+            vec![("main", vec![slot("build", Some("master"))])],
+        );
+        let mut leaf = run("placed", vec![("main", vec![slot("task", Some("leaf"))])]);
+        leaf.request_key = Some(submission_key("master#1", 7));
+        let snapshot = |leaf| {
+            host(
+                vec![master.clone(), leaf],
+                vec![asking("master"), asking("leaf")],
+            )
+        };
+        let h = snapshot(leaf.clone());
+        assert_eq!(h.rows.len(), 1);
+        assert_eq!(h.rows[0].run_id, "original");
+        leaf.jobs[0]
+            .slots
+            .push(slot_in("failed", tasty_workflow::SlotState::Failed));
+        let h = snapshot(leaf.clone());
+        assert_eq!(h.rows.len(), 2);
+        let questions = rows(&h, "Laptop", 20);
+        assert_eq!(questions.len(), 1);
+        assert_eq!(questions[0].task_run, "master");
+        let away = host(vec![leaf], vec![asking("leaf")]);
+        assert_eq!(rows(&away, "Laptop", 20)[0].task_run, "leaf");
+    }
 
     #[test]
     fn questions_are_local_workflow_tasks_sorted_by_time_then_run_and_only_text_filters_them() {

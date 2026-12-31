@@ -3454,6 +3454,7 @@ memory_pressure = "本机空闲内存低于新请求的准入阈值"
 blocked_by_direct = "直接启动的会话占用了为此请求预留的资源"
 
 [workflow.input.rejected]
+send_failed = "无法发送回答。{}"
 already_answered = "{} 已回复此问题。"
 wait_closed = "已停止等待回复。"
 invalid_answer = "回复不符合指定格式。"
@@ -8241,7 +8242,7 @@ long = "回答任务当前打开的输入等待。`human_input` 任务以该回�
 help = "任务运行 ID"
 
 [cli.help._root.agent.task-answer.arg.wait_id]
-help = "`task-get` 显示的等待 ID（`<尝试>.<序号>`）；对其他等待的回答会被拒绝"
+help = "请原样使用 `task-get` 或 `task-questions` 显示的等待 ID。对其他等待的回答会被拒绝"
 
 [cli.help._root.agent.task-answer.arg.choice]
 help = "所选选项的 key，用于列出选项的等待"

@@ -299,6 +299,7 @@ fn the_closed_list_keeps_the_most_recent_waits() {
         agent: None,
         input_wait: None,
         input_waits_closed: Vec::new(),
+        remote_waits: Default::default(),
         input_waits_opened: 0,
         clock: None,
     };
@@ -835,4 +836,122 @@ fn only_the_first_handoff_of_an_open_wait_is_recorded() {
         give(&mut store, "1.1", 15),
         HandoffOutcome::WaitClosed
     ));
+}
+
+#[test]
+fn remote_questions_keep_master_handoffs_and_end_with_the_attempt() {
+    use super::input_wait::{Handoff, HandoffReason, RemoteWait, awaiting_view, question_key};
+    let (_dir, mut mem) = fresh_store();
+    let mut store = TaskStore::new(&mut mem, "_host");
+    let id = "tr-master".to_string();
+    let mut task = run_of(&id, echo(), Value::Null);
+    task.command = serde_json::from_value(json!({
+        "kind":"custom","ipc_method":placed::RUN_METHOD,"params":{"inputs":{}}
+    }))
+    .unwrap();
+    store.create_run(&task).unwrap();
+    start(&mut store, &id, 1);
+    let wait: input_wait::InputWait = serde_json::from_value(json!({
+        "wait_id":"1.1","source":"declared","prompt":"ship?", "opened_at":10,
+        "handoff":{"role":"other","at":11,"reason":"timeout"}
+    }))
+    .unwrap();
+    let waits = || {
+        [
+            (
+                "a".into(),
+                RemoteWait {
+                    wait: Some(wait.clone()),
+                    provider_since: None,
+                    surface_id: Some(7),
+                },
+            ),
+            (
+                "b".into(),
+                RemoteWait {
+                    wait: None,
+                    provider_since: Some(20),
+                    surface_id: Some(8),
+                },
+            ),
+        ]
+        .into()
+    };
+    assert!(!store.sync_remote_waits(&id, "old", waits(), 21).unwrap());
+    assert!(
+        store
+            .sync_remote_waits(&id, "tr-master#1", waits(), 21)
+            .unwrap()
+    );
+    let task = get(&store, &id);
+    assert_eq!(task.phase(), Some("awaiting_input"));
+    assert_eq!(question_key(&task).as_deref(), Some("1:a/1.1"));
+    assert_eq!(
+        input_wait::question_view(&task, 22).unwrap()["surface_id"],
+        7
+    );
+    let view = awaiting_view(&task, 22).unwrap();
+    assert!(view.get("handoff").is_none());
+    assert_eq!(
+        view["answer_command"],
+        "tasty agent task-answer --id tr-master --wait-id 1:a/1.1 --text <answer>"
+    );
+    let handoff = Handoff {
+        reason: HandoffReason::HandedOver,
+        role: "review".into(),
+        at: 23,
+        note: Some("ok".into()),
+        by: None,
+    };
+    store
+        .hand_over_input(1, &id, "1:a/1.1", handoff.clone(), 23)
+        .unwrap();
+    assert!(
+        !store
+            .sync_remote_waits(&id, "tr-master#1", waits(), 24)
+            .unwrap()
+    );
+    assert_eq!(
+        awaiting_view(&get(&store, &id), 24).unwrap()["handoff"],
+        json!(handoff)
+    );
+    let next = store
+        .clear_remote_wait(&id, "tr-master#1", "1:a/1.1", 25)
+        .unwrap();
+    assert_eq!(
+        awaiting_view(&next, 25),
+        Some(json!({"source":"provider","since":20}))
+    );
+    assert_eq!(
+        input_wait::question_view(&next, 25).unwrap()["surface_id"],
+        8
+    );
+    let done = store.cancel(1, &id, 26).unwrap();
+    assert!(done.attempt.unwrap().remote_waits.is_empty());
+}
+
+#[test]
+fn remote_wait_ids_round_trip_only_for_the_current_attempt_and_placement() {
+    use super::input_wait::{leaf_wait_id, remote_wait_id};
+    let slot = "phase/a b's";
+    let id = remote_wait_id(3, Some(slot), "2.4");
+    assert_eq!(leaf_wait_id(3, true, &id), Some((slot, "2.4")));
+    assert_eq!(leaf_wait_id(2, true, &id), None);
+    assert_eq!(leaf_wait_id(3, false, &id), None);
+    let id = remote_wait_id(3, None, "2.4");
+    assert_eq!(
+        leaf_wait_id(3, false, &id),
+        Some((placed::REMOTE_TASK, "2.4"))
+    );
+    assert_eq!(leaf_wait_id(3, true, &id), None);
+    for malformed in [
+        "3:/2.4",
+        "3:a/",
+        "3:a/0.1",
+        "3:a/1.02",
+        "3:a/1.x",
+        "3:a/1.1.1",
+    ] {
+        assert_eq!(leaf_wait_id(3, true, malformed), None);
+    }
 }

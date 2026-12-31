@@ -208,7 +208,7 @@ impl RunRow {
 }
 
 /// 호스트의 실행마다 한 행. 실행을 읽은 차례(만든 차례)다. 이 호스트가 자기에게 맡겨 생긴 단독 실행은 맡긴 실행의
-/// 행에 이미 보이므로 뺀다. 사람이 볼 것이 있으면 남긴다.
+/// 행에 이미 보이므로 뺀다. 입력 대기 이외에 사람이 볼 것이 있으면 남긴다.
 pub(crate) fn rows_of(host: &HostWorkflows, now_ms: u64) -> Vec<RunRow> {
     let asked: HashSet<&str> = host
         .runs
@@ -224,7 +224,7 @@ pub(crate) fn rows_of(host: &HostWorkflows, now_ms: u64) -> Vec<RunRow> {
     host.runs
         .iter()
         .map(|run| (run, RunRow::of(run, host, now_ms)))
-        .filter(|(run, row)| row.attention > 0 || !shown_by_its_asker(run))
+        .filter(|(run, row)| row.attention > row.awaiting || !shown_by_its_asker(run))
         .map(|(_, row)| row)
         .collect()
 }
@@ -307,7 +307,10 @@ fn slot_counts(run: &WorkflowRun, cards: &Cards) -> SlotCounts {
 /// 사람의 입력을 기다리는 task 실행인가.
 fn awaits_input(slot: &SlotView, cards: &Cards) -> bool {
     slot.state == SlotState::Requested
-        && card_of(slot, cards).is_some_and(|card| card.activity.phase == "awaiting_input")
+        && card_of(slot, cards).is_some_and(|card| match card.together.get(&slot.id) {
+            Some(one) => one.input_wait.is_some() || one.awaiting_input_since.is_some(),
+            None => card.activity.phase == "awaiting_input",
+        })
 }
 
 /// 실행을 만든 때부터 끝난 때(아직이면 `now_ms`)까지의 시간. 하위 workflow 의 실행까지 합치고, 병렬로 겹친

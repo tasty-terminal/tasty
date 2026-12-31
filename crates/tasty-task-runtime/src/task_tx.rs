@@ -145,6 +145,21 @@ impl<'a> TaskTx<'a> {
             .answer_input(workspace_id, task_id, request, now_ms)
     }
 
+    pub fn clear_remote_wait(
+        &mut self,
+        scope: &TaskScope,
+        task_id: &TaskId,
+        attempt: &str,
+        wait_id: &str,
+        now_ms: u64,
+    ) -> Result<Task, AgentError> {
+        let task = self
+            .store()
+            .clear_remote_wait(task_id, attempt, wait_id, now_ms)?;
+        self.track(scope, task.workspace_id, false);
+        Ok(task)
+    }
+
     /// 역할과 세션을 대기를 쓰는 저장소에서 확인한다. 사용자와 플러그인은 세션에 묶이지 않는다.
     pub fn task_hand_over_input(
         &mut self,

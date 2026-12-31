@@ -264,6 +264,13 @@ impl NodePhase {
             return Some(NodePhase::ChildWait);
         }
         let card = card.filter(|c| matches!(c.state, TaskState::Running))?;
+        if let Some(one) = card.together.get(&slot.id) {
+            return Some(NodePhase::AwaitingInput {
+                provider: one.provider.clone()?,
+                surface_id: one.surface_id,
+                since: one.awaiting_input_since?,
+            });
+        }
         let run = || {
             card.postprocess.as_ref().map(|phase| match phase {
                 PostprocessPhase::Pending { run, .. }
@@ -751,7 +758,7 @@ fn node_data(
         job,
         wait: card
             .filter(|_| running)
-            .and_then(|card| InputWaitData::from_card(card, answerer)),
+            .and_then(|card| InputWaitData::from_card(card, together, answerer)),
         wait_closed: card.and_then(WaitClosedWhy::from_card),
         budget: card
             .filter(|_| status == WorkflowStatus::Ready)
@@ -1184,6 +1191,11 @@ mod tests {
         let one = |text: &str| TogetherTask {
             command_kind: "run".into(),
             command_text: text.into(),
+            surface_id: None,
+            input_wait: None,
+            answer_command: None,
+            awaiting_input_since: None,
+            provider: None,
             exit_code: None,
             error_tail: None,
             output_tail: Some(format!("{text} said")),

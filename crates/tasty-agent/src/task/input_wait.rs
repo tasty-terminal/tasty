@@ -75,6 +75,47 @@ pub struct InputWait {
     pub handoff: Option<Handoff>,
 }
 
+/// 네트워크에 맡긴 자리의 질문. provider 질문은 그 머신의 세션에서만 답한다.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemoteWait {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<InputWait>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider_since: Option<u64>,
+    /// 마스터가 자기 머신에 맡겼을 때만 묻는 세션의 번호를 보관한다.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_id: Option<u32>,
+}
+
+impl TaskAttempt {
+    /// 실행 하나를 대표하는 질문. 같은 시각이면 자리 이름 순이다.
+    fn first_remote(&self) -> Option<(&String, &RemoteWait)> {
+        self.remote_waits
+            .iter()
+            .min_by_key(|(_, q)| q.wait.as_ref().map(|w| w.opened_at).or(q.provider_since))
+    }
+
+    pub fn question_wait(&self) -> Option<&InputWait> {
+        self.input_wait
+            .as_ref()
+            .or_else(|| self.first_remote()?.1.wait.as_ref())
+    }
+
+    pub fn wait_named(&self, id: &str) -> Option<&InputWait> {
+        self.input_wait
+            .iter()
+            .chain(self.remote_waits.values().filter_map(|q| q.wait.as_ref()))
+            .find(|w| w.wait_id == id)
+    }
+
+    pub fn provider_since(&self) -> Option<u64> {
+        self.agent
+            .as_ref()
+            .and_then(|a| a.awaiting_input_since)
+            .or_else(|| self.first_remote()?.1.provider_since)
+    }
+}
+
 /// 대기가 닫힌 이유.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -128,6 +169,29 @@ pub fn wait_id(attempt_number: u32, seq: u32) -> String {
     format!("{attempt_number}.{seq}")
 }
 
+/// 리프가 새 실행에서 같은 대기 id를 다시 쓰므로 맡긴 회차로 구분한다.
+pub fn remote_wait_id(number: u32, slot: Option<&str>, leaf: &str) -> String {
+    match slot {
+        Some(slot) => format!("{number}:{slot}/{leaf}"),
+        None => format!("{number}:{leaf}"),
+    }
+}
+
+/// 현재 회차의 대기만 리프의 자리와 대기 id로 되돌린다. 자리 이름에는 `/`도 들어간다.
+pub fn leaf_wait_id(number: u32, bundle: bool, id: &str) -> Option<(&str, &str)> {
+    let rest = id.strip_prefix(&format!("{number}:"))?;
+    let (slot, leaf) = if bundle {
+        rest.rsplit_once('/').filter(|(slot, _)| !slot.is_empty())?
+    } else {
+        (super::placed::REMOTE_TASK, rest)
+    };
+    let (attempt, seq) = leaf.split_once('.')?;
+    let positive = |part: &str| {
+        matches!(part.as_bytes().first(), Some(b'1'..=b'9')) && part.parse::<u32>().is_ok()
+    };
+    (positive(attempt) && positive(seq)).then_some((slot, leaf))
+}
+
 /// 회차에 새 대기를 연다. 열려 있던 대기는 호출 전에 닫혀 있어야 한다.
 pub fn open(
     attempt: &mut TaskAttempt,
@@ -178,6 +242,7 @@ pub fn close(
 
 /// 회차가 끝나며 열린 대기를 닫는다. 기한이 지났으면 `input_timeout`, 아니면 `otherwise` 다.
 pub fn close_on_end(attempt: &mut TaskAttempt, otherwise: WaitClosed, now_ms: u64) {
+    attempt.remote_waits.clear();
     let Some(wait) = &attempt.input_wait else {
         return;
     };
@@ -237,7 +302,7 @@ pub fn awaiting_view(task: &super::Task, now_ms: u64) -> Option<Value> {
         return None;
     }
     let attempt = task.attempt.as_ref()?;
-    if let Some(wait) = &attempt.input_wait {
+    if let Some(wait) = attempt.question_wait() {
         let mut view = json!({
             "source": wait.source.as_str(),
             "prompt": wait.prompt,
@@ -257,7 +322,7 @@ pub fn awaiting_view(task: &super::Task, now_ms: u64) -> Option<Value> {
         }
         return Some(view);
     }
-    let since = attempt.agent.as_ref()?.awaiting_input_since?;
+    let since = attempt.provider_since()?;
     Some(json!({"source": "provider", "since": since}))
 }
 
@@ -268,15 +333,18 @@ pub fn question_key(task: &super::Task) -> Option<String> {
         return None;
     }
     let attempt = task.attempt.as_ref()?;
-    if let Some(wait) = &attempt.input_wait {
+    if let Some(wait) = attempt.question_wait() {
         return Some(wait.wait_id.clone());
     }
-    let since = attempt.agent.as_ref()?.awaiting_input_since?;
+    let since = attempt.provider_since()?;
+    if let Some((slot, _)) = attempt.first_remote() {
+        return Some(format!("provider:{}:{slot}:{since}", attempt.number));
+    }
     Some(format!("provider:{}:{since}", attempt.number))
 }
 
-/// 열린 질문 하나의 보기. `awaiting_input` 은 [`awaiting_view`] 그대로다. `surface_id` 는 회차가 agent
-/// 세션에 묶여 있을 때만 싣는다. 기다리는 것이 없으면 없다.
+/// 열린 질문 하나의 보기. `awaiting_input` 은 [`awaiting_view`] 그대로다. 이 머신의 세션이 물으면
+/// `surface_id` 를 싣는다. 기다리는 것이 없으면 없다.
 pub fn question_view(task: &super::Task, now_ms: u64) -> Option<Value> {
     let mut view = json!({
         "run_id": task.id,
@@ -284,8 +352,14 @@ pub fn question_view(task: &super::Task, now_ms: u64) -> Option<Value> {
         "name": task.name,
         "awaiting_input": awaiting_view(task, now_ms)?,
     });
-    if let Some(session) = task.attempt.as_ref().and_then(|a| a.agent.as_ref()) {
-        view["surface_id"] = json!(session.surface_id);
+    let attempt = task.attempt.as_ref()?;
+    let surface = attempt
+        .agent
+        .as_ref()
+        .map(|a| a.surface_id)
+        .or_else(|| attempt.first_remote()?.1.surface_id);
+    if let Some(surface) = surface {
+        view["surface_id"] = json!(surface);
     }
     Some(view)
 }
@@ -302,7 +376,7 @@ pub fn answer_command(task: &super::Task, wait: &InputWait) -> String {
     format!(
         "tasty agent task-answer --id {} --wait-id {} {answer}",
         shell_word(&task.id),
-        wait.wait_id
+        shell_word(&wait.wait_id)
     )
 }
 
@@ -310,7 +384,7 @@ pub fn handoff_command(task: &super::Task, wait: &InputWait) -> String {
     format!(
         "tasty agent task-handoff --id {} --wait-id {} --reason <reason>",
         shell_word(&task.id),
-        wait.wait_id
+        shell_word(&wait.wait_id)
     )
 }
 

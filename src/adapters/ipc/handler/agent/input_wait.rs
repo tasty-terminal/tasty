@@ -6,8 +6,9 @@ use tasty_agent::task::input_wait::Responder;
 use tasty_agent::task::{AnswerOutcome, AnswerRefusal};
 use tasty_ipc::caller::CallerContext;
 use tasty_ipc::protocol::JsonRpcResponse;
+use tasty_network_nodes::WorkflowNodes;
 
-use crate::app::services::AppServices;
+use crate::app::services::{AppServices, task_answer};
 use crate::runtime::engine::engine_access::EngineMut;
 
 use super::super::memory::mark_durability;
@@ -87,50 +88,154 @@ pub fn handle_task_answer(
         Ok(t) => t,
         Err(e) => return e,
     };
-    let wait_id = match required_str(params, "wait_id", &id) {
-        Ok(w) => w.to_string(),
+    let (by, surface) = responder(caller);
+    let request = match parse_answer(params, &id, by, surface) {
+        Ok(r) => r,
         Err(e) => return e,
     };
-    let (choice, comment) = match (
-        optional_str(params, "choice", &id),
-        optional_str(params, "comment", &id),
-    ) {
-        (Ok(choice), Ok(comment)) => (choice, comment),
-        (Err(e), _) | (_, Err(e)) => return e,
-    };
+    let wait_id = request.wait_id.clone();
+    let task_for_reply = task_id.clone();
+    let service = task_answer::Service::new(core, engine.task_scope);
+    super::engine_call::reply_in_thread(
+        core,
+        id,
+        "task-answer",
+        move || Ok(service.answer(task_id, request)),
+        move |core, id, result| match result {
+            Ok(outcome) => answer_reply(core, id, &task_for_reply, &wait_id, outcome),
+            Err(task_answer::Error::Store(error)) => super::agent_err_to_response(id, error),
+            Err(task_answer::Error::Network(error)) => network_error(id, error),
+        },
+    )
+}
+
+pub(super) fn network_error(
+    id: Value,
+    error: tasty_network_nodes::placement::Failure,
+) -> JsonRpcResponse {
+    use tasty_network_nodes::placement::Failure;
+    match error {
+        Failure::Answered {
+            code,
+            message,
+            data,
+        } => JsonRpcResponse::error_with_data(
+            id,
+            i32::try_from(code).unwrap_or(-32603),
+            message,
+            data.unwrap_or(Value::Null),
+        ),
+        other => {
+            let reason = if matches!(other, Failure::NotSent(_)) {
+                "not_sent"
+            } else {
+                "no_answer"
+            };
+            JsonRpcResponse::error_with_data(
+                id,
+                -32603,
+                other.to_string(),
+                json!({"reason": reason}),
+            )
+        }
+    }
+}
+
+fn parse_answer(
+    params: &Value,
+    id: &Value,
+    by: Responder,
+    caller_surface: Option<u32>,
+) -> Result<tasty_agent::task::AnswerRequest, JsonRpcResponse> {
+    let wait_id = required_str(params, "wait_id", id)?.to_owned();
+    let choice = optional_str(params, "choice", id)?;
+    let comment = optional_str(params, "comment", id)?;
     let answer = params.get("answer").cloned();
     if answer.is_some() == choice.is_some() {
-        return JsonRpcResponse::invalid_params(id, "Give exactly one of 'answer' and 'choice'");
+        return Err(JsonRpcResponse::invalid_params(
+            id.clone(),
+            "Give exactly one of 'answer' and 'choice'",
+        ));
     }
-    let (by, caller_surface) = responder(caller);
-    let request = crate::app::services::task_answer::request(
-        wait_id.clone(),
+    Ok(task_answer::request(
+        wait_id,
         choice,
         comment,
         answer,
         by,
         caller_surface,
-    );
+    ))
+}
+
+fn answer_reply(
+    core: &AppServices,
+    id: Value,
+    task_id: &str,
+    wait_id: &str,
+    outcome: AnswerOutcome,
+) -> JsonRpcResponse {
+    match outcome {
+        AnswerOutcome::Accepted { task, answer } => mark_durability(
+            core,
+            JsonRpcResponse::success(
+                id,
+                json!({"task": task, "wait_id": wait_id, "answer": answer}),
+            ),
+        ),
+        AnswerOutcome::Refused(reason) => refused(id, task_id, wait_id, reason),
+    }
+}
+
+/// 마스터가 보낸 응답자를 기록한다. 마스터의 세션 번호는 이 머신의 세션 번호와 비교하지 않는다.
+pub fn handle_workflow_answer(
+    core: &AppServices,
+    engine: &mut EngineMut<'_>,
+    id: Value,
+    params: &Value,
+) -> JsonRpcResponse {
+    let (run_id, slot_id) = match (
+        required_str(params, "run_id", &id),
+        required_str(params, "slot", &id),
+    ) {
+        (Ok(run), Ok(slot)) => (run.to_owned(), slot.to_owned()),
+        (Err(e), _) | (_, Err(e)) => return e,
+    };
+    let at = tasty_workflow_runtime::read::SlotAddress { run_id, slot_id };
+    let by = match serde_json::from_value(params["by"].clone()) {
+        Ok(by) => by,
+        Err(e) => return JsonRpcResponse::invalid_params(id, format!("invalid responder: {e}")),
+    };
+    // 마스터가 자기 머신에 맡긴 실행만 세션 번호가 같은 공간에 있다.
+    let surface = match &by {
+        Responder::Agent { id } if core.network.is_master() && !id.starts_with("plugin:") => {
+            session_surface(id)
+        }
+        _ => None,
+    };
+    let request = match parse_answer(params, &id, by, surface) {
+        Ok(r) => r,
+        Err(e) => return e,
+    };
+    let wait_id = request.wait_id.clone();
     let scope = engine.task_scope.clone();
-    let task_for_reply = task_id.clone();
-    reply_task(
+    let tasks = core.tasks.clone();
+    super::reply_agent(
         core,
         id,
         params,
-        move |tx| tx.task_answer(&scope, &task_id, request.clone(), now_ms()),
-        move |core, id, outcome| match outcome {
-            AnswerOutcome::Accepted { task, answer } => mark_durability(
-                core,
-                JsonRpcResponse::success(
-                    id,
-                    json!({
-                        "task": task,
-                        "wait_id": wait_id,
-                        "answer": answer,
-                    }),
-                ),
-            ),
-            AnswerOutcome::Refused(refusal) => refused(id, &task_for_reply, &wait_id, refusal),
+        move |mem| {
+            let task = super::task::task_run_at(mem, &at)
+                .map_err(|e| tasty_agent::AgentError::UnreadableRecord(e.to_string()))?
+                .ok_or_else(|| {
+                    tasty_agent::AgentError::InvalidArgument("slot has no task run".into())
+                })?;
+            let mut tx = tasty_task_runtime::TaskTx::new(mem, &tasks);
+            let outcome = tx.task_answer(&scope, &task, request.clone(), now_ms())?;
+            Ok((task, outcome, tx.into_effects()))
+        },
+        move |core, id, (task, outcome, effects)| {
+            effects.apply();
+            answer_reply(core, id, &task, &wait_id, outcome)
         },
     )
 }
@@ -399,7 +504,7 @@ pub fn handle_task_input_state(
             match wait_status(&task, &wait_id) {
                 WaitStatus::Open => {
                     view["status"] = json!("open");
-                    let open = task.attempt.as_ref().and_then(|a| a.input_wait.as_ref());
+                    let open = task.attempt.as_ref().and_then(|a| a.wait_named(&wait_id));
                     if let Some(deadline) = open.and_then(|w| w.deadline_ms) {
                         view["deadline_ms"] = json!(deadline);
                         view["deadline_passed"] = json!(now_ms() >= deadline);

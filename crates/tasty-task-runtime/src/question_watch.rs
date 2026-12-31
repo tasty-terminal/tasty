@@ -48,6 +48,8 @@ pub struct Place {
     /// 그 자리가 속한 job 의 id.
     pub job: Option<String>,
     pub answerer: Option<Answerer>,
+    /// 이 호스트가 자기에게 맡긴 실행이면 질문은 맡긴 task에서만 알린다.
+    pub asked_here: bool,
 }
 
 /// task 실행의 workflow 자리를 읽는 쪽. 호스트가 넣는다.
@@ -72,7 +74,7 @@ pub fn answering_session<'a>(
 }
 
 fn owner_of<'a>(task: &Task, place: Option<&'a Place>) -> Owner<'a> {
-    let Some(wait) = task.attempt.as_ref().and_then(|a| a.input_wait.as_ref()) else {
+    let Some(wait) = task.attempt.as_ref().and_then(|a| a.question_wait()) else {
         return Owner::User;
     };
     let answerer = place.and_then(|p| p.answerer.as_ref());
@@ -159,7 +161,9 @@ pub(crate) fn reconcile(ctx: &RunnerContext, workspace_id: u32, snapshot: &[Task
             delivered: false,
             place: place_of(ctx, run_id),
         });
-        if let Some(question) = assign::for_user(ctx, task, &mut told, now_ms) {
+        if !told.place.as_ref().is_some_and(|p| p.asked_here)
+            && let Some(question) = assign::for_user(ctx, task, &mut told, now_ms)
+        {
             hub.announce(AgentEvent::QuestionOpened {
                 run_id: run_id.clone(),
                 key: told.key.clone(),

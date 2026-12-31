@@ -34,6 +34,7 @@ pub enum WaitAnswer<'a> {
     Editing,
     Sending(Duration),
     Invalid,
+    Failed(&'a str),
     Sent,
     AlreadyAnswered(&'a str),
     Closed(Option<&'a str>),
@@ -47,7 +48,7 @@ impl WaitAnswer<'_> {
         )
     }
     fn can_send(self, draft: &WaitDraft, choices: bool) -> bool {
-        self == Self::Editing && draft.ready(choices)
+        matches!(self, Self::Editing | Self::Failed(_)) && draft.ready(choices)
     }
 }
 
@@ -224,13 +225,16 @@ impl WaitBlock<'_> {
     }
 
     fn error(&self, ui: &mut Ui, theme: &Theme) {
-        if self.answer == WaitAnswer::Invalid {
-            ui.label(
-                RichText::new((self.t)("workflow.input.rejected.invalid_answer"))
-                    .size(theme.font_size_caption.value())
-                    .color(theme.accent_danger_raised().to_egui()),
-            );
-        }
+        let message = match self.answer {
+            WaitAnswer::Invalid => (self.t)("workflow.input.rejected.invalid_answer"),
+            WaitAnswer::Failed(reason) => reason,
+            _ => return,
+        };
+        ui.label(
+            RichText::new(message)
+                .size(theme.font_size_caption.value())
+                .color(theme.accent_danger_raised().to_egui()),
+        );
     }
 
     fn field(

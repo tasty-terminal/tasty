@@ -470,6 +470,22 @@ impl WorkflowNodes for NetworkNodes {
             .map(drop)
     }
 
+    fn answer_slot(
+        &self,
+        node: &str,
+        key: &str,
+        slot: &str,
+        answer: &Value,
+    ) -> Result<Value, Failure> {
+        let id = self
+            .known(node, key)?
+            .ok_or_else(|| Failure::NotSent(NO_RUN.into()))?;
+        let mut params = answer.clone();
+        params["run_id"] = json!(id);
+        params["slot"] = json!(slot);
+        self.ask(node, "agent.workflow_answer", params, None, REQUEST_WAIT)
+    }
+
     fn cancel_slot(&self, node: &str, key: &str, slot: &str) -> Result<(), Failure> {
         let id = self
             .known(node, key)?
@@ -488,6 +504,10 @@ impl WorkflowNodes for NetworkNodes {
 
     fn is_master(&self) -> bool {
         self.settings().role == NetworkRole::Master
+    }
+
+    fn is_here(&self, node: &str) -> bool {
+        self.known_device_id().as_deref() == Some(node)
     }
 
     fn choose(&self, needs: &Needs, only_here: bool) -> Result<Choice, String> {

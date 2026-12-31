@@ -520,7 +520,7 @@ pub enum AgentCommands {
         /// Task run id.
         #[arg(long)]
         id: String,
-        /// Wait id shown by `task-get` (`<attempt>.<n>`); an answer to another wait is rejected.
+        /// Use the wait id exactly as shown by `task-get` or `task-questions`. Answers to other waits are rejected
         #[arg(long)]
         wait_id: String,
         /// Key of the chosen choice, for a wait that lists choices.

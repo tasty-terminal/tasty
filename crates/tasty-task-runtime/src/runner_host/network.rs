@@ -22,6 +22,7 @@
 mod keyed;
 mod machine;
 pub(crate) mod nodes;
+mod questions;
 mod runner_watch;
 pub(crate) mod withdraw;
 
@@ -264,6 +265,7 @@ struct Board {
     recorded: Arc<Mutex<Option<Value>>>,
     /// 맡은 머신이 마지막으로 올린 자리마다의 상태.
     slots: Arc<Mutex<Slots>>,
+    questions: Arc<Mutex<questions::Snapshot>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -285,6 +287,7 @@ impl Board {
             status: Arc::new(Mutex::new(Status::Working(status))),
             recorded: Arc::default(),
             slots: Arc::default(),
+            questions: Arc::default(),
             stop: Arc::default(),
         }
     }
@@ -914,6 +917,9 @@ impl HostExecutor {
                 Ok(()) => *recover(&board.recorded) = Some(status.clone()),
                 Err(e) => tracing::warn!("placement of task {id} not recorded: {e}"),
             }
+        }
+        if matches!(status, Status::Working(_)) {
+            board.record_questions(&self.ctx, id, ticket);
         }
         let kept = self.record_slots(id, ticket, board);
         let (outcome, remote) = match status {

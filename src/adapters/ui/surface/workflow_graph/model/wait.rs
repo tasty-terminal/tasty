@@ -3,7 +3,7 @@
 use tasty_agent::TaskState;
 use tasty_agent::task::input_wait::{Handoff, WaitClosed, WaitSource};
 use tasty_task_runtime::question_watch::{AnswerSession, Answerer, answering_session};
-use tasty_task_runtime::run_card::TaskRunCard;
+use tasty_task_runtime::run_card::{TaskRunCard, TogetherTask};
 
 use crate::i18n::t;
 
@@ -57,13 +57,30 @@ pub struct InputWaitData {
 }
 
 impl InputWaitData {
-    pub fn from_card(card: &TaskRunCard, answerer: Option<&Answerer>) -> Option<Self> {
-        let wait = card.input_wait.as_ref()?;
-        let from = match (wait.source, &card.provider) {
+    pub fn from_card(
+        card: &TaskRunCard,
+        together: Option<&TogetherTask>,
+        answerer: Option<&Answerer>,
+    ) -> Option<Self> {
+        let (wait, provider, surface_id, command) = match together {
+            Some(one) => (
+                one.input_wait.as_ref()?,
+                &one.provider,
+                one.surface_id,
+                &one.answer_command,
+            ),
+            None => (
+                card.input_wait.as_ref()?,
+                &card.provider,
+                card.surface_id,
+                &card.answer_command,
+            ),
+        };
+        let from = match (wait.source, provider) {
             (WaitSource::Node, _) => WaitFrom::Node,
             (WaitSource::Declared, Some(provider)) => WaitFrom::DeclaredAgent {
                 provider: provider.clone(),
-                surface_id: card.surface_id,
+                surface_id,
             },
             (WaitSource::Declared, None) => WaitFrom::DeclaredRun,
         };
@@ -86,7 +103,7 @@ impl InputWaitData {
                 .map(|c| (c.key.clone(), c.label.clone()))
                 .collect(),
             deadline_ms: wait.deadline_ms,
-            answer_command: card.answer_command.clone().unwrap_or_default(),
+            answer_command: command.clone().unwrap_or_default(),
         })
     }
 

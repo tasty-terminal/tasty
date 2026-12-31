@@ -11,7 +11,7 @@ use super::super::contract::FailureCode;
 use super::super::input_wait::{
     self, ClosedWait, InputWait, Responder, WaitClosed, WaitSource, input_wait_expired,
 };
-use super::super::{Task, TaskCommand, TaskId, TaskResult, TaskState};
+use super::super::{Task, TaskCommand, TaskId, TaskResult, TaskState, placed};
 use super::{TaskStore, WorkspaceId};
 use crate::{AgentError, Result};
 
@@ -78,6 +78,74 @@ pub enum AnswerOutcome {
 }
 
 impl TaskStore<'_> {
+    /// 리프에서 읽은 한 회차의 대기만 바꾼다. 넘김은 마스터의 세션 표를 따른다.
+    pub fn sync_remote_waits(
+        &mut self,
+        id: &TaskId,
+        attempt_id: &str,
+        mut waits: std::collections::BTreeMap<String, input_wait::RemoteWait>,
+        now_ms: u64,
+    ) -> Result<bool> {
+        let Some((mut task, _)) = Self::locate(self.mem, id)? else {
+            return Ok(false);
+        };
+        let Some(params) = placed::params_of(&task.command) else {
+            return Ok(false);
+        };
+        let bundle = placed::is_bundle(params);
+        let Some(attempt) = task
+            .attempt
+            .as_mut()
+            .filter(|a| a.id == attempt_id && task.state == TaskState::Running)
+        else {
+            return Ok(false);
+        };
+        for (slot, q) in &mut waits {
+            if let Some(wait) = &mut q.wait {
+                wait.wait_id = input_wait::remote_wait_id(
+                    attempt.number,
+                    bundle.then_some(slot.as_str()),
+                    &wait.wait_id,
+                );
+                wait.handoff = attempt
+                    .remote_waits
+                    .get(slot)
+                    .and_then(|old| old.wait.as_ref())
+                    .filter(|old| old.wait_id == wait.wait_id)
+                    .and_then(|old| old.handoff.clone());
+            }
+        }
+        if attempt.remote_waits == waits {
+            return Ok(false);
+        }
+        attempt.remote_waits = waits;
+        task.checkpoint(now_ms);
+        self.put(&task)?;
+        Ok(true)
+    }
+
+    /// 답이 오는 동안 다음 회차나 다음 질문이 열렸으면 그대로 둔다.
+    pub fn clear_remote_wait(
+        &mut self,
+        id: &TaskId,
+        attempt_id: &str,
+        wait_id: &str,
+        now_ms: u64,
+    ) -> Result<Task> {
+        let (mut task, _) =
+            Self::locate(self.mem, id)?.ok_or_else(|| AgentError::TaskNotFound(id.clone()))?;
+        if let Some(a) = task.attempt.as_mut().filter(|a| a.id == attempt_id) {
+            let before = a.remote_waits.len();
+            a.remote_waits
+                .retain(|_, q| q.wait.as_ref().is_none_or(|w| w.wait_id != wait_id));
+            if a.remote_waits.len() != before {
+                task.checkpoint(now_ms);
+                self.put(&task)?;
+            }
+        }
+        Ok(task)
+    }
+
     /// `request.wait_id` 대기에 답한다.
     pub fn answer_input(
         &mut self,
@@ -311,12 +379,7 @@ pub fn wait_status(task: &Task, wait_id: &str) -> WaitStatus {
     let Some(attempt) = &task.attempt else {
         return WaitStatus::Superseded;
     };
-    if matches!(task.state, TaskState::Running)
-        && attempt
-            .input_wait
-            .as_ref()
-            .is_some_and(|w| w.wait_id == wait_id)
-    {
+    if matches!(task.state, TaskState::Running) && attempt.wait_named(wait_id).is_some() {
         return WaitStatus::Open;
     }
     match attempt

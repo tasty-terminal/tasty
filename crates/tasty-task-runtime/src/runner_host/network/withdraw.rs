@@ -372,7 +372,7 @@ pub(super) fn tidied(node: &Node, at: &Placed) -> Step {
 }
 
 /// job 의 조회에서 그 실행이 돌리는 자리. 끝난 모양만 받는 자리는 뺀다.
-fn own_slots(job: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn own_slots(job: &Value) -> impl Iterator<Item = &Value> {
     let slots = job["slots"].as_array().into_iter().flatten();
     slots.filter(|slot| slot["work"]["kind"] != "given")
 }

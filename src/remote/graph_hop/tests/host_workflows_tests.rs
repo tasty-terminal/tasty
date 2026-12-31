@@ -225,6 +225,11 @@ fn an_output_full_of_escapes_is_measured_as_it_is_sent() {
     let quiet = failed("tr-quiet", "short");
     let mut bundle = card("tr-bundle", TaskState::Succeeded);
     let one = |tail: &str| TogetherTask {
+        surface_id: None,
+        input_wait: None,
+        answer_command: None,
+        awaiting_input_since: None,
+        provider: None,
         command_kind: "run".into(),
         command_text: "make".into(),
         exit_code: Some(3),

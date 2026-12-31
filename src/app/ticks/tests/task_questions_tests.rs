@@ -162,8 +162,44 @@ fn the_notice_includes_the_role_and_the_reason_for_handoff() {
     let mut question = asks("Proceed?");
     question["awaiting_input"]["handoff"] =
         json!({"role":"review","reason":"handed_over","note":"needs signature"});
+    question["awaiting_input"]["wait_id"] = json!("1:build/1.1");
+    question["awaiting_input"]["answer_command"] =
+        json!("tasty agent task-answer --id tr-1 --wait-id 1:build/1.1 --text <answer>");
+    let mut host = Later {
+        ready: true,
+        ..Default::default()
+    };
+    let mut notices = QuestionNotices::default();
+    let event = opened("1:build/1.1", question.clone());
+    notices.handle(&mut host, vec![event.clone(), event]);
+    assert_eq!((host.posted, host.fired), (1, 1));
+    notices.handle(&mut host, vec![closed("1:build/1.1")]);
+    assert_eq!(host.read, [1]);
     let body = body_of(&question);
     assert!(
-        body.contains("review") && body.contains("needs signature") && body.contains("task-answer")
+        body.contains("review")
+            && body.contains("needs signature")
+            && body.contains("--wait-id 1:build/1.1")
     );
+}
+
+#[test]
+fn a_self_placed_provider_question_notifies_the_session_workspace_and_surface() {
+    let (state, mut session) = crate::state::tests::test_state();
+    let mut engine = session.borrow_mut();
+    let workspace = state.active_workspace(&engine).id;
+    let surface = state.active_workspace(&engine).all_surface_ids()[0];
+    let task = serde_json::from_value(json!({
+        "id":"tr-1","workspace_id":999,"name":"review","created_at":1,
+        "command":{"kind":"custom","ipc_method":tasty_agent::task::placed::RUN_METHOD,"params":{}},
+        "state":{"kind":"running"},"contract":{"contract_version":2},
+        "run":{"key":"review","task_id":"review","version":"1"},
+        "attempt":{"id":"tr-1#1","number":1,"started_at":2,
+            "remote_waits":{"task":{"provider_since":3,"surface_id":surface}}}
+    }))
+    .unwrap();
+    let question = tasty_agent::task::input_wait::question_view(&task, 4).unwrap();
+    let notice = notice_of(&QuestionEngine(&mut engine), &question);
+    assert_eq!((notice.ws_id, notice.surface_id), (workspace, surface));
+    assert_eq!(notice.belonging, NotificationBelonging::Workspace);
 }

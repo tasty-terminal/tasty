@@ -29,6 +29,9 @@ pub struct TaskAttempt {
     /// 지금 열려 있는 입력 대기. human_input task 는 Running 전이와 같은 쓰기로 연다.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_wait: Option<super::input_wait::InputWait>,
+    /// 맡은 머신에서 마지막으로 확인한 자리별 질문. 넘김은 이 머신에서만 정한다.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub remote_waits: std::collections::BTreeMap<String, super::input_wait::RemoteWait>,
     /// 이 회차에서 닫힌 대기(최근 [`super::input_wait::CLOSED_WAITS_KEPT`] 개).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub input_waits_closed: Vec<super::input_wait::ClosedWait>,
@@ -67,6 +70,7 @@ pub fn next_attempt(task: &Task, now_ms: u64) -> TaskAttempt {
         agent: None,
         input_wait: None,
         input_waits_closed: Vec::new(),
+        remote_waits: Default::default(),
         input_waits_opened: 0,
         clock: Some(super::timing::Clock::new(
             task.attempt

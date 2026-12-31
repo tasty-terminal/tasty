@@ -1,4 +1,4 @@
-//! One draft per task run. Scope a submitted result to the wait that produced it.
+//! One draft per task run and workflow slot. Scope a submitted result to the wait that produced it.
 use std::collections::HashMap;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::Instant;
@@ -7,11 +7,12 @@ use tasty_agent::task::input_wait::{Responder, WaitClosed};
 use tasty_ui_widgets::{WaitAnswer, WaitDraft};
 
 use super::model::{InputWaitData, WaitClosedWhy, WorkflowNodeData};
+use crate::app::services::task_answer::SendError;
 use crate::i18n::{t, t_fmt};
 use crate::intent::Intent;
 
 #[derive(Default)]
-pub(super) struct Answers(HashMap<String, Answer>);
+pub(super) struct Answers(HashMap<(String, String), Answer>);
 
 pub(super) struct Answer {
     pub wait: InputWaitData,
@@ -22,26 +23,26 @@ pub(super) struct Answer {
 enum State {
     Idle,
     Ready,
-    Sending(Instant, Receiver<Result<(), AnswerRefusal>>),
+    Sending(Instant, Receiver<Result<(), SendError>>),
     Sent,
     AlreadyAnswered(String),
     Closed(Option<WaitClosedWhy>),
     Invalid,
+    Failed(String),
 }
 
 impl Answers {
     /// A closed wait disappears from the next poll, sometimes before the write receipt arrives.
     pub fn for_node(&mut self, node: &WorkflowNodeData) -> Option<&mut Answer> {
-        let task = node.task_run.as_ref()?;
+        let task = (node.task_run.clone()?, node.id.clone());
         if let Some(wait) = &node.wait {
-            let a = self
-                .0
-                .entry(task.clone())
-                .or_insert_with(|| Answer::new(wait));
+            let a = self.0.entry(task).or_insert_with(|| Answer::new(wait));
             if a.wait.wait_id != wait.wait_id {
                 *a = Answer::new(wait);
-            } else if matches!(a.state, State::Idle | State::Ready | State::Invalid)
-                && a.wait != *wait
+            } else if matches!(
+                a.state,
+                State::Idle | State::Ready | State::Invalid | State::Failed(_)
+            ) && a.wait != *wait
             {
                 a.wait.clone_from(wait);
             }
@@ -51,7 +52,7 @@ impl Answers {
             // A new provider question takes precedence over an earlier receipt.
             return None;
         }
-        self.0.get_mut(task).filter(|a| {
+        self.0.get_mut(&task).filter(|a| {
             matches!(
                 a.state,
                 State::Sending(..) | State::Sent | State::AlreadyAnswered(_) | State::Closed(_)
@@ -67,8 +68,8 @@ impl Answers {
         changed
     }
 
-    pub fn send(&mut self, task: String) -> Option<Intent> {
-        self.0.get_mut(&task)?.send(task)
+    pub fn send(&mut self, task: String, slot: String) -> Option<Intent> {
+        self.0.get_mut(&(task.clone(), slot))?.send(task)
     }
 }
 
@@ -97,11 +98,12 @@ impl Answer {
             State::AlreadyAnswered(line) => WaitAnswer::AlreadyAnswered(line),
             State::Closed(reason) => WaitAnswer::Closed(reason.map(WaitClosedWhy::text)),
             State::Invalid => WaitAnswer::Invalid,
+            State::Failed(reason) => WaitAnswer::Failed(reason),
         }
     }
 
     fn send(&mut self, task_run: String) -> Option<Intent> {
-        if !matches!(self.state, State::Ready) {
+        if !matches!(self.state, State::Ready | State::Failed(_)) {
             return None;
         }
         let (reply, rx) = mpsc::channel();
@@ -124,14 +126,18 @@ impl Answer {
         let State::Sending(_, rx) = &self.state else {
             return false;
         };
+        use SendError::Refused;
         self.state = match rx.try_recv() {
+            Ok(Err(SendError::Failed(message))) => {
+                State::Failed(t_fmt("workflow.input.rejected.send_failed", &message))
+            }
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
                 tracing::warn!(wait_id=%self.wait.wait_id,"task answer write ended without a reply");
                 State::Ready
             }
             Ok(Ok(())) => State::Sent,
-            Ok(Err(AnswerRefusal::AlreadyAnswered { answer, by })) => {
+            Ok(Err(Refused(AnswerRefusal::AlreadyAnswered { answer, by }))) => {
                 self.draft = recorded(answer, !self.wait.choices.is_empty());
                 let by = match &by {
                     Some(Responder::Agent { id }) => id.as_str(),
@@ -139,15 +145,19 @@ impl Answer {
                 };
                 State::AlreadyAnswered(t_fmt("workflow.input.rejected.already_answered", by))
             }
-            Ok(Err(AnswerRefusal::WaitClosed { reason, .. })) => State::Closed(match reason {
-                WaitClosed::Cancelled => Some(WaitClosedWhy::Cancelled),
-                WaitClosed::InputTimeout => Some(WaitClosedWhy::InputTimeout),
-                WaitClosed::HostRestart => Some(WaitClosedWhy::HostRestart),
-                WaitClosed::AttemptEnded => Some(WaitClosedWhy::AttemptEnded),
-                WaitClosed::Answered => None,
-            }),
-            Ok(Err(AnswerRefusal::NotWaiting | AnswerRefusal::SelfAnswer)) => State::Closed(None),
-            Ok(Err(AnswerRefusal::InvalidAnswer(_))) => State::Invalid,
+            Ok(Err(Refused(AnswerRefusal::WaitClosed { reason, .. }))) => {
+                State::Closed(match reason {
+                    WaitClosed::Cancelled => Some(WaitClosedWhy::Cancelled),
+                    WaitClosed::InputTimeout => Some(WaitClosedWhy::InputTimeout),
+                    WaitClosed::HostRestart => Some(WaitClosedWhy::HostRestart),
+                    WaitClosed::AttemptEnded => Some(WaitClosedWhy::AttemptEnded),
+                    WaitClosed::Answered => None,
+                })
+            }
+            Ok(Err(Refused(AnswerRefusal::NotWaiting | AnswerRefusal::SelfAnswer))) => {
+                State::Closed(None)
+            }
+            Ok(Err(Refused(AnswerRefusal::InvalidAnswer(_)))) => State::Invalid,
         };
         true
     }
@@ -211,8 +221,25 @@ mod tests {
             panic!()
         };
         assert!(a.send("run".into()).is_none());
-        reply.send(result).unwrap();
+        reply.send(result.map_err(SendError::Refused)).unwrap();
         assert!(a.poll());
+    }
+
+    #[test]
+    fn a_network_failure_keeps_the_draft_for_retry() {
+        crate::i18n::init("en");
+        let mut a = ready();
+        let Intent::AnswerTaskQuestion { reply, .. } = a.send("run".into()).unwrap() else {
+            panic!()
+        };
+        reply
+            .send(Err(SendError::Failed("offline".into())))
+            .unwrap();
+        assert!(a.poll());
+        assert!(matches!(a.display(), WaitAnswer::Failed(reason) if reason.contains("offline")));
+        assert!(
+            matches!(a.send("run".into()), Some(Intent::AnswerTaskQuestion {choice: Some(key), ..}) if key=="yes")
+        );
     }
 
     #[test]
@@ -313,6 +340,32 @@ mod tests {
         let mut a = ready();
         respond(&mut a, Err(AnswerRefusal::NotWaiting));
         assert_eq!(a.display(), WaitAnswer::Closed(None));
+    }
+
+    #[test]
+    fn a_new_master_attempt_reopens_the_form_for_the_same_leaf_wait() {
+        use tasty_agent::task::input_wait::remote_wait_id;
+        let mut node = chain("example", &[("ask", WorkflowStatus::Running)])
+            .current
+            .unwrap()
+            .nodes
+            .remove(0);
+        node.task_run = Some("task".into());
+        let question = |number| InputWaitData {
+            wait_id: remote_wait_id(number, Some("ask"), "1.1"),
+            ..wait()
+        };
+        node.wait = Some(question(1));
+        let mut answers = Answers::default();
+        let a = answers.for_node(&node).unwrap();
+        a.draft.choice = Some("yes".into());
+        a.edit();
+        respond(a, Ok(()));
+        assert_eq!(a.display(), WaitAnswer::Sent);
+        node.wait = Some(question(2));
+        let next = answers.for_node(&node).unwrap();
+        assert_eq!(next.display(), WaitAnswer::Editing);
+        assert_eq!(next.draft, WaitDraft::default());
     }
 
     #[test]

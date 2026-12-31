@@ -22,7 +22,7 @@ pub(super) fn for_user(
         Owner::Unbound(role) => automatic(role, HandoffReason::NoSession, now, None),
         Owner::Agent(answerer, session) => {
             let attempt = task.attempt.as_ref()?;
-            let wait = attempt.input_wait.as_ref()?;
+            let wait = attempt.question_wait()?;
             let (reason, note) = if attempt
                 .agent
                 .as_ref()

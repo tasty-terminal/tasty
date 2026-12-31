@@ -539,6 +539,10 @@ mod held {
 
     impl Placing {
         fn new(handle_status: Option<Value>) -> Self {
+            Self::with_params(handle_status, json!({}))
+        }
+
+        fn with_params(handle_status: Option<Value>, command_params: Value) -> Self {
             let faults = Arc::new(Faults::default().reading(HANDLE_KEY_PREFIX));
             let ctx = context(Arc::new(Mutex::new(FaultyStore::new(faults.clone()))));
             let pool_defs = tempfile::tempdir().unwrap();
@@ -552,7 +556,7 @@ mod held {
                 let run = run_of(
                     "tr-placed",
                     json!({"command": {"kind": "custom", "ipc_method": placed::RUN_METHOD,
-                           "params": {}}}),
+                           "params": command_params}}),
                 );
                 let task = started(&mut *mem, pool_fixture::wants(run, "gpu", "gpu"));
                 let id = task.id.clone();
@@ -609,6 +613,78 @@ mod held {
             assert!(holders.iter().all(|id| *id == self.task.id), "{holders:?}");
             holders.len()
         }
+    }
+
+    #[test]
+    fn placed_questions_keep_session_ids_only_on_the_host_that_owns_them() {
+        use tasty_agent::task::input_wait::question_view;
+        let mut params = params();
+        params["definition"]["jobs"][0]["graph"]["tasks"][0]["task"]["command"] = json!({
+            "kind":"agent","provider":"claude","session":{"kind":"new"},"instruction":"review"
+        });
+        let view = |surface| {
+            json!({
+                "workflow":{"state":"running","jobs":[{"slots":[{"id":"task","task_run":"tr-1"}]}]},
+                "task_runs":{"tr-1":{"activity":{"phase":"awaiting_input"},
+                    "awaiting_input_since":12,"surface_id":surface}}
+            })
+        };
+        for machine in ["far", "here"] {
+            let f = Placing::with_params(None, params.clone());
+            let ticket = json!({"attempt":f.task.attempt.as_ref().unwrap().id});
+            let network = Arc::new(FakeNetwork {
+                reads: answers(vec![Ok(Some(view(7))), Ok(Some(view(8)))]),
+                ..Default::default()
+            });
+            let at = accepted_on(machine);
+            piloted(&network, &params, |pilot| {
+                for surface in [7, 8] {
+                    pilot.waiting.look_at.set(None);
+                    assert_eq!(pilot.wait_for_result(&at, &Stand::At(at.clone())), Ok(None));
+                    pilot.board.record_questions(&f.ctx, &f.task.id, &ticket);
+                    let task = f
+                        .ctx
+                        .with_store(|mem| TaskStore::locate(mem, &f.task.id).unwrap().unwrap().0);
+                    let question = question_view(&task, 20).unwrap();
+                    let saved = serde_json::to_value(&task.attempt.unwrap().remote_waits).unwrap();
+                    let expected = (machine == "here").then_some(json!(surface));
+                    assert_eq!(saved["task"].get("surface_id"), expected.as_ref());
+                    assert_eq!(question.get("surface_id"), expected.as_ref());
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_bundle_keeps_the_last_questions_when_the_next_read_fails() {
+        let mut params = params();
+        params["inputs"] = json!({});
+        let f = Placing::with_params(None, params.clone());
+        let ticket = json!({"attempt":f.task.attempt.as_ref().unwrap().id});
+        let view = json!({
+            "workflow":{"state":"running","jobs":[{"slots":[{"id":"a/b","task_run":"tr-1"}]}]},
+            "task_runs":{"tr-1":{"state":{"kind":"running"},"activity":{"phase":"awaiting_input"},
+                "input_wait":{"wait_id":"1.1","prompt":"ship?","source":"declared","opened_at":12}}}
+        });
+        let network = Arc::new(FakeNetwork {
+            reads: answers(vec![Ok(Some(view)), Err(no_answer())]),
+            ..Default::default()
+        });
+        let at = accepted_on("a");
+        piloted(&network, &params, |pilot| {
+            for _ in 0..2 {
+                pilot.waiting.look_at.set(None);
+                assert_eq!(pilot.wait_for_result(&at, &Stand::At(at.clone())), Ok(None));
+                pilot.board.record_questions(&f.ctx, &f.task.id, &ticket);
+                let task = f
+                    .ctx
+                    .with_store(|mem| TaskStore::locate(mem, &f.task.id).unwrap().unwrap().0);
+                assert_eq!(
+                    tasty_agent::task::input_wait::question_key(&task).as_deref(),
+                    Some("1:a/b/1.1")
+                );
+            }
+        });
     }
 
     /// workspace·task·회차의 id 는 같은 머신에 맡기는 다른 Tasty 에서도 같을 수 있다. 그 Tasty 의 실행을

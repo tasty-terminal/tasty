@@ -138,20 +138,27 @@ pub fn handle_task_get(
             let session = (!closes_session(&task))
                 .then(|| session_value(&task))
                 .flatten();
-            Ok(json!({
+            let mut reply = json!({
                 "task": card,
                 "workflow": slot.map(|s| json!({"run_id": s.run_id, "slot": s.slot_id})),
                 "revision": revision,
                 "output": output,
                 "session": session,
-            }))
+            });
+            if let Some(wait) = tasty_agent::task::input_wait::awaiting_view(&task, now_ms()) {
+                reply["task"]["awaiting_input"] = wait;
+            }
+            Ok(reply)
         },
         |_, id, reply| JsonRpcResponse::success(id, reply),
     )
 }
 
 /// 그 자리의 지금 task 실행. 아직 요청하지 않았으면 없다.
-fn task_run_at(mem: &dyn MemoryStorage, at: &read::SlotAddress) -> Result<Option<String>, Error> {
+pub(super) fn task_run_at(
+    mem: &dyn MemoryStorage,
+    at: &read::SlotAddress,
+) -> Result<Option<String>, Error> {
     let run = read::run(mem, &at.run_id)?;
     let mut slots = run.into_iter().flat_map(|r| r.jobs).flat_map(|j| j.slots);
     Ok(slots.find(|s| s.id == at.slot_id).and_then(|s| s.task_run))

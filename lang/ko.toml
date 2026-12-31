@@ -3440,6 +3440,7 @@ memory_pressure = "시스템 여유 메모리가 새 요청을 받는 데 필요
 blocked_by_direct = "직접 시작한 세션이 이 요청에 예약된 리소스를 사용 중"
 
 [workflow.input.rejected]
+send_failed = "답을 보내지 못했습니다. {}"
 already_answered = "이 질문에는 이미 {}의 응답이 있습니다."
 wait_closed = "응답 대기가 종료되었습니다."
 invalid_answer = "응답이 지정된 형식과 맞지 않습니다."
@@ -7950,7 +7951,7 @@ long = "작업의 열린 입력 대기에 답합니다. `human_input` 작업은 
 help = "작업 실행 id"
 
 [cli.help._root.agent.task-answer.arg.wait_id]
-help = "`task-get` 에 나온 대기 id(`<회차>.<순번>`). 다른 대기에 대한 답은 거절됩니다"
+help = "`task-get` 또는 `task-questions`에 표시된 대기 ID를 그대로 사용하세요. 다른 대기에 대한 답은 거절됩니다"
 
 [cli.help._root.agent.task-answer.arg.choice]
 help = "고른 선택지의 key. 선택지가 있는 대기에 씁니다"

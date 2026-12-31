@@ -225,9 +225,16 @@ impl Submitter {
     fn decide(&self, workflow: &Value, inputs: &Value, origin: Origin) -> Result<Outcome, Error> {
         // 네트워크 정의 검사가 로컬 task 를 먼저 거절하기 전에 제출 인자의 위치를 알려 준다.
         if let Some(answering) = &origin.answering {
-            if origin.from_below || (!origin.taken_here && workflow["local"] != true) {
+            if origin.from_below
+                || (!origin.taken_here
+                    && workflow["local"] != true
+                    && !matches!(
+                        self.submissions.stand().map_err(Error::Tasks)?,
+                        Stand::Master
+                    ))
+            {
                 return Err(invalid(
-                    "answerers require a workflow running on this machine",
+                    "answerers require a local workflow or submission on the master",
                     "/answerers",
                 ));
             }
@@ -284,6 +291,12 @@ impl Submitter {
                     return Err(Error::Tasks(why.into()));
                 }
                 stand @ (Stand::Member | Stand::Alone) => {
+                    if origin.answering.is_some() {
+                        return Err(invalid(
+                            "answerers cannot be handed to another master",
+                            "/answerers",
+                        ));
+                    }
                     let handed = self.hand_over(workflow, inputs, &prepared, origin, stand)?;
                     return Ok(Outcome::HandedOver(handed));
                 }

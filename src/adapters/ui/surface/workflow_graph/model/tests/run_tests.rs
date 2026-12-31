@@ -334,3 +334,54 @@ fn a_budget_wait_relabels_a_ready_task_and_explains_itself() {
     assert!(g.nodes[2].budget.is_none());
     assert_eq!(g.nodes[2].status_label(0), WorkflowStatus::Ready.label());
 }
+
+#[test]
+fn placed_slots_show_only_their_own_questions() {
+    let mut c = card("tr-one", TaskState::Running);
+    c.activity = crate::runtime::workflow_query::fixtures::activity("awaiting_input");
+    c.together = serde_json::from_value(json!({
+        "a":{"command_kind":"run","command_text":"make","input_wait":{
+            "wait_id":"1:a/1.1","opened_at":10,"source":"declared","prompt":"ship?"
+        },"answer_command":"answer a"},
+        "b":{"command_kind":"agent","command_text":"test","provider":"claude","awaiting_input_since":20},
+        "c":{"command_kind":"run","command_text":"check"}
+    })).unwrap();
+    let slots = ["a", "b", "c"].map(|id| slot(id, Some("tr-one"))).to_vec();
+    let graph = build_graph(
+        &run("r1", vec![("main", slots)]),
+        &cards(vec![c]),
+        &TaskDefs::new(),
+    );
+    let a = graph.nodes[0].wait.as_ref().unwrap();
+    assert_eq!(a.wait_id, "1:a/1.1");
+    assert_eq!(a.answer_command, "answer a");
+    assert_eq!(graph.nodes[1].awaiting(), Some(("claude", None, 20)));
+    assert!(!graph.nodes[2].needs_input());
+}
+
+#[test]
+fn self_placed_questions_open_the_session_of_each_slot() {
+    let mut c = card("tr-one", TaskState::Running);
+    c.activity = crate::runtime::workflow_query::fixtures::activity("awaiting_input");
+    c.together = serde_json::from_value(json!({
+        "a":{"command_kind":"agent","command_text":"review","provider":"claude","surface_id":7,
+            "awaiting_input_since":20},
+        "b":{"command_kind":"agent","command_text":"test","provider":"claude","surface_id":8,
+            "input_wait":{"wait_id":"1:b/1.1","opened_at":10,"source":"declared","prompt":"ship?"}}
+    }))
+    .unwrap();
+    let slots = ["a", "b"].map(|id| slot(id, Some("tr-one"))).to_vec();
+    let graph = build_graph(
+        &run("r1", vec![("main", slots)]),
+        &cards(vec![c]),
+        &TaskDefs::new(),
+    );
+    assert_eq!(graph.nodes[0].awaiting(), Some(("claude", Some(7), 20)));
+    assert_eq!(
+        graph.nodes[1].wait.as_ref().unwrap().from,
+        WaitFrom::DeclaredAgent {
+            provider: "claude".into(),
+            surface_id: Some(8),
+        }
+    );
+}

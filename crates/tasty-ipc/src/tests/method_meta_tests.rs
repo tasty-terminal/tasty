@@ -350,9 +350,11 @@ fn agent_task_await_is_local_only() {
 }
 
 #[test]
-fn agent_workflow_fill_is_local_only() {
-    let m = method_meta("agent.workflow_fill").expect("registered");
-    assert!(!m.plugin_callable);
+fn agent_workflow_fill_and_answer_are_local_only() {
+    for name in ["agent.workflow_fill", "agent.workflow_answer"] {
+        let m = method_meta(name).expect("registered");
+        assert!(!m.plugin_callable, "{name}");
+    }
 }
 
 #[test]

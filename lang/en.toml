@@ -3516,6 +3516,7 @@ memory_pressure = "Free system memory below the admission threshold"
 blocked_by_direct = "Capacity reserved for this request in use by sessions you started directly"
 
 [workflow.input.rejected]
+send_failed = "Could not send the answer. {}"
 already_answered = "{} already answered this question."
 wait_closed = "The wait for an answer has ended."
 invalid_answer = "The answer doesn't match the required format."
@@ -8043,7 +8044,7 @@ long = "Answer a task's open input wait. A `human_input` task finishes with the 
 help = "Task run id"
 
 [cli.help._root.agent.task-answer.arg.wait_id]
-help = "Wait id shown by `task-get` (`<attempt>.<n>`); an answer to another wait is rejected"
+help = "Use the wait id exactly as shown by `task-get` or `task-questions`. Answers to other waits are rejected"
 
 [cli.help._root.agent.task-answer.arg.choice]
 help = "Key of the chosen choice, for a wait that lists choices"

@@ -145,7 +145,7 @@ pub enum Intent {
         choice: Option<String>,
         comment: Option<String>,
         text: Option<String>,
-        reply: std::sync::mpsc::Sender<Result<(), tasty_agent::task::AnswerRefusal>>,
+        reply: std::sync::mpsc::Sender<Result<(), crate::app::services::task_answer::SendError>>,
     },
     #[cfg(feature = "gui")]
     Ui(UiIntent),

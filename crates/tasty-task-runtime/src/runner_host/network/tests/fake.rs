@@ -92,6 +92,10 @@ impl WorkflowNodes for FakeNetwork {
         !self.leaf
     }
 
+    fn is_here(&self, node: &str) -> bool {
+        node == "id-here"
+    }
+
     fn choose(&self, needs: &Needs, only_here: bool) -> Result<Chosen, String> {
         self.asked.lock().unwrap().push((needs.clone(), only_here));
         Ok(Chosen {
@@ -138,6 +142,10 @@ impl WorkflowNodes for FakeNetwork {
     fn fill(&self, node: &str, key: &str, _: &Value) -> Result<(), Failure> {
         self.heard(format!("fill {node} {key}"));
         Ok(())
+    }
+
+    fn answer_slot(&self, _: &str, _: &str, _: &str, _: &Value) -> Result<Value, Failure> {
+        Err(Failure::NotSent("no answering host".into()))
     }
 
     fn cancel_slot(&self, node: &str, key: &str, slot: &str) -> Result<(), Failure> {

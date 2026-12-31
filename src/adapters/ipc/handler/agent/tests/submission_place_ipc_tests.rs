@@ -571,3 +571,203 @@ fn tasks_that_share_a_machine_are_placed_as_one_run() {
     ));
     assert_eq!(answer["admission"], "busy", "{answer}");
 }
+
+#[test]
+fn a_master_binds_an_answerer_to_a_placed_workflow() {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    let mut workflow = one(echo("a"));
+    workflow["answerer"] = json!("review");
+    let params = json!({"workflow":workflow, "answerers":{"review":{"provider":"claude","surface_id":7}}, "answer_handoff_ms":123});
+    let submitted = host.ok("agent.workflow_submit", params);
+    assert!(is_placed(&host, &submitted, "a"));
+    let run = host.run(submitted["run_id"].as_str().unwrap());
+    assert_eq!(run.answerer.as_deref(), Some("review"));
+    assert_eq!(run.answering.sessions["review"].surface_id, 7);
+    assert_eq!(run.answering.handoff_after_ms, Some(123));
+}
+
+fn copy_question(host: &Host, id: &str, number: u32) {
+    use tasty_agent::task::contract::AcceptedResponse;
+    let id = id.to_owned();
+    let attempt = format!("{id}#{number}");
+    let status = json!({"accepted":true, "device_id":"offline",
+        "request_key":placed::submission_key(&attempt, 1)});
+    let question = serde_json::from_value(json!({"wait":{
+        "wait_id":"1.1","source":"declared","prompt":"Ship?","opened_at":10
+    }}))
+    .unwrap();
+    host.start(&id);
+    host.store(|s| {
+        s.set_accepted(super::host::WS, &id, AcceptedResponse::capture(&status))
+            .unwrap();
+        s.sync_remote_waits(
+            &id,
+            &attempt,
+            [(placed::REMOTE_TASK.into(), question)].into(),
+            10,
+        )
+        .unwrap()
+    });
+}
+
+#[test]
+fn a_non_master_keeps_the_placed_question_when_the_answer_cannot_be_sent() {
+    use tasty_network_nodes::WorkflowNodes;
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    let run = submit(&mut host, &one(echo("ask")), None);
+    let id = host.requested(run["run_id"].as_str().unwrap(), "a");
+    copy_question(&host, &id, 1);
+
+    submissions.stands(Ok(Stand::Member));
+    assert!(!host.core.network.is_master());
+    let list = host.ok("agent.task_questions", json!({}));
+    let question = &list["questions"][0];
+    assert_eq!(question["run_id"], id);
+    let wait = &question["awaiting_input"]["wait_id"];
+    assert_eq!(wait, "1:1.1");
+    let params = json!({"id":id,"wait_id":wait,"answer":"yes"});
+    let (code, data) = host.refused("agent.task_answer", params);
+    assert_eq!((code, &data["reason"]), (-32603, &json!("not_sent")));
+    assert_eq!(host.ok("agent.task_questions", json!({})), list);
+}
+
+#[test]
+fn questions_on_the_master_itself_have_only_the_assigning_task_and_session() {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    let mut workflow = one(echo("a"));
+    workflow["answerer"] = json!("review");
+    let run = host.ok(
+        "agent.workflow_submit",
+        json!({
+            "workflow":workflow, "answerers":{"review":{"provider":"claude","surface_id":7}}
+        }),
+    );
+    let id = host.requested(run["run_id"].as_str().unwrap(), "a");
+    let key = placed::submission_key(&format!("{id}#1"), 1);
+    submissions.entrust(&key);
+    let local = submit(
+        &mut host,
+        &one(json!({"command":{"kind":"human_input","prompt":"Ship?"}})),
+        Some(&key),
+    );
+    let leaf = host.requested(local["run_id"].as_str().unwrap(), "a");
+    host.start(&leaf);
+    assert_eq!(host.ok("agent.task_questions", json!({}))["total"], 0);
+    copy_question(&host, &id, 1);
+    let list = host.ok("agent.task_questions", json!({}));
+    assert_eq!(list["total"], 1, "{list}");
+    let question = &list["questions"][0];
+    assert_eq!(question["run_id"], id);
+    assert_eq!(question["owner"]["id"], "claude_s7");
+    let direct = host.ok("agent.task_get", json!({"id":leaf}));
+    assert_eq!(direct["task"]["awaiting_input"]["wait_id"], "1.1");
+    host.ok(
+        "agent.task_answer",
+        json!({"id":leaf,"wait_id":"1.1","answer":"yes"}),
+    );
+}
+
+#[test]
+fn a_reopened_placement_rejects_old_or_malformed_answers_before_contacting_the_leaf() {
+    use crate::app::services::task_answer::{self, Error, Service};
+    use tasty_agent::task::input_wait::Responder;
+    use tasty_agent::task::{AnswerOutcome, AnswerRefusal, UnconfirmedCause, UnconfirmedRun};
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    let run = submit(&mut host, &one(echo("ask")), None);
+    let id = host.requested(run["run_id"].as_str().unwrap(), "a");
+    let wait = |host: &mut Host| {
+        host.ok("agent.task_get", json!({"id":id}))["task"]["awaiting_input"]["wait_id"].clone()
+    };
+    copy_question(&host, &id, 1);
+    let old = wait(&mut host);
+    let lost = UnconfirmedRun {
+        device_id: "offline".into(),
+        machine: "leaf".into(),
+        cause: UnconfirmedCause::NoRecord,
+    };
+    host.store(|s| s.reopen_unconfirmed(super::host::WS, &id, &format!("{id}#1"), &lost, 12))
+        .unwrap();
+    copy_question(&host, &id, 2);
+    let scope = tasty_task_runtime::TaskScope::new(host.core.tasks.runner_registry().clone());
+    let answer = |wait: &str| {
+        let request = task_answer::request(
+            wait.into(),
+            None,
+            None,
+            Some(json!("yes")),
+            Responder::User,
+            None,
+        );
+        Service::new(&host.core, &scope).answer(id.clone(), request)
+    };
+    for stale in [old.as_str().unwrap(), "1.1", "2:", "2:a/1.1", "2:bad"] {
+        assert!(
+            matches!(
+                answer(stale),
+                Ok(AnswerOutcome::Refused(AnswerRefusal::NotWaiting))
+            ),
+            "{stale}"
+        );
+    }
+    // 이 리프에 보내려고 하면 반드시 통신 오류가 난다.
+    assert!(matches!(answer("2:1.1"), Err(Error::Network(_))));
+    assert_eq!(wait(&mut host), "2:1.1");
+}
+
+#[test]
+fn a_self_placed_provider_question_keeps_the_asking_session_once() {
+    tasty_test_support::namespace_owners::publish_fixture();
+    let (mut host, submissions) = host();
+    submissions.stands(Ok(Stand::Master));
+    let workflow = one(json!({"command":{"kind":"agent","provider":"claude",
+        "session":{"kind":"new"},"instruction":"review"}}));
+    let run = submit(&mut host, &workflow, None);
+    let id = host.requested(run["run_id"].as_str().unwrap(), "a");
+    host.start(&id);
+    let attempt = format!("{id}#1");
+    let key = placed::submission_key(&attempt, 1);
+    submissions.entrust(&key);
+    let local = submit(&mut host, &workflow, Some(&key));
+    let leaf = host.requested(local["run_id"].as_str().unwrap(), "a");
+    host.start(&leaf);
+    let link = tasty_agent::task::AgentLink {
+        provider: "claude".into(),
+        surface_id: 7,
+        awaiting_input_since: Some(10),
+    };
+    assert!(
+        host.store(|s| s.set_agent_link(super::host::WS, &leaf, &format!("{leaf}#1"), link))
+            .unwrap()
+    );
+    let local_view = host.ok("agent.workflow_get", json!({"run_id":local["run_id"]}));
+    let card = &local_view["task_runs"][&leaf];
+    assert_eq!(card["surface_id"], 7);
+    let copy = serde_json::from_value(json!({
+        "provider_since":card["awaiting_input_since"],"surface_id":card["surface_id"]
+    }))
+    .unwrap();
+    host.store(|s| {
+        s.sync_remote_waits(
+            &id,
+            &attempt,
+            [(placed::REMOTE_TASK.into(), copy)].into(),
+            11,
+        )
+    })
+    .unwrap();
+
+    let list = host.ok("agent.task_questions", json!({}));
+    assert_eq!(list["total"], 1, "{list}");
+    let question = &list["questions"][0];
+    assert_eq!(question["run_id"], id);
+    assert_eq!(question["awaiting_input"]["source"], "provider");
+    assert_eq!(question["surface_id"], 7);
+    let view = host.ok("agent.workflow_get", json!({"run_id":run["run_id"]}));
+    assert_eq!(view["task_runs"][&id]["surface_id"], 7);
+}

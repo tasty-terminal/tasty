@@ -278,7 +278,7 @@ impl Task {
         let waiting = self
             .attempt
             .as_ref()
-            .is_some_and(|a| a.input_wait.is_some());
+            .is_some_and(|a| a.input_wait.is_some() || !a.remote_waits.is_empty());
         Some(
             self.postprocess_phase()
                 .or(waiting.then_some("awaiting_input"))

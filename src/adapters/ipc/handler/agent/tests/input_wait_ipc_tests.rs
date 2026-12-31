@@ -537,3 +537,53 @@ fn workflow_drawer_writes_the_choice_as_the_user() {
     assert_eq!(wait["by"], json!({"kind":"user"}));
     assert_eq!(wait["answer"], json!({"choice":"pass","comment":"ok"}));
 }
+
+#[test]
+fn workflow_answer_preserves_the_master_responder_and_leaf_refusals() {
+    let (mut host, task) = waiting(choices());
+    let run = host.ok("agent.workflow_list", json!({}))["workflows"][0]["run_id"].clone();
+    let by = json!({"kind":"agent","id":"claude_s7"});
+    let method = "agent.workflow_answer";
+    let mut params = json!({"run_id":run,"slot":"task","by":by,"wait_id":"1.1","choice":"no"});
+    let (code, data) = host.refused(method, params.clone());
+    assert_eq!(code, -32025);
+    assert_eq!(data["reason"], "invalid_answer");
+    params["choice"] = json!("pass");
+    assert_eq!(host.ok(method, params.clone())["answer"]["choice"], "pass");
+    assert_eq!(closed(&host, &task)["by"], by);
+    let (code, data) = host.refused(method, params);
+    assert_eq!(code, -32025);
+    assert_eq!(data["reason"], "already_answered");
+    assert_eq!(data["by"], by);
+}
+
+#[test]
+fn workflow_answer_errors_name_the_master_wait_or_the_transport_failure() {
+    use super::input_wait::network_error;
+    use crate::app::services::task_answer::for_master;
+    use tasty_network_nodes::placement::Failure;
+    for (failure, reason) in [
+        (Failure::NotSent("down".into()), "not_sent"),
+        (Failure::NoAnswer("lost".into()), "no_answer"),
+    ] {
+        let (code, data) = refused(network_error(json!(1), failure));
+        assert_eq!(code, -32603);
+        assert_eq!(data["reason"], reason);
+    }
+    let f = Failure::Answered {
+        code: -32025,
+        message: "closed".into(),
+        data: Some(json!({
+            "task_id":"leaf","wait_id":"1.1","reason":"wait_closed","closed":"input_timeout"
+        })),
+    };
+    let (code, data) = refused(network_error(
+        json!(1),
+        for_master(f, "master", "1:build/1.1"),
+    ));
+    assert_eq!(code, -32025);
+    assert_eq!(
+        data,
+        json!({"task_id":"master","wait_id":"1:build/1.1","reason":"wait_closed","closed":"input_timeout"})
+    );
+}

@@ -554,6 +554,7 @@ pub const METHOD_TABLE: &[(&str, MethodMeta)] = {
         ("agent.workflow_retry", plugin(Mutate, &[AgentManage])),
         // 네트워크의 마스터가 맡긴 실행에 채운다. 마스터의 요청은 Local 호출로 들어온다.
         ("agent.workflow_fill", local_only(Idempotent)),
+        ("agent.workflow_answer", local_only(Mutate)),
         ("agent.workflow_delete", plugin(Mutate, &[AgentManage])),
         ("agent.workflow_list", plugin(Read, &[AgentManage])),
         ("agent.workflow_get", plugin(Read, &[AgentManage])),

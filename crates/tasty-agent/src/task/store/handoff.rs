@@ -27,8 +27,13 @@ impl TaskStore<'_> {
         let Some(wait) = task
             .attempt
             .as_mut()
-            .and_then(|a| a.input_wait.as_mut())
-            .filter(|w| w.wait_id == wait_id && matches!(task.state, TaskState::Running))
+            .and_then(|a| {
+                a.input_wait
+                    .iter_mut()
+                    .chain(a.remote_waits.values_mut().filter_map(|q| q.wait.as_mut()))
+                    .find(|w| w.wait_id == wait_id)
+            })
+            .filter(|_| matches!(task.state, TaskState::Running))
         else {
             return Ok(match super::wait_status(&task, wait_id) {
                 super::WaitStatus::Closed(_) => HandoffOutcome::WaitClosed,

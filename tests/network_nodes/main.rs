@@ -17,6 +17,7 @@ mod network_nodes_loopback;
 mod network_nodes_membership;
 mod network_nodes_placement;
 mod network_nodes_poll;
+mod network_nodes_questions;
 mod network_nodes_recovery;
 mod network_nodes_restart;
 mod network_nodes_submit;

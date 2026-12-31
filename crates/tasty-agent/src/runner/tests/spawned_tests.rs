@@ -162,6 +162,7 @@ fn at_attempt(state: TaskState, attempt: Option<u32>) -> Task {
         agent: None,
         input_wait: None,
         input_waits_closed: Vec::new(),
+        remote_waits: Default::default(),
         input_waits_opened: 0,
         clock: None,
     });

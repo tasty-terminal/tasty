@@ -4,6 +4,7 @@
 use serde_json::Value;
 use tasty_agent::TaskStore;
 use tasty_agent::task::input_wait::question_view;
+use tasty_agent::task::placed::placed_task_run;
 use tasty_memory::MemoryStorage;
 use tasty_task_runtime::question_watch::{
     AnswerSession, Answerer, DEFAULT_ANSWER_HANDOFF_MS, with_place,
@@ -38,6 +39,17 @@ impl QuestionPlace for WorkflowPlaces {
             };
             let run = read::run(mem, &slot.run_id)?;
             let answerer = run.as_ref().and_then(answerer_of);
+            let asked_here = run
+                .as_ref()
+                .and_then(|run| run.request_key.as_deref())
+                .and_then(placed_task_run)
+                .is_some_and(|id| match TaskStore::locate(mem, &id.to_owned()) {
+                    Ok(record) => record.is_some(),
+                    Err(error) => {
+                        tracing::warn!(%error, id, "could not read the task that placed this run");
+                        false
+                    }
+                });
             let job = run.into_iter().flat_map(|run| run.jobs).find_map(|job| {
                 let holds = job.slots.iter().any(|one| one.id == slot.slot_id);
                 holds.then_some(job.id)
@@ -46,6 +58,7 @@ impl QuestionPlace for WorkflowPlaces {
                 workflow_run_id: slot.run_id,
                 job,
                 answerer,
+                asked_here,
             }))
         });
         found.unwrap_or_else(|error| {
@@ -65,12 +78,13 @@ pub(crate) fn read_open(
     let mut found: Vec<(u64, Value)> = TaskStore::open_questions(mem, workspace)?
         .iter()
         .filter_map(|task| {
+            let place = WorkflowPlaces.place(mem, &task.id);
+            if place.as_ref().is_some_and(|p| p.asked_here) {
+                return None;
+            }
             let view = question_view(task, now_ms)?;
             let since = view["awaiting_input"]["since"].as_u64().unwrap_or(0);
-            Some((
-                since,
-                with_place(task, view, WorkflowPlaces.place(mem, &task.id).as_ref()),
-            ))
+            Some((since, with_place(task, view, place.as_ref())))
         })
         .collect();
     // 목록은 실행 id 순으로 오므로 같은 때에 열린 것은 그 순서를 지킨다.

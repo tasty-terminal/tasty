@@ -160,7 +160,7 @@ pub fn draw_workflow_graph(
         Some(DetailAction::Answer(task)) => {
             result = view
                 .answers
-                .send(task)
+                .send(task, selected?)
                 .map(|intent| WorkflowAction::Answer(Box::new(intent)));
             ui.ctx().request_repaint();
         }

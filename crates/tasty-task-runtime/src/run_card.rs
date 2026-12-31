@@ -38,6 +38,16 @@ pub struct TogetherTask {
     pub command_kind: String,
     pub command_text: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface_id: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_wait: Option<InputWait>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_command: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub awaiting_input_since: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub exit_code: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error_tail: Option<String>,
@@ -55,6 +65,14 @@ impl TogetherTask {
         Self {
             command_kind: command_kind(&task.command).to_string(),
             command_text: command_text(&task.command, None),
+            surface_id: None,
+            input_wait: None,
+            answer_command: None,
+            awaiting_input_since: None,
+            provider: match &task.command {
+                TaskCommand::Agent { provider, .. } => Some(provider.clone()),
+                _ => None,
+            },
             exit_code: code.and_then(|code| code.try_into().ok()),
             error_tail: why.filter(|why| !why.is_empty()).map(str::to_string),
             output_tail: seen.and_then(|seen| output_tail(&seen[STREAMS])),
@@ -142,10 +160,11 @@ impl TaskRunCard {
         let command = sole.as_ref().map_or(&task.command, |sole| &sole.command);
         let attempt = task.attempt.as_ref();
         let agent = attempt.and_then(|a| a.agent.as_ref());
-        let running = task.state == TaskState::Running;
-        let input_wait = attempt
-            .filter(|_| running)
-            .and_then(|a| a.input_wait.clone());
+        let running = attempt.filter(|_| task.state == TaskState::Running);
+        let input_wait = running.and_then(|a| a.question_wait().cloned());
+        let sole_wait = sole
+            .as_ref()
+            .and_then(|one| running?.remote_waits.get(&one.id));
         let unsuccessful = matches!(task.state, TaskState::Failed { .. } | TaskState::Cancelled);
         TaskRunCard {
             command_kind: command_kind(command).to_string(),
@@ -159,14 +178,14 @@ impl TaskRunCard {
             output_dropped: raw_execution(&task).and_then(output_dropped),
             output: output_text(&task, sole.as_ref()),
             together: together(&task, slots),
-            provider: match &task.command {
+            provider: match command {
                 TaskCommand::Agent { provider, .. } => Some(provider.clone()),
                 _ => None,
             },
-            surface_id: agent.map(|a| a.surface_id),
-            awaiting_input_since: agent
-                .filter(|_| running)
-                .and_then(|a| a.awaiting_input_since),
+            surface_id: agent
+                .map(|a| a.surface_id)
+                .or_else(|| sole_wait?.surface_id),
+            awaiting_input_since: running.and_then(|a| a.provider_since()),
             postprocess: attempt
                 .and_then(|a| a.postprocess.as_ref())
                 .map(|p| p.phase),
@@ -367,9 +386,19 @@ fn error_tail(task: &Task) -> Option<String> {
 fn together(task: &Task, slots: &BTreeMap<String, Value>) -> BTreeMap<String, TogetherTask> {
     let params = placed::params_of(&task.command).filter(|params| placed::is_bundle(params));
     let tasks = params.map(placed::remote_tasks).unwrap_or_default();
-    let shown = |task: RemoteTask| {
-        let seen = TogetherTask::new(&task, slots.get(&task.id));
-        (task.id, seen)
+    let shown = |remote: RemoteTask| {
+        let mut seen = TogetherTask::new(&remote, slots.get(&remote.id));
+        if let Some(question) = task
+            .attempt
+            .as_ref()
+            .and_then(|a| a.remote_waits.get(&remote.id))
+        {
+            seen.surface_id = question.surface_id;
+            seen.input_wait = question.wait.clone();
+            seen.answer_command = question.wait.as_ref().map(|w| answer_command(task, w));
+            seen.awaiting_input_since = question.provider_since;
+        }
+        (remote.id, seen)
     };
     tasks.into_iter().map(shown).collect()
 }
@@ -780,6 +809,39 @@ mod tests {
     }
 
     #[test]
+    fn self_placed_questions_keep_the_session_on_the_matching_card() {
+        let agent = json!({"command":{"kind":"agent","provider":"claude",
+            "session":{"kind":"new"},"instruction":"review"}});
+        let mut params = json!({"definition":{"jobs":[{"graph":{"tasks":[
+            {"id":placed::REMOTE_TASK,"task":agent}
+        ]}}]}});
+        let make = |params: &Value| {
+            let mut run = run_of(
+                "tr-card",
+                json!({"command":{"kind":"custom","ipc_method":placed::RUN_METHOD,"params":params}}),
+            );
+            run.state = TaskState::Running;
+            let mut attempt = tasty_agent::task::attempt::next_attempt(&run, 10);
+            attempt.remote_waits = serde_json::from_value(json!({
+                "task":{"provider_since":12,"surface_id":7}
+            }))
+            .unwrap();
+            run.attempt = Some(attempt);
+            TaskRunCard::new(run, None, &BTreeMap::new())
+        };
+        assert_eq!(make(&params).surface_id, Some(7));
+        params["inputs"] = json!({});
+        params["definition"]["jobs"][0]["graph"]["tasks"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":"b","task":agent}));
+        let bundle = serde_json::to_value(make(&params)).unwrap();
+        assert!(bundle.get("surface_id").is_none());
+        assert_eq!(bundle["together"]["task"]["surface_id"], 7);
+        assert!(bundle["together"]["b"].get("surface_id").is_none());
+    }
+
+    #[test]
     fn a_run_of_several_placed_tasks_shows_each_of_them() {
         let params = json!({"inputs": {}, "definition": {"jobs": [{"graph": {"tasks": [
             {"id": "x", "given": {}},
@@ -797,7 +859,27 @@ mod tests {
                 STREAMS: {"stdout": {"text": "out", "dropped_bytes": 0},
                     "stderr": {"text": "err", "dropped_bytes": 7}}}),
         )]);
+        let mut run = run;
+        run.state = TaskState::Running;
+        let mut attempt = tasty_agent::task::attempt::next_attempt(&run, 10);
+        attempt.remote_waits = serde_json::from_value(json!({
+            "a":{"wait":{"wait_id":"1:a/1.1","source":"declared","prompt":"ship?","opened_at":11}}
+        }))
+        .unwrap();
+        run.attempt = Some(attempt);
         let card = TaskRunCard::new(run, None, &slots);
+        assert_eq!(
+            card.together["a"].input_wait.as_ref().unwrap().prompt,
+            "ship?"
+        );
+        assert!(
+            card.together["a"]
+                .answer_command
+                .as_deref()
+                .unwrap()
+                .contains("--id tr-card --wait-id 1:a/1.1")
+        );
+        assert!(card.together["b"].input_wait.is_none());
         let shown = |id: &str| {
             let one = &card.together[id];
             (

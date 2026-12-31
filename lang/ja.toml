@@ -3438,6 +3438,7 @@ memory_pressure = "システムの空きメモリが新規リクエストの受�
 blocked_by_direct = "このリクエスト用に確保したリソースを、直接開始したセッションが使用中"
 
 [workflow.input.rejected]
+send_failed = "回答を送信できませんでした。{}"
 already_answered = "この質問には {} がすでに応答しました。"
 wait_closed = "応答待機は終了しました。"
 invalid_answer = "応答が指定の形式と一致しません。"
@@ -7948,7 +7949,7 @@ long = "タスクの開いている入力待ちに回答します。`human_input
 help = "タスク実行 id"
 
 [cli.help._root.agent.task-answer.arg.wait_id]
-help = "`task-get` に出る待ち id（`<試行>.<連番>`）。別の待ちへの回答は拒否されます"
+help = "`task-get` または `task-questions` に表示された待ち ID をそのまま使ってください。別の待ちへの回答は拒否されます"
 
 [cli.help._root.agent.task-answer.arg.choice]
 help = "選んだ選択肢の key。選択肢のある待ちに使います"

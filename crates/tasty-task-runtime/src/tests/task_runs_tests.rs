@@ -862,6 +862,10 @@ impl WorkflowNodes for OneMachine {
         Ok(())
     }
 
+    fn answer_slot(&self, _: &str, _: &str, _: &str, _: &Value) -> Result<Value, Failure> {
+        Err(Failure::NotSent("no answering host".into()))
+    }
+
     fn cancel_slot(&self, _: &str, _: &str, _: &str) -> Result<(), Failure> {
         Ok(())
     }

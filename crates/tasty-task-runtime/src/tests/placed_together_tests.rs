@@ -109,6 +109,10 @@ impl WorkflowNodes for Far {
         }
     }
 
+    fn answer_slot(&self, _: &str, _: &str, _: &str, _: &Value) -> Result<Value, Failure> {
+        Err(Failure::NotSent("no answering host".into()))
+    }
+
     fn cancel_slot(&self, _: &str, _: &str, slot: &str) -> Result<(), Failure> {
         self.cancels.lock().unwrap().push(slot.into());
         Ok(())
