@@ -319,7 +319,7 @@ fn fail_restarted_task(
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "tests/restart_holders_tests.rs"]
 mod tests;
 

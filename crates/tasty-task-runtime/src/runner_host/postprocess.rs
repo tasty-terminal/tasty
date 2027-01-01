@@ -520,3 +520,7 @@ impl HostExecutor {
 #[cfg(test)]
 #[path = "tests/postprocess_tests.rs"]
 mod tests;
+
+#[cfg(all(test, windows))]
+#[path = "postprocess/tests/windows_job_tests.rs"]
+mod windows_job_tests;

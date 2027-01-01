@@ -110,7 +110,21 @@ pub(crate) fn spawn(req: ProcessRequest) -> Result<Started, PostprocessReport> {
     let mut child =
         spawned.map_err(|e| fail(PostprocessCause::Spawn, format!("spawn '{program}': {e}")))?;
     let pid = child.id();
+    #[cfg(not(windows))]
     let mut group = ProcessGroup::adopt(pid);
+    #[cfg(windows)]
+    let mut group = match ProcessGroup::adopt_suspended(pid) {
+        Ok(group) => group,
+        Err(message) => {
+            if let Err(e) = child.kill()
+                && e.kind() != io::ErrorKind::InvalidInput
+            {
+                tracing::debug!("postprocess kill pid {pid}: {e}");
+            }
+            reap(&mut child);
+            return Err(fail(PostprocessCause::Spawn, message));
+        }
+    };
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         group.host_watch = host_watch;
@@ -422,8 +436,8 @@ fn reap(child: &mut Child) -> Option<ExitStatus> {
 /// 다른 Unix 는 리더를 회수한 뒤에는 그룹을 종료하지 않는다. Linux·macOS 는 그룹에 호스트 종료 감시자를
 /// 넣어 호스트가 끝나도 그룹이 남지 않게 한다(`super::host_watch`). 감시자도 그룹 구성원이라
 /// 그룹을 종료하면 함께 끝난다.
-/// Windows 는 `KILL_ON_JOB_CLOSE` job 에 자식을 넣고 job 을 닫아 종료한다. job 에 넣기 전에
-/// 자식이 만든 프로세스는 포함되지 않는다.
+/// Windows 는 자식을 멈춘 채 만들어 `KILL_ON_JOB_CLOSE` job 에 넣은 뒤 깨운다. job 을 만들거나
+/// 자식을 넣지 못하면 실행하지 않는다. job 을 닫으면 자손까지 함께 끝난다.
 struct ProcessGroup {
     #[cfg(unix)]
     pgid: i32,
@@ -433,6 +447,7 @@ struct ProcessGroup {
     /// 호스트 종료 감시자. 그룹을 종료한 뒤 버려 회수한다.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     host_watch: Option<super::host_watch::HostWatch>,
+    /// 종료를 요청한 뒤에만 None 이다.
     #[cfg(windows)]
     job: Option<tasty_reaper::JobObject>,
 }
@@ -444,10 +459,27 @@ impl ProcessGroup {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        #[cfg(not(unix))]
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            use windows_sys::Win32::System::Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED};
+            // creation_flags 는 이전 값을 덮어쓰므로 hide_console 의 설정도 함께 준다.
+            cmd.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
+        }
+        #[cfg(not(any(unix, windows)))]
         let _unused = cmd;
     }
 
+    #[cfg(windows)]
+    fn adopt_suspended(pid: u32) -> Result<Self, String> {
+        let job = tasty_reaper::JobObject::new().map_err(|e| format!("job create: {e}"))?;
+        job.assign_pid(pid)
+            .map_err(|e| format!("job assign: {e}"))?;
+        tasty_reaper::resume_suspended_process(pid).map_err(|e| format!("resume: {e}"))?;
+        Ok(Self { job: Some(job) })
+    }
+
+    #[cfg(not(windows))]
     fn adopt(pid: u32) -> Self {
         #[cfg(unix)]
         {
@@ -457,23 +489,6 @@ impl ProcessGroup {
                 #[cfg(any(target_os = "linux", target_os = "macos"))]
                 host_watch: None,
             }
-        }
-        #[cfg(windows)]
-        {
-            let job = match tasty_reaper::JobObject::new() {
-                Ok(job) => match job.assign_pid(pid) {
-                    Ok(()) => Some(job),
-                    Err(e) => {
-                        tracing::warn!("postprocess job assign pid {pid}: {e}");
-                        None
-                    }
-                },
-                Err(e) => {
-                    tracing::warn!("postprocess job create: {e}");
-                    None
-                }
-            };
-            Self { job }
         }
         #[cfg(not(any(unix, windows)))]
         {

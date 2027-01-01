@@ -1,6 +1,7 @@
 //! Windows 자식을 KILL_ON_JOB_CLOSE Job Object에 등록한다.
 //! 등록된 프로세스는 호스트의 마지막 job 핸들이 닫힐 때 OS가 종료한다.
-//! 생성·등록 실패는 경고하고 호스트 실행을 계속하므로 모든 자식의 정리를 보장하지는 않는다.
+//! 전역 호스트 job 생성·등록 실패는 경고하고 호스트 실행을 계속하므로 모든 자식의 정리를 보장하지는 않는다.
+//! Windows의 `resume_suspended_process`는 멈춘 채 만든 자식을 job에 등록한 뒤 깨운다.
 //! 비 Windows에서는 아무 작업도 하지 않는다. 해당 플랫폼의 PTY·자식 종료 처리는 호출자 책임이다.
 //! 예외로 [`spawn_bound_to_host`]는 Linux에서 PDEATHSIG로 자식을 호스트 수명에 묶는다.
 //! [`terminate_process_group`]는 그룹 리더로 띄운 자식과 그 그룹을 정상 종료 요청부터 끝낸다.
@@ -9,6 +10,8 @@
 use std::sync::OnceLock;
 
 pub use imp::JobObject;
+#[cfg(windows)]
+pub use imp::resume_suspended_process;
 
 /// 프로세스 전역 호스트 job. [`init_host_reaper`] 로 부팅 시 1회 채운다.
 ///
@@ -383,15 +386,67 @@ mod imp {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
     use std::ptr;
 
-    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
         SetInformationJobObject, TerminateJobObject,
     };
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+        OpenProcess, OpenThread, PROCESS_SET_QUOTA, PROCESS_TERMINATE, ResumeThread,
+        THREAD_SUSPEND_RESUME,
     };
+
+    /// 호출자가 `CREATE_SUSPENDED`로 만들고 아직 깨우지 않은 자식을 깨운다.
+    /// PID가 재사용되지 않도록 호출이 끝날 때까지 해당 `Child`를 쥐고 있어야 한다.
+    pub fn resume_suspended_process(pid: u32) -> io::Result<()> {
+        // 표준 Child는 주 스레드 핸들을 제공하지 않아 스냅샷에서 자식의 스레드를 찾는다.
+        // SAFETY: 스레드 스냅샷은 시스템 전체를 대상으로 하므로 두 번째 인자는 무시된다.
+        let raw = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+        if raw == INVALID_HANDLE_VALUE {
+            return Err(io::Error::last_os_error());
+        }
+        // SAFETY: 방금 만든 유효한 스냅샷 핸들의 소유권을 한 번만 넘긴다.
+        let snapshot = unsafe { OwnedHandle::from_raw_handle(raw) };
+        // SAFETY: THREADENTRY32의 모든 필드는 정수여서 0으로 초기화할 수 있다.
+        let mut entry: THREADENTRY32 = unsafe { std::mem::zeroed() };
+        entry.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+        let mut resumed = false;
+        // SAFETY: 스냅샷이 열려 있고 entry는 크기를 설정한 쓰기 가능한 구조체다.
+        let mut found = unsafe { Thread32First(snapshot.as_raw_handle(), &mut entry) };
+        while found != 0 {
+            if entry.th32OwnerProcessID == pid {
+                // SAFETY: 스냅샷에서 읽은 스레드 ID를 넘기고 실패 시 NULL을 검사한다.
+                let raw = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.th32ThreadID) };
+                if raw.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                // SAFETY: OpenThread가 돌려준 유효한 핸들의 소유권을 한 번만 넘긴다.
+                let thread = unsafe { OwnedHandle::from_raw_handle(raw) };
+                // SAFETY: THREAD_SUSPEND_RESUME 권한으로 연 핸들을 호출 내내 쥔다.
+                if unsafe { ResumeThread(thread.as_raw_handle()) } == u32::MAX {
+                    return Err(io::Error::last_os_error());
+                }
+                resumed = true;
+            }
+            // SAFETY: 같은 스냅샷과 쓰기 가능한 entry가 계속 유효하다.
+            found = unsafe { Thread32Next(snapshot.as_raw_handle(), &mut entry) };
+        }
+        let error = io::Error::last_os_error();
+        if error.raw_os_error() != Some(ERROR_NO_MORE_FILES as i32) {
+            return Err(error);
+        }
+        if !resumed {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("no thread found for pid {pid}"),
+            ));
+        }
+        Ok(())
+    }
 
     /// Windows Job Object 기반 결박 primitive. `job` 은 `OwnedHandle` 로 보관되어,
     /// 본 구조체가 drop 되면 `CloseHandle` 되고 `KILL_ON_JOB_CLOSE` 로 job 내 전
@@ -527,6 +582,50 @@ mod tests {
     #[test]
     fn adopt_pid_none_is_noop() {
         adopt_pid(None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_suspended_child_runs_only_after_resume() {
+        use std::os::windows::process::CommandExt;
+        use std::process::{Child, Command};
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::System::Threading::CREATE_SUSPENDED;
+
+        struct Guard(Child);
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                if let Err(e) = self.0.kill() {
+                    tracing::debug!("kill test child: {e}");
+                }
+                if let Err(e) = self.0.wait() {
+                    tracing::warn!("reap test child: {e}");
+                }
+            }
+        }
+
+        let mut child = Guard(
+            Command::new("cmd")
+                .args(["/c", "exit", "0"])
+                .creation_flags(CREATE_SUSPENDED)
+                .spawn()
+                .unwrap(),
+        );
+        tasty_utils::time::sleep(Duration::from_millis(300));
+        assert!(child.0.try_wait().unwrap().is_none());
+        resume_suspended_process(child.0.id()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(tasty_utils::test_wait::holds_by(deadline, || {
+            child.0.try_wait().unwrap().is_some()
+        }));
+        assert!(child.0.wait().unwrap().success());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn resume_rejects_a_missing_pid() {
+        let error = resume_suspended_process(u32::MAX).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }
 
     #[cfg(unix)]
