@@ -63,6 +63,14 @@ pub struct EdgeInk {
 
 /// 데이터 소스마다 다른 카드 내용·간선 잉크·흐림 판정.
 pub trait GraphPainter<G: GraphData> {
+    /// 테마에 따라 간선마다 바뀌는 파선 길이와 간격.
+    fn dash_pattern(&self, _: &Theme, _: &G::Edge) -> Option<[f32; 2]> {
+        None
+    }
+    fn show_minimap(&self, _: &G) -> bool {
+        true
+    }
+    fn edge_mark(&self, _: &egui::Ui, _: &Theme, _: &Transform, _: &EdgeRoute, _: &G::Edge) {}
     /// 흐리게 그릴 노드. 길이는 노드 수와 같다.
     fn dimmed_nodes(&self, graph: &G) -> Vec<bool>;
 
@@ -130,8 +138,18 @@ pub fn frame_header_rect(theme: &Theme, frame: egui::Rect, zoom: f32) -> egui::R
     egui::Rect::from_min_size(frame.min, egui::vec2(frame.width(), h))
 }
 
+/// 한 번의 Tab으로 카드에 들어간 뒤 호스트가 정한 순서로 이동한다.
+pub struct GraphNavigation<'a> {
+    /// 상세가 캔버스 전체를 가리는지. `graph_with_drawer`와 같은 값을 준다.
+    pub cover: Option<bool>,
+    pub label: &'a str,
+    pub step: &'a dyn Fn(usize, egui::Key) -> Option<usize>,
+    pub pinned: Option<&'a str>,
+}
+
 /// 캔버스 한 장의 입력.
 pub struct GraphCanvasProps<'a> {
+    pub navigation: Option<GraphNavigation<'a>>,
     pub canvas_bg: egui::Color32,
     /// Full viewport width, including the portion behind the drawer.
     pub full_width: LogicalPx,
@@ -164,7 +182,14 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
     let viewport = egui::vec2(props.full_width.value(), rect.height());
     if !graph.nodes().is_empty() && view.take_fit(graph.graph_key(), orientation, viewport) {
         view.fit_nodes(
-            GraphView::node_bounds(layout, props.node_size),
+            if props.navigation.is_some() {
+                egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(layout.width.value(), layout.height.value()),
+                )
+            } else {
+                GraphView::node_bounds(layout, props.node_size)
+            },
             viewport,
             theme.workflow_canvas_padding(),
         );
@@ -172,7 +197,9 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
     let reveal_limit = (rect.width() < viewport.x
         && props.full_width >= theme.graph_drawer_cover_below())
     .then(|| viewport.x - theme.graph_drawer_width().value() - theme.graph_reveal_margin().value());
-    view.reveal(layout, props.node_size.x, reveal_limit);
+    if props.navigation.is_none() {
+        view.reveal(layout, props.node_size.x, reveal_limit);
+    }
     if rect.width() <= 0.0 {
         view.reset_wheel_zoom();
         return None;
@@ -192,8 +219,36 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
         graph,
         layout,
         props.node_size,
+        props.navigation.is_some(),
     );
 
+    let focus = props.navigation.as_ref().and_then(|nav| {
+        let stop = keyboard(ui, &response, view, layout, nav);
+        if let Some(i) = stop {
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(
+                    egui::Role::Button,
+                    true,
+                    format!(
+                        "{} · {}",
+                        nav.label,
+                        painter_impl.hover_text(&graph.nodes()[i])
+                    ),
+                )
+            });
+        }
+        let cover = nav
+            .cover
+            .unwrap_or_else(|| props.full_width < theme.graph_drawer_cover_below());
+        view.pan_to_card(
+            layout,
+            props.node_size,
+            viewport,
+            (!cover).then(|| theme.graph_drawer_width()),
+            theme.graph_reveal_margin(),
+        );
+        stop
+    });
     let tr = Transform {
         origin: rect.min + view.offset,
         zoom: view.zoom,
@@ -209,7 +264,16 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
         let dim = dead[route.from] || dead[route.to] || painter_impl.edge_dimmed(graph, edge);
         let highlight = selected_idx == Some(route.from) || selected_idx == Some(route.to);
         let ink = painter_impl.edge_ink(theme, edge, dim, highlight);
-        paint_edge(&painter, theme, &tr, route, &ink, orientation);
+        paint_edge(
+            &painter,
+            theme,
+            &tr,
+            route,
+            &ink,
+            orientation,
+            painter_impl.dash_pattern(theme, edge),
+        );
+        painter_impl.edge_mark(ui, theme, &tr, route, edge);
     }
 
     let pointer = response
@@ -237,7 +301,7 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
             .iter()
             .map(|(x, y)| tr.to_screen(*x, *y))
             .collect();
-        paint_route(&painter, theme, &tr, &points, &ink);
+        paint_route(&painter, theme, &tr, &points, &ink, None);
     }
     for (i, f) in layout.frames.iter().enumerate() {
         let r = tr.rect(f.x, f.y, f.w, f.h);
@@ -278,6 +342,22 @@ pub fn draw_graph_canvas<G: GraphData, P: GraphPainter<G>>(
         painter_impl.paint_node(ui, &painter, theme, r, node, &vis);
         if vis.selected {
             paint_selection_ring(&painter, theme, r, view.zoom);
+        }
+        if focus == Some(i) {
+            let gap = crate::control_ring_gap(theme);
+            let extra = if vis.selected {
+                theme.workflow_node_selected_ring_width() + gap
+            } else {
+                LogicalPx(0.)
+            };
+            crate::paint_control_ring(
+                &painter,
+                theme,
+                r,
+                theme.corner_radius.value(),
+                gap + extra,
+                theme.border_focus().to_egui(),
+            );
         }
     }
 
@@ -321,6 +401,7 @@ fn interact<G: GraphData>(
     graph: &G,
     layout: &GraphLayout,
     node_size: egui::Vec2,
+    navigation: bool,
 ) {
     // 중간 버튼은 노드 위에서도 이동하고 왼쪽 버튼은 빈 배경에서만 이동한다.
     let tr = Transform {
@@ -346,7 +427,12 @@ fn interact<G: GraphData>(
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
 
-    if response.clicked() && !on_chrome {
+    let clicked = if navigation {
+        response.clicked_by(egui::PointerButton::Primary)
+    } else {
+        response.clicked()
+    };
+    if clicked && !on_chrome {
         view.selected = on_node
             .and_then(|i| graph.nodes().get(i))
             .map(|n| super::model::GraphNodeData::node_id(n).to_string())
@@ -372,7 +458,8 @@ fn interact<G: GraphData>(
             view.offset += scroll;
         }
     }
-    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+    // 카드 키 이동을 쓰는 호스트는 포커스 위치로 Esc의 대상을 정한다.
+    if !navigation && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
         view.selected = None;
     }
 }
@@ -463,6 +550,7 @@ fn paint_edge(
     route: &EdgeRoute,
     ink: &EdgeInk,
     orientation: Orientation,
+    pattern: Option<[f32; 2]>,
 ) {
     let raw: Vec<egui::Pos2> = route
         .points
@@ -473,7 +561,7 @@ fn paint_edge(
         return;
     }
     let ortho = orthogonalize(&raw, orientation);
-    paint_route(painter, theme, tr, &ortho, ink);
+    paint_route(painter, theme, tr, &ortho, ink, pattern);
 }
 
 /// 이미 직교인 화면 좌표 경로 — 라운드 코너 + 화살촉.
@@ -483,12 +571,19 @@ fn paint_route(
     tr: &Transform,
     ortho: &[egui::Pos2],
     ink: &EdgeInk,
+    pattern: Option<[f32; 2]>,
 ) {
     if ortho.len() < 2 {
         return;
     }
     let rounded = round_corners(ortho, theme.workflow_edge_corner_radius() * tr.zoom);
-    paint_edge_line(painter, &rounded, ink, tr.zoom);
+    edge_line(
+        painter,
+        &rounded,
+        ink,
+        tr.zoom,
+        pattern.as_ref().map(|p| p.as_slice()).or(ink.dash),
+    );
     paint_arrow(
         painter,
         theme.workflow_edge_arrow_size() * tr.zoom,
@@ -499,8 +594,17 @@ fn paint_route(
 
 /// 이미 화면 좌표로 옮긴 경로를 실선 또는 배율을 적용한 파선으로 긋는다.
 pub fn paint_edge_line(painter: &egui::Painter, path: &[egui::Pos2], ink: &EdgeInk, zoom: f32) {
+    edge_line(painter, path, ink, zoom, ink.dash);
+}
+fn edge_line(
+    painter: &egui::Painter,
+    path: &[egui::Pos2],
+    ink: &EdgeInk,
+    zoom: f32,
+    dash: Option<&[f32]>,
+) {
     let stroke = egui::Stroke::new(ink.width.value().max(1.0), ink.color);
-    match ink.dash {
+    match dash {
         Some(pattern) => {
             let on: Vec<f32> = pattern.iter().step_by(2).map(|v| v * zoom).collect();
             let off: Vec<f32> = pattern
@@ -651,4 +755,71 @@ pub fn ellipsize(
         return "…".to_string();
     }
     chars[..lo].iter().collect::<String>() + "…"
+}
+
+fn keyboard(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    view: &mut GraphView,
+    layout: &GraphLayout,
+    nav: &GraphNavigation<'_>,
+) -> Option<usize> {
+    use egui::Key::*;
+    let index = |key: &str| layout.nodes.iter().position(|n| n.id == key);
+    if response.clicked_by(egui::PointerButton::Primary)
+        && let Some(key) = view.selected.clone()
+    {
+        view.reveal_node(&key);
+        response.request_focus();
+    }
+    if view.focus_card {
+        response.request_focus();
+        view.focus_card = false;
+    }
+    if !response.has_focus() || !ui.is_enabled() {
+        return nav.pinned.and_then(index);
+    }
+    let mut i = view
+        .stop
+        .as_deref()
+        .and_then(index)
+        .or_else(|| view.selected.as_deref().and_then(index))
+        .unwrap_or(0);
+    if layout.nodes.is_empty() {
+        return None;
+    }
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            response.id,
+            egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                escape: true,
+                ..Default::default()
+            },
+        )
+    });
+    let mut reveal = response.gained_focus();
+    for key in [Home, End, ArrowUp, ArrowDown, ArrowLeft, ArrowRight] {
+        if ui.input_mut(|inp| inp.consume_key(egui::Modifiers::NONE, key))
+            && let Some(next) = (nav.step)(i, key)
+            && next < layout.nodes.len()
+        {
+            i = next;
+            reveal = true;
+        }
+    }
+    let key = &layout.nodes[i].id;
+    if ui.input_mut(|inp| {
+        inp.consume_key(egui::Modifiers::NONE, Enter)
+            || inp.consume_key(egui::Modifiers::NONE, Space)
+    }) {
+        view.selected = Some(key.clone());
+        reveal = true;
+    }
+    if reveal {
+        view.reveal_node(key);
+        response.scroll_to_me(None);
+    }
+    Some(i)
 }

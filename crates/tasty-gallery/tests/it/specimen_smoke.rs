@@ -377,3 +377,19 @@ fn bars_and_widgets_specimens_have_no_duplicate_ids() {
         assert_no_id_clash(id, |ui| draw(ui, &theme));
     }
 }
+
+#[test]
+fn network_window_specimens_have_distinct_ids() {
+    use tasty_gallery::catalog::components::popups::network_window::*;
+    let t = tasty_themes::mocha_fallback();
+    for (id, draw) in [
+        ("network-window", draw_window as fn(&mut egui::Ui, &_)),
+        ("network-window-header", draw_header),
+        ("network-window-configure", draw_configure),
+        ("network-window-nodes", draw_nodes),
+        ("network-window-resources", draw_resources),
+        ("network-reach-states", draw_reach),
+    ] {
+        assert_no_id_clash(id, |ui| draw(ui, &t));
+    }
+}

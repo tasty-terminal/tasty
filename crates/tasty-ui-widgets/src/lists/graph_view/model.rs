@@ -31,6 +31,14 @@ pub trait GraphData {
     type Node: GraphNodeData;
     type Edge: GraphEdgeData;
 
+    /// 호스트가 트리와 여분 링크를 직접 배치할 때 사용한다.
+    fn own_layout(
+        &self,
+        _: &tasty_dag_layout::LayoutConfig,
+    ) -> Option<tasty_dag_layout::GraphLayout> {
+        None
+    }
+    fn hash_shape(&self, _: &mut impl std::hash::Hasher) {}
     fn compute_layout(
         ids: &[String],
         edges: &[(usize, usize)],

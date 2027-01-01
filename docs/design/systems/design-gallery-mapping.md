@@ -313,6 +313,7 @@ Spec 하나가 갤러리 예제 둘이거나, 둘이 하나이거나, 경계가 
 | `gallery/overlays-windows/index.jsx` "Status table, one action per row, one request button" | `settings-macos-permissions` | [Permissions (macOS)](#settings--general--permissions-macos) |
 | `gallery/overlays-windows/index.jsx` "Copy fingerprint · Add plugin that can't be added" | `plugins-window` · `plugin-add-hint-slot` | [plugins window](#overlays--plugins-window) |
 | `gallery/overlays-windows/accounts-window.jsx` "Accounts window" | `accounts-window` (`components/popups/accounts_window.rs`) | [계정 창](#overlays--계정-창) |
+| `gallery/overlays-windows/network-window.jsx` | `network-window`, `network-window-header`, `network-window-configure`, `network-window-nodes`, `network-window-resources`, `network-reach-states` | [네트워크 창](#overlays--네트워크-창) |
 | `gallery/overlays-windows/index.jsx` "Diff variant — file row → unified diff" | `git-viewer`(diff cluster) · `git-diff-toolbar` | [git-viewer](#git-viewer-plugins) |
 | `gallery/plugins/index.jsx` "Sidebar Favorites — populated vs. empty state" | `explorer-sidebar` |  |
 | `gallery/plugins/index.jsx` "Sidebar layout — Favorites PINNED to the bottom (2-region split)" | `explorer-sidebar` | 디자인 두 Spec ↔ 갤러리 하나 |
@@ -446,6 +447,26 @@ footer에는 “Always open …” 체크박스를 두지 않는다. 파일 피�
 `accounts-window-min-size`는 페이지 대신 목록이 스크롤하는 모양을 보인다. `accounts-open-keybinding`은 쉬는 모양과
 녹화 중만 고정해 그린다(호버는 실제 포인터로 본다). `accounts-window-copy`의 언어별 문구는 `lang/*.toml`이 원천이라 표로
 옮기지 않고 언어별 견본으로 보인다.
+
+## Overlays — 네트워크 창
+
+디자인의 `network_window.jsx`와 `network_tabs.jsx`는 `tasty_ui_widgets::network::network_window`에 대응한다.
+`network_model.js`의 판정·단위 환산·배치는 공용 뷰가, 예시 데이터와 시계는 갤러리의
+`components/popups/network_window/sample.rs`가 맡는다. 본체에는 아직 연결하지 않았다.
+
+| 표본 | 배치와 조작 |
+|---|---|
+| `network-window` | 표본의 도구 메뉴에서 원격 접속 다음에 네트워크를 둔다. 다시 열면 첫 탭에 포커스를 준다. 창을 닫아도 표본의 구성은 계속된다. |
+| `network-window-header` | 플러그인 헤더의 글리프·제목·구분선·탭을 공유한다. Tab은 탭과 본문을 지나 닫기로 간다. OS가 닫기를 제공하면 생략한다. |
+| `network-window-configure` | 두 입력을 검사하고 실행 중에는 중복 요청을 막는다. 현재 지도와 실패 지도의 확대율과 이동 위치를 따로 둔다. 집계에서 다음 머신을 찾고 방향키로 카드를 탐색한다. |
+| `network-window-nodes` | 목록과 상세는 같은 기기 ID를 가리킨다. 폭 560 미만에서는 목록 위에 상세가 열리고 Esc로 돌아온다. ID가 없는 대상은 목록 소유자와 머신 이름으로 구분한다. |
+| `network-window-resources` | 인스턴스별 승인 예약과 직접 실행을 한 번씩 더한다. 양수 한도에만 막대를 그리고 다시 읽거나 읽기에 실패한 행은 이전 값과 읽은 시각을 함께 표시한다. |
+| `network-reach-states` | 구성 결과 태그와 주기 통신 상태의 마크를 두 테마에서 대조한다. 현재 지도에서 자료가 없으면 연결된 머신은 관측 불가이고 실패 지도에서만 응답 판정이 없다. |
+
+`network-no-status-null`과 `network-no-status-undefined`는 Rust에서 모두 `None`이라 고정 표본 한 장으로 합쳤다.
+빈 맵과 특정 ID가 빠진 맵은 별도 표본이다. 문구는 `lang/*.toml`의 `network_window.*`와
+`settings.performance.no_limit`을 주입한다. 문구 표 대신 언어별 창을 그린다. 기존 네트워크 토큰과 아이콘을 쓴다.
+실제 OS 창, 본체 도구 메뉴와 이를 따르는 공통 메뉴 표본, 통신과 클립보드는 연결 범위에 남아 있다.
 
 ## Overlays — plugins window
 

@@ -12,6 +12,7 @@ pub mod convert;
 pub mod display_windows;
 pub mod hub_install;
 pub mod info_modal;
+pub mod network_window;
 pub mod plugins_window;
 pub mod port_scanner;
 pub mod ports_window;

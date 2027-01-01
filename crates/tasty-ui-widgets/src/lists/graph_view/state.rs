@@ -67,6 +67,9 @@ pub struct GraphView {
     fit_key: Option<String>,
     layout: Option<CachedLayout>,
     revealed: Option<String>,
+    pending: Option<String>,
+    pub(super) stop: Option<String>,
+    pub(super) focus_card: bool,
     /// 한 노치에 못 미친 줌 휠 양(포인트). 고해상도 휠의 작은 입력을 모은다.
     wheel_zoom_rest: f32,
 }
@@ -80,6 +83,9 @@ impl Default for GraphView {
             fit_key: None,
             layout: None,
             revealed: None,
+            pending: None,
+            stop: None,
+            focus_card: false,
             wheel_zoom_rest: 0.0,
         }
     }
@@ -182,6 +188,43 @@ impl GraphView {
         }
     }
 
+    /// 카드가 보이도록 딱 한 번 이동한다. 선택과 확대율은 바꾸지 않는다.
+    pub fn reveal_node(&mut self, id: &str) {
+        self.pending = Some(id.to_owned());
+        self.stop = Some(id.to_owned());
+    }
+    pub fn focus_node(&mut self, id: &str) {
+        self.reveal_node(id);
+        self.focus_card = true;
+    }
+    pub(super) fn pan_to_card(
+        &mut self,
+        layout: &GraphLayout,
+        size: egui::Vec2,
+        mut viewport: egui::Vec2,
+        drawer_width: Option<LogicalPx>,
+        margin: LogicalPx,
+    ) {
+        let Some(id) = self.pending.take() else {
+            return;
+        };
+        let Some(n) = layout.nodes.iter().find(|n| n.id == id) else {
+            return;
+        };
+        // 요청을 한 번만 처리하므로 애니메이션이 끝난 뒤의 폭을 쓴다.
+        if self.selected.is_some()
+            && let Some(width) = drawer_width
+        {
+            viewport.x -= width.value();
+        }
+        let pos = self.offset + egui::vec2(n.x.value(), n.y.value()) * self.zoom;
+        for i in 0..2 {
+            let lo = margin.value();
+            let hi = (viewport[i] - lo - size[i] * self.zoom).max(lo);
+            self.offset[i] += pos[i].clamp(lo, hi) - pos[i];
+        }
+    }
+
     /// Reveal only on selection or fit. Panning afterwards stays under user control.
     pub(super) fn reveal(&mut self, layout: &GraphLayout, card_width: f32, limit: Option<f32>) {
         let Some((id, right_limit)) = self.selected.as_deref().zip(limit) else {
@@ -221,6 +264,9 @@ fn compute_layout<G: GraphData>(graph: Option<&G>, cfg: &LayoutConfig) -> GraphL
     let Some(graph) = graph else {
         return GraphLayout::default();
     };
+    if let Some(layout) = graph.own_layout(cfg) {
+        return layout;
+    }
     let ids: Vec<String> = graph
         .nodes()
         .iter()
@@ -255,6 +301,7 @@ pub fn shape_key<G: GraphData>(graph: Option<&G>, cfg: &LayoutConfig) -> u64 {
         px.value().to_bits().hash(&mut h);
     }
     if let Some(graph) = graph {
+        graph.hash_shape(&mut h);
         graph.graph_key().hash(&mut h);
         for n in graph.nodes() {
             n.node_id().hash(&mut h);
@@ -356,5 +403,40 @@ mod reveal_tests {
         view.reveal(&layout, 168.0, Some(right - 48.0));
         assert_eq!(view.offset.x, 372.0);
         assert_eq!(view.zoom, 0.8);
+    }
+    #[test]
+    fn reveal_node_pans_both_axes_once_without_zoom() {
+        let mut view = GraphView {
+            zoom: 0.5,
+            ..Default::default()
+        };
+        let mut layout = GraphLayout::default();
+        layout.nodes.push(tasty_dag_layout::NodePosition {
+            id: "a".into(),
+            layer: 0,
+            x: LogicalPx(400.),
+            y: LogicalPx(200.),
+        });
+        let pan = |v: &mut GraphView| {
+            v.pan_to_card(
+                &layout,
+                egui::vec2(100., 40.),
+                egui::vec2(200., 100.),
+                Some(LogicalPx(30.)),
+                LogicalPx(8.),
+            )
+        };
+        view.reveal_node("a");
+        pan(&mut view);
+        assert_eq!(view.offset, egui::vec2(-58., -28.));
+        assert_eq!(view.zoom, 0.5);
+        view.offset = egui::Vec2::ZERO;
+        pan(&mut view);
+        assert_eq!(view.offset, egui::Vec2::ZERO);
+        view.selected = Some("a".into());
+        view.reveal_node("a");
+        pan(&mut view);
+        assert_eq!(view.offset, egui::vec2(-88., -28.));
+        assert_eq!(view.zoom, 0.5);
     }
 }

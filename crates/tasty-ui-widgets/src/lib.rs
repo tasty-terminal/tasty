@@ -15,6 +15,7 @@ pub(crate) mod explorer;
 pub(crate) mod html;
 pub(crate) mod hub;
 pub(crate) mod lists;
+pub mod network;
 pub(crate) mod plugins;
 pub(crate) mod popups;
 pub(crate) mod remote;
@@ -217,14 +218,14 @@ pub use lists::drilldown::{DrillDown, DrillDownActions, DrillDownOutput, DrillDo
 pub use lists::graph_view::{
     EdgeInk, EdgeLink, FrameVisual as GraphFrameVisual, GRAPH_NARROW_HEADER, GRAPH_POPUP_MINIMUM,
     GraphCanvasProps, GraphChromeAction, GraphChromeLabels, GraphData, GraphDrawerSplit,
-    GraphEdgeData, GraphFrame, GraphMinimap, GraphNodeData, GraphNodeKind, GraphPainter, GraphView,
-    JobFrameView, Lod as GraphLod, NodeVisual as GraphNodeVisual, Transform as GraphTransform,
-    WaitAnswer, WaitBlock, WaitDraft, WaitEvent, WaitNotice, WaitPreview, WaitResponse,
-    WorkflowCardView, WorkflowStatus, ZOOM_FIT_MAX as GRAPH_ZOOM_FIT_MAX,
-    ZOOM_MAX as GRAPH_ZOOM_MAX, ZOOM_MIN as GRAPH_ZOOM_MIN, ZOOM_STEP as GRAPH_ZOOM_STEP,
-    draw_graph_canvas, draw_zoom_cluster, drawer_body, drawer_heading, drawer_log_block,
-    drawer_mono_row, drawer_output_cut, drawer_prose_block, drawer_row, drawer_section,
-    drawer_text_block, drop_size, ellipsize as graph_ellipsize,
+    GraphEdgeData, GraphFrame, GraphMinimap, GraphNavigation, GraphNodeData, GraphNodeKind,
+    GraphPainter, GraphView, JobFrameView, Lod as GraphLod, NodeVisual as GraphNodeVisual,
+    Transform as GraphTransform, WaitAnswer, WaitBlock, WaitDraft, WaitEvent, WaitNotice,
+    WaitPreview, WaitResponse, WorkflowCardView, WorkflowStatus,
+    ZOOM_FIT_MAX as GRAPH_ZOOM_FIT_MAX, ZOOM_MAX as GRAPH_ZOOM_MAX, ZOOM_MIN as GRAPH_ZOOM_MIN,
+    ZOOM_STEP as GRAPH_ZOOM_STEP, draw_graph_canvas, draw_zoom_cluster, drawer_body,
+    drawer_heading, drawer_log_block, drawer_mono_row, drawer_output_cut, drawer_prose_block,
+    drawer_row, drawer_section, drawer_text_block, drop_size, ellipsize as graph_ellipsize,
     frame_header_rect as graph_frame_header_rect, graph_with_drawer, machine_scoped_id,
     orientation_key as graph_orientation_key, orthogonalize as graph_orthogonalize,
     paint_arrow as graph_paint_arrow, paint_drawer_divider,

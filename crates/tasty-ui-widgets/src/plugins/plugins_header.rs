@@ -52,36 +52,20 @@ pub fn plugins_header(
     header: PluginsHeader<'_>,
 ) -> PluginsHeaderOutput {
     let mut out = PluginsHeaderOutput::default();
-    // 헤더 장식 accent — `plugins-header-glyph` → `accent-decorative`(peach).
-    // 크기는 정본 `icon-size-md` 다.
-    ui.add(tasty_icons::PLUG.image(
-        theme.icon_glyph_size_md.value(),
-        egui::Color32::from(theme.plugins_header_glyph()),
-    ));
-    hspace(ui, theme.spacing_xs);
-    ui.label(
-        egui::RichText::new(header.title)
-            .size(theme.font_size_max.value())
-            .strong()
-            .color(egui::Color32::from(theme.text_primary())),
+    segment_group(
+        ui,
+        theme,
+        tasty_icons::PLUG,
+        theme.plugins_header_glyph().to_egui(),
+        header.title,
+        header.tabs,
+        |i, resp| {
+            if resp.clicked() {
+                out.picked = Some(i);
+            }
+            out.tab_rects.push(resp.rect);
+        },
     );
-    hspace(ui, theme.spacing_sm);
-    divider(ui, theme);
-    hspace(ui, theme.spacing_sm);
-
-    // 탭 사이는 정본 `plugins-tab-gap` 이다. 가로 item_spacing 이 이미 들어가므로 그 나머지만 더한다.
-    let tab_gap = theme.plugins_tab_gap() - LogicalPx(ui.spacing().item_spacing.x);
-    for (i, tab) in header.tabs.iter().enumerate() {
-        if i > 0 {
-            hspace(ui, tab_gap);
-        }
-        let resp = plugins_segment_tab(ui, theme, tab.label, tab.count, tab.danger, tab.selected);
-        if resp.clicked() {
-            out.picked = Some(i);
-        }
-        out.tab_rects.push(resp.rect);
-    }
-
     // 우측 클러스터: 검색 입력 → X 닫기. 자리는 오른쪽 끝에서 정하고, Tab 이 화면 순서를 따르도록 왼쪽 것부터 만든다.
     let area = ui.available_rect_before_wrap();
     let ending_at = |right: f32| {
@@ -240,4 +224,36 @@ pub fn plugins_segment_tab(
         );
     }
     resp
+}
+
+pub(crate) fn segment_group(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    glyph: tasty_icons::Icon,
+    ink: egui::Color32,
+    title: &str,
+    tabs: &[PluginsHeaderTab<'_>],
+    mut on_tab: impl FnMut(usize, &egui::Response),
+) {
+    ui.add(glyph.image(theme.icon_glyph_size_md.value(), ink));
+    hspace(ui, theme.spacing_xs);
+    ui.label(
+        egui::RichText::new(title)
+            .size(theme.font_size_max.value())
+            .strong()
+            .color(egui::Color32::from(theme.text_primary())),
+    );
+    hspace(ui, theme.spacing_sm);
+    divider(ui, theme);
+    hspace(ui, theme.spacing_sm);
+
+    // 탭 사이는 정본 `plugins-tab-gap` 이다. 가로 item_spacing 이 이미 들어가므로 그 나머지만 더한다.
+    let tab_gap = theme.plugins_tab_gap() - LogicalPx(ui.spacing().item_spacing.x);
+    for (i, tab) in tabs.iter().enumerate() {
+        if i > 0 {
+            hspace(ui, tab_gap);
+        }
+        let resp = plugins_segment_tab(ui, theme, tab.label, tab.count, tab.danger, tab.selected);
+        on_tab(i, &resp);
+    }
 }

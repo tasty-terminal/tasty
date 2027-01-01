@@ -61,6 +61,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
             &mut tile,
             theme,
             selected.as_deref(),
+            None,
             |ui, id| {
                 let n = &graph.nodes[graph.index_of(id)?];
                 let close = tasty_ui_widgets::drawer_heading(
@@ -87,6 +88,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                     &graph,
                     &Painter,
                     &tasty_ui_widgets::GraphCanvasProps {
+                        navigation: None,
                         full_width,
                         canvas_bg: theme.workflow_canvas_bg().to_egui(),
                         layout: &layout,

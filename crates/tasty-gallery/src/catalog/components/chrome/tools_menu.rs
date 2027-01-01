@@ -13,7 +13,7 @@ use crate::catalog::widgets::dialog as kit;
 pub type BuiltinRow = (&'static str, &'static [&'static str]);
 
 /// 앱의 내장 도구와 같은 키와 순서다.
-const BUILTIN: [BuiltinRow; 11] = [
+pub(crate) const BUILTIN: [BuiltinRow; 11] = [
     ("command_palette.tools_menu_item", &[]),
     (
         "display_window.list_title",
@@ -32,7 +32,7 @@ const BUILTIN: [BuiltinRow; 11] = [
 /// 하위 메뉴를 여는 "디스플레이 윈도우" 행의 번호.
 const DISPLAY_WINDOWS: usize = 1;
 /// 번들 플러그인이 기여하는 도구 — clipboard-viewer(order_hint 100), git-viewer(130).
-const PLUGIN: &[&str] = &["Clipboard Viewer", "Git"];
+pub(crate) const PLUGIN: &[&str] = &["Clipboard Viewer", "Git"];
 
 /// 하위 메뉴 예제 창의 높이(시안 ToolsMenuFrame).
 const SUBMENU_WINDOW_H: LogicalPx = LogicalPx(440.0);
@@ -96,7 +96,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
     );
 }
 
-fn items<'a>(builtin: &[BuiltinRow], plugin: &[&'a str]) -> Vec<MenuBodyItem<'a>> {
+pub(crate) fn items<'a>(builtin: &[BuiltinRow], plugin: &[&'a str]) -> Vec<MenuBodyItem<'a>> {
     let row = |key: &&'static str| MenuBodyItem::row(crate::i18n::t(key), true);
     let mut items: Vec<_> = builtin
         .iter()

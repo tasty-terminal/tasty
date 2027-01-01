@@ -4,7 +4,7 @@
 - **주체**: 로컬 사용자, AI Agent
 - **설계**: 이 문서
 - **코드**: `crates/tasty-network-nodes`(구성 요청·응답 `wire.rs`, 허브가 요청을 넘기는 규칙 `forward.rs`, 응답의 크기 제한 `size.rs`, 그래프 취합 `graph.rs`, 저장된 그래프를 새 응답으로 고치기 `update.rs`, 소속과 구성 적용·해제의 판정 `membership.rs`, 내려보낼 해제와 적용의 대상과 순서 `plan.rs`, 주기 통신의 요청·응답과 목록의 번호·`ack` 규칙 `upward.rs`, 올린 항목에 대한 마스터의 답과 그것이 내려가는 길 `replies.rs`, 소속을 벗은 노드가 맡은 것을 새로 시작한다는 판정 `verdicts.rs`, 멈춰야 하는 회차와 멈춤 확인 `stops.rs`, 기기 ID 기록 `peers.rs`, 가능 여부의 질문과 판정 `offer.rs`, 새 작업을 접수하는 문과 임시 거부 `intake.rs`, 가중치 식 `weight.rs`, workflow를 맡기는 trait `WorkflowNodes` `placement.rs`, 맡긴 workflow의 상태·결과 항목과 그것을 올리고 기다리는 trait `WorkflowReports`·`WorkflowResults` `results.rs`, 넘기는 제출의 항목과 그것을 담는 trait `Submissions` `submit.rs`. 값의 계산과 직렬화 형식만 있고 파일을 읽고 쓰지 않는다), `crates/tasty-settings/src/network.rs`(`[network]` 절), `crates/tasty-network-runtime`(구성 요청에 답하기 `answer.rs`, 마스터의 구성 실행 `master.rs`, 허브의 전달 `hub.rs`, 머신 목록 전부에 보내고 모으기 `fanout.rs`, 머신 목록과 요청 채널 `below.rs`, 머신 하나로 가는 접속 `link.rs`, 흐름상 하위로 열어 두는 채널 `channels.rs`, 이 머신의 소속과 위에서 온 구성 적용·해제 받기 `membership.rs`, 요청 채널로 온 요청 가르기와 한 칸 넘기기 `relay.rs`, 마스터가 흐름을 따라 보내는 요청 `down.rs`, 머신 고르기와 맡기기(`WorkflowNodes`의 구현)·가능 여부에 답하기 `placement.rs`, 마스터가 내려보내는 해제와 구성 적용 `establish.rs`, 라벨 재조회 `labels.rs`, 이 노드의 "위로 올릴 목록"과 `network.pull`에 답하기 `outbox.rs`, 마스터의 받은 항목 목록 `inbox.rs`, 흐름상 하위를 주기마다 당기는 스레드 `poll.rs`, 소속이 있는 노드가 지금 닿는지와 그 변화 알리기 `reach.rs`, 맡은 workflow의 상태를 올리고 마스터에서 기다리기(`WorkflowReports`·`WorkflowResults`의 구현) `results.rs`, 제출을 담고(`Submissions`의 구현) 마스터에서 실행으로 만들기 `submit.rs`, 이탈한 노드의 멈춤과 그 확인이 올라가는 길 `stops.rs`, 주 스레드가 읽는 사본 `view.rs`, 저장 위치와 파일 읽기·쓰기, 그래프 보이기 `store.rs`, 역할과 진행 상태 `service.rs`; 기기 ID · 데이터 폴더 · 버전 · 자기 자신에게 넣는 요청은 `Host` trait로, 머신 목록과 머신으로 가는 요청 채널은 `Below` trait로 받아 `tasty-machines`·`tasty-remote`에 의존하지 않는다), `src/network_nodes.rs`(`Host`와 `Below`의 구현: 머신 목록 읽기와 attach 프로필로 요청 채널 열기. 설정 변경과 요청 채널을 서비스에 잇는다), `src/adapters/ipc/handler/network.rs`(IPC), `src/adapters/production/tcp_ipc_server/request_channel.rs`(요청 채널 갈래), `src/adapters/workflow_reports.rs`(workflow 엔진의 알림을 `WorkflowReports`로 옮기는 스레드). task 실행(`crates/tasty-task-runtime`)은 `WorkflowNodes`와 `WorkflowResults`만 부르고, 두 실행 crate는 서로에 의존하지 않는다
-- **화면**: 없음 — 디자인 대기. 설정 화면의 탭과 구성 화면은 디자인이 나온 뒤에 만든다. 화면에 둘 것으로 정해진 요소는 "인터페이스"에 적었다.
+- **화면**은 도구 메뉴에서 여는 독립 네트워크 윈도우로 설계했다. [공용 뷰와 갤러리 표본](../../design/systems/design-gallery-mapping.md#overlays--네트워크-창)에서 구성·노드·네트워크 탭을 조작할 수 있다. 본체에는 아직 연결하지 않았다.
 
 ## 목적
 
@@ -247,7 +247,7 @@ placement_weight = "..." # 마스터만 읽는다. 머신 고르기의 가중치
 - 제한값의 최솟값은 64 KiB다. 구성 명령은 그보다 작은 값을 거절한다. 실패 응답에서 빠질 수 없는 부분(넘기는 봉투, 실패 표시, 자기 노드 정보의 기기 ID·역할·Tasty 버전·라벨)만으로 제한을 넘는 일을 이 최솟값으로 막는다. 그 가운데 길이가 정해지지 않은 것은 라벨뿐이므로, 라벨 전체를 직렬화한 크기를 32 KiB 이하로 제한하고 설정을 읽을 때 넘으면 그 설정을 거절한다. 나머지는 길이가 정해진 값이다. 빠질 수 없는 부분의 최대 크기가 64 KiB 안에 든다는 것은 시험으로 고정한다("시험 방법").
 - 제한 때문에 실리지 못한 정보는 실패한 구성의 지도에 없다. 그 안에 다른 마스터가 있었으면 그 마스터와 거기까지의 길도 지도에 없을 수 있다.
 - 마스터는 실패 표시가 하나라도 있으면 그 구성을 실패로 끝내고 그때까지의 지도를 보인다. 흐름에 쓰는 그래프는 그대로다. 응답을 덜어 내거나 여러 번에 나눠 모으는 규칙은 없다.
-- 제한값은 64 KiB~1 MiB다(2026-12-24 결정). 최댓값은 요청 채널의 한 프레임 크기다. 구성을 시작할 때 사용자가 정할 수 있다. 구성 명령의 인자로 주고, 구성 화면에서는 구성 버튼 옆의 입력으로 준다(화면은 디자인 대기).
+- 제한값은 64 KiB~1 MiB다(2026-12-24 결정). 최댓값은 요청 채널의 한 프레임 크기다. 구성을 시작할 때 사용자가 정할 수 있다. 구성 명령의 인자로 주고, 갤러리에서는 구성 탭의 버튼 옆에 입력한다.
 
 #### depth 상한
 
@@ -669,7 +669,7 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
   - `tasty tool network record-add <실행 id>` — 끝난 로컬 실행의 기록을 목록에 담는다.
   - `system.info` 응답에 기기 ID와 네트워크 역할, 라벨, 이 기능을 알리는 capability 이름을 더한다.
 - **노드 사이 (요청 채널)**: `network.configure`, `network.apply`, `network.release`, `network.relay`, `network.pull`, `network.offer`(`network.relay`에 실린 것만 받는다).
-- **사용자 트리거**: 구성 화면에 구성 버튼을 두고 그 옆에 응답 대기 시한을 넣는 숫자 입력과 구성 응답의 크기 제한값을 넣는 입력을 둔다. 실행할 때마다 값을 바로 바꿀 수 있다. 화면의 모양과 값은 디자인 대기다.
+- **사용자 트리거**는 구성 탭의 네트워크 구성 버튼이다. 갤러리에서 응답 대기 시한(기본 10초, 1~600초)과 응답 크기 상한(기본 1024 KiB, 64~1024 KiB)을 바꾸고 요청 값을 확인할 수 있다. 실제 구성은 실행하지 않는다.
 
 ## 시험 방법
 
@@ -725,7 +725,7 @@ workflow와 task는 `local`로 따로 선언할 수 있다(2026-12-22 결정). `
 - 주기적으로 도는 재구성. 새로 탐색하는 것은 구성 명령과, 하위 연결에 다른 기기가 나타났을 때의 부분 갱신뿐이다.
 - 구성할 때의 별도 승인 절차. 프로필의 SSH 접속을 허용한 것이 승인이다.
 - rendezvous 서버를 마스터로 쓰는 것.
-- 설정 화면의 탭, 구성 화면, 그래프를 그리는 화면의 모양. 디자인이 나온 뒤에 정한다. 이 문서는 표시에 쓸 데이터와 화면에 둘 요소까지만 정한다.
+- 설정 화면에 네트워크 탭을 두는 것. 네트워크 윈도우는 별도로 연다.
 
 ## 남은 한계
 

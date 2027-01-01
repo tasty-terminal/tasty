@@ -356,6 +356,7 @@ impl ChildView {
             ui,
             &th,
             selected.as_deref(),
+            None,
             |ui, key| {
                 let card = &plot.nodes[plot.index_of(key)?];
                 if tasty_ui_widgets::drawer_heading(ui, &th, &card.name, t("workflow.detail.close"))
@@ -430,6 +431,7 @@ impl ChildView {
                     plot,
                     &tasty_ui_widgets::ChildGraphPainter,
                     &tasty_ui_widgets::GraphCanvasProps {
+                        navigation: None,
                         full_width,
                         canvas_bg: th.workflow_canvas_bg().to_egui(),
                         layout: &layout,

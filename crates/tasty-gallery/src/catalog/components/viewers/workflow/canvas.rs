@@ -243,6 +243,7 @@ fn paint_view(
     let labels = chrome_labels();
     let painter = SamplePainter { run: &graph.run };
     let props = GraphCanvasProps {
+        navigation: None,
         full_width,
         canvas_bg: bed.unwrap_or_else(|| theme.workflow_canvas_bg().to_egui()),
         layout: &layout,
@@ -279,6 +280,7 @@ pub(super) fn draw_with_details(
         ui,
         theme,
         selected.as_deref(),
+        None,
         |ui, id| {
             let title = graph
                 .node(id)

@@ -1641,6 +1641,24 @@ pub fn pages() -> Vec<Page> {
                     Some("760×520 독립 창 · 최소 641×360 · 헤더 48 + 목록 200 + 페이지"),
                     components::popups::accounts_window::draw,
                 ),
+                section(
+                    "network-window",
+                    "Network window",
+                    specs!{
+                        "network-window", "Network window", components::popups::network_window::draw_window =>
+                            "Configure the sample network, check responses and compare resource budgets";
+                        "network-window-header", "Network window — header", components::popups::network_window::draw_header =>
+                            "The same segments as Plugins, with three tabs and an optional close button";
+                        "network-window-configure", "Network window — Configure", components::popups::network_window::draw_configure =>
+                            "Current paths, response states and the separate map of a failed attempt";
+                        "network-window-nodes", "Network window — Nodes", components::popups::network_window::draw_nodes =>
+                            "All machines, including unidentified targets and those outside regular checks";
+                        "network-window-resources", "Network window — Network", components::popups::network_window::draw_resources =>
+                            "Approved reservations and direct sessions against each instance’s budget";
+                        "network-reach-states", "Network window — response states", components::popups::network_window::draw_reach =>
+                            "Response marks and configuration results on both themes";
+                    },
+                ),
                 single(
                     "drop-overlay",
                     "Drag & drop overlay",

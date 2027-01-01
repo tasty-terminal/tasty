@@ -110,6 +110,17 @@ fn cluster_cell(
             );
         }
     }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tooltip));
+    if resp.has_focus() {
+        crate::paint_control_ring(
+            ui.painter(),
+            theme,
+            rect,
+            theme.corner_radius_sm.value(),
+            crate::control_ring_gap(theme),
+            theme.border_focus().to_egui(),
+        );
+    }
     resp.on_hover_text(tooltip).clicked() && enabled
 }
 
@@ -234,7 +245,9 @@ pub(super) fn draw_canvas_chrome<G: GraphData, P: GraphPainter<G>>(
         None => canvas.max.y - theme.workflow_chrome_inset().value(),
     };
     // 좁은 화면에서는 숨긴다. 줌 버튼 위에 배치한다.
-    if canvas.width() >= theme.workflow_minimap_min_surface().value() {
+    if painter_impl.show_minimap(graph)
+        && canvas.width() >= theme.workflow_minimap_min_surface().value()
+    {
         let size = egui::vec2(
             theme.workflow_minimap_width().value(),
             theme.workflow_minimap_height().value(),

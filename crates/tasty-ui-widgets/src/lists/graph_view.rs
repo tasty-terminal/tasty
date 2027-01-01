@@ -20,14 +20,15 @@ pub use wait_answer::{
 };
 
 pub use canvas::{
-    EdgeInk, FrameVisual, GraphCanvasProps, GraphPainter, NodeVisual, Transform, draw_graph_canvas,
-    ellipsize, frame_header_rect, orthogonalize, paint_arrow, paint_edge_line,
+    EdgeInk, FrameVisual, GraphCanvasProps, GraphNavigation, GraphPainter, NodeVisual, Transform,
+    draw_graph_canvas, ellipsize, frame_header_rect, orthogonalize, paint_arrow, paint_edge_line,
     paint_selection_ring, round_corners, text_width,
 };
 pub use chrome::{
     GRAPH_NARROW_HEADER, GRAPH_POPUP_MINIMUM, GraphChromeAction, GraphChromeLabels, GraphMinimap,
     draw_zoom_cluster, paint_graph_minimap, paint_lod_chip, zoom_cluster_rect, zoom_cluster_size,
 };
+pub(crate) use frame::drawer_heading_focus;
 pub use frame::{
     GraphDrawerSplit, GraphFrame, drawer_body, drawer_heading, drawer_log_block, drawer_mono_row,
     drawer_output_cut, drawer_prose_block, drawer_row, drawer_section, drawer_text_block,

@@ -57,6 +57,7 @@ pub fn graph_with_drawer<C, D>(
     ui: &mut egui::Ui,
     theme: &Theme,
     selected: Option<&str>,
+    cover: Option<bool>,
     drawer: impl FnOnce(&mut egui::Ui, &str) -> D,
     canvas: impl FnOnce(&mut egui::Ui, LogicalPx) -> C,
 ) -> GraphDrawerSplit<C, D> {
@@ -84,7 +85,8 @@ pub fn graph_with_drawer<C, D>(
         }
         data.get_temp::<String>(id)
     });
-    let width = if rect.width() < theme.graph_drawer_cover_below().value() {
+    let covered = cover.unwrap_or_else(|| rect.width() < theme.graph_drawer_cover_below().value());
+    let width = if covered {
         rect.width()
     } else {
         theme.graph_drawer_width().value().min(rect.width())
@@ -93,6 +95,9 @@ pub fn graph_with_drawer<C, D>(
     let exposed = egui::Rect::from_min_max(rect.min, egui::pos2(boundary, rect.bottom()));
     let mut surface = ui.new_child(egui::UiBuilder::new().id_salt("canvas").max_rect(exposed));
     surface.shrink_clip_rect(exposed);
+    if cover == Some(true) && selected.is_some() {
+        surface.disable();
+    }
     let canvas = canvas(&mut surface, LogicalPx(rect.width()));
     let drawer = shown.filter(|_| progress > 0.0).map(|key| {
         let slot = egui::Rect::from_min_size(
@@ -134,6 +139,15 @@ pub fn graph_with_drawer<C, D>(
 
 /// The title and close button remain accessible while the detail body scrolls.
 pub fn drawer_heading(ui: &mut egui::Ui, theme: &Theme, title: &str, close_label: &str) -> bool {
+    drawer_heading_focus(ui, theme, title, close_label, false)
+}
+pub(crate) fn drawer_heading_focus(
+    ui: &mut egui::Ui,
+    theme: &Theme,
+    title: &str,
+    close_label: &str,
+    focus: bool,
+) -> bool {
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(
             ui.available_width(),
@@ -153,8 +167,13 @@ pub fn drawer_heading(ui: &mut egui::Ui, theme: &Theme, title: &str, close_label
         .show(&mut row, theme, &|ui, r, c| {
             tasty_icons::CLOSE.image(r.height(), c).paint_at(ui, r)
         })
-        .on_hover_text(close_label)
-        .clicked();
+        .on_hover_text(close_label);
+    if focus {
+        close.request_focus();
+        close.scroll_to_me(None);
+    }
+    close.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, close_label));
+    let close = close.clicked();
     let text = row.available_rect_before_wrap();
     let mut label = row.new_child(
         egui::UiBuilder::new()
@@ -417,7 +436,15 @@ mod tests {
     fn drawer_preserves_viewport_and_clips_input_at_its_edge() {
         for mut theme in [tasty_themes::mocha_fallback(), latte()] {
             theme.reduced_motion = true;
-            for width in [360.0, 479.0, 480.0, 560.0, 980.0] {
+            for (width, cover) in [
+                (360.0, None),
+                (479.0, None),
+                (480.0, None),
+                (560.0, None),
+                (980.0, None),
+                (980.0, Some(true)),
+                (479.0, Some(false)),
+            ] {
                 let ctx = tasty_egui_theme::new_context();
                 let size = egui::vec2(width, 280.0);
                 for selection in [None, Some("a"), Some("b"), None] {
@@ -434,21 +461,26 @@ mod tests {
                                         ui,
                                         &theme,
                                         selection,
+                                        cover,
                                         |ui, key| (ui.clip_rect(), key.to_owned()),
-                                        |ui, layout_width| (ui.clip_rect(), layout_width),
+                                        |ui, layout_width| {
+                                            (ui.clip_rect(), layout_width, ui.is_enabled())
+                                        },
                                     );
                                     assert_eq!(frame.viewport, size);
                                     assert_eq!(frame.canvas.1.value(), width);
                                     if let Some(key) = selection {
                                         let (covered, shown) = frame.drawer.unwrap();
                                         assert_eq!(shown, key);
-                                        let expected =
-                                            if width < theme.graph_drawer_cover_below().value() {
-                                                width
-                                            } else {
-                                                theme.graph_drawer_width().value()
-                                            };
+                                        let expected = if cover.unwrap_or(
+                                            width < theme.graph_drawer_cover_below().value(),
+                                        ) {
+                                            width
+                                        } else {
+                                            theme.graph_drawer_width().value()
+                                        };
                                         assert_eq!(covered.width(), expected);
+                                        assert_eq!(frame.canvas.2, cover != Some(true));
                                         assert_eq!(frame.canvas.0.right(), covered.left());
                                     } else {
                                         assert!(frame.drawer.is_none());

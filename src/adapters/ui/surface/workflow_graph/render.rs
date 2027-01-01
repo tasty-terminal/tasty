@@ -99,6 +99,7 @@ pub fn draw_workflow_graph(
     let labels = graph_chrome_labels();
     let painter = WorkflowPainter::new(graph, now);
     let props = GraphCanvasProps {
+        navigation: None,
         canvas_bg,
         full_width: LogicalPx(surface_width),
         layout: &layout,
@@ -112,6 +113,7 @@ pub fn draw_workflow_graph(
         ui,
         theme,
         selected.as_deref(),
+        None,
         |ui, key| match (graph.index_of(key), graph.frame_index_of(key)) {
             (Some(i), _) => {
                 let (action, focused) = draw_detail(
