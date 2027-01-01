@@ -1062,3 +1062,6 @@ mod left_results;
 
 #[path = "sim_handed_tests.rs"]
 mod handed;
+
+#[path = "sim_budget_tests.rs"]
+mod budget;

@@ -242,13 +242,21 @@ fn alert(
                             tasty_icons::ALERT_CIRCLE
                                 .image(t.icon_glyph_size_md.value(), t.accent_danger().to_egui()),
                         );
-                        ui.label(format!(
-                            "{} · {}",
-                            c.format(c.attempt_failed, &[&a.id]),
-                            a.at
-                        ));
+                        // 시작이 거절되면 ID가 없고, 지도 없이 실패하면 구성 시각이 없다.
+                        let mut title = if a.id.is_empty() {
+                            a.reason.clone()
+                        } else {
+                            c.format(c.attempt_failed, &[&a.id])
+                        };
+                        if !a.at.is_empty() {
+                            title.push_str(" · ");
+                            title.push_str(&a.at);
+                        }
+                        ui.label(title);
                     });
-                    ui.label(caption(t, &a.reason));
+                    if !a.id.is_empty() {
+                        ui.label(caption(t, &a.reason));
+                    }
                     ui.label(caption(t, c.attempt_kept));
                 }
             };

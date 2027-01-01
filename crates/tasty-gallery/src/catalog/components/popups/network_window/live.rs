@@ -71,6 +71,9 @@ pub(super) fn draw(ui: &mut Ui, th: &Theme) {
                     ..Default::default()
                 };
                 let out = win.paint(&mut u, th, rect, &live.sample, &mut live.state, still);
+                if let Some(id) = out.copy_id {
+                    ui.ctx().copy_text(id);
+                }
                 if out.configure.is_some() {
                     live.sample.configure();
                     live.finish_at = Some(now + 5.);

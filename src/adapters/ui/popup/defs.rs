@@ -790,7 +790,7 @@ pub fn all_defs() -> &'static [PopupDef] {
                     crate::adapters::ui::menus::tools_menu::draw_tools_menu(ui, &state.tool_registry, target.surface, cx.payload, &mut cx.keys, cx.instance)
                         .finish(|choice| choice.apply(state, engine, &target))
                 },
-                // pending_open_preset_window는 App이 처리하는 요청이며 팝업이 닫힐 때 지우지 않는다.
+                // 프리셋·네트워크 창 열기는 App이 처리하는 요청이며 팝업이 닫힐 때 지우지 않는다.
                 #[cfg(debug_assertions)]
                 debug_payload: None,
                 on_close: None,

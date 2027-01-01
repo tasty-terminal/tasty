@@ -49,6 +49,7 @@
 
 mod answer;
 mod below;
+mod budgets;
 mod changes;
 mod channels;
 mod down;
@@ -85,6 +86,7 @@ mod verdicts;
 mod view;
 
 pub use below::{Below, Channel, Target};
+pub use budgets::{BudgetReading, BudgetSeen, BudgetStatus};
 pub use host::{Host, HostError};
 pub use master::{MAX_RESPONSE_BYTES_RANGE, TIMEOUT_MS_RANGE};
 pub use reach::ReachChange;

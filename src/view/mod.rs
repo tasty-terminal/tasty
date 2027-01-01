@@ -9,6 +9,7 @@ pub(crate) mod hub_themes;
 pub(crate) mod judged_event;
 pub(crate) mod main;
 pub(crate) mod modal;
+pub(crate) mod network;
 pub(crate) mod os_resize_press;
 pub(crate) mod plugins;
 pub(crate) mod preset;

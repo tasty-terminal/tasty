@@ -313,6 +313,7 @@ pub(crate) enum WindowCreationTarget {
     SetupWizard,
     Plugins,
     Accounts,
+    Network,
 }
 
 impl WindowCreationTarget {
@@ -323,6 +324,7 @@ impl WindowCreationTarget {
             Self::SetupWizard => "window_error.setup_wizard.title",
             Self::Plugins => "window_error.plugins.title",
             Self::Accounts => "window_error.accounts.title",
+            Self::Network => "window_error.network.title",
         }
     }
 
@@ -333,6 +335,7 @@ impl WindowCreationTarget {
             Self::SetupWizard => "window_error.setup_wizard.body",
             Self::Plugins => "window_error.plugins.body",
             Self::Accounts => "window_error.accounts.body",
+            Self::Network => "window_error.network.body",
         }
     }
 }

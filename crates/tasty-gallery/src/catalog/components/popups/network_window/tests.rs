@@ -147,6 +147,7 @@ fn frame_sizes_and_menu_position() {
     assert_eq!(Size::Narrow.size(&th).x, 400.);
     assert_eq!(th.network_narrow_below().value(), 560.);
     let (rows, index) = tools();
+    assert_eq!(rows.len(), 12);
     assert_eq!(rows[index - 1].0, "remote_tool.tools_menu_item");
     assert_eq!(rows[index].0, "network_window.tools_menu_item");
 }

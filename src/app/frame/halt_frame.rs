@@ -194,7 +194,10 @@ impl App {
         if !self.close_request_targets_an_open_window(id) {
             return;
         }
-        if self.state.preset_view_id == Some(id) || self.close_keeps_a_workspace_window(id) {
+        if self.state.network_view_id == Some(id)
+            || self.state.preset_view_id == Some(id)
+            || self.close_keeps_a_workspace_window(id)
+        {
             self.request_close_window(id, event_loop);
         } else {
             tracing::info!(
@@ -224,6 +227,15 @@ impl App {
         }) {
             if wizard.halted_close_click(&event) {
                 self.close_active_modal();
+            }
+            return;
+        }
+        if let Some(network) = self.view.views.get_mut(&id).and_then(|v| {
+            v.as_any_mut()
+                .downcast_mut::<crate::view::network::NetworkView>()
+        }) {
+            if network.halted_close_click(&event) {
+                self.on_network_window_closed(id);
             }
             return;
         }

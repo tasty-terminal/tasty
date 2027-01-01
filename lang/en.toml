@@ -108,6 +108,10 @@ body = "The plugins window could not be opened. Your other windows keep running.
 title = "Could not open Accounts"
 body = "The accounts window could not be opened. Your other windows keep running. Cause: {}"
 
+[window_error.network]
+title = "Could not open Network"
+body = "The network window could not be opened. Your other windows keep running. Cause: {}"
+
 [gpu_outage.windowless]
 title = "Windows closed by a GPU error"
 body = "Your terminals keep running without a window. Tasty tries again every 30 seconds. Details: {}"

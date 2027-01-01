@@ -66,6 +66,8 @@ fn view_kind(view: &dyn View) -> &'static str {
         "preset"
     } else if any.is::<crate::view::plugins::PluginsView>() {
         "plugins"
+    } else if any.is::<crate::view::network::NetworkView>() {
+        "network"
     } else if any.is::<crate::view::accounts::AccountsView>() {
         "accounts"
     } else if any.is::<crate::view::quit::QuitView>() {

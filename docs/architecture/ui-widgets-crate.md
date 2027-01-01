@@ -175,7 +175,7 @@ Table 빌더의 길이 setter(`header_pad_x`·`header_pad_right`·`header_height
 
 ## 공통 그래프 뷰
 
-네트워크 창의 공용 뷰(`tasty_ui_widgets::network`)는 호스트의 그래프·관측·예산 스냅샷과 문구를 받아 구성 요청과 복사할 ID 등을 반환한다. 별도 배치와 캐시 키, 카드 키 이동과 간선 표식, 창 폭에 따른 상세 가림을 선택한다. 카드 이동은 상세 애니메이션이 끝난 뒤의 가시 폭을 기준으로 확대율을 유지하며 요청마다 한 번 처리한다. workflow와 child 그래프는 기본 배치와 입력을 유지한다.
+네트워크 창의 공용 뷰(`tasty_ui_widgets::network`)는 호스트의 그래프·관측·예산 스냅샷과 문구를 받아 구성 요청과 복사할 ID 등을 반환한다. 본체는 `NetworkView`에서 그리고 `src/app/modal/network.rs`에서 조회 주기와 요청 처리를 맡는다. 갤러리는 같은 뷰에 표본을 전달한다. 별도 배치와 캐시 키, 카드 키 이동과 간선 표식, 창 폭에 따른 상세 가림을 선택한다. 카드 이동은 상세 애니메이션이 끝난 뒤의 가시 폭을 기준으로 확대율을 유지하며 요청마다 한 번 처리한다. workflow와 child 그래프는 기본 배치와 입력을 유지한다.
 
 `graph_view` 모듈(crate 루트 재수출)은 노드·간선 그래프의 캔버스, 줌 클러스터, 미니맵, LOD 칩, 상세 Drawer 틀, workflow 카드를 제공한다. 데이터는 `GraphData` 계약으로, 카드 내용과 간선 잉크는 `GraphPainter`로, 문구는 `GraphChromeLabels`·`WorkflowCardView`로 받는다. 본체 workflow surface·popup과 갤러리 workflow 예제가 함께 쓴다. 계약과 책임 경계는 [공통 그래프 뷰](../design/systems/graph-view.md)에 있다.
 

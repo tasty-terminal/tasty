@@ -56,15 +56,15 @@ pub(crate) struct AccountsView {
 
 /// 저널이 멈추면 창을 다시 그리지 않으므로 직전에 그린 닫기 버튼 상자로 누름을 가린다.
 #[derive(Default)]
-struct HaltedClose {
-    button: Option<tasty_model::PhysicalRect>,
+pub(super) struct HaltedClose {
+    pub(super) button: Option<tasty_model::PhysicalRect>,
     cursor: Option<(tasty_model::PhysicalPx, tasty_model::PhysicalPx)>,
     pressed: bool,
 }
 
 impl HaltedClose {
     /// 버튼 안에서 왼쪽 버튼을 눌렀다가 그 안에서 떼면 참이다.
-    fn click(&mut self, event: &WindowEvent) -> bool {
+    pub(super) fn click(&mut self, event: &WindowEvent) -> bool {
         match event {
             WindowEvent::CursorMoved { position, .. } => {
                 self.cursor = Some((

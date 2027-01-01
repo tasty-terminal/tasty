@@ -30,7 +30,7 @@ use crate::results::SUBMIT_METHOD;
 use crate::{ERR_NETWORK_REFUSED, NetworkNodes};
 
 /// 가능 여부의 답을 기다리는 시간.
-const OFFER_WAIT: Duration = Duration::from_secs(10);
+pub(crate) const OFFER_WAIT: Duration = Duration::from_secs(10);
 /// 그 밖의 요청 하나의 답을 기다리는 시간.
 const REQUEST_WAIT: Duration = Duration::from_secs(30);
 /// 이 머신을 머신 목록에 한 번 올렸다는 표지.
@@ -207,7 +207,7 @@ impl NetworkNodes {
     }
 
     /// 그 노드가 `method`를 자기 요청으로 처리하게 한다.
-    fn ask(
+    pub(crate) fn ask(
         &self,
         node: &str,
         method: &str,

@@ -452,11 +452,11 @@ footer에는 “Always open …” 체크박스를 두지 않는다. 파일 피�
 
 디자인의 `network_window.jsx`와 `network_tabs.jsx`는 `tasty_ui_widgets::network::network_window`에 대응한다.
 `network_model.js`의 판정·단위 환산·배치는 공용 뷰가, 예시 데이터와 시계는 갤러리의
-`components/popups/network_window/sample.rs`가 맡는다. 본체에는 아직 연결하지 않았다.
+`components/popups/network_window/sample.rs`가 맡는다. 본체의 `src/view/network.rs`는 [네트워크 윈도우](../../features/network-nodes/index.md#네트워크-윈도우)에 실제 그래프와 인스턴스별 예산을 전달한다.
 
 | 표본 | 배치와 조작 |
 |---|---|
-| `network-window` | 표본의 도구 메뉴에서 원격 접속 다음에 네트워크를 둔다. 다시 열면 첫 탭에 포커스를 준다. 창을 닫아도 표본의 구성은 계속된다. |
+| `network-window` | 본체와 표본 모두 도구 메뉴에서 원격 접속 다음에 네트워크를 둔다. 이미 열려 있으면 앞으로 가져오고, 닫았다 열면 첫 탭에 포커스를 준다. 닫아도 구성은 계속된다. |
 | `network-window-header` | 플러그인 헤더의 글리프·제목·구분선·탭을 공유한다. Tab은 탭과 본문을 지나 닫기로 간다. OS가 닫기를 제공하면 생략한다. |
 | `network-window-configure` | 두 입력을 검사하고 실행 중에는 중복 요청을 막는다. 현재 지도와 실패 지도의 확대율과 이동 위치를 따로 둔다. 집계에서 다음 머신을 찾고 방향키로 카드를 탐색한다. |
 | `network-window-nodes` | 목록과 상세는 같은 기기 ID를 가리킨다. 폭 560 미만에서는 목록 위에 상세가 열리고 Esc로 돌아온다. ID가 없는 대상은 목록 소유자와 머신 이름으로 구분한다. |

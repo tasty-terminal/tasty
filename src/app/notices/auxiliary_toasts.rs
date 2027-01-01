@@ -38,6 +38,11 @@ pub(crate) fn auxiliary_toasts(
             .downcast_mut::<crate::view::accounts::AccountsView>()
             .map(|v| ("accounts", &mut v.toasts));
     }
+    if view.is::<crate::view::network::NetworkView>() {
+        return view
+            .downcast_mut::<crate::view::network::NetworkView>()
+            .map(|v| ("network", &mut v.toasts));
+    }
     view.downcast_mut::<crate::view::plugins::PluginsView>()
         .map(|v| ("plugins", &mut v.toasts))
 }

@@ -4,11 +4,12 @@
 //! View (sealed trait)
 //! ├── ModalView (supertrait)  — Settings, SetupWizard, Quit, Plugins, Accounts
 //! ├── MainView                — 사이드바/워크스페이스 호스팅 (View + Sealed 직접 구현)
+//! ├── NetworkView              — Modeless 네트워크 창
 //! └── PresetView               — Modeless 에디터 (View + Sealed 직접 구현)
 //! ```
 //!
 //! 구현체는 ViewBase로 공통 필드를 공유한다. 외부 크레이트는 View를 구현할 수 없다.
-//! 모달은 ModalView를, MainView와 PresetView는 View와 sealed::Sealed를 구현한다.
+//! 모달은 ModalView를, MainView, NetworkView와 PresetView는 View와 sealed::Sealed를 구현한다.
 
 /// Sealed 모듈 — 외부에서 `View` 를 직접 구현하지 못하게 차단한다.
 /// 모달 계열은 `ModalView` supertrait 를 경유하고, 그 외 구현체는 `View` +

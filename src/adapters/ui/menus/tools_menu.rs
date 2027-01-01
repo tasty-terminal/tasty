@@ -55,6 +55,7 @@ impl BuiltinAction {
     pub(crate) fn tool_id(self) -> &'static str {
         match self {
             Self::Popup(id) | Self::WorkspacePopup(id) => id,
+            Self::Window(WindowKind::Network) => "network",
             Self::Window(WindowKind::Preset) => "preset",
             Self::Window(WindowKind::Setup) => "setup",
             Self::NewDisplay => "new_display",
@@ -66,6 +67,7 @@ impl BuiltinAction {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum WindowKind {
+    Network,
     Preset,
     Setup,
 }
@@ -101,6 +103,10 @@ const BUILTIN_TOOLS: &[BuiltinEntry] = &[
     BuiltinEntry::Tool(BuiltinTool {
         label_key: "remote_tool.tools_menu_item",
         action: BuiltinAction::Popup(super::super::popup::kinds::remote_tool::REMOTE_TOOL_POPUP_ID),
+    }),
+    BuiltinEntry::Tool(BuiltinTool {
+        label_key: "network_window.tools_menu_item",
+        action: BuiltinAction::Window(WindowKind::Network),
     }),
     BuiltinEntry::Tool(BuiltinTool {
         label_key: "preset.tools.menu_item",
@@ -181,6 +187,10 @@ impl ToolChoice {
             }
             Self::Builtin(BuiltinAction::Window(WindowKind::Setup)) => {
                 state.dialogs.pending_open_setup_wizard = true;
+                true
+            }
+            Self::Builtin(BuiltinAction::Window(WindowKind::Network)) => {
+                state.dialogs.pending_open_network_window = true;
                 true
             }
             Self::Builtin(BuiltinAction::Window(WindowKind::Preset)) => {
@@ -844,6 +854,24 @@ mod row_tests {
             })
             .collect();
         assert_eq!(shown, app);
+    }
+
+    #[test]
+    fn network_opens_a_window_after_remote_connections() {
+        crate::i18n::init("en");
+        let rows = ToolRows::new(&ToolRegistry::default(), None);
+        assert_eq!(rows.rows.len(), 12);
+        assert_eq!(
+            rows.rows[3].label,
+            crate::i18n::t("remote_tool.tools_menu_item")
+        );
+        assert_eq!(rows.rows[4].label, "Network…");
+        assert!(matches!(
+            rows.choice(&[4]),
+            Some(ToolChoice::Builtin(BuiltinAction::Window(
+                WindowKind::Network
+            )))
+        ));
     }
 
     /// 묶음은 명령 팔레트 바로 다음에 있고, 하위에는 새 디스플레이 윈도우와 그 목록이 이 순서로만 있다.

@@ -53,6 +53,7 @@ impl Window {
             reach_silent: "Silent",
             view_in_nodes: "Show in Nodes",
             view_in_graph: "Show in graph",
+            attempt_failed: "Failed {}",
             view_attempt: "View failed",
             back_to_current: "Back",
             retry: "Retry",
@@ -191,6 +192,22 @@ fn only_attempt_drawer_has_no_verdict_and_switching_back_restores_current() {
         assert!(!w.text.iter().any(|s| s == "No verdict"));
     }
 }
+#[test]
+fn a_refusal_without_an_id_or_time_still_has_a_reason_and_retry() {
+    let mut w = Window::new();
+    w.attempt = Some(FailedAttempt {
+        id: String::new(),
+        at: String::new(),
+        reason: "Cannot start".into(),
+        graph: None,
+    });
+    let out = w.frame(vec![]);
+    assert!(out.turn_rect.is_none());
+    assert!(out.retry_rect.is_some());
+    assert_eq!(w.text.iter().filter(|s| *s == "Cannot start").count(), 1);
+    assert!(!w.text.iter().any(|s| s.starts_with("Failed ")));
+}
+
 #[test]
 fn tabs_keep_selection_and_never_submit() {
     let mut w = Window::new();

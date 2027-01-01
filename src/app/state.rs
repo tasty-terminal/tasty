@@ -70,6 +70,8 @@ pub(crate) struct AppState {
     /// 메타데이터 조회만으로도 매니저는 만들어지므로 Some 여부로 대신할 수 없다.
     #[cfg(not(feature = "gui"))]
     pub(crate) plugin_started: bool,
+    #[cfg(feature = "gui")]
+    pub(crate) network_view_id: Option<WindowId>,
     /// PresetView는 하나만 열며, 다시 열기를 요청하면 기존 창에 포커스를 준다.
     #[cfg(feature = "gui")]
     pub(crate) preset_view_id: Option<WindowId>,

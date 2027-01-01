@@ -140,13 +140,11 @@ fn themes() -> [Theme; 2] {
     ]
 }
 fn tools() -> (Vec<tools_menu::BuiltinRow>, usize) {
-    let mut rows = tools_menu::BUILTIN.to_vec();
+    let rows = tools_menu::BUILTIN.to_vec();
     let at = rows
         .iter()
-        .position(|r| r.0 == "remote_tool.tools_menu_item")
-        .expect("the built-in remote tool")
-        + 1;
-    rows.insert(at, ("network_window.tools_menu_item", &[]));
+        .position(|r| r.0 == "network_window.tools_menu_item")
+        .expect("the built-in network tool");
     (rows, at)
 }
 fn frame(ui: &mut Ui, t: &Theme, id: &str, body: impl FnOnce(&mut Ui)) {

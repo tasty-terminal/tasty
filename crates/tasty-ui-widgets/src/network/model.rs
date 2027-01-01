@@ -8,7 +8,7 @@ pub enum NetworkRole {
     Hub,
     Leaf,
 }
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub enum NetworkRead {
     Loading,
     #[default]
@@ -75,7 +75,7 @@ pub struct NetworkGraph {
     pub nodes: Vec<NetworkNode>,
     pub links: Vec<NetworkLink>,
 }
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FailedAttempt {
     pub id: String,
     pub at: String,

@@ -3,6 +3,7 @@
 //! 공통 첫 프레임 처리는 present_first_frame에 두고 각 창의 실패 정책은 호출부에 남긴다.
 
 pub(crate) mod accounts;
+pub(crate) mod network;
 pub(crate) mod plugins;
 pub(crate) mod preset;
 pub(crate) mod quit;

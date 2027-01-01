@@ -96,7 +96,7 @@ impl WhenBusy {
     /// 그만둔 뒤에도 그 노드가 답할 때까지, 같은 하위로 가는 조회와 취소가 막힌다.
     pub(crate) fn of(method: &str) -> Self {
         match method {
-            OFFER_METHOD => Self::OpenAnother,
+            OFFER_METHOD | "agent.budget_list" => Self::OpenAnother,
             SUBMIT_METHOD => Self::Apart,
             _ => Self::Wait,
         }

@@ -175,6 +175,7 @@ pub struct DialogState {
     /// 프리셋 창 열기 요청. App이 처리한 뒤 지운다.
     pub(crate) displays: crate::state::display::DisplayList,
     pub(crate) pending_open_preset_window: bool,
+    pub(crate) pending_open_network_window: bool,
     /// 프리셋 창을 열 때 선택할 항목.
     pub(crate) pending_preset_window_selection: Option<(tasty_presets::PresetKind, String)>,
     /// 프리셋 적용 팝업마다의 선택. 탭·pane 팝업이 함께 열릴 수 있어 종류별로 둔다.
@@ -265,6 +266,7 @@ impl DialogState {
             #[cfg(feature = "gui")]
             capture_queue: Default::default(),
             pending_open_preset_window: false,
+            pending_open_network_window: false,
             preset_picker_selection: Default::default(),
             pending_enter_copy_mode: false,
             preset_apply_target_category: None,

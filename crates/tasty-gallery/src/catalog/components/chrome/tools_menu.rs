@@ -13,7 +13,7 @@ use crate::catalog::widgets::dialog as kit;
 pub type BuiltinRow = (&'static str, &'static [&'static str]);
 
 /// 앱의 내장 도구와 같은 키와 순서다.
-pub(crate) const BUILTIN: [BuiltinRow; 11] = [
+pub(crate) const BUILTIN: [BuiltinRow; 12] = [
     ("command_palette.tools_menu_item", &[]),
     (
         "display_window.list_title",
@@ -21,6 +21,7 @@ pub(crate) const BUILTIN: [BuiltinRow; 11] = [
     ),
     ("port_scanner.tools_menu_item", &[]),
     ("remote_tool.tools_menu_item", &[]),
+    ("network_window.tools_menu_item", &[]),
     ("preset.tools.menu_item", &[]),
     ("setup.tools_menu_item", &[]),
     ("tutorial.tools_menu_item", &[]),
@@ -70,7 +71,7 @@ pub fn draw(ui: &mut egui::Ui, theme: &Theme) {
                 "submenu",
                 "Right Enter click, or the pointer resting 150 · Left Esc closes it · same room as the menu",
             ),
-            ("built-in", "11 rows — fixed order"),
+            ("built-in", "12 rows — fixed order"),
             ("inner ring", "4 · popup-content-margin"),
             ("scrim", "none"),
             ("dismiss", "outside click · Esc"),

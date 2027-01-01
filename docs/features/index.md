@@ -33,7 +33,7 @@ Surface 종류(kind)마다의 명세는 제공 주체와 관계없이 [`surfaces
 | [tutorial](tutorial/index.md) — 튜토리얼 (화면 구조·분할 실습·업무 활용·심화 안내·네트워크 구성과 일 맡기기 실습·플러그인 가이드, 완료/재개 기록) | 로컬 사용자 | 마커+말풍선+주제 팝업 |
 | [remote-profiles](remote-profiles/index.md) — 원격 접속 프로필 · 비동기 파일 저장·탐지 receipt·지연 Reveal 편집 보호 + Passkey (도구 메뉴 항목) | 로컬 사용자 · AI Agent | [창](remote-profiles/screens/remote-tool.md) |
 | [machines](machines/index.md) — 머신 목록 (요청을 보낼 수 있는 머신 등록 · 접속 통로 · 한도와 사용량 조회) | 로컬 사용자 · AI Agent | 없음 (headless 전용) |
-| [network-nodes](network-nodes/index.md) — 네트워크 노드 (마스터·허브·leaf 역할 · 구성과 그래프 · 허브를 거친 맡기기 · 주기 통신 · 닿지 않는 노드의 표시(`network show`의 `reach`)와 알림 — 일부 구현) | 로컬 사용자 · AI Agent | 없음 (디자인 대기) |
+| [network-nodes](network-nodes/index.md) — 네트워크 노드 (마스터·허브·leaf 역할 · 구성과 그래프 · 허브를 거친 맡기기 · 주기 통신 · 닿지 않는 노드의 표시(`network show`의 `reach`)와 알림 — 일부 구현) | 로컬 사용자 · AI Agent | [네트워크 윈도우](network-nodes/index.md#네트워크-윈도우) |
 | [remote-attach](remote-attach/index.md) — 원격 attach (저장된 프로필로 연결·점유/mirror·workspace별 구조 통지·HTML 파일 entry·원격 요청 채널 `workspace.overview`·`workspace.create`) | 원격 · AI Agent · 로컬(force-detach — GUI·IPC·CLI) | [GUI mirror](remote-attach/index.md#화면) |
 | [스크린샷을 클립보드로](remote-screenshot-clipboard/index.md) — 모니터에서 영역을 직접 선택해 로컬 클립보드에 이미지와 경로 복사 · [연속 캡처](clipboard/index.md#연속-캡처와-대기열-붙여넣기) | 로컬 사용자 | 없음 (토스트만) |
 | [listening-ports](listening-ports/index.md) — 포트 · 번호와 주소 즐겨찾기, Tasty와 시스템 TCP 조회 | 로컬 사용자 | [팝업](listening-ports/index.md#화면) |

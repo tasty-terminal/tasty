@@ -36,7 +36,7 @@ pub struct ReachChange {
 #[derive(Debug, Clone)]
 pub(crate) struct Unreached {
     since_ms: u64,
-    reason: String,
+    pub(crate) reason: String,
     /// 길을 막은 노드. 스스로 답하지 않는 것이면 없다.
     behind: Option<String>,
     /// 이 노드가 답하지 않는다고 알렸다.

@@ -31,6 +31,7 @@ pub(crate) struct Inner {
     pub(crate) below: Arc<dyn Below>,
     settings: Mutex<NetworkSettings>,
     pub(crate) run: Mutex<Option<Run>>,
+    pub(crate) budgets: Mutex<crate::budgets::Readings>,
     /// 기기 ID 기록 파일을 읽고 고쳐 쓰는 동안 쥔다.
     pub(crate) peers_file: Mutex<()>,
     /// 소속 파일을 읽고 고쳐 쓰는 동안 쥔다.
@@ -89,6 +90,7 @@ impl NetworkNodes {
                 below,
                 settings: Mutex::new(NetworkSettings::default()),
                 run: Mutex::new(None),
+                budgets: Mutex::default(),
                 peers_file: Mutex::new(()),
                 membership_file: Mutex::new(()),
                 channels: crate::channels::Channels::default(),
@@ -180,7 +182,8 @@ impl NetworkNodes {
         self.inner.host.as_ref()
     }
 
-    pub(crate) fn settings(&self) -> NetworkSettings {
+    /// 이 서비스에 적용된 네트워크 설정의 메모리 사본.
+    pub fn settings(&self) -> NetworkSettings {
         lock(&self.inner.settings).clone()
     }
 

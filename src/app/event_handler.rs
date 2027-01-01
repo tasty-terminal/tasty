@@ -710,6 +710,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.dispatch_plugin_popup_events();
         self.process_plugins_window_actions();
         self.sync_accounts_window();
+        self.sync_network_window();
         // 위 단계들이 낸 열기 요청을 같은 회차에 시작한다.
         self.poll_os_opens();
         let setup = self
@@ -727,6 +728,7 @@ impl ApplicationHandler<AppEvent> for App {
         self.refresh_main_window_switch();
         self.update_display_lists(event_loop);
         self.process_pending_open_preset_window(event_loop);
+        self.process_pending_open_network_window(event_loop);
         // 위 intent·생명주기 적용이 바꾼 키 쥘 곳을 native 입력을 펌프하기 전에 게시한다.
         self.publish_webview_key_holders(None);
 
@@ -1482,7 +1484,7 @@ impl App {
                     engine,
                     plugin_bindings: bindings,
                 };
-                // modeless PresetView의 닫기는 여기서 처리하며 모달은 앞의 전용 경로가 처리한다.
+                // modeless 창의 닫기는 여기서 처리하며 모달은 앞의 전용 경로가 처리한다.
                 let action = w.handle_event(event, &mut ctx);
                 ctx.plugin_bindings.finish(self.plugin_manager.as_mut());
                 action
@@ -1519,15 +1521,13 @@ impl App {
                 ViewAction::None => {}
                 ViewAction::ResizeSurface => self.resize_main_surface(id),
                 ViewAction::Close => {
-                    if self.state.preset_view_id == Some(id) {
-                        self.on_preset_window_closed(id);
+                    if self.close_modeless_window(id) {
                         return;
                     }
                     debug_assert!(false, "non-modal window returned Close unexpectedly");
                 }
                 ViewAction::CloseWithEvent(app_event) => {
-                    if self.state.preset_view_id == Some(id) {
-                        self.on_preset_window_closed(id);
+                    if self.close_modeless_window(id) {
                         crate::shortcuts::send_app_event(&self.view.proxy, app_event);
                         return;
                     }
@@ -1666,14 +1666,24 @@ impl App {
         }
     }
 
-    /// PresetView는 바로 닫고 MainView는 남은 작업 공간 창 수에 따라 해당 창 닫기 또는 종료 흐름으로 보낸다.
+    fn close_modeless_window(&mut self, id: WindowId) -> bool {
+        if self.state.preset_view_id == Some(id) {
+            self.on_preset_window_closed(id);
+        } else if self.state.network_view_id == Some(id) {
+            self.on_network_window_closed(id);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    /// 프리셋과 네트워크 창은 바로 닫고 MainView는 남은 작업 공간 창 수에 따라 해당 창 닫기 또는 종료 흐름으로 보낸다.
     /// 이미 닫힌 창의 요청은 아무 일도 하지 않는다.
     pub(crate) fn request_close_window(&mut self, id: WindowId, event_loop: &ActiveEventLoop) {
         if !self.close_request_targets_an_open_window(id) {
             return;
         }
-        if self.state.preset_view_id == Some(id) {
-            self.on_preset_window_closed(id);
+        if self.close_modeless_window(id) {
             return;
         }
         if self.plugin_windows.contains(id) || self.close_keeps_a_workspace_window(id) {
@@ -2368,6 +2378,11 @@ impl App {
                 ),
                 self.plugin_manager.as_ref().and_then(|m| m.next_deadline()),
             )
+        };
+        let deadline = if self.journal.pauses_observation() {
+            deadline
+        } else {
+            min_deadline(deadline, self.network_deadline())
         };
         let deadline = min_deadline(deadline, self.quit_deadline());
         let deadline = min_deadline(deadline, self.journal.cleanup_poll_deadline());

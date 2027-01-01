@@ -66,11 +66,14 @@ pub fn handle_invoke(
     let Some(key) = params.get("key").and_then(|v| v.as_str()) else {
         return JsonRpcResponse::invalid_params(id, "Missing required 'key' parameter");
     };
-    let setup = BuiltinAction::Window(WindowKind::Setup);
-    if key == setup.tool_id() {
+    if let Some(action) = [WindowKind::Setup, WindowKind::Network]
+        .into_iter()
+        .map(BuiltinAction::Window)
+        .find(|action| key == action.tool_id())
+    {
         let read = engine.read();
         let target = state.command_target(&read);
-        ToolChoice::Builtin(setup).apply(state, &read, &target);
+        ToolChoice::Builtin(action).apply(state, &read, &target);
         return JsonRpcResponse::success(id, json!({"invoked": key}));
     }
     let Some(item) = state.tool_registry.find(key) else {
@@ -129,6 +132,24 @@ mod tests {
             Some(serde_json::json!({"invoked":"setup"}))
         );
         assert!(state.dialogs.pending_open_setup_wizard);
+    }
+
+    #[test]
+    fn network_queues_the_window_and_reports_the_builtin_tool() {
+        let (mut state, mut session) = crate::state::tests::test_mirror_state();
+        let response = handle_invoke(
+            &mut state,
+            &mut session.borrow_mut(),
+            serde_json::json!(1),
+            &serde_json::json!({"key":"network"}),
+        );
+        assert_eq!(
+            response.result,
+            Some(serde_json::json!({"invoked":"network"}))
+        );
+        assert!(state.dialogs.pending_open_network_window);
+        assert!(matches!(state.pending_host_events.last(),
+            Some(crate::state::PendingHostEvent::ToolInvoked{tool_id,plugin_id:None}) if tool_id=="network"));
     }
 
     const SURFACE_POPUP: &str = "com.example.viewer/confirm";

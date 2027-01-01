@@ -14,13 +14,14 @@
 
 ### 두 출처
 
-- **빌트인 항목** (`BUILTIN_TOOLS`, 플러그인 무관 — 최상위 11행, 아래 순서):
+- **빌트인 항목** (`BUILTIN_TOOLS`, 플러그인 무관 — 최상위 12행, 아래 순서):
   - Command palette → 명령 팔레트 popup
   - Display windows → 하위 메뉴만 연다
     - New display window → 새 디스플레이 창
     - Display windows… → 디스플레이 창 목록 popup
   - Ports → 포트 팝업의 즐겨찾기 탭
   - Remote connections → 원격 접속 popup
+  - Network… → 독립 네트워크 윈도우
   - Presets → 레이아웃 프리셋 창
   - Setup → 설정 마법사 창
   - Tutorial → 튜토리얼 토픽 popup
@@ -36,7 +37,7 @@
 
 ### 항목 실행 (`run_tool`)
 
-- **빌트인**: 해당 popup 을 연다 (`BuiltinAction::Popup` — 중앙 정렬 + 포커스). 대상 스코프를 여는 시점에야 아는 항목은 `BuiltinAction::WorkspacePopup` 으로 갈라져 `OpenRequest::new(id, PopupScope::Workspace(활성 workspace ID)).centered().focused()` 로 연다(현재 Workflows 하나). 별도 winit 창(`Window`, Presets 와 Setup)·새 디스플레이 창(`NewDisplay`)·파일 피커(`FilePicker`)도 각각 자기 분기를 쓴다. 자식 그래프(`ChildGraph`)는 명령 대상 surface 가 없으면 아무것도 열지 않는다.
+- **빌트인**: 해당 popup 을 연다 (`BuiltinAction::Popup` — 중앙 정렬 + 포커스). 대상 스코프를 여는 시점에야 아는 항목은 `BuiltinAction::WorkspacePopup` 으로 갈라져 `OpenRequest::new(id, PopupScope::Workspace(활성 workspace ID)).centered().focused()` 로 연다(현재 Workflows 하나). 별도 winit 창(`Window`, Network, Presets, Setup)·새 디스플레이 창(`NewDisplay`)·파일 피커(`FilePicker`)도 각각 자기 분기를 쓴다. 자식 그래프(`ChildGraph`)는 명령 대상 surface 가 없으면 아무것도 열지 않는다.
 - **플러그인**: `ToolAction` 종류별로 실행한다(`invoke_tool_on`). `event` 는 이벤트를 발행한다. `open_popup` 은 `<plugin_id>/<popup_id>` popup 을 열며 대상 surface 의 cwd 를 함께 넘긴다. `open_surface` 는 대상 pane 에 그 종류의 새 탭을 연다. `open_window` 는 플러그인이 선언한 별도 창을 열며, 대상 surface 를 쓰지 않고 항목을 누른 창에서 요청한다.
 - **이벤트**: 항목의 실행 요청을 받아들이면 [`tool.invoked`](../../reference/event-catalog.md#plugin--extension--tool-scopesystem) 이벤트를 낸다.
 - **실행 대상**: 플러그인 항목의 대상 surface 는 누른 시점에 정한다(`MainViewState::command_surface_target`). 실행할 때 포커스를 다시 읽지 않는다.
@@ -53,6 +54,7 @@
   - New display window · Display windows → [`architecture/multi-window.md`](../../architecture/multi-window.md#창-역할)
   - Ports → [`features/listening-ports/`](../listening-ports/index.md)
   - Remote connections → [`features/remote-profiles/`](../remote-profiles/index.md)
+  - Network… → [네트워크 윈도우](../network-nodes/index.md#네트워크-윈도우)
   - Presets → [`features/layout-presets/`](../layout-presets/index.md)
   - Setup → [`features/settings/`](../settings/index.md#첫-실행-설정)
   - Tutorial → [`features/tutorial/`](../tutorial/index.md)
@@ -69,7 +71,7 @@
 
 ## Acceptance Criteria
 
-- 사이드바 도구 버튼 클릭 시 빌트인 최상위 11개(Command palette / Display windows / Ports / Remote connections / Presets / Setup / Tutorial / Workflows / Open child graph / Open File / Screenshot queue)가 이 순서로 표시된다.
+- 사이드바 도구 버튼 클릭 시 빌트인 최상위 12개(Command palette / Display windows / Ports / Remote connections / Network / Presets / Setup / Tutorial / Workflows / Open child graph / Open File / Screenshot queue)가 이 순서로 표시된다.
 - Given 열린 메뉴 When Display windows에 포인터를 두거나 그 행을 누른다 Then 옆에 New display window와 Display windows…가 이 순서로 펼쳐지고, 창이나 목록은 열리지 않는다. 두 항목은 최상위에 없다.
 - Given 하위 메뉴가 열린 메뉴 When Esc를 누른다 Then 하위 메뉴만 접히고 Display windows가 골라진다. 다음 Esc가 메뉴를 닫는다.
 - Given 상단바의 Tools 항목 When 누른다 Then 메뉴가 항목 아래에 항목 왼쪽 끝을 맞춰 열린다. 하단바에서는 항목 위에 열리고, 위쪽 자리가 모자라면 항목 아래에 열린다.
@@ -129,7 +131,8 @@
 │ Display windows        › │  → 하위 메뉴 ┌─────────────────────┐
 │ Ports…                   │              │ New display window  │  → 디스플레이 창
 │ Remote connections…      │              │ Display windows…    │  → 디스플레이 창 목록
-│ Presets                  │              └─────────────────────┘
+│ Network…                 │              └─────────────────────┘
+│ Presets                  │
 │ Setup…                   │  → 설정 마법사
 │ Tutorial…                │  → tutorial
 │ Workflows                │  → workflow-list (workspace 스코프)
@@ -151,6 +154,7 @@
     - **Display windows…** — 디스플레이 창 목록을 연다.
   - **Ports** — 포트 팝업의 즐겨찾기 탭을 연다. → [`features/listening-ports/`](../listening-ports/index.md)
   - **Remote connections** — 원격 접속 도구를 연다. → [`features/remote-profiles/`](../remote-profiles/index.md)
+  - **Network…** — [네트워크 윈도우](../network-nodes/index.md#네트워크-윈도우)를 열거나 이미 열린 윈도우를 앞으로 가져온다.
   - **Presets** — 레이아웃 프리셋 창을 연다. → [`features/layout-presets/`](../layout-presets/index.md)
   - **Setup** — 첫 실행과 같은 고정 크기의 전용 창에서 설정 마법사를 다시 연다. → [`features/settings/`](../settings/index.md#첫-실행-설정)
   - **Tutorial** — 튜토리얼 토픽 popup 을 연다. → [`features/tutorial/`](../tutorial/index.md)
