@@ -10,7 +10,7 @@ use tasty_ipc::protocol::{
     ERR_FIRST_LINE_IDLE, ERR_IDEMPOTENCY_KEY_CONFLICT, ERR_IDEMPOTENT_RESULT_DISCARDED,
     ERR_REQUEST_LINE_TOO_LONG,
 };
-use tasty_network_nodes::placement::{Failure, Found, Submitted};
+use tasty_network_nodes::placement::{Failure, Found, Stop, Submitted};
 
 use super::{Network, Placed, Resend, Target};
 
@@ -202,8 +202,8 @@ pub(super) fn read_run(node: &Node, at: &Placed) -> Result<Option<Value>, Failur
 }
 
 /// 맡긴 실행의 취소를 시작한다. 이미 끝난 실행이면 거절한다.
-pub(super) fn cancel_run(node: &Node, at: &Placed) -> Result<(), Failure> {
-    node.network.nodes.cancel(&node.device_id, &at.key)
+pub(super) fn cancel_run(node: &Node, at: &Placed, why: Stop) -> Result<(), Failure> {
+    node.network.nodes.cancel(&node.device_id, &at.key, why)
 }
 
 /// 그 머신에서 이 키의 실행이 모두 끝나고 그 프로세스까지 정리됐는가. 그 가운데 하나가 끝난 것을 확인한 뒤에만 부른다.

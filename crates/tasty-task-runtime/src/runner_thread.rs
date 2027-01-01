@@ -821,7 +821,7 @@ fn evict_stale_handles(ctx: &RunnerContext, workspace_id: u32, stale: &[TaskId])
 }
 
 /// 저장된 task. 없으면 `None` 이고 읽지 못하면 오류다.
-fn read_task(
+pub(crate) fn read_task(
     ctx: &RunnerContext,
     workspace_id: u32,
     task_id: &str,

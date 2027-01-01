@@ -28,6 +28,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use tasty_agent::task::{RUN_START_UNKNOWN, UnconfirmedCause, UnconfirmedRun, placed};
+use tasty_network_nodes::placement::Stop;
 use tasty_network_nodes::results::STREAMS;
 use tasty_network_nodes::{Progress, Report, StopCause};
 
@@ -406,7 +407,14 @@ impl Pilot<'_> {
                 self.announce(sent);
             }
         };
-        let stopped = withdraw::step(Some(network), &mut next, self.params, &mut keep, &going_on);
+        let stopped = withdraw::step(
+            Some(network),
+            &mut next,
+            self.params,
+            Stop::Run,
+            &mut keep,
+            &going_on,
+        );
         match stopped {
             Step::Over => {
                 if let Err(why) = network.results.confirm_stop(awaited.device_id, awaited.key) {
@@ -451,7 +459,7 @@ impl Pilot<'_> {
             };
         }
         let again = self.waiting.stopped.replace(true);
-        if !stopping && again && withdraw::tidied(node, at) == Step::Over {
+        if !stopping && again && withdraw::tidied(node, at, Stop::Run) == Step::Over {
             return Err(self.unconfirmed(
                 awaited,
                 UnconfirmedCause::Stopped,

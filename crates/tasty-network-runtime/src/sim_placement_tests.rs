@@ -1,7 +1,7 @@
 //! 마스터가 네트워크의 머신에 workflow를 맡기는 길을 여러 노드로 돌려 본다. 각 노드의 프로그램은
 //! [`Programs`]가 흉내 낸다.
 
-use tasty_network_nodes::placement::{Failure, Found, Submitted};
+use tasty_network_nodes::placement::{Failure, Found, Stop, Submitted};
 use tasty_network_nodes::upward::REPORT_BYTES;
 use tasty_network_nodes::{Needs, TaskNeeds, WorkflowNodes};
 
@@ -25,6 +25,13 @@ pub(super) struct Programs {
     fills: Mutex<Vec<Value>>,
     /// 받은 취소의 인자.
     cancels: Mutex<Vec<Value>>,
+    /// 자리 취소만 받는 노드와 실행마다의 조회 내용.
+    legacy: Mutex<BTreeSet<String>>,
+    jobs: Mutex<BTreeMap<String, Value>>,
+    /// 거절된 요청도 포함한다.
+    cancel_requests: Mutex<Vec<Value>>,
+    cancel_error: Mutex<Option<Value>>,
+    viewed: Mutex<Vec<String>>,
     /// 끝나지 않은 실행. 취소를 받으면 끝난다.
     open: Mutex<Vec<String>>,
     /// 조회에 읽지 못한 기록으로 나오는 실행.
@@ -57,6 +64,16 @@ impl Programs {
         let asked = key.or(below).map(str::to_string);
         lock(&self.asked).push((node.into(), method.into(), asked));
         let of = |key: &str| (node.to_string(), key.to_string());
+        let id = params["run_id"].as_str().unwrap_or_default();
+        if method == "agent.workflow_cancel" {
+            lock(&self.cancel_requests).push(params.clone());
+            if let Some(error) = lock(&self.cancel_error).clone() {
+                return Err(error);
+            }
+            if lock(&self.legacy).contains(node) && params.get("slot").is_none() {
+                return Err(json!({"code": -32602, "message": "Missing required 'slot'"}));
+            }
+        }
         let run = || {
             let known = lock(&self.taken)
                 .values()
@@ -82,12 +99,22 @@ impl Programs {
                 json!({"workflows": found.iter().map(|id| json!({ "run_id": id })).collect::<Vec<_>>(),
                     "unreadable": *lock(&self.unreadable)})
             }
+            "agent.workflow_get" | "agent.workflow_cancel" | "agent.workflow_delete"
+                if lock(&self.gone).iter().any(|gone| gone == id) =>
+            {
+                return Err(json!({"code": -32023, "message": "no such run",
+                    "data": {"reason": "run_not_found"}}));
+            }
             "agent.workflow_get" if run().is_some() && params["report"] == true => {
                 json!({"report": {"key": "k", "state": "finished", "ended": true,
                     "slots": {"a": {"state": "failed"}}}})
             }
             "agent.workflow_get" if run().is_some() => {
-                let jobs = json!([{"id": "task", "slots": [{"id": "task"}]}]);
+                lock(&self.viewed).push(id.into());
+                let jobs = lock(&self.jobs)
+                    .get(id)
+                    .cloned()
+                    .unwrap_or_else(|| json!([{"id": "task", "slots": [{"id": "task"}]}]));
                 json!({"workflow": {"state": "running", "name": node, "jobs": jobs}})
             }
             "agent.workflow_delete" if key.is_some() => {
@@ -112,12 +139,6 @@ impl Programs {
                 return Err(json!({"code": -32602, "message": "its processes are still ending"}));
             }
             "agent.workflow_cancel"
-                if lock(&self.gone).iter().any(|id| params["run_id"] == **id) =>
-            {
-                return Err(json!({"code": -32023, "message": "no such run",
-                    "data": {"reason": "run_not_found"}}));
-            }
-            "agent.workflow_cancel"
                 if lock(&self.stuck).iter().any(|id| params["run_id"] == **id) =>
             {
                 return Err(json!({"code": -32000, "message": "busy"}));
@@ -128,6 +149,9 @@ impl Programs {
             {
                 return Err(json!({"code": -32023, "message": "it ended",
                     "data": {"reason": "slot_state"}}));
+            }
+            "agent.workflow_cancel" if run().is_some() && lock(&self.legacy).contains(node) => {
+                return self.cancel_legacy(id, params);
             }
             "agent.workflow_cancel"
                 if run().is_some() && (params["slot"] == "task" || params["slot"].is_null()) =>
@@ -147,6 +171,52 @@ impl Programs {
             "system.info" => json!({"instance_id": format!("on-{node}"), "network_labels": []}),
             _ => return Err(json!({"code": -32602, "message": format!("no {method} here")})),
         })
+    }
+
+    fn legacy_run(&self, key: &str, id: &str, jobs: Value) {
+        lock(&self.legacy).insert("l".into());
+        lock(&self.taken)
+            .entry(("l".into(), key.into()))
+            .or_default()
+            .push(id.into());
+        lock(&self.jobs).insert(id.into(), jobs);
+        if id != "ended" {
+            lock(&self.open).push(id.into());
+        }
+    }
+
+    fn cancel_legacy(&self, id: &str, params: &Value) -> Result<Value, Value> {
+        let jobs = lock(&self.jobs);
+        let jobs = jobs[id].as_array().unwrap();
+        fn slots(job: &Value) -> &[Value] {
+            job["slots"].as_array().unwrap()
+        }
+        let refused = |reason: &str| json!({"code": -32023, "data": {"reason": reason}});
+        let Some((job, slot)) = jobs.iter().find_map(|job| {
+            slots(job)
+                .iter()
+                .find(|s| s["id"] == params["slot"])
+                .map(|s| (job, s))
+        }) else {
+            return Err(refused("slot_not_found"));
+        };
+        if job["state"] == "pending" {
+            return Err(refused("job_not_open"));
+        }
+        let mut cancelled = lock(&self.cancels);
+        let received = |c: &Value, s: &Value| c["run_id"] == id && c["slot"] == s["id"];
+        if slot["work"]["kind"] == "given" || cancelled.iter().any(|c| received(c, slot)) {
+            return Err(refused("slot_state"));
+        }
+        cancelled.push(params.clone());
+        if jobs
+            .iter()
+            .flat_map(slots)
+            .all(|s| s["work"]["kind"] == "given" || cancelled.iter().any(|c| received(c, s)))
+        {
+            lock(&self.open).retain(|run| run != id);
+        }
+        Ok(json!({}))
     }
 
     /// 그 실행의 취소를 받았는가.
@@ -310,7 +380,7 @@ fn a_workflow_reaches_the_leaf_below_a_hub_by_its_key_alone() {
     let view = master.read(node, "k").unwrap().expect("a view");
     assert_eq!(view["workflow"]["name"], "l");
     assert_eq!(master.settled(node, "k"), Ok(false));
-    assert_eq!(master.cancel(node, "k"), Ok(()));
+    assert_eq!(master.cancel(node, "k", Stop::Run), Ok(()));
     assert_eq!(programs.asked("l", "agent.workflow_cancel").len(), 1);
     let stopped = json!({"run_id": "l-1", "cause": "stopped"});
     assert_eq!(*lock(&programs.cancels), [stopped]);
@@ -321,17 +391,239 @@ fn a_workflow_reaches_the_leaf_below_a_hub_by_its_key_alone() {
     assert_eq!(programs.asked("h", "agent.workflow_submit").len(), 0);
 }
 
+#[test]
+fn a_cancelled_task_reaches_only_the_slots_run_by_an_older_node() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    programs.legacy_run(
+        "k",
+        "one",
+        json!([
+            {"slots": [{"id": "outside", "work": {"kind": "given"}},
+                       {"id": "build", "work": {"kind": "task"}}]},
+            {"slots": [{"id": "check", "work": {"kind": "task"}}]}
+        ]),
+    );
+    assert_eq!(master.cancel("l", "k", Stop::Cancelled), Ok(()));
+    assert_eq!(
+        *lock(&programs.cancel_requests),
+        [
+            json!({"run_id": "one", "cause": "stopped"}),
+            json!({"run_id": "one", "slot": "build", "cause": "stopped"}),
+            json!({"run_id": "one", "slot": "check", "cause": "stopped"}),
+        ]
+    );
+    assert_eq!(master.settled("l", "k"), Ok(true));
+}
+
+fn tasks(ids: &[&str]) -> Value {
+    let slots: Vec<_> = ids
+        .iter()
+        .map(|id| json!({"id": id, "work": {"kind": "task"}}))
+        .collect();
+    json!([{"slots": slots}])
+}
+
+#[test]
+fn a_stop_for_replacement_never_becomes_a_slot_cancel() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    programs.legacy_run("k", "one", tasks(&["build"]));
+    assert_eq!(
+        master.cancel("l", "k", Stop::Run),
+        Err(Failure::Answered {
+            code: -32602,
+            message: "Missing required 'slot'".into(),
+            data: None,
+        })
+    );
+    assert_eq!(
+        *lock(&programs.cancel_requests),
+        [json!({"run_id": "one", "cause": "stopped"})]
+    );
+    assert!(lock(&programs.viewed).is_empty());
+    assert_eq!(master.settled("l", "k"), Ok(false));
+}
+
+#[test]
+fn other_cancel_failures_never_trigger_slot_requests() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    programs.legacy_run("k", "one", tasks(&["build"]));
+    let missing = "Missing required 'slot'";
+    let relay = |sent: bool| {
+        json!({"code": -32602, "message": missing,
+        "data": {"relay": {"at": "h", "sent": sent}}})
+    };
+    for error in [
+        json!({"code": -32000, "message": missing}),
+        json!({"code": -32602, "message": "Missing required 'run_id'"}),
+        json!({"code": -32023, "message": missing, "data": {"reason": "job_not_open"}}),
+        json!({"message": missing}),
+        relay(true),
+        relay(false),
+    ] {
+        *lock(&programs.cancel_error) = Some(error.clone());
+        let failure = master.cancel("l", "k", Stop::Cancelled).unwrap_err();
+        match error.pointer("/data/relay/sent") {
+            Some(sent) if sent == false => assert!(matches!(failure, Failure::NotSent(_))),
+            Some(_) => assert!(matches!(failure, Failure::NoAnswer(_))),
+            None if error["code"].is_null() => assert!(matches!(failure, Failure::NoAnswer(_))),
+            None => {
+                assert!(matches!(failure, Failure::Answered { code, .. } if error["code"] == code))
+            }
+        }
+        assert_eq!(
+            std::mem::take(&mut *lock(&programs.cancel_requests)),
+            [json!({"run_id": "one", "cause": "stopped"})]
+        );
+    }
+    net.swap("l", Peer::Down);
+    assert!(matches!(
+        master.cancel("l", "k", Stop::Cancelled),
+        Err(Failure::NotSent(_))
+    ));
+    assert!(lock(&programs.viewed).is_empty());
+    assert!(lock(&programs.cancel_requests).is_empty());
+}
+
+#[test]
+fn a_timeout_or_a_changed_profile_does_not_cancel_another_slot() {
+    for timeout in [true, false] {
+        let net = Net::new();
+        let master = labelled_chain(&net);
+        let _other = net.add_with("z", NetworkRole::Leaf, &[], fast());
+        let programs = Programs::install(&net);
+        programs.legacy_run("k", "one", tasks(&["build"]));
+        let answer = lock(&net.program).clone().unwrap();
+        let weak = Arc::downgrade(&net);
+        *lock(&net.program) = Some(Arc::new(move |node, method, params, key| {
+            let result = answer(node, method, params, key);
+            let net = weak.upgrade().unwrap();
+            if timeout && method == "agent.workflow_list" {
+                // 목록을 받은 뒤 전체 취소의 답이 시한을 넘긴다.
+                net.swap("l", Peer::Fails(Arc::new(|| RequestError::TimedOut)));
+            } else if !timeout && method == "agent.workflow_get" {
+                // 자리를 읽은 직후 같은 프로필이 다른 기기를 가리킨다.
+                net.repoint("h", "l", "z");
+            }
+            result
+        }));
+        let failure = master.cancel("l", "k", Stop::Cancelled).unwrap_err();
+        if timeout {
+            assert!(matches!(failure, Failure::NoAnswer(_)), "{failure:?}");
+            assert!(lock(&programs.viewed).is_empty());
+        } else {
+            assert!(matches!(failure, Failure::NotSent(_)), "{failure:?}");
+            assert_eq!(*lock(&programs.viewed), ["one"]);
+            assert_eq!(programs.asked("z", "agent.workflow_cancel"), []);
+        }
+        assert!(lock(&programs.cancels).is_empty());
+    }
+}
+
+#[test]
+fn each_older_run_is_cancelled_by_its_own_slots_and_key() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    programs.legacy_run("k", "ended", tasks(&["old"]));
+    programs.legacy_run("k", "one", tasks(&["build"]));
+    programs.legacy_run("k", "two", tasks(&["test"]));
+    programs.legacy_run("other", "three", tasks(&["build"]));
+    assert_eq!(master.cancel("l", "k", Stop::Cancelled), Ok(()));
+    assert_eq!(*lock(&programs.viewed), ["ended", "one", "two"]);
+    assert_eq!(
+        *lock(&programs.cancels),
+        [
+            json!({"run_id": "one", "slot": "build", "cause": "stopped"}),
+            json!({"run_id": "two", "slot": "test", "cause": "stopped"}),
+        ]
+    );
+    assert_eq!(master.settled("l", "k"), Ok(true));
+    assert_eq!(master.settled("l", "other"), Ok(false));
+    assert!(
+        lock(&programs.cancel_requests)
+            .iter()
+            .all(|p| p["run_id"] != "three")
+    );
+}
+
+#[test]
+fn a_pending_job_blocks_cleanup_but_not_the_other_cancels() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    programs.legacy_run("k", "gone", tasks(&["gone"]));
+    lock(&programs.gone).push("gone".into());
+    assert_eq!(master.cancel("l", "k", Stop::Cancelled), Ok(()));
+    assert_eq!(master.settled("l", "k"), Ok(true));
+
+    programs.legacy_run(
+        "k",
+        "one",
+        json!([
+            {"state": "pending", "slots": [{"id": "later", "work": {"kind": "task"}}]},
+            {"state": "active", "slots": [{"id": "now", "work": {"kind": "task"}}]}
+        ]),
+    );
+    programs.legacy_run("k", "two", tasks(&["next"]));
+    let failure = master.cancel("l", "k", Stop::Cancelled).unwrap_err();
+    assert!(
+        matches!(failure, Failure::Answered { code: -32023, data: Some(data), .. }
+        if data["reason"] == "job_not_open")
+    );
+    assert_eq!(
+        *lock(&programs.cancels),
+        [
+            json!({"run_id": "one", "slot": "now", "cause": "stopped"}),
+            json!({"run_id": "two", "slot": "next", "cause": "stopped"}),
+        ]
+    );
+    assert_eq!(master.settled("l", "k"), Ok(false));
+
+    lock(&programs.jobs).get_mut("one").unwrap()[0]["state"] = json!("active");
+    lock(&programs.unreadable).push("unknown".into());
+    assert!(matches!(
+        master.cancel("l", "k", Stop::Cancelled),
+        Err(Failure::NoAnswer(_))
+    ));
+    assert!(matches!(
+        master.settled("l", "k"),
+        Err(Failure::NoAnswer(_))
+    ));
+    assert_eq!(lock(&programs.cancels).len(), 3);
+    assert_eq!(lock(&programs.cancels)[2]["slot"], "later");
+    lock(&programs.unreadable).clear();
+    assert_eq!(master.settled("l", "k"), Ok(true));
+}
+
+#[test]
+fn cancelling_one_slot_on_an_older_node_leaves_its_neighbour_running() {
+    let net = Net::new();
+    let master = labelled_chain(&net);
+    let programs = Programs::install(&net);
+    programs.legacy_run("k", "one", tasks(&["first", "second"]));
+    assert_eq!(master.cancel_slot("l", "k", "first"), Ok(()));
+    let first = json!({"run_id": "one", "slot": "first"});
+    assert_eq!(*lock(&programs.cancel_requests), [first]);
+    assert_eq!(master.settled("l", "k"), Ok(false));
+}
+
 /// 같은 키의 실행이 여럿이면 모두 멈춘다. 이미 끝난 것은 거절이 아니다.
 #[test]
 fn a_cancel_by_key_stops_every_run_of_the_key() {
     let net = Net::new();
     let master = labelled_chain(&net);
     let programs = Programs::install(&net);
-    assert_eq!(master.cancel("l", "k"), Ok(()));
+    assert_eq!(master.cancel("l", "k", Stop::Run), Ok(()));
     let of = ("l".to_string(), "k".to_string());
     let same_key = ["ended", "l-1", "l-2"].map(str::to_string).to_vec();
     lock(&programs.taken).insert(of, same_key);
-    assert_eq!(master.cancel("l", "k"), Ok(()));
+    assert_eq!(master.cancel("l", "k", Stop::Run), Ok(()));
     let stopped = |id: &str| json!({"run_id": id, "cause": "stopped"});
     assert_eq!(*lock(&programs.cancels), [stopped("l-1"), stopped("l-2")]);
 }
@@ -348,7 +640,7 @@ fn a_key_is_settled_only_when_every_run_of_it_is() {
     lock(&programs.taken).insert(of, same_key);
     lock(&programs.open).push("l-1".into());
     assert_eq!(master.settled("l", "k"), Ok(false));
-    assert_eq!(master.cancel("l", "k"), Ok(()));
+    assert_eq!(master.cancel("l", "k", Stop::Run), Ok(()));
     let stopped = json!({"run_id": "l-1", "cause": "stopped"});
     assert_eq!(*lock(&programs.cancels), [stopped]);
     assert_eq!(master.settled("l", "k"), Ok(true));
@@ -368,7 +660,7 @@ fn a_record_that_cannot_be_read_keeps_the_key_from_being_settled() {
     assert_eq!(master.settled("l", "k"), Ok(false));
     let unread =
         |failure: &Failure| matches!(failure, Failure::NoAnswer(why) if why.contains("l-0"));
-    let cancelled = master.cancel("l", "k");
+    let cancelled = master.cancel("l", "k", Stop::Run);
     assert!(cancelled.as_ref().is_err_and(unread), "{cancelled:?}");
     let stopped = json!({"run_id": "l-1", "cause": "stopped"});
     assert_eq!(*lock(&programs.cancels), [stopped]);
@@ -393,18 +685,18 @@ fn a_run_deleted_after_it_was_listed_does_not_hide_what_was_not_stopped() {
     let stopped = [json!({"run_id": "l-1", "cause": "stopped"})];
 
     list(&["gone", "l-1"]);
-    assert_eq!(master.cancel("l", "k"), Ok(()));
+    assert_eq!(master.cancel("l", "k", Stop::Run), Ok(()));
     assert_eq!(*lock(&programs.cancels), stopped);
 
     list(&["gone", "stuck", "l-1"]);
-    let failed = master.cancel("l", "k");
+    let failed = master.cancel("l", "k", Stop::Run);
     let busy = |failure: &Failure| matches!(failure, Failure::Answered { code: -32000, .. });
     assert!(failed.as_ref().is_err_and(busy), "{failed:?}");
     assert_eq!(*lock(&programs.cancels), stopped);
 
     list(&["gone", "l-1"]);
     lock(&programs.unreadable).push("l-0".into());
-    let failed = master.cancel("l", "k");
+    let failed = master.cancel("l", "k", Stop::Run);
     let unread =
         |failure: &Failure| matches!(failure, Failure::NoAnswer(why) if why.contains("l-0"));
     assert!(failed.as_ref().is_err_and(unread), "{failed:?}");

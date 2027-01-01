@@ -2,7 +2,7 @@
 //! 돌려 본다.
 
 use tasty_network_nodes::WorkflowNodes;
-use tasty_network_nodes::placement::{Failure, Submitted};
+use tasty_network_nodes::placement::{Failure, Stop, Submitted};
 
 use super::leave::eventually;
 use super::results::{entrust, quiet};
@@ -40,7 +40,7 @@ fn a_submission_the_leaf_is_deciding_does_not_hold_up_other_requests_to_it() {
     let view = master.read("l", "k").expect("read").expect("a view");
     assert_eq!(view["workflow"]["name"], "l");
     assert_eq!(master.start_runner("l"), Ok(()));
-    assert_eq!(master.cancel("l", "k"), Ok(()));
+    assert_eq!(master.cancel("l", "k", Stop::Run), Ok(()));
     let took = asked.elapsed();
     assert!(took < SOON, "the requests waited {took:?}");
     assert!(!sent.is_finished());

@@ -1,7 +1,7 @@
 //! 맡긴 자리의 기록과 이어받기, 회수의 판단.
 
 use tasty_network_nodes::Needs;
-use tasty_network_nodes::placement::{Failure, Found, Submitted};
+use tasty_network_nodes::placement::{Failure, Found, Stop, Submitted};
 
 use super::fake::*;
 use super::*;
@@ -319,7 +319,7 @@ fn a_cancelled_run_is_over_only_when_the_machine_says_it_is_absent() {
             reads: answers(vec![view]),
             ..Default::default()
         });
-        withdraw::cancel_and_wait(&node(&network), &sent().accepted(), &|| true)
+        withdraw::cancel_and_wait(&node(&network), &sent().accepted(), Stop::Run, &|| true)
     };
     for code in [-32603, -32602] {
         let unread = cancelled(Err(answered(code, None)));

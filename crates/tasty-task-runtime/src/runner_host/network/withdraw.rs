@@ -8,6 +8,9 @@
 //! 취소를 한 번 보내고 결과가 올라오기를 기다린다. 그 자리는 이 머신에 있어 기다리는 동안 요청을 보내지
 //! 않는다([`cancel_and_wait`]).
 //!
+//! 회수를 시작할 때 이 머신의 task 가 취소 상태이면 전체 취소에 slot 이 필요하다고 답한 판에만
+//! 자리마다 취소를 보낸다. 그 판은 멈춘 까닭을 읽지 않으므로 재배치나 다른 회수에는 쓰지 않는다.
+//!
 //! 요청이 블로킹이라 task 마다 스레드 하나가 한다. 맡기는 스레드([`super::Flight`])가 아직 돌고 있으면
 //! 그것이 끝난 뒤에 시작한다. 그래야 이 호스트의 제출이 회수 뒤에 나가지 않는다. 이미 보낸 제출이
 //! 뒤늦게 닿는 것은 그 멱등 키를 먼저 차지해 막는다([`occupy_key`]).
@@ -19,10 +22,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use tasty_agent::TaskId;
 use tasty_agent::task::placed;
+use tasty_agent::{TaskId, TaskState};
 use tasty_network_nodes::Progress;
-use tasty_network_nodes::placement::Failure;
+use tasty_network_nodes::placement::{Failure, Stop};
 
 use super::keyed::{POLL_EVERY, let_go};
 use super::machine::{
@@ -115,6 +118,16 @@ pub(super) fn until_over(
     handle: &Value,
     mut stand: Stand,
 ) -> bool {
+    let why = match crate::runner_thread::read_task(ctx, ws, id) {
+        Ok(Some(task)) if task.state == TaskState::Cancelled => Stop::Cancelled,
+        Ok(_) => Stop::Run,
+        Err(error) => {
+            tracing::warn!(
+                "agent task {id} (ws {ws}): cannot read its state for withdrawal: {error}"
+            );
+            Stop::Run
+        }
+    };
     let params = handle
         .pointer("/data/poll_params/params")
         .unwrap_or(&Value::Null);
@@ -148,7 +161,14 @@ pub(super) fn until_over(
     };
     let mut told = None;
     while going_on() {
-        let done = match step(ctx.network.get(), &mut stand, params, &mut keep, &going_on) {
+        let done = match step(
+            ctx.network.get(),
+            &mut stand,
+            params,
+            why,
+            &mut keep,
+            &going_on,
+        ) {
             Step::Over | Step::Finished | Step::GivenUp => released(ctx, &stand),
             other => other,
         };
@@ -178,6 +198,7 @@ pub(super) fn step(
     network: Option<&Network>,
     stand: &mut Stand,
     params: &Value,
+    why: Stop,
     keep: &mut dyn FnMut(&Target),
     going_on: &dyn Fn() -> bool,
 ) -> Step {
@@ -202,7 +223,7 @@ pub(super) fn step(
         }
     }
     match &*stand {
-        Stand::At(at) => cancel_and_wait(&node, at, going_on),
+        Stand::At(at) => cancel_and_wait(&node, at, why, going_on),
         Stand::Nowhere | Stand::Maybe(_) => Step::Over,
     }
 }
@@ -276,10 +297,15 @@ fn listed_run(node: &Node, sent: &Target) -> Result<Option<Placed>, Failure> {
 /// 결과가 왔다는 것은 실행이 끝났다는 뜻일 뿐이라, 그 프로세스와 같은 키의 다른 실행까지 정리됐는지는 따로
 /// 확인한다([`tidied`]). 결과를 기다리는
 /// 키가 아니면(이미 놓은 뒤 꺼진 경우) 상태를 물어 정한다.
-pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> bool) -> Step {
+pub(super) fn cancel_and_wait(
+    node: &Node,
+    at: &Placed,
+    why: Stop,
+    going_on: &dyn Fn() -> bool,
+) -> Step {
     let results = &node.network.results;
     match results.progress(&at.key) {
-        Ok(Progress::Ended(_)) => return tidied(node, at),
+        Ok(Progress::Ended(_)) => return tidied(node, at, why),
         // 정리까지 확인하고 알린 것이다.
         Ok(Progress::Stopped) => return Step::Over,
         Ok(Progress::Stopping { give_up: true }) => return Step::GivenUp,
@@ -289,7 +315,7 @@ pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> b
     if results.is_leaving(&at.device_id) {
         return Step::Ending;
     }
-    let cancelled = cancel_run(node, at);
+    let cancelled = cancel_run(node, at, why);
     if let Err(error) = &cancelled {
         match meaning(error) {
             Meaning::Absent => return Step::Over,
@@ -301,14 +327,14 @@ pub(super) fn cancel_and_wait(node: &Node, at: &Placed, going_on: &dyn Fn() -> b
     let until = Instant::now() + RETRY_EVERY;
     while going_on() && Instant::now() < until {
         match results.wait(&at.key, POLL_EVERY) {
-            Ok(Progress::Ended(_)) => return tidied(node, at),
+            Ok(Progress::Ended(_)) => return tidied(node, at, why),
             Ok(Progress::Stopped) => return Step::Over,
             Ok(Progress::Stopping { give_up: true }) => return Step::GivenUp,
             Ok(Progress::Open(_) | Progress::Stopping { .. }) => {}
             Ok(Progress::NotExpected) | Err(_) => break,
         }
     }
-    judged(node, at, cancelled)
+    judged(node, at, why, cancelled)
 }
 
 /// 멈춘 것을 확인하지 못한 채 다음 회차를 연 실행마다, 한 번씩 상태를 묻고 멈추라고 알린다. 멈춰서 정리까지
@@ -334,10 +360,10 @@ pub(crate) fn resend_stops(network: &Network) {
             Ok(None) => true,
             Ok(Some(view)) if unknown_reason(&view).is_some() && !others_may_run(&view) => true,
             Ok(Some(view)) if view["workflow"]["state"] == "finished" => {
-                matches!(tidied(&node, &at), Step::Over)
+                matches!(tidied(&node, &at, Stop::Run), Step::Over)
             }
             Ok(Some(_)) => {
-                if let Err(error) = cancel_run(&node, &at) {
+                if let Err(error) = cancel_run(&node, &at, Stop::Run) {
                     tracing::debug!(
                         "machine {}: its run was not told to stop: {error}",
                         at.machine
@@ -359,10 +385,10 @@ pub(crate) fn resend_stops(network: &Network) {
 
 /// 끝난 실행의 프로세스까지 정리됐는가. 끝난 것은 그 키의 실행 하나이고, 같은 키의 다른 실행이 열려 있을 수 있다.
 /// 정리되지 않았으면 취소를 보내 그것도 닫는다. 이미 끝난 실행은 취소를 받지 않으므로 그 결과는 그대로다.
-pub(super) fn tidied(node: &Node, at: &Placed) -> Step {
+pub(super) fn tidied(node: &Node, at: &Placed, why: Stop) -> Step {
     let left = match settled(node, at) {
         Ok(true) => return Step::Over,
-        Ok(false) => cancel_run(node, at),
+        Ok(false) => cancel_run(node, at, why),
         Err(error) => Err(error),
     };
     match left {
@@ -403,14 +429,16 @@ pub(super) fn was_stopped(view: &Value) -> bool {
 }
 
 /// 취소를 보낸 뒤의 상태를 물어 정한다.
-fn judged(node: &Node, at: &Placed, cancelled: Result<(), Failure>) -> Step {
+fn judged(node: &Node, at: &Placed, why: Stop, cancelled: Result<(), Failure>) -> Step {
     match (read_run(node, at), cancelled) {
         // 실행이 없으면 끝난 것이다.
         (Ok(None), _) => Step::Over,
-        (Ok(Some(view)), _) if view["workflow"]["state"] == "finished" => match tidied(node, at) {
-            Step::Over if !was_stopped(&view) => Step::Finished,
-            tidied => tidied,
-        },
+        (Ok(Some(view)), _) if view["workflow"]["state"] == "finished" => {
+            match tidied(node, at, why) {
+                Step::Over if !was_stopped(&view) => Step::Finished,
+                tidied => tidied,
+            }
+        }
         (Ok(Some(_)), Ok(())) => Step::Ending,
         (Ok(Some(_)), Err(error)) | (Err(error), _) => Step::Unknown(error.to_string()),
     }

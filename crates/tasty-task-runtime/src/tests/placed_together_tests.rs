@@ -86,7 +86,7 @@ impl WorkflowNodes for Far {
         Ok(self.only_there.lock().unwrap().clone())
     }
 
-    fn cancel(&self, _: &str, _: &str) -> Result<(), Failure> {
+    fn cancel(&self, _: &str, _: &str, _: placement::Stop) -> Result<(), Failure> {
         Ok(())
     }
 

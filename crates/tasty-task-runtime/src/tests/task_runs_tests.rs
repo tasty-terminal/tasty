@@ -854,7 +854,7 @@ impl WorkflowNodes for OneMachine {
         Ok(None)
     }
 
-    fn cancel(&self, _: &str, _: &str) -> Result<(), Failure> {
+    fn cancel(&self, _: &str, _: &str, _: placement::Stop) -> Result<(), Failure> {
         Ok(())
     }
 

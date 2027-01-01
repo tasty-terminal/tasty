@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeSet, VecDeque};
 
-use tasty_network_nodes::placement::{Candidate, Choice as Chosen, Failure, Found, Submitted};
+use tasty_network_nodes::placement::{
+    Candidate, Choice as Chosen, Failure, Found, Stop, Submitted,
+};
 use tasty_network_nodes::{Needs, Progress, Report, StopCause, WorkflowNodes, WorkflowResults};
 
 use super::*;
@@ -132,8 +134,11 @@ impl WorkflowNodes for FakeNetwork {
         next(&self.reports)
     }
 
-    fn cancel(&self, node: &str, key: &str) -> Result<(), Failure> {
-        self.heard(format!("cancel {node} {key}"));
+    fn cancel(&self, node: &str, key: &str, why: Stop) -> Result<(), Failure> {
+        self.heard(match why {
+            Stop::Run => format!("cancel {node} {key}"),
+            Stop::Cancelled => format!("cancelled task {node} {key}"),
+        });
         next_or(&self.cancels, ())?;
         self.open_beside.store(false, Ordering::Relaxed);
         Ok(())

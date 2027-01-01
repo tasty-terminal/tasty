@@ -14,7 +14,7 @@ use tasty_agent::budget::{Amount, RunnerDemand};
 use tasty_ipc::protocol::ERR_IDEMPOTENCY_KEY_CONFLICT;
 use tasty_network_nodes::intake::DECLINES_NEW;
 use tasty_network_nodes::offer::{Can, PoolView, judge};
-use tasty_network_nodes::placement::{Candidate, Choice, Failure, Found, Submitted};
+use tasty_network_nodes::placement::{Candidate, Choice, Failure, Found, Stop, Submitted};
 use tasty_network_nodes::weight::order;
 use tasty_network_nodes::{
     HOLDS_METHOD, Needs, Node, NodeState, OFFER_METHOD, Offer, Report, Weight, WorkflowNodes,
@@ -36,12 +36,19 @@ const REQUEST_WAIT: Duration = Duration::from_secs(30);
 /// 이 머신을 머신 목록에 한 번 올렸다는 표지.
 const SEEDED_FILE: &str = "self-seeded";
 const INVALID_PARAMS: i64 = -32602;
+/// 실행 전체의 취소를 받지 않는 판의 답.
+const SLOT_REQUIRED: &str = "Missing required 'slot'";
 const INTERNAL_ERROR: i64 = -32603;
 const NOT_CONNECTED: &str = "that node is not a connected node of the stored graph";
 /// workflow 요청을 받지 않았다. 까닭은 `data.reason`에 있다.
 const WORKFLOW_REFUSED: i64 = -32023;
 
 const NO_RUN: &str = "the machine has no workflow for that request yet";
+
+fn requires_slot(failure: &Failure) -> bool {
+    matches!(failure, Failure::Answered { code: INVALID_PARAMS, message, .. }
+        if message == SLOT_REQUIRED)
+}
 
 /// 후보 하나와 그 노드가 적은 라벨.
 struct Listed {
@@ -344,6 +351,27 @@ impl NetworkNodes {
         }
     }
 
+    /// 같은 키에 실행이 여럿일 수 있으므로 전체 취소를 거절한 실행의 자리만 읽고 취소한다.
+    fn cancel_each_slot(&self, node: &str, id: &str) -> Result<(), Failure> {
+        let view = self.view(node, id)?;
+        let malformed = || unexpected("agent.workflow_get");
+        let jobs = view["workflow"]["jobs"].as_array().ok_or_else(malformed)?;
+        let mut failed = None;
+        for job in jobs {
+            for slot in job["slots"].as_array().ok_or_else(malformed)? {
+                if slot["work"]["kind"].as_str().ok_or_else(malformed)? == "given" {
+                    continue;
+                }
+                let slot = slot["id"].as_str().ok_or_else(malformed)?;
+                let params = json!({"run_id": id, "slot": slot, "cause": "stopped"});
+                if let Err(error) = self.send_cancel(node, params) {
+                    failed.get_or_insert(error);
+                }
+            }
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
     /// [`Self::listed`]와 같고, 읽지 못한 기록이 있으면 모르는 것으로 본다.
     pub(crate) fn known(&self, node: &str, key: &str) -> Result<Option<String>, Failure> {
         match self.listed(node, key)? {
@@ -639,14 +667,20 @@ impl WorkflowNodes for NetworkNodes {
             .map_err(|_| unexpected(method))
     }
 
-    fn cancel(&self, node: &str, key: &str) -> Result<(), Failure> {
+    fn cancel(&self, node: &str, key: &str, why: Stop) -> Result<(), Failure> {
         let (runs, unread) = self.all_listed(node, key)?;
         // 같은 키의 실행이 여럿일 수 있다. 하나가 거절돼도 나머지는 멈춘다.
         let mut failed = None;
         for id in runs {
-            // 이렇게 취소된 자리가 있는 실행은 결과를 내지 않고 새로 맡긴다.
+            // cause를 읽지 않는 판은 자리 취소를 사용자 취소로 기록하므로 재배치에는 쓰지 않는다.
             let params = json!({ "run_id": id, "cause": "stopped" });
-            match self.send_cancel(node, params) {
+            let result = match self.send_cancel(node, params) {
+                Err(error) if why == Stop::Cancelled && requires_slot(&error) => {
+                    self.cancel_each_slot(node, &id)
+                }
+                result => result,
+            };
+            match result {
                 // 목록을 읽은 뒤 지워진 실행에는 멈출 것이 없다. [`Self::run_settled`]도 정리된 것으로 센다.
                 Err(Failure::Answered {
                     code: WORKFLOW_REFUSED,

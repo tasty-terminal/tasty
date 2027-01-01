@@ -54,6 +54,15 @@ impl std::fmt::Display for Failure {
     }
 }
 
+/// 맡은 머신의 실행을 멈추는 까닭.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stop {
+    /// 재배치나 시스템 회수를 위해 실행만 멈춘다.
+    Run,
+    /// 맡긴 쪽에서 task를 취소했다.
+    Cancelled,
+}
+
 /// 제출의 답.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Submitted {
@@ -101,9 +110,11 @@ pub trait WorkflowNodes: Send + Sync {
     /// 그 키의 workflow를, 그 머신이 위로 올릴 때와 같은 모양으로 읽는다. 없으면 `None`이다.
     fn read_report(&self, node: &str, key: &str) -> Result<Option<Report>, Failure>;
 
-    /// 그 키의 workflow 전부의 취소를 시작한다. 이미 끝났어도 된다. 끝났는지는 [`Self::read`]로 본다.
+    /// 그 키의 workflow 전부의 취소를 시작한다. 이미 끝났어도 된다. 정리됐는지는 [`Self::settled`]로 본다.
+    /// 전체 취소를 모르는 판이 그 형식을 거절하면 [`Stop::Cancelled`]일 때만 자리마다 취소한다.
+    /// 그 밖의 실패는 그대로 돌려준다.
     /// 그 키의 것일 수 있는 기록을 읽지 못했으면 나머지를 취소하고 오류다.
-    fn cancel(&self, node: &str, key: &str) -> Result<(), Failure>;
+    fn cancel(&self, node: &str, key: &str, why: Stop) -> Result<(), Failure>;
 
     /// 그 workflow의 실행 입력에 아직 없던 값을 더 채운다. 같은 값을 다시 채워도 된다.
     fn fill(&self, node: &str, key: &str, inputs: &Value) -> Result<(), Failure>;

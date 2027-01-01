@@ -1,6 +1,6 @@
 //! 마스터가 네트워크의 머신에 맡기는 길의 기록과 판단.
 
-use tasty_network_nodes::placement::{Failure, Found, Submitted};
+use tasty_network_nodes::placement::{Failure, Found, Stop, Submitted};
 use tasty_network_nodes::{Progress, Report, WorkflowResults};
 
 use super::fake::*;
@@ -160,7 +160,18 @@ fn a_machine_that_knows_the_key_is_left_only_when_it_has_no_run_for_it() {
 }
 
 fn withdrawn(network: &Arc<FakeNetwork>) -> withdraw::Step {
-    withdraw::cancel_and_wait(&node(network), &accepted_on("a"), &|| true)
+    withdraw::cancel_and_wait(&node(network), &accepted_on("a"), Stop::Run, &|| true)
+}
+
+#[test]
+fn a_refused_stop_does_not_release_a_running_task() {
+    let network = Arc::new(FakeNetwork {
+        cancels: answers(vec![Err(says(-32602, "Missing required 'slot'", None))]),
+        reads: answers(vec![Ok(Some(json!({"workflow": {"state": "running"}})))]),
+        ..Default::default()
+    });
+    assert!(matches!(withdrawn(&network), withdraw::Step::Unknown(_)));
+    assert_eq!(network.calls(), ["cancel id-a k", "wait k", "read id-a k"]);
 }
 
 #[test]
@@ -756,6 +767,38 @@ mod runner {
         let (handle, stand) = exec.stored_placement(1, &task.id).unwrap().unwrap();
         assert!(withdraw::until_over(&exec.ctx, 1, &task.id, &handle, stand));
         assert_eq!(network.calls(), ["settled id-a k", "done k"]);
+    }
+
+    #[test]
+    fn only_a_task_cancelled_here_allows_slot_cancellation_during_withdrawal() {
+        let failed = TaskState::Failed {
+            error: "failed".into(),
+        };
+        for (state, call) in [
+            (TaskState::Cancelled, "cancelled task id-a k"),
+            (TaskState::Running, "cancel id-a k"),
+            (failed, "cancel id-a k"),
+        ] {
+            let network = expecting(FakeNetwork {
+                coming: Mutex::new(Some(succeeded())),
+                ..Default::default()
+            });
+            let stand = Stand::At(accepted_on("a"));
+            let (_dir, exec, task, _) = adopted(&network, &stand);
+            if state != TaskState::Running {
+                exec.ctx.with_store(|mem| {
+                    TaskStore::new(mem, HOST_OWNER)
+                        .set_state(1, &task.id, state, 5)
+                        .unwrap();
+                });
+            }
+            let (handle, stand) = exec.stored_placement(1, &task.id).unwrap().unwrap();
+            assert!(withdraw::until_over(&exec.ctx, 1, &task.id, &handle, stand));
+            assert_eq!(
+                network.calls(),
+                [call, "wait k", "settled id-a k", "done k"]
+            );
+        }
     }
 
     /// 다시 시도해 새 회차가 열린 뒤에 도착한 앞 회차의 상태는 새 회차의 것을 덮지 않는다.
