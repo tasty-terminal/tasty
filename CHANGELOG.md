@@ -19,6 +19,12 @@
 
 ## [Unreleased]
 
+## [0.18.2] - 2027-01-02
+
+### Security
+
+- Linux에서 일부 D-Bus 메시지를 받으면 연결이 끊기거나 메모리 사용량이 급증할 수 있어 `zbus`를 6.12.0으로 올렸다. D-Bus 서비스가 교착 상태에 빠질 수 있는 문제도 함께 수정됐다. [RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724.html), [RUSTSEC-2026-0740](https://rustsec.org/advisories/RUSTSEC-2026-0740.html), [RUSTSEC-2026-0752](https://rustsec.org/advisories/RUSTSEC-2026-0752.html)
+
 ## [0.18.1] - 2027-01-01
 
 ### Added
