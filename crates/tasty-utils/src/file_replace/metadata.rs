@@ -454,7 +454,51 @@ mod tests {
         }
     }
 
+    fn process_is_elevated() -> bool {
+        use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+        use windows_sys::Win32::Security::{
+            GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+        };
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+        // SAFETY: GetCurrentProcess returns a pseudo-handle valid in this process.
+        let process = unsafe { GetCurrentProcess() };
+        let mut token = std::ptr::null_mut();
+        // SAFETY: process is valid and token is a writable handle slot.
+        let opened = unsafe { OpenProcessToken(process, TOKEN_QUERY, &mut token) };
+        assert_ne!(
+            opened,
+            0,
+            "OpenProcessToken: {}",
+            io::Error::last_os_error()
+        );
+        // SAFETY: OpenProcessToken succeeded and transferred ownership of the handle.
+        let token = unsafe { OwnedHandle::from_raw_handle(token) };
+        let mut elevation = TOKEN_ELEVATION { TokenIsElevated: 0 };
+        let mut length = 0;
+        // SAFETY: token stays open and both outputs are writable for the entire call.
+        let queried = unsafe {
+            GetTokenInformation(
+                token.as_raw_handle(),
+                TokenElevation,
+                (&raw mut elevation).cast(),
+                size_of::<TOKEN_ELEVATION>() as u32,
+                &mut length,
+            )
+        };
+        assert_ne!(
+            queried,
+            0,
+            "GetTokenInformation: {}",
+            io::Error::last_os_error()
+        );
+        elevation.TokenIsElevated != 0
+    }
+
     fn integrity_label_survives_or_replacement_is_rejected(level: &str) {
+        use std::io::Write as _;
+        use windows_sys::Win32::Foundation::ERROR_INVALID_LABEL;
+
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join_local("controlled-label");
         std::fs::write(&path, b"old").unwrap();
@@ -463,6 +507,17 @@ mod tests {
             .args(["/setintegritylevel", level])
             .output()
             .unwrap();
+        if level == "H"
+            && output.status.code() == Some(ERROR_INVALID_LABEL as i32)
+            && !process_is_elevated()
+        {
+            writeln!(
+                io::stderr().lock(),
+                "Skipping integrity level {level}: icacls exited with {ERROR_INVALID_LABEL} in a non-elevated process"
+            )
+            .expect("report skipped integrity label test");
+            return;
+        }
         assert!(output.status.success(), "icacls: {output:?}");
         let expected = label_aces(&path);
         assert_single_label(&expected, level_rid(level));

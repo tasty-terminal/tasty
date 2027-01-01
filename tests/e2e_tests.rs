@@ -1958,14 +1958,14 @@ fn directory_dispatch_is_recorded_instead_of_opened_under_the_harness() {
         "gui 는 디렉토리 dispatch 를 접수해야 한다: {resp}"
     );
     let log = tasty.os_open_log();
-    let needle = dir.to_str().unwrap().to_string();
+    let needle = tasty_utils::path::to_slash(dir.to_str().unwrap());
     let deadline = std::time::Instant::now() + Duration::from_secs(15);
     let mut text = String::new();
     assert!(
         tasty_utils::test_wait::holds_by_every(deadline, Duration::from_millis(100), |_| {
             text = std::fs::read_to_string(&log).unwrap_or_default();
             text.lines()
-                .any(|l| l.starts_with("open_uri\t") && l.contains(&needle))
+                .any(|l| l.starts_with("open_uri\tfile://") && l.ends_with(&needle))
         }),
         "디렉토리 OS 열기가 {} 에 기록되지 않았다 — 기록 대신 실제로 띄웠을 수 있다. 기록 내용: {text:?}",
         log.display()

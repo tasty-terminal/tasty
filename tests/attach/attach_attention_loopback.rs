@@ -1,14 +1,15 @@
 //! 실행한 서버에 loopback handshake v2 링크로 attach해 attention과 cwd 프레임을 확인한다.
 //! 서버 인스턴스는 `attach` 묶음이 함께 쓰고 각 시험은 별도 workspace를 만든다.
 //! 실제 클라이언트 GUI의 배지 렌더링을 검증하는 시험은 아니다.
-//! cwd는 명시한 시작 경로와 holder의 cd 입력으로 확인해 OSC 7에 의존하지 않는다.
+//! cwd는 명시한 시작 경로와 holder의 cd 입력으로 확인한다.
 
 use crate::{attach_common, common};
 
 use std::time::{Duration, Instant};
 
-use attach_common::{TAG_CONTROL, open_workspace_attach, read_frame, write_workspace_input};
+use attach_common::{TAG_CONTROL, open_workspace_attach, write_workspace_input};
 use serde_json::{Value, json};
+use tasty_utils::path::strip_verbatim_prefix;
 
 /// 중복 프레임이 없는지 볼 때는 여러 forward tick 동안 기다리며 읽기 타임아웃을 정상 종료로 처리한다.
 const QUIET_WINDOW: Duration = Duration::from_millis(3_000);
@@ -298,11 +299,20 @@ fn wait_for_cwd(
     limit: Duration,
 ) -> Vec<Value> {
     let start = Instant::now();
+    let normalized = strip_verbatim_prefix(expected);
     let mut seen = Vec::new();
-    // 기한 검사가 프레임 소비 앞에 있다. 기한 뒤 재읽기는 프레임 읽기 timeout 까지 막히는 읽기로 프레임을 하나 더
-    // 소비하게 되어 읽기 계약이 달라지므로 원래 루프를 둔다.
-    while start.elapsed() < limit {
-        let (tag, payload) = read_frame(stream);
+    // 남은 시간만 기다린다. 기한 뒤에는 프레임을 더 읽지 않고 그동안 본 cwd를 보고한다.
+    loop {
+        let remaining = limit.saturating_sub(start.elapsed());
+        if remaining.is_zero() {
+            break;
+        }
+        stream.set_read_timeout(Some(remaining)).unwrap();
+        let (tag, payload) = match attach_common::read_frame_result(stream) {
+            Ok(frame) => frame,
+            Err(e) if e.kind() == std::io::ErrorKind::TimedOut && !stream.has_ended() => break,
+            Err(e) => panic!("surface {surface_id} cwd 프레임 읽기 실패: {e:?}"),
+        };
         if tag != TAG_CONTROL {
             continue;
         }
@@ -312,9 +322,14 @@ fn wait_for_cwd(
         if v["event"] != "cwd" || v["surface_id"].as_u64() != Some(surface_id) {
             continue;
         }
-        let hit = v["cwd"].as_str() == Some(expected);
+        let hit = v["cwd"]
+            .as_str()
+            .is_some_and(|cwd| strip_verbatim_prefix(cwd) == normalized);
         seen.push(v);
         if hit {
+            stream
+                .set_read_timeout(Some(attach_common::FRAME_READ_TIMEOUT))
+                .unwrap();
             return seen;
         }
     }

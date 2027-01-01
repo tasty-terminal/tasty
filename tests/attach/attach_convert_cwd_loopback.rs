@@ -62,6 +62,10 @@ fn canonical(path: &Path) -> PathBuf {
     tasty_utils::path_resolve::canonical_native(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
+fn shell_quote(path: &Path) -> String {
+    format!("'{}'", path.to_string_lossy().replace('\'', "'\\''"))
+}
+
 #[test]
 fn convert_forwards_client_cwd_to_explorer_root() {
     let server = common::shared();
@@ -102,9 +106,10 @@ fn convert_without_cwd_resolves_server_side_explorer_root() {
     let expected = canonical(&dir);
 
     // 완료 표지를 printf로 조립해 명령 에코를 실행 완료로 오인하지 않도록 한다.
+    let quoted = shell_quote(&dir);
     server.send_text(
         surface_id,
-        &format!("cd {} && printf 'TASTY_%s\\n' CDOK\n", dir.display()),
+        &format!("cd {quoted} && printf 'TASTY_%s\\n' CDOK\n"),
     );
     server.wait_for_output(surface_id, "TASTY_CDOK", Duration::from_secs(10));
 

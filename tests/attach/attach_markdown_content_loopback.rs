@@ -320,6 +320,25 @@ fn markdown_content_request_is_authorized_engine_wide_not_per_workspace() {
 fn markdown_target_and_structure_survive_disconnect_and_explicit_release() {
     let server = common::shared();
     let ws = server.create_workspace("md-release");
+    // 셸의 첫 프롬프트가 분할과 재접속 사이에 트리의 탭 이름을 바꿀 수 있어
+    // 기본 터미널 탭을 명시 이름이 있는 탭으로 교체한다.
+    let pane_id = server.first_pane_id_in_workspace(ws.id);
+    let terminal = server.call(
+        "tab.create",
+        json!({"pane_id": pane_id, "name": "md-release-term"}),
+    );
+    let terminal_id = terminal["surface_id"].as_u64().expect("terminal surface");
+    let tabs = server.call("tab.list", json!({"pane_id": pane_id}));
+    let initial_tab = tabs["tabs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tab| tab["surface_id"] == ws.surface_id)
+        .expect("initial terminal tab");
+    let tab_id = initial_tab["id"].as_u64().expect("initial tab id");
+    let closed = server.call("tab.close", json!({"tab_id": tab_id}));
+    assert_eq!(closed["closed"], true, "{closed}");
+
     let (_owned, file) = write_doc("release");
     let sid = open_markdown_surface(server, ws.id, &file);
     let (mut stream, entry) = attach_when_descriptor_has_file(server, ws.id, sid);
@@ -327,7 +346,7 @@ fn markdown_target_and_structure_survive_disconnect_and_explicit_release() {
     write_control_frame(
         &mut stream,
         &json!({"event":"structural_op","op_id":3,"op":{
-            "kind":"split_surface","direction":"vertical","surface_id":ws.surface_id
+            "kind":"split_surface","direction":"vertical","surface_id":terminal_id
         }}),
     );
     let result = wait_for_control_event(&mut stream, "structural_result");
@@ -339,7 +358,7 @@ fn markdown_target_and_structure_survive_disconnect_and_explicit_release() {
         .unwrap()
         .iter()
         .filter_map(|row| row["remote_id"].as_u64())
-        .find(|id| *id != ws.surface_id && *id != sid)
+        .find(|id| *id != terminal_id && *id != sid)
         .expect("new split surface");
     let tree = update["tree"].clone();
     assert!(tree.is_object());
