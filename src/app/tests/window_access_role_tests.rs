@@ -308,6 +308,44 @@ fn late_close_of_a_closed_window_does_nothing() {
 }
 
 #[test]
+fn linked_displays_restack_immediately_on_x11() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "linked_displays_restack_immediately_on_x11",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY, DISPLAY, MAIN], 0, |app, ids, _| {
+        let [main, first, second, other] = ids else {
+            unreachable!()
+        };
+        app.set_display_link(*first, Some(*main)).unwrap();
+        app.set_display_link(*second, Some(*main)).unwrap();
+        app.restack_linked_displays(*second);
+        app.restack_linked_displays(*other);
+        assert!(app.display_relations.restack_requests.is_empty());
+
+        // 이벤트 루프를 다시 돌리기 전에 재배치 요청과 최근 포커스 순서를 확인한다.
+        app.restack_linked_displays(*main);
+        assert_eq!(
+            app.display_relations.restack_requests,
+            [(*second, *main), (*first, *main)]
+        );
+    });
+}
+
+#[test]
+fn display_restore_only_returns_focus_to_an_available_main() {
+    use crate::app::display::relations::should_return_focus;
+
+    assert!(should_return_focus(true, false, true, false));
+    assert!(!should_return_focus(false, false, true, false));
+    assert!(!should_return_focus(true, true, true, false));
+    assert!(!should_return_focus(true, false, false, false));
+    assert!(!should_return_focus(true, false, true, true));
+}
+
+#[test]
 fn attached_displays_follow_main_close_and_cannot_be_reassigned() {
     if crate::test_support::rerun_alone(
         module_path!(),

@@ -38,6 +38,9 @@
 
 use winit::window::Window;
 
+#[cfg(all(target_os = "macos", debug_assertions))]
+pub use imp::{ordered_window_numbers, window_number};
+
 /// 숨겨 만든 `window` 를 `anchor`(사용자가 보던 창) 바로 아래에, 키 포커스 없이 보인다.
 /// `anchor` 가 없으면 활성화 없이 보이기만 한다.
 pub fn show_behind(window: &Window, anchor: Option<&Window>) -> Result<(), String> {
@@ -146,6 +149,26 @@ mod imp {
         ns_view
             .window()
             .ok_or_else(|| "NSView has no NSWindow".to_string())
+    }
+
+    /// AppKit이 보고하는 창 번호를 앞에서 뒤 순서로 읽는다.
+    #[cfg(debug_assertions)]
+    pub fn ordered_window_numbers() -> Vec<isize> {
+        let Some(mtm) = objc2_foundation::MainThreadMarker::new() else {
+            return Vec::new();
+        };
+        objc2_app_kit::NSApplication::sharedApplication(mtm)
+            .orderedWindows()
+            .iter()
+            .map(|window| window.windowNumber())
+            .collect()
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn window_number(window: &Window) -> Result<isize, String> {
+        // SAFETY: ns_window가 NSView를 참조하기 전에 AppKit 메인 스레드임을 확인한다.
+        objc2_foundation::MainThreadMarker::new().ok_or("not on the AppKit main thread")?;
+        Ok(ns_window(window)?.windowNumber())
     }
 
     pub(super) fn restack_below(window: &Window, anchor: &Window) -> Result<(), String> {

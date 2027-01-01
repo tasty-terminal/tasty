@@ -13,6 +13,18 @@ pub(crate) struct Relations {
     pub(super) baselines: BTreeMap<EngineId, crate::state::display::pins::Selection>,
     pub(super) minimized: BTreeMap<EngineId, bool>,
     last_focus: BTreeMap<EngineId, std::time::Instant>,
+    #[cfg(all(test, target_os = "linux"))]
+    pub(in crate::app) restack_requests: Vec<(WindowId, WindowId)>,
+}
+
+#[cfg(any(target_os = "macos", all(test, target_os = "linux")))]
+pub(in crate::app) fn should_return_focus(
+    display_focused: bool,
+    main_minimized: bool,
+    main_visible: bool,
+    modal_active: bool,
+) -> bool {
+    display_focused && !main_minimized && main_visible && !modal_active
 }
 
 impl Relations {
@@ -77,24 +89,67 @@ impl App {
         self.display_relations
             .last_focus
             .insert(id, std::time::Instant::now());
+        #[cfg(not(target_os = "macos"))]
+        self.restack_displays_now(window);
+        #[cfg(target_os = "macos")]
+        if self.display_relations.children(id).next().is_some() {
+            // 본문 클릭 때 AppKit이 기준 창을 앞으로 옮길 시간을 준다.
+            #[cfg(debug_assertions)]
+            self.log_display_order(window, "focused");
+            crate::shortcuts::send_app_event(
+                &self.view.proxy,
+                crate::AppEvent::RestackDisplays(window),
+            );
+        }
+    }
+
+    #[cfg(all(target_os = "macos", debug_assertions))]
+    fn log_display_order(&self, window: WindowId, phase: &str) {
+        use crate::platform::window_stacking::{ordered_window_numbers, window_number};
+        if let Some(view) = self.view.views.get(&window) {
+            tracing::debug!(
+                phase,
+                main = ?window_number(&view.base().winit),
+                front_to_back = ?ordered_window_numbers(),
+                "linked display window order"
+            );
+        }
+    }
+
+    pub(crate) fn restack_displays_now(&mut self, window: WindowId) {
+        #[cfg(all(target_os = "macos", debug_assertions))]
+        self.log_display_order(window, "restack");
+        let Some(id) = self.engines.of_window(window) else {
+            return;
+        };
         let mut targets: Vec<_> = self.display_relations.children(id).collect();
         targets
             .sort_by_key(|child| std::cmp::Reverse(self.display_relations.last_focus.get(child)));
         let Some(anchor) = self.view.views.get(&window) else {
             return;
         };
+        #[cfg(target_os = "macos")]
+        if !anchor.base().winit.has_focus() {
+            return;
+        }
         for child in targets {
-            if let Some(view) = self
+            let Some(view) = self
                 .engines
                 .window_of(child)
                 .and_then(|w| self.view.views.get(&w))
-                && let Err(e) = crate::platform::window_stacking::restack_below(
-                    &view.base().winit,
-                    &anchor.base().winit,
-                )
-            {
+            else {
+                continue;
+            };
+            if let Err(e) = crate::platform::window_stacking::restack_below(
+                &view.base().winit,
+                &anchor.base().winit,
+            ) {
                 tracing::warn!(%e,"could not restack a linked display");
             }
+            #[cfg(all(test, target_os = "linux"))]
+            self.display_relations
+                .restack_requests
+                .push((view.base().winit.id(), window));
         }
     }
 
@@ -142,8 +197,36 @@ impl App {
         for id in children {
             crate::shortcuts::send_app_event(
                 &self.view.proxy,
-                crate::AppEvent::Display(super::Request::Open(id), None),
+                crate::AppEvent::Display(super::Request::Restore(id), None),
             );
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) fn return_focus_to_main(&mut self, display: WindowId) {
+        let Some(main) = self
+            .engines
+            .of_window(display)
+            .and_then(|id| self.display_relations.parent(id))
+            .and_then(|parent| self.engines.window_of(parent))
+        else {
+            return;
+        };
+        let (Some(child), Some(parent)) =
+            (self.view.views.get(&display), self.view.views.get(&main))
+        else {
+            return;
+        };
+        let window = &parent.base().winit;
+        if should_return_focus(
+            child.base().winit.has_focus(),
+            window.is_minimized() != Some(false),
+            window.is_visible() == Some(true),
+            self.view.is_modal_active(),
+        ) {
+            let window = window.clone();
+            self.mark_program_focus(main, super::relay::Origin::Reaction);
+            window.focus_window();
         }
     }
 
@@ -174,7 +257,22 @@ impl App {
         }
         for child in children {
             if !minimized {
-                self.mark_program_focus(child, super::relay::Origin::Reaction);
+                // 이미 복원된 창에는 다음 사용자 클릭을 가로챌 표시를 남기지 않는다.
+                #[cfg(target_os = "macos")]
+                if self
+                    .view
+                    .views
+                    .get(&child)
+                    .and_then(|v| v.base().winit.is_minimized())
+                    != Some(true)
+                {
+                    continue;
+                }
+                #[cfg(target_os = "macos")]
+                let origin = super::relay::Origin::Restore;
+                #[cfg(not(target_os = "macos"))]
+                let origin = super::relay::Origin::Reaction;
+                self.mark_program_focus(child, origin);
             }
             if let Some(view) = self.view.views.get(&child) {
                 view.base().winit.set_minimized(minimized);

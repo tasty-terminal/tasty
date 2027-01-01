@@ -12,6 +12,9 @@ pub(crate) enum Origin {
     #[cfg(any(debug_assertions, test))]
     Script,
     Reaction,
+    /// 메인 윈도우의 복원이나 재열기를 따라 받은 포커스는 메인으로 돌려준다.
+    #[cfg(any(target_os = "macos", test))]
+    Restore,
 }
 
 #[derive(Default)]
@@ -78,6 +81,11 @@ impl App {
             self.display_relations
                 .native
                 .take_focus(wid, engine, session.window_generation);
+        #[cfg(target_os = "macos")]
+        if origin == Origin::Restore {
+            self.return_focus_to_main(wid);
+            return;
+        }
         if origin != Origin::User {
             return;
         }
@@ -204,4 +212,16 @@ fn focus_origin_is_consumed_once_and_never_reused_on_another_attachment() {
     assert_eq!(pending.take_focus(w, engine, 1), Origin::User);
     pending.expect_focus(w, engine, 1, Origin::Reaction);
     assert_eq!(pending.take_focus(w, engine, 2), Origin::User);
+}
+
+#[test]
+fn display_restore_focus_origin_applies_once_to_the_same_generation() {
+    let mut pending = NativeObservations::default();
+    let window = WindowId::from(17);
+    let engine = EngineId::for_test();
+    pending.expect_focus(window, engine, 1, Origin::Restore);
+    assert_eq!(pending.take_focus(window, engine, 1), Origin::Restore);
+    assert_eq!(pending.take_focus(window, engine, 1), Origin::User);
+    pending.expect_focus(window, engine, 1, Origin::Restore);
+    assert_eq!(pending.take_focus(window, engine, 2), Origin::User);
 }

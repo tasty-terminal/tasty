@@ -103,6 +103,8 @@ impl ApplicationHandler<AppEvent> for App {
             AppEvent::SettingsImportRecovered(r) => self.settings_import_recovered(r),
             AppEvent::SubEvent(slot, targets) => self.run_sub_event(slot, targets),
             AppEvent::MinimizeWindow(wid) => self.minimize_group(wid, true),
+            #[cfg(all(feature = "gui", target_os = "macos"))]
+            AppEvent::RestackDisplays(wid) => self.restack_displays_now(wid),
             AppEvent::FocusMainWindow(target) => self.focus_main_window(target),
             AppEvent::SetWindowSwitchNumber(window, number) => {
                 self.set_window_switch_number(window, number)

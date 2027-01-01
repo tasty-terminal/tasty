@@ -80,6 +80,7 @@
 
 ### Fixed
 
+- macOS에서 메인 윈도우를 클릭해 앞으로 가져오면 연결된 [디스플레이 윈도우](docs/features/layout-persistence/index.md)가 바로 아래로 따라온다. 메인 윈도우를 복원하거나 다시 열면 포커스가 메인 윈도우에 남는다.
 - 터미널에서 `(https://example.org/a(b))`처럼 괄호로 감싼 주소만 선택해 복사하면 바깥 괄호를 빼고 주소 안의 괄호는 유지한다.
 - 원격 워크스페이스에서도 스크린샷을 내 컴퓨터의 클립보드에 이미지와 경로로 복사한다. 연속 캡처는 로컬 대기열에 보관한다. 원격 터미널에 붙여넣을 때만 이미지를 전송한다. [스크린샷을 클립보드로](docs/features/remote-screenshot-clipboard/index.md)
 

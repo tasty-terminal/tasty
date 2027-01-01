@@ -98,6 +98,9 @@ pub(crate) enum AppEvent {
     CreateWindow(WindowRequestOrigin, Option<IpcCompletion>),
     #[cfg(feature = "gui")]
     Display(super::display::Request, Option<IpcCompletion>),
+    /// 포커스를 받은 창이 앞으로 온 뒤에 연결된 디스플레이 윈도우를 다시 놓는다.
+    #[cfg(all(feature = "gui", target_os = "macos"))]
+    RestackDisplays(winit::window::WindowId),
     #[cfg(feature = "gui")]
     PluginWindow(u64),
     /// CSD 닫기 버튼도 OS 닫기 이벤트와 같은 종료 경로를 사용한다.

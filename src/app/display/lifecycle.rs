@@ -33,8 +33,20 @@ impl App {
         } else {
             WindowRequestOrigin::User
         };
+        #[cfg(target_os = "macos")]
+        let restoring_parked = match request {
+            Request::Restore(id) => self
+                .display_owner_id(id)
+                .is_some_and(|engine| self.engines.window_of(engine).is_none()),
+            _ => false,
+        };
         match self.apply_display_request(event_loop, request, origin) {
             Ok(Some(window)) => {
+                // 보관된 엔진은 창 등록이 끝났으므로 첫 포커스가 오기 전에 출처를 바꾼다.
+                #[cfg(target_os = "macos")]
+                if restoring_parked {
+                    self.mark_program_focus(window, super::relay::Origin::Restore);
+                }
                 if let Some(pending) = self
                     .pending_window
                     .as_mut()
@@ -77,7 +89,7 @@ impl App {
                 false,
                 None,
             ),
-            Request::Open(id) | Request::Delete(id) => {
+            Request::Open(id) | Request::Restore(id) | Request::Delete(id) => {
                 if matches!(request, Request::Delete(_)) && id.is_workflow() {
                     return Err("the workflow workspace cannot be deleted".into());
                 }
@@ -95,6 +107,7 @@ impl App {
                     }
                     if let Some(window) = self.engines.window_of(engine) {
                         if origin == WindowRequestOrigin::User
+                            && (!cfg!(target_os = "macos") || matches!(request, Request::Open(_)))
                             && let Some(view) = self.view.views.get(&window)
                         {
                             view.base().winit.set_minimized(false);
