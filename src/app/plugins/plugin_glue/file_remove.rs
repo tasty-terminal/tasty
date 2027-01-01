@@ -9,7 +9,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use tasty_host_plugin::{
-    PluginsConfig, file_persistence::ConfigUpdate, manager::file_config::ConfigChange,
+    PluginsConfig, displaced, file_persistence::ConfigUpdate, manager::file_config::ConfigChange,
     package_files::PackageFiles,
 };
 use tasty_utils::local_path::LocalPathExt as _;
@@ -256,7 +256,7 @@ fn remove_files(
             None
         };
         cleanup_started = true;
-        std::fs::remove_dir_all(dir)?;
+        displaced::remove_dir_all(dir, &displaced::parking(home))?;
         removed = true;
         tasty_host_plugin::install_approval::record::forget(home, id)?;
         let mut after = before.clone();
@@ -528,3 +528,7 @@ command="unused""#
         assert_eq!(error.response_data()["outcome"], "unknown");
     }
 }
+
+#[cfg(test)]
+#[path = "tests/file_remove_displaced_tests.rs"]
+mod file_remove_displaced_tests;

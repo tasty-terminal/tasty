@@ -51,7 +51,7 @@ fn upgrade(
         mgr,
         &spec,
         src,
-        dest,
+        &super::DirWrite::new(dest, dest.parent().unwrap()),
         Some(semver::Version::new(1, installed, 0)),
         Some(semver::Version::new(1, bundle, 0)),
         force,

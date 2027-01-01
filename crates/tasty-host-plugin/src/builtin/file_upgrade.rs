@@ -113,6 +113,10 @@ pub fn prepare_for(
         impl FnOnce(install_approval::Request) -> install_approval::ApprovalReply,
     >,
 ) -> std::io::Result<Plan> {
+    #[cfg(windows)]
+    if let Some(home) = root.parent() {
+        displaced::sweep(&displaced::parking(home));
+    }
     let (force, restore, restore_all) = selection;
     let mut after = before.clone();
     if restore_all {
@@ -459,29 +463,29 @@ fn execute_inner(mut write: Write, before: PluginsConfig, after_copy: impl FnOnc
                 "plugin destination changed path kind",
             ));
         }
+        let home = parent
+            .parent()
+            .ok_or_else(|| std::io::Error::other("plugin home unavailable"))?;
+        let dir = DirWrite::new(&write.destination, home);
         match write.kind {
             Kind::Install => {
                 std::fs::create_dir(&write.destination)?;
                 changed = true;
-                copy_dir_recursive(&write.source, &write.destination)
+                copy_dir_recursive(&write.source, &write.destination, &dir)
                     .inspect_err(|_| uncertain = true)?;
             }
             Kind::Content => {
-                changed = sync_dir_by_content(&write.source, &write.destination)
-                    .inspect_err(|_| uncertain = true)?;
+                changed =
+                    sync_dir_by_content(&write.source, &dir).inspect_err(|_| uncertain = true)?;
             }
             Kind::Overwrite => {
-                overwrite_builtin_dir(&write.source, &write.destination)
-                    .inspect_err(|_| uncertain = true)?;
+                overwrite_builtin_dir(&write.source, &dir).inspect_err(|_| uncertain = true)?;
                 changed = true;
             }
         }
         after_copy();
         let manifest = validate_prepared(&write, &write.destination)?;
         if let Some(approval) = write.approval.take() {
-            let home = parent
-                .parent()
-                .ok_or_else(|| std::io::Error::other("plugin home unavailable"))?;
             approval
                 .persist(home, &write.destination)
                 .map_err(std::io::Error::other)?;
@@ -806,7 +810,12 @@ command="unused"
         let metrics =
             std::sync::Arc::new(tasty_utils::file_replace::FileOperationMetrics::default());
         let _scope = tasty_utils::file_replace::observe_operations(metrics.clone());
-        prune_dest_not_in_src(&source, &destination).unwrap();
+        prune_dest_not_in_src(
+            &source,
+            &destination,
+            &DirWrite::new(&destination, home.path()),
+        )
+        .unwrap();
         assert!(!destination.join_local("stale").exists());
         std::fs::remove_dir_all(&destination).unwrap();
         let counts = metrics.snapshot();

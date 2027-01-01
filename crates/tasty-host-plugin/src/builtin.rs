@@ -13,7 +13,7 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::{PluginManager, PluginsConfig, discovery};
+use crate::{PluginManager, PluginsConfig, discovery, displaced};
 use tasty_plugin_manifest::Manifest;
 
 /// 한 builtin plugin. 산출물은 공식 플러그인 레포의 릴리스(잠금 파일)나 그 레포 체크아웃의 빌드를
@@ -119,8 +119,32 @@ pub(crate) fn decide_builtin_upgrade(
     }
 }
 
+struct DirWrite<'a> {
+    root: &'a Path,
+    parking: PathBuf,
+}
+
+impl<'a> DirWrite<'a> {
+    fn new(root: &'a Path, home: &Path) -> Self {
+        Self {
+            root,
+            parking: displaced::parking(home),
+        }
+    }
+
+    fn at(&self, path: &Path, error: std::io::Error) -> std::io::Error {
+        let Ok(relative) = path.strip_prefix(self.root) else {
+            return error;
+        };
+        let name = relative.to_string_lossy();
+        #[cfg(windows)]
+        let name = name.replace('\\', "/");
+        std::io::Error::new(error.kind(), format!("{name}: {error}"))
+    }
+}
+
 /// 이 디렉터리에서 원본에 없는 대상 항목을 제거한다. 하위 순회는 호출자가 한다.
-fn prune_dest_not_in_src(src: &Path, dest: &Path) -> std::io::Result<()> {
+fn prune_dest_not_in_src(src: &Path, dest: &Path, write: &DirWrite<'_>) -> std::io::Result<()> {
     let src_names: HashSet<OsString> = std::fs::read_dir(src)?
         .filter_map(|e| e.ok())
         .map(|e| e.file_name())
@@ -128,10 +152,12 @@ fn prune_dest_not_in_src(src: &Path, dest: &Path) -> std::io::Result<()> {
     for entry in std::fs::read_dir(dest)? {
         let entry = entry?;
         if !src_names.contains(&entry.file_name()) {
-            if entry.file_type()?.is_dir() {
-                std::fs::remove_dir_all(entry.path())?;
+            let path = entry.path();
+            let at_path = |error| write.at(&path, error);
+            if entry.file_type().map_err(at_path)?.is_dir() {
+                displaced::remove_dir_all(&path, &write.parking).map_err(at_path)?;
             } else {
-                tasty_utils::file_replace::remove(&entry.path())?;
+                displaced::remove_file(&path, &write.parking).map_err(at_path)?;
             }
         }
     }
@@ -149,23 +175,30 @@ enum CopyPolicy {
 
 /// 하위 디렉터리를 순회해 원본에 없는 항목을 제거하고 정책에 맞는 파일을 복사한다.
 /// 반환값은 파일 복사 여부다. 삭제만 수행한 경우는 포함하지 않는다.
-fn sync_dir(src: &Path, dst: &Path, policy: CopyPolicy) -> std::io::Result<bool> {
+fn sync_dir(
+    src: &Path,
+    dst: &Path,
+    policy: CopyPolicy,
+    write: &DirWrite<'_>,
+) -> std::io::Result<bool> {
     std::fs::create_dir_all(dst)?;
-    prune_dest_not_in_src(src, dst)?;
+    prune_dest_not_in_src(src, dst, write)?;
     let mut wrote = false;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let src_path = entry.path();
         let dest_path = dst.join_local(entry.file_name());
         if entry.file_type()?.is_dir() {
-            wrote |= sync_dir(&src_path, &dest_path, policy)?;
+            wrote |= sync_dir(&src_path, &dest_path, policy, write)?;
         } else {
             wrote |= match policy {
                 CopyPolicy::Always => {
-                    copy_atomic(&src_path, &dest_path)?;
+                    copy_atomic(&src_path, &dest_path, write)?;
                     true
                 }
-                CopyPolicy::ContentDiffers => copy_file_if_content_differs(&src_path, &dest_path)?,
+                CopyPolicy::ContentDiffers => {
+                    copy_file_if_content_differs(&src_path, &dest_path, write)?
+                }
             };
         }
     }
@@ -173,8 +206,8 @@ fn sync_dir(src: &Path, dst: &Path, policy: CopyPolicy) -> std::io::Result<bool>
 }
 
 /// 원본의 모든 파일을 복사하고 원본에 없는 대상 항목을 제거한다.
-fn overwrite_builtin_dir(src: &Path, dest: &Path) -> std::io::Result<()> {
-    sync_dir(src, dest, CopyPolicy::Always).map(|_| ())
+fn overwrite_builtin_dir(src: &Path, write: &DirWrite<'_>) -> std::io::Result<()> {
+    sync_dir(src, write.root, CopyPolicy::Always, write).map(|_| ())
 }
 
 /// 번들 plugin 디렉터리들이 있는 루트 경로.
@@ -250,7 +283,7 @@ pub fn bundle_root_from_exe_dir(exe_dir: &Path) -> Option<PathBuf> {
 /// macOS에서 실행 파일을 제자리 덮어쓰면 캐시된 코드 서명과 달라져 실행이 거부될 수 있다.
 /// macOS의 quarantine 같은 보안 속성은 바꾸지 않는다. 복사본은 원본의 속성을 그대로 가질 수 있고,
 /// 속성 처리는 사용자가 정한다(docs/principles/control-and-data.md#본체와-기반-기술).
-fn copy_atomic(src: &Path, dest: &Path) -> std::io::Result<()> {
+fn copy_atomic(src: &Path, dest: &Path, write: &DirWrite<'_>) -> std::io::Result<()> {
     let parent = dest.parent().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::InvalidInput,
@@ -265,22 +298,15 @@ fn copy_atomic(src: &Path, dest: &Path) -> std::io::Result<()> {
     let file_name = dest.file_name().and_then(|s| s.to_str()).unwrap_or("file");
     let tmp = parent.join_local(format!(".{file_name}.tmp.{pid}.{nanos:x}"));
 
-    if let Err(e) = std::fs::copy(src, &tmp) {
-        // tmp가 부분 생성됐을 수 있으니 best-effort 정리. NotFound는 정상.
+    if let Err(error) =
+        std::fs::copy(src, &tmp).and_then(|_| displaced::publish(&tmp, dest, &write.parking))
+    {
         if let Err(re) = std::fs::remove_file(&tmp)
             && re.kind() != std::io::ErrorKind::NotFound
         {
             tracing::trace!("builtin install tmp {} cleanup failed: {re}", tmp.display());
         }
-        return Err(e);
-    }
-    if let Err(e) = std::fs::rename(&tmp, dest) {
-        if let Err(re) = std::fs::remove_file(&tmp)
-            && re.kind() != std::io::ErrorKind::NotFound
-        {
-            tracing::trace!("builtin install tmp {} cleanup failed: {re}", tmp.display());
-        }
-        return Err(e);
+        return Err(write.at(dest, error));
     }
     Ok(())
 }
@@ -300,6 +326,10 @@ pub fn install_builtins_if_needed(mgr: &mut PluginManager) {
             return;
         }
     };
+    #[cfg(windows)]
+    if let Some(home) = dest_root.parent() {
+        displaced::sweep(&displaced::parking(home));
+    }
     let bundle = bundle_root();
 
     for spec in BUILTINS {
@@ -346,17 +376,18 @@ fn install_builtin_bundle_step(
         );
         return true;
     }
+    let write = DirWrite::new(dest, dest_root.parent().unwrap_or(dest_root));
     if already_present {
-        install_builtin_overwrite_present(spec, &src, dest)
+        install_builtin_overwrite_present(spec, &src, &write)
     } else {
-        install_builtin_fresh_copy(spec, &src, dest)
+        install_builtin_fresh_copy(spec, &src, &write)
     }
 }
 
 /// 사용자 디렉터리에 아직 없는 builtin 을 번들에서 신규 복사.
 /// 반환값: `true` 면 실패(warn 후 계속).
-fn install_builtin_fresh_copy(spec: &BuiltinSpec, src: &Path, dest: &Path) -> bool {
-    if let Err(e) = copy_dir_recursive(src, dest) {
+fn install_builtin_fresh_copy(spec: &BuiltinSpec, src: &Path, write: &DirWrite<'_>) -> bool {
+    if let Err(e) = copy_dir_recursive(src, write.root, write) {
         tracing::warn!("install_builtins: copy '{}' failed: {e}", spec.id);
         return true;
     }
@@ -365,8 +396,8 @@ fn install_builtin_fresh_copy(spec: &BuiltinSpec, src: &Path, dest: &Path) -> bo
 }
 
 /// 이미 설치된 plugin을 강제 덮어쓰기 없이 갱신한다. true면 실패다.
-fn install_builtin_overwrite_present(spec: &BuiltinSpec, src: &Path, dest: &Path) -> bool {
-    let installed_v = read_installed_version(dest);
+fn install_builtin_overwrite_present(spec: &BuiltinSpec, src: &Path, write: &DirWrite<'_>) -> bool {
+    let installed_v = read_installed_version(write.root);
     let bundle_v = read_bundle_version(src);
     match decide_builtin_upgrade(installed_v.as_ref(), bundle_v.as_ref(), false) {
         BuiltinUpgradeDecision::Skip => {
@@ -374,20 +405,20 @@ fn install_builtin_overwrite_present(spec: &BuiltinSpec, src: &Path, dest: &Path
             false
         }
         BuiltinUpgradeDecision::ResyncSameVersion => run_dir_sync_step(
-            || sync_dir_by_content(src, dest).map(|_| ()),
+            || sync_dir_by_content(src, write).map(|_| ()),
             spec.id,
             "resync",
         ),
         BuiltinUpgradeDecision::UpgradeVersion { from, to } => {
             tracing::info!("upgrading builtin '{}' v{} → v{}", spec.id, from, to);
-            run_dir_sync_step(|| overwrite_builtin_dir(src, dest), spec.id, "upgrade")
+            run_dir_sync_step(|| overwrite_builtin_dir(src, write), spec.id, "upgrade")
         }
         BuiltinUpgradeDecision::ForceOverwrite => {
             // `tasty plugin upgrade-builtins --force` 만 여기 온다 — 버전·내용 무시하고
             // 통째로 덮어쓴다. 부팅 경로는 force 를 안 넘기므로 이 팔에 오지 않는다.
             log_builtin_force_overwrite(spec.id, installed_v.as_ref(), bundle_v.as_ref());
             run_dir_sync_step(
-                || overwrite_builtin_dir(src, dest),
+                || overwrite_builtin_dir(src, write),
                 spec.id,
                 "force-overwrite",
             )
@@ -545,6 +576,10 @@ pub fn upgrade_builtins(
             };
         }
     };
+    #[cfg(windows)]
+    if let Some(home) = dest_root.parent() {
+        displaced::sweep(&displaced::parking(home));
+    }
     let bundle = bundle_root();
     let mut items = Vec::with_capacity(BUILTINS.len());
     let mut changed_ids: Vec<String> = Vec::new();
@@ -626,7 +661,7 @@ fn swap_overwrite_respawn(
     mgr: &mut PluginManager,
     spec: &BuiltinSpec,
     src: &Path,
-    dest: &Path,
+    write: &DirWrite<'_>,
     restart_running: bool,
 ) -> Result<SwapResult, BuiltinUpgradeItem> {
     let should_swap = restart_running && mgr.is_running(spec.id);
@@ -638,7 +673,7 @@ fn swap_overwrite_respawn(
             },
         });
     }
-    if let Err(e) = overwrite_builtin_dir(src, dest) {
+    if let Err(e) = overwrite_builtin_dir(src, write) {
         if should_swap && let Err(re) = mgr.swap_respawn_internal(spec.id) {
             tracing::warn!(
                 "respawn after failed overwrite of '{}' failed: {re}",
@@ -687,11 +722,13 @@ fn verify_builtin_bundle_trust(
 fn install_new_builtin(
     spec: &BuiltinSpec,
     src: &Path,
-    dest: &Path,
+    write: &DirWrite<'_>,
     dest_root: &Path,
     bundle_v: Option<&semver::Version>,
 ) -> SpecUpgrade {
-    if let Err(e) = std::fs::create_dir_all(dest_root).and_then(|_| copy_dir_recursive(src, dest)) {
+    if let Err(e) =
+        std::fs::create_dir_all(dest_root).and_then(|_| copy_dir_recursive(src, write.root, write))
+    {
         return SpecUpgrade {
             item: BuiltinUpgradeItem {
                 id: spec.id.into(),
@@ -722,7 +759,7 @@ fn apply_builtin_upgrade_decision(
     mgr: &mut PluginManager,
     spec: &BuiltinSpec,
     src: &Path,
-    dest: &Path,
+    write: &DirWrite<'_>,
     installed_v: Option<semver::Version>,
     bundle_v: Option<semver::Version>,
     force: bool,
@@ -745,14 +782,14 @@ fn apply_builtin_upgrade_decision(
         },
         BuiltinUpgradeDecision::ResyncSameVersion => {
             let (upgrade, waited_respawn) =
-                resync_same_version(mgr, spec, src, dest, installed_v, bundle_v);
+                resync_same_version(mgr, spec, src, write, installed_v, bundle_v);
             respawn = waited_respawn;
             upgrade
         }
         BuiltinUpgradeDecision::UpgradeVersion { from, to } => {
             tracing::info!("upgrading builtin '{}' v{} → v{}", spec.id, from, to);
             respawn = take_pending_start(mgr, spec.id, restart_running);
-            match swap_overwrite_respawn(mgr, spec, src, dest, restart_running) {
+            match swap_overwrite_respawn(mgr, spec, src, write, restart_running) {
                 Ok(swap) => SpecUpgrade {
                     item: BuiltinUpgradeItem {
                         id: spec.id.into(),
@@ -779,7 +816,7 @@ fn apply_builtin_upgrade_decision(
                 bundle_v.as_ref().map(|v| v.to_string()),
             );
             respawn = take_pending_start(mgr, spec.id, restart_running);
-            match swap_overwrite_respawn(mgr, spec, src, dest, restart_running) {
+            match swap_overwrite_respawn(mgr, spec, src, write, restart_running) {
                 Ok(swap) => SpecUpgrade {
                     item: BuiltinUpgradeItem {
                         id: spec.id.into(),
@@ -821,7 +858,7 @@ fn resync_same_version(
     mgr: &mut PluginManager,
     spec: &BuiltinSpec,
     src: &Path,
-    dest: &Path,
+    write: &DirWrite<'_>,
     installed_v: Option<semver::Version>,
     bundle_v: Option<semver::Version>,
 ) -> (SpecUpgrade, bool) {
@@ -829,11 +866,11 @@ fn resync_same_version(
     // 때만 기다린다.
     let mut respawn = false;
     if (mgr.is_retiring(spec.id) || mgr.awaits_respawn_retry(spec.id))
-        && sync_probe::sync_would_touch(src, dest)
+        && sync_probe::sync_would_touch(src, write.root)
     {
         respawn = take_pending_start(mgr, spec.id, false);
     }
-    let upgrade = match sync_dir_by_content(src, dest) {
+    let upgrade = match sync_dir_by_content(src, write) {
         Err(e) => SpecUpgrade {
             item: BuiltinUpgradeItem {
                 id: spec.id.into(),
@@ -912,15 +949,16 @@ fn process_builtin_upgrade(
     let installed_v = read_installed_version(&dest);
     let bundle_v = read_bundle_version(&src);
 
+    let write = DirWrite::new(&dest, dest_root.parent().unwrap_or(dest_root));
     if !dest.exists() {
-        return install_new_builtin(spec, &src, &dest, dest_root, bundle_v.as_ref());
+        return install_new_builtin(spec, &src, &write, dest_root, bundle_v.as_ref());
     }
 
     apply_builtin_upgrade_decision(
         mgr,
         spec,
         &src,
-        &dest,
+        &write,
         installed_v,
         bundle_v,
         force,
@@ -949,16 +987,16 @@ pub fn mark_builtin_removed(mgr: &mut PluginManager, id: &str) {
     }
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
+fn copy_dir_recursive(src: &Path, dst: &Path, write: &DirWrite<'_>) -> std::io::Result<()> {
     std::fs::create_dir_all(dst)?;
     for entry in std::fs::read_dir(src)? {
         let entry = entry?;
         let ty = entry.file_type()?;
         let dest_path = dst.join_local(entry.file_name());
         if ty.is_dir() {
-            copy_dir_recursive(&entry.path(), &dest_path)?;
+            copy_dir_recursive(&entry.path(), &dest_path, write)?;
         } else {
-            copy_atomic(&entry.path(), &dest_path)?;
+            copy_atomic(&entry.path(), &dest_path, write)?;
         }
     }
     Ok(())
@@ -966,16 +1004,20 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 /// 내용이 다른 파일을 복사하고 원본에 없는 대상 항목을 제거한다.
 /// mtime은 비교하지 않는다. 반환값은 파일 복사 여부이며 삭제만 한 경우는 false다.
-fn sync_dir_by_content(src: &Path, dst: &Path) -> std::io::Result<bool> {
-    sync_dir(src, dst, CopyPolicy::ContentDiffers)
+fn sync_dir_by_content(src: &Path, write: &DirWrite<'_>) -> std::io::Result<bool> {
+    sync_dir(src, write.root, CopyPolicy::ContentDiffers, write)
 }
 
 /// 대상이 없거나 크기·내용이 다르면 복사한다. mtime은 비교에 사용하지 않는다.
-fn copy_file_if_content_differs(src: &Path, dst: &Path) -> std::io::Result<bool> {
-    if !file_content_differs(src, dst)? {
+fn copy_file_if_content_differs(
+    src: &Path,
+    dst: &Path,
+    write: &DirWrite<'_>,
+) -> std::io::Result<bool> {
+    if !file_content_differs(src, dst).map_err(|error| write.at(dst, error))? {
         return Ok(false);
     }
-    copy_atomic(src, dst)?;
+    copy_atomic(src, dst, write)?;
     Ok(true)
 }
 
@@ -1030,6 +1072,10 @@ fn fill(f: &mut std::fs::File, buf: &mut [u8]) -> std::io::Result<usize> {
 }
 
 mod sync_probe;
+
+#[cfg(test)]
+#[path = "builtin/tests/displaced_tests.rs"]
+mod displaced_tests;
 
 #[cfg(test)]
 #[path = "builtin/tests/bundle_selection_tests.rs"]
@@ -1198,11 +1244,11 @@ mod tests {
         std::fs::write(src.join_local("bin"), "content").unwrap();
         std::fs::write(src.join_local("tasty-plugin.toml"), "version = \"0.1.0\"").unwrap();
 
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
         // 재복사를 놓치지 않도록 대상 시각을 과거로 설정한 뒤 비교한다.
         stamp_all_stale(&dest);
         let first = mtimes(&dest);
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         assert_eq!(first, mtimes(&dest), "두 번째 동기화가 파일을 다시 썼다");
         assert!(
@@ -1222,17 +1268,17 @@ mod tests {
         std::fs::write(src.join_local("bin"), "one").unwrap();
 
         assert!(
-            sync_dir_by_content(&src, &dest).unwrap(),
+            sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap(),
             "첫 설치가 false 를 냈다"
         );
         assert!(
-            !sync_dir_by_content(&src, &dest).unwrap(),
+            !sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap(),
             "안 쓴 회차가 true 를 냈다"
         );
 
         std::fs::write(src.join_local("bin"), "two").unwrap();
         assert!(
-            sync_dir_by_content(&src, &dest).unwrap(),
+            sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap(),
             "내용이 바뀐 회차가 false 를 냈다"
         );
     }
@@ -1245,13 +1291,13 @@ mod tests {
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join_local("changed"), "before").unwrap();
         std::fs::write(src.join_local("untouched"), "same").unwrap();
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
         // 두 스냅샷을 서로 비교하지 않는다 — 같은 틱에 들어가면 다시 써도 같은 값이 나온다.
         // 대신 **알려진 옛 시각**을 기준으로 삼는다(`stale_stamp` 주석).
         stamp_all_stale(&dest);
 
         std::fs::write(src.join_local("changed"), "after!").unwrap(); // 같은 크기, 다른 내용
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         let after = mtimes(&dest);
         assert_eq!(
@@ -1281,13 +1327,13 @@ mod tests {
         let dest = tmp.path().join_local("dest");
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join_local("bin"), "aaaa").unwrap();
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         std::fs::write(src.join_local("bin"), "bbbb").unwrap(); // 같은 크기
         let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
         set_mtime(&src.join_local("bin"), old);
 
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         assert_eq!(
             std::fs::read_to_string(dest.join_local("bin")).unwrap(),
@@ -1370,11 +1416,11 @@ mod tests {
 
         let mut a = vec![b'x'; 200 * 1024];
         std::fs::write(src.join_local("bin"), &a).unwrap();
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         *a.last_mut().unwrap() = b'y'; // 마지막 바이트 하나, 크기는 그대로
         std::fs::write(src.join_local("bin"), &a).unwrap();
-        let wrote = sync_dir_by_content(&src, &dest).unwrap();
+        let wrote = sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         assert!(wrote, "뒤쪽 청크의 차이를 못 봤다");
         assert_eq!(
@@ -1395,11 +1441,11 @@ mod tests {
         std::fs::create_dir_all(&src).unwrap();
         std::fs::write(src.join_local("keep"), "keep").unwrap();
         std::fs::write(src.join_local("dropped"), "gone soon").unwrap();
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
         assert!(dest.join_local("dropped").exists());
 
         std::fs::remove_file(src.join_local("dropped")).unwrap();
-        sync_dir_by_content(&src, &dest).unwrap();
+        sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         assert!(
             !dest.join_local("dropped").exists(),
@@ -1421,7 +1467,7 @@ mod tests {
         std::fs::write(dest.join_local("stale"), "remove me").unwrap();
         std::fs::write(dest.join_local("gone-dir/inner"), "remove me too").unwrap();
 
-        prune_dest_not_in_src(&src, &dest).unwrap();
+        prune_dest_not_in_src(&src, &dest, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         assert!(
             !dest.join_local("stale").exists(),
@@ -1461,7 +1507,7 @@ mod tests {
         };
 
         let (src, dest) = build("forced");
-        overwrite_builtin_dir(&src, &dest).unwrap();
+        overwrite_builtin_dir(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
         assert_ne!(
             mtime_of(&dest),
             stale_stamp(),
@@ -1471,7 +1517,7 @@ mod tests {
         // 같은 입력을 내용 비교 정책으로 처리하면 다시 쓰지 않는다.
         let (src, dest) = build("by-content");
         assert!(
-            !sync_dir_by_content(&src, &dest).unwrap(),
+            !sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap(),
             "ContentDiffers 가 같은 내용인데 썼다고 보고했다"
         );
         assert_eq!(
@@ -1501,7 +1547,7 @@ mod tests {
         let read = |d: &std::path::Path| std::fs::read_to_string(d.join_local("f")).unwrap();
 
         let (src, dest) = build("always");
-        overwrite_builtin_dir(&src, &dest).unwrap();
+        overwrite_builtin_dir(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
         assert_eq!(
             read(&dest),
             "new",
@@ -1510,7 +1556,7 @@ mod tests {
 
         let (src, dest) = build("content");
         assert!(
-            sync_dir_by_content(&src, &dest).unwrap(),
+            sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap(),
             "ContentDiffers 가 내용이 다른데 안 썼다고 보고했다"
         );
         assert_eq!(
@@ -1526,9 +1572,11 @@ mod tests {
             std::fs::create_dir_all(&src).unwrap();
             std::fs::write(src.join_local("f"), "new").unwrap();
             match label {
-                "z-always" => overwrite_builtin_dir(&src, &dest).unwrap(),
+                "z-always" => {
+                    overwrite_builtin_dir(&src, &DirWrite::new(&dest, tmp.path())).unwrap()
+                }
                 _ => {
-                    assert!(sync_dir_by_content(&src, &dest).unwrap());
+                    assert!(sync_dir_by_content(&src, &DirWrite::new(&dest, tmp.path())).unwrap());
                 }
             }
             assert_eq!(read(&dest), "new", "{label}: 새 dest 를 안 만들었다");
@@ -1548,7 +1596,7 @@ mod tests {
         std::fs::write(dest.join_local("b"), "b-old").unwrap();
         std::fs::write(dest.join_local("stale.txt"), "remove me").unwrap();
 
-        overwrite_builtin_dir(&src, &dest).unwrap();
+        overwrite_builtin_dir(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         assert_eq!(
             std::fs::read_to_string(dest.join_local("a")).unwrap(),
@@ -1572,7 +1620,7 @@ mod tests {
         std::fs::write(dest.join_local("lang/en.toml"), "en=old").unwrap();
         std::fs::write(dest.join_local("lang/old.toml"), "stale").unwrap();
 
-        overwrite_builtin_dir(&src, &dest).unwrap();
+        overwrite_builtin_dir(&src, &DirWrite::new(&dest, tmp.path())).unwrap();
 
         assert_eq!(
             std::fs::read_to_string(dest.join_local("lang/en.toml")).unwrap(),

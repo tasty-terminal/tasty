@@ -9,6 +9,7 @@ pub mod builtin;
 pub mod bundle_sig;
 pub mod command_registry;
 pub mod discovery;
+pub mod displaced;
 pub mod event_bus;
 pub mod extension_registry;
 pub mod file_persistence;
