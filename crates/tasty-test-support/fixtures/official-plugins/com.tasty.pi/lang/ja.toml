@@ -2,34 +2,37 @@
 desc = "pi コーディングエージェントの IPC 名前空間"
 
 [pi.cli]
-desc = "pi コーディングエージェント連携（launch、spawn、tell、children、parent、state、install、uninstall、kill）"
+desc = "pi コーディングエージェント連携（launch、spawn、tell、result、children、parent、state、install、uninstall、kill）"
 
 [pi.cli.sub.launch]
-description = "新しいワークスペースで pi を起動"
+description = "新しいワークスペースで pi を起動。出力: JSON オブジェクト。ワークスペース ID は `workspace_id`、サーフェス ID は `surface_id`、セッション ID は `session_id` にある。新しいワークスペースからサーフェスを得られなければ、`surface_id` と `session_id` は null になる。"
 
 [pi.cli.sub.spawn]
-description = "親サーフェスの下のワークスペースに子 pi インスタンスを作成する。子のセッション ID を含めてすぐに返す。親サーフェスは、子が始めたターンを終えたときに一行、入力を待つたびに一行、ターミナルのシェルが終了したときに一行を受け取る"
+description = "親サーフェスの下のワークスペースに子 pi インスタンスを作成する。すぐに返す。親サーフェスは、子が始めたターンを終えたときに一行、入力を待つたびに一行、ターミナルのシェルが終了したときに一行を受け取る。pi の会話から呼び出すと、子のターンが終わるたびに結果 ID を含む行も 1 行追加する（最終回答は tasty pi result で読む）。Codex の会話から呼び出すと、これらの行の代わりに最終回答がその会話へ届く。出力: JSON オブジェクト。子のサーフェス ID は `child_surface_id`、子インデックスは `child_index`、セッション ID は `session_id` にある。"
 
 [pi.cli.sub.tell]
-description = "pi インスタンスにメッセージを送る。すぐに返す。呼び出し元サーフェスがあれば、そのサーフェスは対象がこのメッセージで始めたターンを終えたときに一行、入力を待つたびに一行、ターミナルのシェルが終了したときに一行を受け取る。実行中または入力待ちの対象に送った tell はターン終了の行をもう一度書くことがある"
+description = "pi インスタンスにメッセージを送る。すぐに返す。呼び出し元サーフェスがあれば、そのサーフェスは対象がこのメッセージで始めたターンを終えたときに一行、入力を待つたびに一行、ターミナルのシェルが終了したときに一行を受け取る。実行中または入力待ちの対象に送った tell はターン終了の行をもう一度書くことがある。pi の会話から呼び出すと、対象のターンが終わるたびに結果 ID を含む行も 1 行追加する（最終回答は tasty pi result で読む）。Codex の会話から呼び出す場合、対象はその会話の子である必要があり、最終回答はその会話へ届く。それ以外の呼び出し元が tell すると、以前の結果の返送は止まる。出力: JSON オブジェクト。結果は `sent`、サーフェス ID は `surface_id` にある。"
+
+[pi.cli.sub.result]
+description = "pi の会話が起動または指示した子の、保存済みのターン結果を読む。ID を指定するとその結果と本文を、省略すると本文を除いた一覧を返す。結果は 7 日間保存され、保存数が 1024 件を超えると古いものから早く削除される。出力: JSON オブジェクト。一覧は `results`、各項目の ID は `id` にある。ID を指定すると、結果は `result`、その本文はその中の `body` にある。"
 
 [pi.cli.sub.children]
-description = "親サーフェスの子を一覧表示"
+description = "親サーフェスの子を一覧表示。出力: 既定は表で、子ごとに 1 行。サーフェス ID は `id` 列、子インデックスは `index` 列にある。`--format json` では JSON オブジェクトで、一覧は `children`、各項目のサーフェス ID は `surface_id`、子インデックスは `index` にある。"
 
 [pi.cli.sub.parent]
-description = "子サーフェスの親サーフェスIDを返す"
+description = "子サーフェスの親サーフェスIDを返す。出力: JSON オブジェクト。親のサーフェス ID は `parent_surface_id` にある。"
 
 [pi.cli.sub.state]
-description = "サーフェス一つの状態を照会：idle、needs_input、active、stale（シェルに戻った）、unknown（リモートの子の接続が切れた）、exited"
+description = "サーフェス一つの状態を照会：idle、needs_input、active、stale（シェルに戻った）、unknown（リモートの子の接続が切れた）、exited。出力: JSON オブジェクト。状態は `state`、サーフェス ID は `surface_id` にある。"
 
 [pi.cli.sub.kill]
-description = "子インデックスで子サーフェスを閉じる"
+description = "子インデックスで子サーフェスを閉じる。出力: JSON オブジェクト。子インデックスは常に `child_index` にある。ここで閉じたことを確認できたときだけ、子のサーフェス ID が `killed_surface_id` にある。確認なしに別のマシンへ渡した要求では `killed_surface_id` はなく、`forwarded` が true で、子のサーフェス ID は `surface_id` にある。"
 
 [pi.cli.sub.install]
-description = "Tasty 拡張を pi に登録する（pi install）。ファイルは Tasty プラグインのデータフォルダに置く。応答にはパッケージフォルダ、書いたファイル、pi のメッセージが入る"
+description = "Tasty 拡張を pi に登録する（pi install）。ファイルは Tasty プラグインのデータフォルダに置く。出力: JSON オブジェクト。パッケージフォルダは `path`、書いたファイルは `written`、pi のメッセージは `pi_stderr` にある。"
 
 [pi.cli.sub.uninstall]
-description = "pi から Tasty 拡張の登録を解除（pi remove）し、パッケージフォルダを削除する"
+description = "pi から Tasty 拡張の登録を解除（pi remove）し、パッケージフォルダを削除する。出力: JSON オブジェクト。登録を解除したかどうかは `unregistered`、パッケージフォルダは `path`、削除したファイルは `removed` にある。"
 
 [pi.cli.arg.launch_args.workspace]
 help = "作成するワークスペース名（既定値：\"pi\"）"
@@ -71,7 +74,7 @@ help = "Pi の思考レベル: off、minimal、low、medium、high、xhigh、max
 help = "この Pi セッションで選んだモデルのコンテキスト上限を引き下げる (Tasty Pi 拡張が必要)"
 
 [pi.cli.sub.notify-done]
-description = "内部用：spawn/tell 完了フックについて呼び出し元の通知ログに書く一行を決めて書く"
+description = "内部用：spawn/tell 完了フックについて呼び出し元の通知ログに書く一行を決めて書く。出力: JSON オブジェクト。行を書いたかどうかは `written` にある。"
 
 [pi.cli.arg.tell_args.message]
 help = "送信するメッセージ。改行は保持され、メッセージは自動で送信される。"
@@ -81,6 +84,9 @@ help = "メッセージを送る対象 pi サーフェスID（既定値：呼び
 
 [pi.cli.arg.tell_args.caller_surface]
 help = "完了通知を受け取るサーフェス（既定値：呼び出し元のTASTY_SURFACE_ID）"
+
+[pi.cli.arg.result_args.id]
+help = "通知行に記載された結果 ID（小文字の 16 桁 16 進数）"
 
 [pi.cli.arg.notify_done_args.caller_surface]
 help = "spawn/tell コマンドを出し、通知を受け取るサーフェス"
@@ -101,7 +107,7 @@ help = "ターン終了が完了と数えられるために達する必要があ
 help = "このフックが属する登録の ID。同じ呼び出し元と対象の新しい登録がこれを置き換える"
 
 [pi.cli.sub.hook]
-description = "内部用：pi 拡張から届いた状態報告をそのターミナルに反映する"
+description = "内部用：pi 拡張から届いた状態報告をそのターミナルに反映する。出力: JSON オブジェクト。イベントは `event`、イベントを無視した理由は `ignored` にある。"
 
 [pi.cli.arg.hook_args.event]
 help = "報告：session-start、turn-start、input-wait、input-done、settled、session-end"
@@ -190,9 +196,25 @@ stale = " 直近のフォアグラウンドプロセスの照会では、イン�
 turn_ended = "サーフェス {target} がターンを終えた（{kind}）"
 needs_input = "サーフェス {target} が入力を待っている（{kind}）"
 exited = "サーフェス {target} が終了した（{kind}）"
+result = "サーフェス {target}: ターン結果 {id}（{status}）を保存しました。読むには: tasty pi result {id}"
+result_for_session = "サーフェス {target}: pi セッション {session} が指示したターンの結果 {id}（{status}）を保存しました。このサーフェスの現在のセッションがそのセッションかどうかは確認できていません。読むには: tasty pi result {id}"
 bad_command = "'command' の値 {raw} は無効です。spawn または tell を指定してください。"
 bad_tail = "'event'、'done_from'、'arm' がすべて必要です。event は idle、idle-twice、input、exit のいずれかで、二つの数値は 0 以上の整数です。"
 tail_too_large = "'{key}' の値が無効です：{raw}。フックコマンドに載せられる 9223372036854775807 以下の整数を使ってください。"
+
+[pi.result]
+bad_id = "結果 ID の形式ではありません: {id}（小文字の 16 桁 16 進数）"
+not_found = "保存された結果 {id} はありません。保存期間（7 日）が過ぎたか、届いていない可能性があります。ID なしで tasty pi result を実行して一覧を確認してください。"
+no_data_dir = "pi プラグインにデータフォルダがない（ホストが TASTY_PLUGIN_DATA_DIR を設定していない）ため、ターン結果を保存しません。"
+
+[pi.caller]
+bad_session = "pi セッション ID {raw} では結果を受け取れません。英字、数字、'-'、'_' だけのセッション ID を使用してください。"
+
+[pi.codex]
+parent_failed = "codex.parent で Codex の親を解決できませんでした（Codex プラグインはインストール済みで有効ですか？）: {error}"
+parent_malformed = "codex.parent の応答形式が想定と異なります: {resp}"
+parent_mismatch = "サーフェス {surface} はこの Codex の会話の親サーフェスではありません。--surface を省略してください。"
+not_a_child = "サーフェス {surface} はこの Codex の会話の子ではありません。"
 
 [pi.hook]
 bad_task_field = "フックのフィールド '{key}' は文字列でなければなりません"
