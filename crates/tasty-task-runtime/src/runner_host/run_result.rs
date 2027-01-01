@@ -5,8 +5,6 @@ use super::*;
 use crate::reason::RUN_STREAMS;
 use tasty_run_supervisor::protocol::RunId;
 
-#[cfg(test)]
-pub(super) use tasty_run_supervisor::capture::CAPTURE_TAIL_CAP;
 pub(crate) use tasty_run_supervisor::capture::DrainedStream;
 
 /// task 오류에 저장할 poll 응답 요약의 바이트 상한.

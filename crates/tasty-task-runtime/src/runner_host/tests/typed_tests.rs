@@ -102,8 +102,9 @@ fn a_run_accepts_declared_exit_codes_and_reports_the_code_as_output() {
 #[cfg(unix)]
 #[test]
 fn a_failed_run_with_full_escape_heavy_tails_still_settles() {
-    use super::run_result::{CAPTURE_TAIL_CAP, FAILURE_MESSAGE_TAIL_CAP, persist_run_result};
+    use super::run_result::{FAILURE_MESSAGE_TAIL_CAP, persist_run_result};
     use super::store_keys::run_result_key;
+    use tasty_run_supervisor::capture::CAPTURE_TAIL_CAP;
     let cases = [
         ("plain", "yes 'hello world log line'"),
         ("blank_lines", "yes ''"),

@@ -10,7 +10,7 @@ use tasty_agent::{Task, TaskId, TaskStore};
 use tasty_memory::testing::faults::{Faults, FaultyStore};
 use tasty_memory::{HOST_OWNER, MemoryStorage, MemoryValue, PutOpts, Scope};
 
-use super::{HostExecutor, Liveness, RunnerContext, handle_key};
+use super::{HostExecutor, RunnerContext, handle_key};
 use crate::pool::fixture::{define_slots, task_takes, wants};
 use crate::test_runs::{run_of, sh, started_in};
 
@@ -299,7 +299,8 @@ fn the_last_save_comes_before_the_processes_are_ended() {
     let proc = exec.preprocesses.process(&task.id).unwrap();
     let (seen, at_save) = std::sync::mpsc::channel();
     *faults.on_write.lock().unwrap() = Some(Box::new(move || {
-        seen.send(proc.liveness() == Liveness::Running).unwrap();
+        seen.send(proc.liveness() == super::Liveness::Running)
+            .unwrap();
     }));
     crate::runner_thread::end_runner(&ctx, 1, tasty_agent::runner::RunnerLoop::new(exec));
     assert_eq!(
