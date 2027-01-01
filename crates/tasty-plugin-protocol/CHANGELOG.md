@@ -14,6 +14,8 @@
 
 ## [Unreleased]
 
+## [0.18.1] - 2027-01-01
+
 ### Added
 
 - Windows GUI에서 소유 플러그인이 `webview.set_script {surface_id, name, source}`로 스크립트를 등록하면 `{url, bytes}`를 받는다. `source: null`로 해제하면 `{removed}`를 받는다. 이름은 ASCII 1–64자, 스크립트는 UTF-8 8 MiB 이하이며 surface당 최대 4개, 합계 16 MiB다. 미지원 호스트의 오류(-32000)나 구 호스트의 미등록 메서드 오류를 포함해 등록 실패 시 기존 인라인 HTML로 대체한다. 매니페스트와 기존 호출 형식이 그대로이고 지원 여부는 호출로 판별하므로 `HOST_API_VERSION`을 유지한다. [WebView 계약](../../docs/design/systems/webview.md#플러그인-스크립트-등록)
