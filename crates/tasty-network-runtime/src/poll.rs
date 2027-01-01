@@ -617,6 +617,9 @@ impl NetworkNodes {
             return failed(refusal.message);
         }
         self.judge(plan, below, &response.status);
+        if plan.as_master && plan.flow.iter().any(|id| id == below) {
+            self.check_rejoins(below, &response.status, plan.known.contains_key(below));
+        }
         self.hear_stops(&plan.master, below, &response.status);
         self.pull_answered(below, response.status);
     }

@@ -307,3 +307,65 @@ fn the_reject_list_takes_only_device_ids() {
     let (code, reason) = refusal(&node, "network.configure", json!({}));
     assert_eq!((code, reason.as_str()), (REFUSED, "not_master"));
 }
+
+/// leaf가 꺼진 사이 상위가 벗어난다. leaf가 다시 답하면 다른 허브를 거쳐 새 흐름을 받는다.
+#[test]
+fn a_leaf_back_online_gets_the_apply_it_missed_through_the_remaining_hub() {
+    let master = TastyInstance::spawn_with_config("\n[network]\nrole = \"master\"\n");
+    let a = TastyInstance::spawn();
+    let b = TastyInstance::spawn_with_config("\n[network]\nrole = \"hub\"\n");
+    let mut leaf = Restartable::start("");
+    let (a_id, leaf_id) = chain(&master, &a, &leaf);
+    register(&b, leaf.ipc_port(), &leaf.record(), "leaf-a");
+    network_nodes_common::register_beside(&master, b.port(), &b.record(), "hub-b");
+    // 두 허브의 포트를 모두 찾도록 격리 홈의 두 번째 레코드에 a를 게시한다.
+    // 마스터 자신의 포트 파일은 별도의 TEST_PORT_FILE이다.
+    let _published = tasty_ipc::connection_record::read_record(&a.record())
+        .expect("hub record")
+        .publish(&tasty_ipc::connection_record::record_path_for(
+            &master.tasty_home().join_local("tasty.port"),
+        ))
+        .expect("publish hub record");
+    let done = configure(&master, json!({}));
+    assert_eq!(done["state"], "completed", "{done}");
+    let before = membership(&leaf);
+    let (leaving, remaining) = if before["parent"] == a_id {
+        (&a, &b)
+    } else {
+        assert_eq!(before["parent"], device_id(&b), "{done}");
+        (&b, &a)
+    };
+    let parent = device_id(remaining);
+    leaf.quit();
+    let left = cli(leaving, &["tool", "network", "membership", "leave"]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&left).expect("leave")["left"],
+        true
+    );
+    let mut target = Value::Null;
+    eventually("the missed apply is saved", || {
+        let graph = master.call("network.show", json!({}));
+        target = graph["unreached"]
+            .as_array()
+            .and_then(|list| list.iter().find(|item| item["device_id"] == leaf_id))
+            .map_or(Value::Null, |item| item["config_id"].clone());
+        target.is_string()
+    });
+    assert_ne!(target, before["config_id"]);
+
+    leaf.boot();
+    // 다시 띄운 인스턴스의 포트와 연결 레코드만 교체한다. 네트워크 구성은 다시 돌리지 않는다.
+    register(remaining, leaf.ipc_port(), &leaf.record(), "leaf-a");
+    eventually("the leaf receives the new flow", || {
+        let own = membership(&leaf);
+        own["config_id"] == target && own["parent"] == parent
+    });
+    let shown = cli(&leaf, &["tool", "network", "membership"]);
+    let own = &serde_json::from_str::<Value>(&shown).expect("membership")["membership"];
+    assert_eq!(own["parent"], parent);
+    assert_eq!(own["config_id"], target);
+    eventually("the master records the apply", || {
+        let graph = master.call("network.show", json!({}));
+        graph["unreached"].is_null() && node(&graph, &leaf_id)["applied_config_id"] == target
+    });
+}

@@ -158,3 +158,51 @@ fn the_applies_left_on_a_graph_keep_their_config_ids() {
     });
     assert_eq!(applies_left(&graph).len(), 2);
 }
+
+#[test]
+fn an_unreached_apply_follows_the_new_flow_and_keeps_only_the_latest_id() {
+    let x = hub("x", vec![leaf("y")]);
+    let mut before = established(None, "c1", &[hub("a", vec![x.clone()]), hub("b", vec![x])]);
+    note_unreached(&mut before, "x", "c2");
+    note_unreached(&mut before, "a", "c2");
+    let only = BTreeSet::from(["x".into()]);
+    let left = unreached_left(&before, &only);
+    assert_eq!(left.len(), 1);
+    assert_eq!(left[0].request.config_id, "c2");
+    assert_eq!(left[0].route, ["a", "x"]);
+
+    let mut after = marked_other_network(&before, "a");
+    carry_unreached(&before, &mut after);
+    assert_eq!(after.unreached.len(), 1);
+    note_unreached(&mut after, "x", "c3");
+    assert_eq!(after.unreached.len(), 1);
+    let left = unreached_left(&after, &only);
+    assert_eq!(left[0].route, ["b", "x"]);
+    assert_eq!(left[0].request.parent, "b");
+    assert_eq!(left[0].request.below, ["y"]);
+    assert_eq!(left[0].request.config_id, "c3");
+    reached(&mut after, "x");
+    assert!(after.unreached.is_empty());
+}
+
+#[test]
+fn a_reply_after_a_missed_apply_distinguishes_a_release_from_leaving() {
+    use Rejoin::{Apply, Departed};
+    for applied in [None, Some("old")] {
+        assert_eq!(rejoin(Seen::Member, false, applied), Apply);
+        assert_eq!(rejoin(Seen::Released, false, applied), Apply);
+        assert_eq!(
+            rejoin(Seen::Rejected, false, applied),
+            Departed(Gone::Rejected)
+        );
+        assert_eq!(rejoin(Seen::Left, false, applied), Departed(Gone::Left));
+        for seen in [Seen::NoMembership, Seen::Released] {
+            assert_eq!(rejoin(seen, true, applied), Departed(Gone::NoMembership));
+        }
+    }
+    assert_eq!(rejoin(Seen::NoMembership, false, None), Apply);
+    assert_eq!(
+        rejoin(Seen::NoMembership, false, Some("old")),
+        Departed(Gone::NoMembership)
+    );
+}

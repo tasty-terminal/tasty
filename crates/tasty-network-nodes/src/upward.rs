@@ -80,6 +80,31 @@ pub enum Departure {
     Left,
 }
 
+/// 허브가 하위의 주기 통신 답에서 읽은 소속.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BelowSeen {
+    pub device_id: String,
+    pub master: Option<String>,
+    pub config_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub departed: Option<Departure>,
+}
+
+impl BelowSeen {
+    pub fn new(device_id: &str, status: &Status) -> Self {
+        Self {
+            device_id: device_id.into(),
+            master: status.master.clone(),
+            config_id: status.config_id.clone(),
+            departed: status.departed,
+        }
+    }
+
+    pub fn seen_from(&self, master: &str) -> Seen {
+        Seen::of(self.departed, self.master.as_deref(), master)
+    }
+}
+
 /// 답하는 노드의 지금 상태.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Status {
@@ -108,6 +133,9 @@ pub struct Status {
     /// 아래에서 올라온 것을 합친다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unheard: Vec<String>,
+    /// 흐름상 하위 가운데 적용을 다시 받아야 할 수 있는 노드의 답.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unapplied: Vec<BelowSeen>,
     /// 소속을 벗은 노드와 그 아래에서 멈춘 것을 확인한 workflow.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stopped: Vec<StoppedRun>,
@@ -138,11 +166,17 @@ pub enum Seen {
 impl Status {
     /// 마스터가 `master`인 네트워크에서 당긴 쪽이 본 이 노드의 소속.
     pub fn seen_from(&self, master: &str) -> Seen {
-        match self.departed {
+        Seen::of(self.departed, self.master.as_deref(), master)
+    }
+}
+
+impl Seen {
+    fn of(departed: Option<Departure>, own: Option<&str>, master: &str) -> Self {
+        match departed {
             Some(Departure::Released) => Seen::Released,
             Some(Departure::Rejected) => Seen::Rejected,
             Some(Departure::Left) => Seen::Left,
-            None if self.master.as_deref() == Some(master) => Seen::Member,
+            None if own == Some(master) => Seen::Member,
             None => Seen::NoMembership,
         }
     }
@@ -159,6 +193,7 @@ pub struct Notice {
     pub settling: Vec<String>,
     pub silent: Vec<String>,
     pub unheard: Vec<String>,
+    pub unapplied: Vec<BelowSeen>,
     pub stopped: Vec<StoppedRun>,
 }
 
@@ -561,6 +596,7 @@ pub fn answer(
         settling: notice.settling,
         silent: notice.silent,
         unheard: notice.unheard,
+        unapplied: notice.unapplied,
         stopped: notice.stopped,
         local_runs: outbox.running_here().count(),
     };

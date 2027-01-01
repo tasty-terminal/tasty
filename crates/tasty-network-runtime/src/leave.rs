@@ -354,7 +354,13 @@ impl NetworkNodes {
                     .filter(|id| pulls.get(*id).is_none_or(Pull::is_unheard))
                     .cloned(),
             );
+            let mut unapplied = Vec::new();
+            if let Some(own) = own.filter(|own| own.master == master) {
+                unapplied = told.unapplied;
+                unapplied.extend(crate::rejoin::unapplied_below(own, &pulls));
+            }
             return Ok(Notice {
+                unapplied,
                 settling: told.settling.into_iter().collect(),
                 silent: told.silent.into_iter().collect(),
                 unheard: unheard.into_iter().collect(),

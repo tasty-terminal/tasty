@@ -35,6 +35,7 @@
 //! - `outbox`: 이 노드의 "위로 올릴 목록"과 `network.pull`에 답하기.
 //! - `inbox`: 마스터의 받은 항목 목록과 한 번만 처리하기.
 //! - `poll`: 흐름상 하위를 주기마다 당기는 스레드.
+//! - `rejoin`: 주기 통신에 다시 답한 노드에 닿지 않은 구성 적용 보내기.
 //! - `reach`: 소속이 있는 노드가 지금 닿는지와 그 변화 알리기.
 //! - `leave`: 스스로 소속 벗기와 거부한 마스터의 소속 벗기, 이탈 통지 기간의 기억.
 //! - `release`: 전하지 못한 해제의 기록과 다시 알리기.
@@ -69,6 +70,7 @@ mod placement;
 mod poll;
 mod reach;
 mod refusal;
+mod rejoin;
 mod relay;
 mod release;
 mod results;

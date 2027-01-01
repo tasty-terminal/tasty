@@ -344,6 +344,12 @@ fn nodes_below_that_are_silent_or_not_heard_yet_are_told_apart() {
     let notice = Notice {
         silent: vec!["x".into()],
         unheard: vec!["y".into()],
+        unapplied: vec![BelowSeen {
+            device_id: "z".into(),
+            master: Some("m".into()),
+            config_id: Some("old".into()),
+            departed: None,
+        }],
         ..Notice::default()
     };
     let mut hub = leaf_with("h", 0);
@@ -351,11 +357,16 @@ fn nodes_below_that_are_silent_or_not_heard_yet_are_told_apart() {
     let json = serde_json::to_value(&response.status).expect("json");
     assert_eq!(json["silent"], json!(["x"]));
     assert_eq!(json["unheard"], json!(["y"]));
+    assert_eq!(
+        json["unapplied"],
+        json!([{"device_id": "z", "master": "m", "config_id": "old"}])
+    );
     let none = serde_json::to_value(Status::default()).expect("json");
     assert_eq!((none.get("silent"), none.get("unheard")), (None, None));
     // 이 값을 모르는 판의 답도 읽는다.
     let old: Status = serde_json::from_value(none).expect("status");
     assert!(old.unheard.is_empty());
+    assert!(old.unapplied.is_empty());
 }
 
 #[test]

@@ -89,7 +89,7 @@ impl NetworkNodes {
 
     /// 구성 적용을 내려보낸다. 거절한 노드가 나오면 그 노드를 고쳐 흐름을 다시 계산하고, 자리가 바뀐
     /// 노드에 새 `config_id`로 다시 보낸다. 다시 보낼 것은 보내기 전에 그래프에 적어 저장한다. 돌려주는
-    /// 그래프에는 내려보내는 중인 구성 적용이 없다. 둘째 값은 노드마다의 결과다.
+    /// 그래프에는 닿지 않은 적용만 `unreached`에 남는다. 둘째 값은 노드마다의 결과다.
     pub(crate) fn apply_rounds(
         &self,
         dir: &Path,
@@ -132,6 +132,7 @@ impl NetworkNodes {
             let config_id = crate::master::new_config_id();
             self.hold(&graph.flow_children(master));
             steps = plan::applies_after_change(&before, &graph, &config_id, &again);
+            plan::carry_unreached(&before, &mut graph);
             graph.applying = plan::applying_of(&steps);
             if let Err(error) = self.keep_graph(dir, crate::store::GRAPH_FILE, &graph) {
                 tracing::warn!(%error, "the flow computed again after a refusal was not saved");
@@ -153,6 +154,10 @@ impl NetworkNodes {
         let mut refused: Vec<(String, bool)> = Vec::new();
         let mut skipped = BTreeSet::new();
         for step in steps {
+            // 재시도만 applying에 적지 않는다. 이탈을 알았으면 그 노드의 차례에서 건너뛴다.
+            if graph.applying.is_empty() && !self.retry_ready(step) {
+                continue;
+            }
             if step
                 .route
                 .iter()
@@ -171,6 +176,7 @@ impl NetworkNodes {
             );
             let result = match sent {
                 Ok(_) => {
+                    plan::reached(graph, &step.device_id);
                     update::set_applied(graph, &step.device_id, &step.request.config_id);
                     // 다시 편입한 노드에 보내려던 옛 해제는 더 보내지 않는다.
                     self.applied_again(master, &step.device_id, &step.request.config_id);
@@ -189,6 +195,7 @@ impl NetworkNodes {
                     json!({ "device_id": step.device_id, "result": "rejected" })
                 }
                 Err(error) => {
+                    plan::note_unreached(graph, &step.device_id, &step.request.config_id);
                     tracing::warn!(device_id = %step.device_id, ?error, "an apply did not reach the node");
                     json!({ "device_id": step.device_id, "result": "failed", "detail": describe(&error) })
                 }

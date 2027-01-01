@@ -308,6 +308,9 @@ impl NetworkNodes {
             tracing::warn!(%error, "the network graph was not saved");
             error
         })?;
+        if file == GRAPH_FILE {
+            self.retain_retries(graph);
+        }
         let kept = Ok(Some(std::sync::Arc::new(graph.clone())));
         self.publish(|view| {
             if file == FAILED_GRAPH_FILE {

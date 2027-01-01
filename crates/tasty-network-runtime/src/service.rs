@@ -46,6 +46,8 @@ pub(crate) struct Inner {
     pub(crate) graph_work: Mutex<()>,
     /// 마스터가 구성 명령 없이 알게 된 변화와 그것을 그래프에 적는 스레드.
     pub(crate) changes: crate::changes::Changes,
+    /// 닿지 않은 구성 적용을 다시 보낼 수 있는 시각.
+    pub(crate) apply_retries: Mutex<BTreeMap<String, crate::rejoin::Retry>>,
     /// 넘어온 제출을 실행으로 만드는 스레드.
     pub(crate) arrivals: crate::submit::Arrivals,
     /// 이 프로그램의 실행 기록에 닿는 자리. 프로그램이 준 뒤에 있다.
@@ -98,6 +100,7 @@ impl NetworkNodes {
                 view: Mutex::default(),
                 graph_work: Mutex::new(()),
                 changes: crate::changes::Changes::default(),
+                apply_retries: Mutex::default(),
                 arrivals: crate::submit::Arrivals::default(),
                 records: OnceLock::new(),
                 local_starts: Mutex::new(()),

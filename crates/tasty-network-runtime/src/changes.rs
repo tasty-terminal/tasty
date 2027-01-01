@@ -6,7 +6,7 @@
 //! 노드에 구성 적용을 다시 내려보낸다. 다른 기기가 나타난 연결은 그 연결 하나만 다시 구성한다. 그래프를
 //! 읽어 고쳐 쓰는 일은 구성과 함께 하나씩 돈다.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
@@ -40,8 +40,8 @@ pub(crate) const BELOW_NEW_DEVICE: &str = "below_new_device";
 /// 구성 명령 없이 알게 된 변화 하나.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Fact {
-    /// 노드가 소속을 벗었다. `config_id`는 본 쪽이 알던 그 노드의 소속이다. 마스터가 그 노드에 마지막으로
-    /// 적용한 값과 같을 때만 듣는다. 그 뒤에 다시 편입된 노드에 옛 소식이 적용되지 않게 한다.
+    /// 노드가 소속을 벗었다. `config_id`는 본 쪽이 알던 그 노드의 소속이다. 마스터가 그 노드에 마지막으로 적용했거나
+    /// 보내려던 값과 같을 때만 듣는다. 그 뒤에 다시 편입된 노드에 옛 소식이 적용되지 않게 한다.
     Departed {
         device_id: String,
         config_id: String,
@@ -112,6 +112,8 @@ pub(crate) struct Changes {
     running: Mutex<bool>,
     /// 내려보내다 만 구성 적용이 저장된 그래프에 있는지 스레드가 한 번 본다.
     resume: AtomicBool,
+    /// 적용이 닿지 않은 뒤 다시 답한 노드.
+    pub(crate) rejoined: Mutex<BTreeSet<String>>,
 }
 
 impl NetworkNodes {
@@ -193,9 +195,16 @@ impl NetworkNodes {
             if self.handle_received() {
                 continue;
             }
+            // 대기 중에 이탈 소식이 왔으면 먼저 그래프에서 뺀다.
+            let rejoined = std::mem::take(&mut *lock(&self.inner.changes.rejoined));
+            if !rejoined.is_empty() {
+                self.retry_unreached(rejoined);
+                continue;
+            }
             // 끝내기로 정하는 것과 새 변화를 넘겨받는 것이 엇갈리지 않게 잠금 안에서 한 번 더 본다.
             let mut running = lock(&self.inner.changes.running);
             if lock(&self.inner.changes.seen).is_empty()
+                && lock(&self.inner.changes.rejoined).is_empty()
                 && !self.inner.changes.resume.load(Ordering::SeqCst)
             {
                 *running = false;
@@ -318,15 +327,20 @@ impl NetworkNodes {
         } else {
             undelivered
         };
-        if known != Some(config_id) && !told_again {
+        let pending = prev
+            .unreached
+            .iter()
+            .any(|left| left.device_id == device_id && left.config_id == config_id);
+        if known != Some(config_id) && !told_again && !pending {
             tracing::debug!(%device_id, %config_id, ?known, "a change for a membership the master no longer counts is dropped");
             return true;
         }
         tracing::info!(%device_id, ?gone, "a node left the network after the configure; computing the flow again");
         let (mut graph, lost) = update::departed(prev, device_id, gone, undelivered);
-        // 아래에 있던 노드도 전파된 해제를 받아 맡은 것을 멈춘다. 그래프에 적기 전에 적어야 그 사이에 꺼져도
-        // 같은 변화를 다시 처리하면서 다시 적는다.
-        if known == Some(config_id) {
+        plan::carry_unreached(prev, &mut graph);
+        // 적용의 답만 잃었어도 이탈한 노드와 해제를 전파받는 하위가 맡은 회차를 멈춘다.
+        // 그래프보다 먼저 적어야 도중에 꺼져도 다시 처리한다. 이미 적은 이탈의 갱신은 건너뛴다.
+        if known == Some(config_id) || pending {
             let mut left = lost.clone();
             left.insert(device_id.to_string());
             if let Err(refusal) = self.mark_left(&left) {

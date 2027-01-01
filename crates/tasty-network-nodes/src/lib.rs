@@ -38,11 +38,12 @@ pub use membership::{ApplyRequest, Membership, RelayRequest, ReleaseRequest};
 pub use offer::{Needs, OFFER_METHOD, Offer, TaskNeeds};
 pub use peers::Peers;
 pub use placement::WorkflowNodes;
+pub use plan::Rejoin;
 pub use release::{Undelivered, UndeliveredList};
 pub use replies::{Replies, Reply};
 pub use results::{HOLDS_METHOD, Progress, Report, WorkflowReports, WorkflowResults};
 pub use stops::{StopCause, StoppedRun};
-pub use upward::{Inbox, Outbox, PULL_METHOD, PullRequest, PullResponse};
+pub use upward::{BelowSeen, Inbox, Outbox, PULL_METHOD, PullRequest, PullResponse};
 pub use weight::Weight;
 pub use wire::{
     APPLY_METHOD, CONFIGURE_METHOD, ConfigureRequest, ConfigureResponse,

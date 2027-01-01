@@ -89,6 +89,8 @@ struct Net {
     lists: Mutex<BTreeMap<String, Vec<String>>>,
     /// 프로필마다 구성 요청을 받은 횟수.
     asked: Mutex<BTreeMap<String, u32>>,
+    /// 마지막 한 칸에 실려 온 구성 적용의 식별자.
+    applies: Mutex<BTreeMap<String, Vec<String>>>,
     /// 프로필마다 넘기는 요청(`network.relay`)을 받은 횟수.
     relayed: Mutex<BTreeMap<String, u32>>,
     /// 노드마다, 마지막으로 온 주기 통신이 상태만 달라는 것이었는가.
@@ -242,6 +244,22 @@ impl Channel for SimChannel {
         let status_only = method == PULL_METHOD && params["status_only"] == true;
         if method == PULL_METHOD {
             lock(&self.net.status_only).insert(self.to.clone(), status_only);
+        }
+        if method == RELAY_METHOD
+            && params["method"] == tasty_network_nodes::APPLY_METHOD
+            && params["route"] == json!([])
+        {
+            let config = params["params"]["config_id"].as_str().expect("config id");
+            lock(&self.net.applies)
+                .entry(self.to.clone())
+                .or_default()
+                .push(config.into());
+            if matches!(
+                &self.peer,
+                Peer::Without(_, tasty_network_nodes::APPLY_METHOD)
+            ) {
+                return Err(RequestError::TimedOut);
+            }
         }
         let counted = match method {
             CONFIGURE_METHOD => Some(&self.net.asked),
@@ -976,6 +994,8 @@ mod poll;
 
 #[path = "sim_reach_tests.rs"]
 mod reach;
+#[path = "sim_rejoin_tests.rs"]
+mod rejoin;
 
 #[path = "sim_carried_tests.rs"]
 mod carried;

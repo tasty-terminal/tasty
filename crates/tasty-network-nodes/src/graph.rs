@@ -144,6 +144,9 @@ pub struct Graph {
     /// 마스터가 다시 켜져 같은 `config_id`로 마저 내려보내게 한다. 다 내려보냈으면 비어 있다.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub applying: Vec<Applying>,
+    /// 닿지 않은 구성 적용. 그 노드가 다시 답할 때 보낸다.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unreached: Vec<Applying>,
 }
 
 /// 내려보내는 중인 구성 적용 하나.
@@ -432,6 +435,7 @@ pub(crate) fn rebuild(mut config: ConfigRecord, master: &str, facts: Facts) -> G
         links: edges,
         releasing: Vec::new(),
         applying: Vec::new(),
+        unreached: Vec::new(),
     }
 }
 

@@ -47,6 +47,7 @@
 
 ### Changed
 
+- [네트워크 구성 적용](docs/features/network-nodes/index.md#닿지-않은-구성-적용)이 닿지 않은 노드가 다시 답하면 마스터가 허브 아래 노드까지 지금 필요한 구성만 자동으로 적용한다. `graph.json`의 `unreached`에 닿지 않은 적용을 남기고, 허브는 `network.pull` 응답의 `status.unapplied`에 하위의 소속을 싣는다.
 - `workflow-submit`·`workflow-run`([IPC `agent.workflow_submit`](docs/reference/api.md#에이전트-협업-agent))으로 제출한 실행을 맡은 호스트의 러너가 꺼져 있으면 응답의 `warnings`에 실행이 늦어질 수 있다는 안내와 시작 명령이 나온다. 제출은 전과 같이 접수된다.
 - (BREAK) 같은 폴더에 대소문자만 다른 파일·폴더 이름이 있으면 모든 OS에서 [플러그인 설치·업데이트](docs/features/plugin-system/index.md#설치-승인과-실행-전-대조)와 현재 파일 승인을 거절한다. 폴더에서 설치할 때(GUI **Add** 탭, CLI `tasty plugin install`, IPC `plugin.install`)는 오류에 두 경로를 표시한다. Tasty Hub나 GitHub 릴리스에서 받은 패키지의 이름 검사에서 충돌이 발견되면 화면에는 일반적인 실패 사유만 표시하고 두 경로는 로그에 남긴다. Linux에서 이미 승인된 해당 플러그인은 파일 변경으로 **확인 필요**에 표시되며 Tasty로 제거하거나 재설치할 수 없다. 기존 설치 폴더의 이름 충돌을 해소한 뒤 플러그인을 제거하거나 이름을 고친 패키지로 재설치한다.
 - [첫 실행 마법사](docs/features/settings/index.md#첫-실행-설정)의 플러그인 단계는 **Tasty Hub 플러그인 보기**를 눌러야 Hub에 접속한다.

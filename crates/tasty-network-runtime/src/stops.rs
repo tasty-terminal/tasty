@@ -9,7 +9,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 use tasty_network_nodes::upward::{PushError, Status};
-use tasty_network_nodes::{StopCause, StoppedRun};
+use tasty_network_nodes::{BelowSeen, StopCause, StoppedRun};
 use tasty_settings::NetworkRole;
 
 use crate::poll::Pull;
@@ -41,6 +41,7 @@ pub(crate) struct ToldBelow {
     pub(crate) silent: BTreeSet<String>,
     /// 답하는지를 위의 허브가 아직 모르는 노드. 이 노드가 직접 당기는 하위는 들지 않는다.
     pub(crate) unheard: BTreeSet<String>,
+    pub(crate) unapplied: Vec<BelowSeen>,
 }
 
 /// 흐름에서 빠진 하위. 멈춤 확인을 들으려고 더 당긴다.
@@ -284,6 +285,9 @@ impl NetworkNodes {
             if in_flow {
                 told.silent.extend(status.silent.iter().cloned());
                 told.unheard.extend(status.unheard.iter().cloned());
+                if pull.failures == 0 {
+                    told.unapplied.extend_from_slice(&status.unapplied);
+                }
             }
         }
         told
