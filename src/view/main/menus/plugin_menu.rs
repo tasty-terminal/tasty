@@ -14,7 +14,8 @@ pub(crate) struct Entry {
 }
 pub(crate) type Catalog = Vec<Entry>;
 
-#[cfg(test)]
+// 이 도우미를 부르는 App의 네이티브 메뉴 시험은 Linux에서만 컴파일한다.
+#[cfg(all(test, target_os = "linux"))]
 impl Entry {
     pub(crate) fn for_test(owner: &str, kind: &str) -> Self {
         Self {

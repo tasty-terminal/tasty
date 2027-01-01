@@ -407,8 +407,9 @@ impl Screen {
         self.loading.is_some() || self.warns() || matches!(self.official.run, Run::Fetching(_))
     }
 
+    // 아래 두 도우미를 부르는 App 시험은 Linux에서만 컴파일한다.
     /// 6단계에서 버전 경고가 떠 있는 상태로 만든다.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn warn_for_test(&mut self) {
         while self.wizard.step() != SetupStep::Plugins {
             self.wizard.next();
@@ -417,7 +418,7 @@ impl Screen {
     }
 
     /// 6단계에서 플러그인 하나를 내려받는 상태로 만든다. 돌려준 함수를 부르면 받지 못하고 끝난다.
-    #[cfg(test)]
+    #[cfg(all(test, target_os = "linux"))]
     pub(crate) fn fetch_for_test(&mut self) -> Box<dyn FnOnce()> {
         while self.wizard.step() != SetupStep::Plugins {
             self.wizard.next();
