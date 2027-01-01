@@ -150,11 +150,14 @@ pub(super) fn install(
     webview: &ICoreWebView2,
     top_level: &Rc<RefCell<TopLevelAdmission>>,
     frames: &Rc<RefCell<SubframeNavigations>>,
+    scripts: Rc<super::super::host_script::Grant>,
     surface_id: u32,
 ) -> windows::core::Result<()> {
     let frames_start = frames.clone();
     let start = NavigationStartingEventHandler::create(Box::new(
         move |_sender, args| -> windows::core::Result<()> {
+            // SCRIPT 요청만으로는 iframe과 주 문서를 구별할 수 없다. 프레임 탐색부터 새 소유자 로드까지 닫는다.
+            scripts.request(None);
             let Some(args) = args else { return Ok(()) };
             let mut raw = 0u64;
             // SAFETY: args는 이 콜백 동안 valid하며 main thread에서 읽는다. 출력 값은 지역 변수다.

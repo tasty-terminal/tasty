@@ -50,7 +50,7 @@ const EXPECTED: &[(&str, usize)] = &[
     ("ui", 1),
     ("view", 3),
     ("webhook", 6),
-    ("webview", 4), // + webview.open_external·webview.set_zoom·webview.post_message — plugin 전용, CLI 진입점 없음
+    ("webview", 5), // + webview.set_script·webview.open_external·webview.set_zoom·webview.post_message — plugin 전용, CLI 진입점 없음
     ("window", 7),
     ("workspace", 6),
     ("workspace_category", 5),

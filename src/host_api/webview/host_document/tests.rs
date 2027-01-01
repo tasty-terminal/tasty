@@ -701,3 +701,13 @@ fn a_reload_whose_header_cannot_be_read_gets_no_body() {
     );
     assert_eq!(serve(&mut docs, &b).as_deref(), Some("b"));
 }
+
+#[test]
+fn a_script_address_is_never_a_host_document() {
+    let scripts = super::super::host_script::Scripts::new(7);
+    let url = scripts.set("app.js", "42").unwrap().url;
+    let mut docs = HostDocuments::default();
+    assert_eq!(page(&mut docs, &url, 1), StartDecision::Cancel);
+    assert!(docs.respond(&url, true, true, false).is_none());
+    assert!(docs.respond(&url, true, false, false).is_none());
+}

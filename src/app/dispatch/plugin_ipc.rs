@@ -192,6 +192,10 @@ impl App {
             self.handle_webview_message(&call);
             return;
         }
+        if call.method == "webview.set_script" {
+            self.handle_ipc_webview_set_script(&call);
+            return;
+        }
         if call.method == "webview.set_zoom" {
             self.handle_ipc_webview_set_zoom(&call);
             return;

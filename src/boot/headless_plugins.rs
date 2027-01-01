@@ -690,6 +690,18 @@ pub(crate) fn dispatch_plugin_call(
         }
         return;
     }
+    if call.method == "webview.set_script" {
+        use crate::ipc::handler::webview::script;
+        let outcome = script::parse_set_script(&call.params).and_then(|req| {
+            script::set_plugin_script(&engine.as_ref(), &call.plugin_id, req)
+                .unwrap_or_else(|| Err(script::script_target_missing(req.sid)))
+        });
+        let (result, error, code) = script::script_call_result(outcome);
+        if let Some(mgr) = app.plugin_manager.as_mut() {
+            mgr.send_plugin_call_result(&call, result, error, code);
+        }
+        return;
+    }
     // GUI와 같은 공용 함수로 기록한다. 그릴 창이 없어 값만 RemoteSurface에 남는다.
     if call.method == "webview.set_zoom" {
         let outcome =

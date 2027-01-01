@@ -4,6 +4,7 @@
 //! 반환한다(WebView2가 그 뒤에 하는 일은 확인하지 않았다). 판정과 본문 표는 OS 무관 모듈에 있다.
 
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
 
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -18,11 +19,13 @@ use super::super::host_document::{
     host_document_url, host_load_header, is_reserved, parse_host_load, retry_via_host_document,
     sent_for_current_load,
 };
+use super::super::host_script::Grant;
 use super::super::load_generation::end_cancelled_navigation;
 use tasty_html_script::top_level::{StartKind, TopLevelAdmission};
 
 /// view 하나의 예약 호스트 응답 준비물. 404 응답은 미리 만들어 요청 때 실패할 호출을 줄인다.
 pub(super) struct Responder {
+    scripts: Rc<Grant>,
     environment: ICoreWebView2Environment,
     not_found: ICoreWebView2WebResourceResponse,
 }
@@ -31,6 +34,7 @@ pub(super) struct Responder {
 pub(super) fn install(
     webview: &ICoreWebView2,
     environment: &ICoreWebView2Environment,
+    scripts: Rc<Grant>,
 ) -> Result<Responder> {
     let view22: ICoreWebView2_22 = webview.cast()?;
     for filter in RESERVED_FILTERS {
@@ -73,6 +77,7 @@ pub(super) fn install(
         )?
     };
     Ok(Responder {
+        scripts,
         environment: environment.clone(),
         not_found,
     })
@@ -80,8 +85,8 @@ pub(super) fn install(
 
 /// 예약 호스트 요청에 보낸 응답.
 struct Reply {
-    /// 본문을 실은 200 응답이다(아니면 404).
-    body: bool,
+    /// 문서 응답만 탐색 상태와 commit 판정에 참여한다.
+    document: bool,
     sent: Result<()>,
 }
 
@@ -100,14 +105,14 @@ impl Responder {
     ) -> Result<()> {
         let reply = self.reply(documents, subframe_pending, uri, args)?;
         match reply.sent {
-            Ok(()) if reply.body => documents.borrow_mut().served(),
+            Ok(()) if reply.document => documents.borrow_mut().served(),
             Ok(()) => {}
             Err(e) => {
                 tracing::error!(
-                    "WebView surface {surface}: answering a host document request failed ({e}); \
+                    "WebView surface {surface}: answering a reserved resource request failed ({e}); \
                      the request is left without a response"
                 );
-                if reply.body {
+                if reply.document {
                     nav_state.set(NavState::Failed);
                 }
             }
@@ -116,9 +121,9 @@ impl Responder {
     }
 
     /// 예약 호스트 요청 하나를 끝낸다. 요청 정보(`Request`·`Method`·`ResourceContext`) 조회가 성공하면 지금
-    /// main 탐색의 문서 요청에는 본문을, 나머지에는 404를 보낸다. 조회가 실패하면 응답을 고르기 전에 오류로
+    /// main 문서와 허용한 스크립트에만 본문을 준다. 조회가 실패하면 응답을 고르기 전에 오류로
     /// 돌아간다(응답을 설정하지 않는다).
-    /// `body`는 본문을 실은 200 응답인지, `sent`는 `SetResponse` 결과다. 실패하면 응답이 설정되지 않는다(그 뒤 WebView2의 동작은 확인하지 않았다).
+    /// `sent`는 `SetResponse` 결과다. 실패하면 응답이 설정되지 않는다(그 뒤 WebView2의 동작은 확인하지 않았다).
     fn reply(
         &self,
         documents: &RefCell<HostDocuments>,
@@ -127,7 +132,7 @@ impl Responder {
         args: &ICoreWebView2WebResourceRequestedEventArgs,
     ) -> Result<Reply> {
         // SAFETY: request COM objects are used on the WebView2 apartment thread.
-        let (is_get, is_document) = unsafe {
+        let (is_get, context) = unsafe {
             let request = args.Request()?;
             let mut method = PWSTR::null();
             request.Method(&mut method)?;
@@ -135,37 +140,45 @@ impl Responder {
             CoTaskMemFree(Some(method.0.cast()));
             let mut context = COREWEBVIEW2_WEB_RESOURCE_CONTEXT::default();
             args.ResourceContext(&mut context)?;
-            (
-                is_get,
-                context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT,
-            )
+            (is_get, context)
         };
+        let is_document = context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT;
+        let is_script = context == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT;
         let body = documents
             .borrow_mut()
             .respond(uri, is_get, is_document, subframe_pending);
-        let response = match body.map(|body| self.document(&body)) {
-            Some(Ok(response)) => Some(response),
-            Some(Err(e)) => {
-                tracing::warn!("host document response could not be built ({e}); answering 404");
+        let response = if let Some(body) = body {
+            Some(self.content(body.as_bytes(), "text/html"))
+        } else {
+            self.scripts
+                .respond(uri, is_get, is_script)
+                .map(|bytes| self.content(&bytes, "text/javascript"))
+        };
+        let response = response.and_then(|result| match result {
+            Ok(response) => Some(response),
+            Err(e) => {
+                tracing::warn!(
+                    is_script,
+                    "reserved resource response could not be built ({e}), answering 404"
+                );
                 None
             }
-            None => None,
-        };
-        let body = response.is_some();
+        });
+        let document = is_document && response.is_some();
         let response = response.unwrap_or_else(|| self.not_found.clone());
         // SAFETY: live args and response on the apartment thread.
         let sent = unsafe { args.SetResponse(&response) };
-        Ok(Reply { body, sent })
+        Ok(Reply { document, sent })
     }
 
-    fn document(&self, body: &Arc<str>) -> Result<ICoreWebView2WebResourceResponse> {
+    fn content(&self, body: &[u8], mime: &str) -> Result<ICoreWebView2WebResourceResponse> {
         // The memory stream owns its byte copy.
         // SAFETY: SHCreateMemStream copies the slice; the environment is live on this thread.
         unsafe {
-            let stream = SHCreateMemStream(Some(body.as_bytes()))
+            let stream = SHCreateMemStream(Some(body))
                 .ok_or_else(|| Error::from_hresult(windows::Win32::Foundation::E_OUTOFMEMORY))?;
             let headers = format!(
-                "Content-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\
+                "Content-Type: {mime}; charset=utf-8\r\nContent-Length: {}\r\n\
                  Cache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\
                  X-Content-Type-Options: nosniff\r\n",
                 body.len()
@@ -225,6 +238,7 @@ pub(super) fn process_ended(documents: &RefCell<HostDocuments>, renderer: bool) 
 /// 적어 완료가 chrome을 바꾸지 않게 한다(`end_cancelled_navigation`).
 pub(super) fn start(
     documents: &RefCell<HostDocuments>,
+    scripts: &Grant,
     chrome: (&Cell<NavState>, &Cell<Option<u64>>),
     top_level: &RefCell<TopLevelAdmission>,
     latest: u64,
@@ -232,6 +246,7 @@ pub(super) fn start(
     args: Option<&ICoreWebView2NavigationStartingEventArgs>,
 ) -> Result<StartDecision> {
     let Some(args) = args else {
+        scripts.request(None);
         return Ok(StartDecision::NotReserved);
     };
     let mut uri = PWSTR::null();
@@ -265,6 +280,11 @@ pub(super) fn start(
         );
     }
     if decision != StartDecision::Cancel {
+        if decision == StartDecision::HostLoad && header != HostLoadHeader::Load(latest) {
+            scripts.request(None);
+        } else {
+            scripts.started(decision, &text);
+        }
         return Ok(decision);
     }
     // SAFETY: live args on the apartment thread.

@@ -16,6 +16,7 @@ pub(crate) mod plugin_popup_events;
 pub(crate) mod plugin_popup_ipc;
 mod plugin_webview_message;
 pub(crate) mod plugin_webview_open;
+mod plugin_webview_script;
 pub(crate) mod plugin_webview_zoom;
 pub(crate) mod popup_opens;
 pub(crate) mod surface_lifecycle;

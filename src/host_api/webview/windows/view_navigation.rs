@@ -74,7 +74,22 @@ impl PlatformWebView {
         load
     }
 
+    pub(crate) fn set_host_scripts(
+        &self,
+        scripts: std::sync::Weak<super::super::host_script::Scripts>,
+    ) {
+        self.script_grant.bind(scripts);
+    }
+
+    pub(crate) fn script_request(
+        &self,
+        owner: Option<&std::sync::Arc<std::sync::atomic::AtomicU64>>,
+    ) {
+        self.script_grant.request(owner);
+    }
+
     pub fn load_url(&self, url: &str) {
+        self.script_grant.request(None);
         if self
             .entry_source
             .as_ref()
@@ -119,7 +134,10 @@ impl PlatformWebView {
             }
         });
         let html = HSTRING::from(html);
+        let scripts = self.script_grant.clone();
+        let latest = self.host_load.clone();
         self.send_navigation("NavigateToString", false, Some(load), move |wv| {
+            scripts.sending(latest.get() == load);
             // SAFETY: HSTRING은 클로저가 갖고 있어 호출 끝까지 살아있고 NavigateToString은 main thread 호출.
             let result = unsafe { wv.NavigateToString(&html) };
             // 상한을 넘어 거절된 문서는 host 전용 주소로 한 번 다시 싣는다(`super::super::host_document`).
@@ -156,6 +174,7 @@ impl PlatformWebView {
         let host_load = self.host_load.clone();
         let chrome_generation = self.chrome_generation.clone();
         let surface_id = self.surface_id;
+        let scripts = self.script_grant.clone();
         self.bed_focus.navigate(
             surface_id,
             call,
@@ -166,6 +185,9 @@ impl PlatformWebView {
                         top_level.borrow_mut().withdraw(&Designation::Next);
                     }
                     if let Some(load) = load {
+                        if host_load.get() == load {
+                            scripts.request(None);
+                        }
                         end_rejected_load(&nav_state, &chrome_generation, host_load.get(), load);
                     }
                 }

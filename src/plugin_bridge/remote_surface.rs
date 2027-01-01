@@ -27,6 +27,8 @@ pub struct RemoteSurface {
     pub snapshot_cache: Arc<Mutex<Option<Value>>>,
     /// 플러그인 응답으로 갱신하는 표시 이름.
     pub display_name: Arc<Mutex<String>>,
+    #[cfg(all(feature = "gui", any(windows, test)))]
+    pub(crate) webview_scripts: Arc<crate::webview::host_script::Scripts>,
     /// webview.set_url로 받은 URL. sync_webviews가 네이티브 WebView에 반영한다.
     pub webview_url: Arc<Mutex<Option<String>>>,
     #[cfg(feature = "gui")]
@@ -127,6 +129,8 @@ impl RemoteSurface {
             capabilities: Default::default(),
             snapshot_cache: Arc::new(Mutex::new(None)),
             display_name: Arc::new(Mutex::new(initial_name)),
+            #[cfg(all(feature = "gui", any(windows, test)))]
+            webview_scripts: Arc::new(crate::webview::host_script::Scripts::new(id)),
             webview_url: Arc::new(Mutex::new(None)),
             #[cfg(feature = "gui")]
             document_revision: AtomicU64::new(0),

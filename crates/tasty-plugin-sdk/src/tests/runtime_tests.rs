@@ -1340,3 +1340,70 @@ fn focus_is_optional_and_never_read_from_plugin_snapshot_data() {
     }
     assert_eq!(plugin.0, [Some(false), Some(true), None]);
 }
+
+#[test]
+fn webview_set_script_sends_null_for_removal_and_preserves_host_errors() {
+    struct ScriptCaller(mpsc::Sender<HostHandle>);
+    impl Plugin for ScriptCaller {
+        fn id(&self) -> &str {
+            "test.keeper"
+        }
+        fn create_surface(&mut self, _: SurfaceCreateCtx) -> SurfaceResult {
+            SurfaceResult::default()
+        }
+        fn on_start(&mut self, host: HostHandle, _: crate::BusHandle) {
+            self.0.send(host).unwrap();
+        }
+    }
+    let (tx, rx) = mpsc::channel();
+    let (mut stream, mut reader, done) = run_plugin_against_fake_host(ScriptCaller(tx));
+    reader
+        .get_ref()
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+    let host = rx.recv().unwrap();
+    let mut exchange = |source: Option<&'static str>, mut reply: Value| {
+        let handle = host.clone();
+        let call = std::thread::spawn(move || handle.set_webview_script(9, "a.js", source));
+        let line = next_line_skipping_result_ack(&mut reader).unwrap();
+        let value: Value = serde_json::from_str(&line).unwrap();
+        let event = &value["event"];
+        assert_eq!(event["method"], "webview.set_script");
+        assert_eq!(
+            event["params"],
+            json!({"surface_id":9,"name":"a.js","source":source})
+        );
+        reply["call_id"] = event["call_id"].clone();
+        send_line(
+            &mut stream,
+            &PluginRequest::new(METHOD_IPC_RESULT, reply, RESULT_REQUEST_ID),
+        );
+        call.join().unwrap()
+    };
+    let result = exchange(Some("문서"), json!({"result":{"url":"opaque","bytes":6}}))
+        .unwrap()
+        .unwrap();
+    assert_eq!(result.url, "opaque");
+    assert_eq!(result.bytes, 6);
+    for removed in [true, false] {
+        assert_eq!(
+            exchange(None, json!({"result":{"removed":removed}})).unwrap(),
+            None
+        );
+    }
+    assert!(
+        matches!(exchange(Some("x"),json!({"error":"unsupported","error_code":-32000})),
+        Err(PluginError::HostCall {code:Some(-32000),message,..}) if message=="unsupported")
+    );
+    assert!(exchange(Some("x"), json!({"result":{}})).is_err());
+    assert!(exchange(None, json!({"result":{}})).is_err());
+    send_line(
+        &mut stream,
+        &PluginRequest::new(METHOD_SHUTDOWN, json!({}), 99),
+    );
+    assert_eq!(
+        done.recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap(),
+        Ok(())
+    );
+}

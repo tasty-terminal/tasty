@@ -217,6 +217,31 @@ impl HostHandle {
         self.call_with_id(call_id, method_str, params)
     }
 
+    /// 자기 WebView의 여러 HTML에서 쓸 스크립트를 한 번 등록한다. 반환한 URL은
+    /// `<script src>`에 그대로 쓰며 같은 surface의 native view 재생성 뒤에도 유효하다.
+    /// 등록이 어떤 `Err`로든 실패하면 그 surface에서 반복 시도하지 말고 인라인으로 대체한다.
+    /// `source: None`은 해제이며 이미 없을 때도 `Ok(None)`이다.
+    pub fn set_webview_script(
+        &self,
+        surface_id: u32,
+        name: &str,
+        source: Option<&str>,
+    ) -> Result<Option<crate::WebviewScriptRegistered>, PluginError> {
+        use tasty_plugin_protocol::{METHOD_WEBVIEW_SET_SCRIPT, WebviewSetScriptParams};
+        let params = WebviewSetScriptParams {
+            surface_id,
+            name: name.to_owned(),
+            source: source.map(str::to_owned),
+        };
+        let reply = self.call(METHOD_WEBVIEW_SET_SCRIPT, serde_json::to_value(params)?)?;
+        if source.is_some() {
+            serde_json::from_value(reply).map(Some).map_err(Into::into)
+        } else {
+            serde_json::from_value::<bool>(reply["removed"].clone())?;
+            Ok(None)
+        }
+    }
+
     fn call_with_id(
         &self,
         call_id: u64,

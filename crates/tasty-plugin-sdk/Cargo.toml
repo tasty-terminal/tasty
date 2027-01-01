@@ -42,6 +42,7 @@ libc = "0.2"
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_Threading", "Win32_System_IO"] }
 
 [dev-dependencies]
+tracing-subscriber = "0.3"
 tempfile = "3"
 # Windows 상속 시험이 연결 자리의 이음새(socket_inherit::seam)를 켠다.
 tasty-utils = { path = "../tasty-utils", features = ["test-support"] }

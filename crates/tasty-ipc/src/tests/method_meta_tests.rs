@@ -1012,3 +1012,17 @@ fn post_message_rejects_external_callers() {
     );
     assert_eq!(reply.error.unwrap().code, -32016);
 }
+
+#[test]
+fn webview_set_script_is_idempotent_and_rejects_external_callers() {
+    let method = "webview.set_script";
+    let meta = method_meta(method).unwrap();
+    assert!(meta.plugin_callable && meta.plugin_only);
+    assert_eq!(meta.required, &[Permission::SurfaceWrite]);
+    assert_eq!(meta.effect, crate::method_meta::MethodEffect::Idempotent);
+    let reply = crate::protocol::JsonRpcResponse::unrouted_for_external_caller(
+        serde_json::json!(1),
+        method,
+    );
+    assert_eq!(reply.error.unwrap().code, -32016);
+}

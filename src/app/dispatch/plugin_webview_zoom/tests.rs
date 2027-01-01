@@ -113,3 +113,22 @@ fn a_parked_surface_records_the_value_and_uses_it_after_resuming() {
         170.0
     );
 }
+
+#[test]
+fn webview_set_script_finds_a_parked_surface() {
+    use super::super::plugin_webview_script::record_plugin_script;
+    let mut reg = EngineRegistry::default();
+    let (state, session) = markdown_session(41);
+    reg.park_for_test(state, session);
+    let params = serde_json::json!({"surface_id":41,"name":"app.js","source":"ok"});
+    let req = crate::ipc::handler::webview::script::parse_set_script(&params).unwrap();
+    let result = record_plugin_script(&reg, std::iter::empty(), OWNER, req);
+    if cfg!(windows) {
+        assert_eq!(result.unwrap()["bytes"], 2);
+    } else {
+        assert_eq!(
+            result.unwrap_err().1,
+            "webview.set_script: not supported on this host"
+        );
+    }
+}

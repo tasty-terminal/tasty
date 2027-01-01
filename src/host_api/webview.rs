@@ -15,6 +15,8 @@ mod file_read_scope;
 mod file_stamp;
 #[cfg(any(windows, test))]
 mod host_document;
+#[cfg(any(windows, test))]
+pub(crate) mod host_script;
 #[cfg(target_os = "linux")]
 pub(crate) mod http_context;
 #[cfg(any(target_os = "linux", target_os = "macos", windows))]

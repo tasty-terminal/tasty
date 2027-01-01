@@ -413,6 +413,8 @@ fn load_initial_url(
     {
         wv.load_url(url);
     } else {
+        #[cfg(windows)]
+        wv.script_request(message_owner(view, engine, sid));
         wv.load_html(url);
     }
     view.webview_loaded_urls.insert(sid, url.clone());
@@ -485,6 +487,8 @@ fn resync_webview_urls(
             {
                 wv.load_url(&url);
             } else {
+                #[cfg(windows)]
+                wv.script_request(message_owner(view, engine, sid));
                 wv.load_html(&url);
             }
             view.webview_loaded_urls.insert(sid, url);

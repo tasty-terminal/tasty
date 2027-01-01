@@ -87,6 +87,7 @@ pub struct PlatformWebView {
     host_load: Rc<Cell<u64>>,
     /// 상한을 넘어 거절된 host HTML을 다시 싣는 host 전용 문서 표(`super::host_document`).
     host_documents: Rc<RefCell<HostDocuments>>,
+    script_grant: Rc<super::host_script::Grant>,
     /// 예약 호스트 처리를 달았다. 없으면 host 전용 주소로 다시 싣지 않는다.
     host_document_ready: bool,
     /// 호출자가 이 view의 다시 싣기를 허용했다(`set_host_document_allowed`).
@@ -327,6 +328,7 @@ impl PlatformWebView {
                 Err(e) => tracing::warn!("WebView2 Settings() failed: {e}"),
             }
 
+            let script_grant = Rc::new(super::host_script::Grant::default());
             let messages = Rc::new(super::message::Channel::default());
             let nav_state = Rc::new(Cell::new(NavState::Idle));
             let host_documents: Rc<RefCell<HostDocuments>> = Rc::default();
@@ -353,7 +355,7 @@ impl PlatformWebView {
             // ResourceContext)나 `SetResponse`가 실패하면 응답을 설정하지 못한 채 반환한다(그 뒤 WebView2의
             // 동작은 확인하지 않았다. entry·HTTP view는 자기 경로가 맡는다).
             let host_responder = if http.is_none() && entry_source.is_none() {
-                match host_document::install(&webview, &env) {
+                match host_document::install(&webview, &env, script_grant.clone()) {
                     Ok(responder) => Some(Rc::new(responder)),
                     Err(e) => {
                         tracing::warn!(
@@ -496,18 +498,21 @@ impl PlatformWebView {
             let host_load: Rc<Cell<u64>> = Rc::default();
             let load_start = host_load.clone();
             let started = messages.clone();
+            let scripts_start = script_grant.clone();
             let h_start = NavigationStartingEventHandler::create(Box::new(
                 move |sender, args| -> windows::core::Result<()> {
                     // 호스트가 보내지 않은 host 전용 주소 탐색(본문 안 상대 링크 등)은 chrome을 바꾸기 전에 취소한다.
                     let chrome = (&*nav_start, &*chrome_start);
                     let host_start = host_document::start(
                         &docs_start,
+                        &scripts_start,
                         chrome,
                         &top_start,
                         load_start.get(),
                         surface_id,
                         args.as_ref(),
-                    )?;
+                    )
+                    .inspect_err(|_| scripts_start.request(None))?;
                     if host_start == StartDecision::Cancel {
                         return Ok(());
                     }
@@ -862,6 +867,7 @@ impl PlatformWebView {
             // iframe·GPU·utility process 종료는 main frame 로드를 끝내지 않으므로 건너뛴다.
             let nav_failed = nav_state.clone();
             let docs_failed = host_documents.clone();
+            let scripts_failed = script_grant.clone();
             let bed_failed = bed_focus.clone();
             let ended_failed = content_process_ended.clone();
             let gate_failed = script_gate.clone();
@@ -880,6 +886,7 @@ impl PlatformWebView {
                         &nav_failed,
                         &ended_failed,
                         |renderer| {
+                            scripts_failed.request(None);
                             host_document::process_ended(&docs_failed, renderer);
                             if renderer {
                                 bed_failed.renderer_ended(surface_id);
@@ -959,8 +966,14 @@ impl PlatformWebView {
             click_slot.borrow_mut().clone_from(&click);
             same_document::install(&webview, surface_id, parent, &pending_navigations, click)
                 .map_err(|e| transient(format!("same-document navigation setup failed: {e}")))?;
-            remote_block::install(&webview, &top_level, &frames, surface_id)
-                .map_err(|e| transient(format!("top-level navigation setup failed: {e}")))?;
+            remote_block::install(
+                &webview,
+                &top_level,
+                &frames,
+                script_grant.clone(),
+                surface_id,
+            )
+            .map_err(|e| transient(format!("top-level navigation setup failed: {e}")))?;
 
             Ok(Self {
                 page_feedback,
@@ -982,6 +995,7 @@ impl PlatformWebView {
                 chrome_generation,
                 host_load,
                 host_documents,
+                script_grant,
                 host_document_ready: host_responder.is_some(),
                 host_document_allowed: Rc::default(),
                 host_document_view: NEXT_HOST_DOCUMENT_VIEW
@@ -1071,6 +1085,7 @@ mod control;
 impl Drop for PlatformWebView {
     fn drop(&mut self) {
         // 붙잡은 탐색을 버리고, controller를 닫은 뒤 늦게 온 바탕 포커스 완료가 탐색을 보내지 않게 한다.
+        self.script_grant.request(None);
         self.bed_focus.close();
         if let Some(source) = &self.entry_source {
             source.retire();

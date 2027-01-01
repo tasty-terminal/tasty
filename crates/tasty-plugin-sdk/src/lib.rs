@@ -46,6 +46,7 @@ pub use plugin::{
 };
 pub use runtime::run;
 pub use shared_buffer::SharedBuffer;
+pub use tasty_plugin_protocol::WebviewScriptRegistered;
 /// 팝업 선언·열기 타입. [`host::HostHandle::declare_popup`]·[`host::HostHandle::show_popup`]이 받는다.
 pub use tasty_plugin_protocol::popup_decl::{
     PopupAnchor, PopupDecl, PopupEscape, PopupFit, PopupInstances, PopupKeyboard,

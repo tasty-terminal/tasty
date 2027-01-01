@@ -1,5 +1,7 @@
 //! 플러그인이 RemoteSurface에 URL·실행 중 배율을 설정하면 sync_webviews가 native WebView에 반영한다.
 
+pub(crate) mod script;
+
 use super::pipeline::params::require_u32;
 use serde_json::Value;
 
@@ -198,7 +200,7 @@ mod tests {
     use serde_json::json;
     use tasty_model::SplitDirection;
 
-    fn fixture(
+    pub(super) fn fixture(
         markdown_count: u32,
         sole_markdown: bool,
     ) -> (
@@ -323,7 +325,7 @@ mod tests {
         }
     }
 
-    fn remote_surface<'a>(
+    pub(super) fn remote_surface<'a>(
         engine: &'a crate::runtime::engine::engine_access::EngineRef<'_>,
         sid: u32,
     ) -> &'a crate::plugin_bridge::remote_surface::RemoteSurface {

@@ -18,6 +18,7 @@ pub mod popup_spec;
 pub mod protocol;
 pub mod start;
 pub mod task_turn;
+pub mod webview_script;
 pub mod window;
 
 pub use edit::{CAPABILITY_EDIT_OUTCOME, EditRequestWire, EditResultWire};
@@ -50,3 +51,8 @@ pub use protocol::{
     METHOD_SURFACE_SET_CONTEXT, METHOD_SURFACE_SNAPSHOT, METHOD_WEBVIEW_NAVIGATION_ATTEMPT,
 };
 pub use start::CAPABILITY_START_FINISHED;
+pub use webview_script::{
+    MAX_WEBVIEW_SCRIPT_BYTES, MAX_WEBVIEW_SCRIPT_NAME, MAX_WEBVIEW_SCRIPT_TOTAL_BYTES,
+    MAX_WEBVIEW_SCRIPTS, METHOD_WEBVIEW_SET_SCRIPT, WebviewScriptRegistered,
+    WebviewSetScriptParams,
+};

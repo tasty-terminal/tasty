@@ -1,0 +1,19 @@
+manifest_version = 1
+id = "org.example.webview-script"
+name = "WebView script example"
+version = "0.1.0"
+api_version = "1"
+event_subscribe = ["surface.refresh_requested"]
+
+[entry]
+type = "process"
+command = "webview_script"
+
+[[surface_kinds]]
+kind = "webview_script"
+display_name_i18n_key = "surface.kind.webview_script"
+rendering = "webview"
+lazy_webview = true
+
+[surface_kinds.webview_defaults]
+sandbox_scripts = false

@@ -16,6 +16,8 @@
 
 ### Added
 
+- Windows GUI에서 소유 플러그인이 `webview.set_script {surface_id, name, source}`로 스크립트를 등록하면 `{url, bytes}`를 받는다. `source: null`로 해제하면 `{removed}`를 받는다. 이름은 ASCII 1–64자, 스크립트는 UTF-8 8 MiB 이하이며 surface당 최대 4개, 합계 16 MiB다. 미지원 호스트의 오류(-32000)나 구 호스트의 미등록 메서드 오류를 포함해 등록 실패 시 기존 인라인 HTML로 대체한다. 매니페스트와 기존 호출 형식이 그대로이고 지원 여부는 호출로 판별하므로 `HOST_API_VERSION`을 유지한다. [WebView 계약](../../docs/design/systems/webview.md#플러그인-스크립트-등록)
+
 - 플러그인이 계정 창에 보일 페이지를 매니페스트의 `[[contributes.account_pages]]`(`id`·`title_key`·`popup_id`)로 선언한다. 페이지는 같은 매니페스트의 egui-mesh 팝업이고 기존 `popup.set_context`·`popup.closed`로 그려지고 닫힌다. 새 메서드는 없다. 이 선언을 위해 호스트 API를 `1.2`로 올렸다. API `1`·`1.1` 플러그인도 계속 사용할 수 있고, 계정 페이지를 선언하는 플러그인은 `api_version = "1.2"`를 적는다. [plugin 개발](../../docs/dev-guide/plugin-development.md)을 참고한다.
 - 플러그인 → 호스트 알림 `popup_paint_frame`에 선택 필드 `focus_exit`(`"forward"`·`"backward"`, 타입 `FocusExitWire`)를 더했다. Tab이 팝업 내용의 마지막 정지점을, 또는 Shift+Tab이 첫 정지점을 지난 프레임에만 싣는다. SDK의 `EguiMeshPopup`이 채우므로 플러그인 코드는 바꾸지 않고 새 SDK로 다시 빌드하면 된다. 호스트는 계정 창의 페이지에서만 이 값을 써서 포커스를 창의 다음 자리로 옮긴다. 이전 SDK로 빌드한 플러그인은 이 값을 보내지 않으며 Tab이 페이지 안에서만 돈다. `PluginEvent::PopupPaintFrame`을 직접 만드는 Rust 소스는 `focus_exit: None`을 더해야 다시 컴파일된다. 호스트 API `1.2`에 든다. [egui-mesh 채널](../../docs/dev-guide/egui-mesh-channel.md#계정-창의-페이지)을 참고한다.
 

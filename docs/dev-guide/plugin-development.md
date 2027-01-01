@@ -152,6 +152,44 @@ surface kind 선언에는 host 가 kind-agnostic 하게 소비하는 메타가 �
 
 > Markdown은 플러그인에서 파일 크기를 읽고 실행 중 등록한 확인 팝업을 `popup.show`로 연다.
 
+### WebView 스크립트 재사용
+
+같은 surface에서 생성하는 HTML마다 같은 스크립트가 필요하면 생성·복원 때 한 번만 등록한다. 호스트 API 버전은 그대로다. Windows GUI의 지원 여부는 실제 등록 결과로 판별한다.
+
+```rust
+let script = match host.set_webview_script(sid, "viewer.js", Some(SOURCE)) {
+    Ok(Some(entry)) => format!(
+        r#"<script src="{}" onerror="document.title='load failed'"></script>"#,
+        entry.url
+    ),
+    _ => INLINE_SCRIPT.to_owned(),
+};
+```
+
+- `script`를 surface별로 보관하고 문서를 갱신할 때마다 `webview.set_url`로 보내는 HTML에 넣는다. 성공한 경우 이후 요청에는 주소만 들어간다. `surface.webview_created` 때 다시 등록할 필요가 없다. 플러그인 재시작 뒤에는 다시 등록한다. 해제는 `host.set_webview_script(sid, "viewer.js", None)`이다.
+- 어떤 등록 오류든 그 surface에서는 재시도하지 않고 기존의 안전한 인라인 코드(`INLINE_SCRIPT`)를 사용한다. Linux·macOS·헤드리스의 미지원 응답은 `-32000`과 `webview.set_script: not supported on this host`다. 이 메서드가 없는 호스트에서 현재와 같은 권한 게이트는 미등록 메서드를 `-32001`로 거절한다. 구 버전의 특정 오류 코드에 의존하지 않는다.
+- 등록 성공 뒤에도 리소스 요청이 실패할 수 있다. 페이지의 `onerror` 등으로 실패를 표시한다. 기존 스크립트 설정과 페이지 보안 정책이 실행을 허용해야 한다. 하위 프레임 탐색이 시작되면 추가 스크립트 요청도 거절된다. [대상·이름·한도·문서 수명](../design/systems/webview.md#플러그인-스크립트-등록)을 참고한다.
+
+#### Windows 예제 확인
+
+별도의 debug 인스턴스와 같은 고유한 `TASTY_HOME`을 쓰는 PowerShell에서 다음과 같이 설치한다. `$stage`는 홈 아래의 새 폴더다. 실행 파일과 매니페스트는 [예제](../../crates/tasty-plugin-sdk/examples/webview_script.rs)에 있다.
+
+```powershell
+cargo build --locked -p tasty-plugin-sdk --example webview_script
+$stage = Join-Path $HOME ([guid]::NewGuid().ToString())
+Copy-Item crates/tasty-plugin-sdk/examples/webview_script $stage -Recurse
+Copy-Item target/debug/examples/webview_script.exe $stage
+$tasty = (Resolve-Path target/debug/tasty.exe).Path
+& $tasty plugin install $stage --allow-unverified
+& $tasty new workspace --type webview_script
+& $tasty plugin logs org.example.webview-script
+```
+
+1. 첫 문서에서 `page 1 runs 1`을 보고 공통 새로고침(기본 F5)을 한 번 눌러 `page 2 runs 1`을 확인한다. 예제는 제목과 본문에 같은 값을 쓴다. Windows에서는 본문이나 WebView2 개발자 도구의 제목을 읽는다. `debug.webview.snapshot`은 macOS 전용이다. 로그에는 해당 surface의 `registration #1 OK`가 한 줄만 있어야 한다. 미지원 호스트에서는 `using inline` 한 줄과 같은 본문 표식을 확인한다.
+2. 등록 주소는 개발자 도구에서 `script` 요소의 `src`로 확인한다. 별도로 연 예제 surface의 문서와 원래 surface에서 `load_url`로 연 격리된 HTTP 시험 페이지에서 이 주소를 일반 스크립트로 요청한다. Network 탭에서 404와 표식 미실행을 확인한다. 외부 페이지 시험은 이후 절차와 분리해 새 surface로 반복한다.
+3. 소유 플러그인의 `release_hidden_webview`를 켜고 탭을 숨겼다 다시 표시한다. view 재생성 뒤에도 표식과 등록 한 줄이 유지돼야 한다. 다음 F5는 UTF-16 2 MiB를 넘는 세 번째 문서를, 그다음 F5는 같은 본문의 명시적 재로드를 요청한다. 둘 다 `page 3 runs 1`이어야 한다.
+4. 다음 F5는 등록을 해제하고 옛 주소를 다시 쓴다. Windows에서 `unregistered` 로그와 404, 본문의 `blocked`를 확인한다. 별도 활성 등록을 둔 상태에서 플러그인을 비활성화한 뒤 다시 활성화해 옛 주소가 거절되는지도 확인한다. 기존 플러그인의 인라인 문서와 [원격 파일 응답](html-transfer.md)은 각각 따로 확인한다.
+
 ### 파일 핸들러 (detector + handler)
 
 확장자 → surface 매핑. `[[contributes.detector]]`(확장자 규칙) + `[[contributes.handler]]`(`action = open_surface{surface_kind}`). handler `id` 는 short name — install 단계가 `<plugin_id>/<id>` 로 자동 prefix. priority 동순위면 owner tiebreak `user > plugin > host`. 예: [image](../surfaces/image/index.md)·[markdown](../surfaces/markdown/index.md).

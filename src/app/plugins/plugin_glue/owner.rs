@@ -298,7 +298,18 @@ mod tests {
             EmptyCause::Removed,
         ] {
             reason.cause = cause;
+            let scripts = {
+                let surface = session
+                    .surface_object(5)
+                    .unwrap()
+                    .as_any()
+                    .downcast_ref::<crate::plugin_bridge::remote_surface::RemoteSurface>()
+                    .unwrap();
+                surface.webview_scripts.set("a.js", "ok").unwrap();
+                std::sync::Arc::downgrade(&surface.webview_scripts)
+            };
             stop_slots(&mut session, &reason);
+            assert!(scripts.upgrade().is_none());
             restore_slots(&mut session, "com.other");
             let empty = session
                 .surface_object(5)
