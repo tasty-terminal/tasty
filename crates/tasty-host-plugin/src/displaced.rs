@@ -149,6 +149,10 @@ fn sweep_file(path: &Path) -> io::Result<()> {
         && metadata.permissions().readonly()
     {
         let mut permissions = metadata.permissions();
+        #[expect(
+            clippy::permissions_set_readonly_false,
+            reason = "On Windows this clears FILE_ATTRIBUTE_READONLY and leaves the ACL intact."
+        )]
         permissions.set_readonly(false);
         fs::set_permissions(path, permissions)?;
         return fs::remove_file(path);

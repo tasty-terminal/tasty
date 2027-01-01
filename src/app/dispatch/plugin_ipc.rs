@@ -654,11 +654,19 @@ mod tests {
             gate < intercept,
             "원문에서 게이트({gate})가 인터셉트({intercept})보다 뒤에 있다."
         );
-        // 공유 버퍼 생성, 배율 지정, 페이지 메시지 처리 모두 게이트 뒤에 있다.
+        let methods: Vec<_> = body
+            .lines()
+            .filter_map(|line| line.split_once("call.method =="))
+            .map(|(_, rest)| rest.trim().trim_end_matches(" {"))
+            .collect();
         assert_eq!(
-            body.matches("call.method ==").count(),
-            3,
-            "헤드리스의 메서드명 분기 수가 달라졌다. 각 분기가 게이트 뒤에 있는지 확인한다."
+            methods,
+            [
+                "tasty_plugin_protocol::METHOD_HOST_SHARED_BUFFER_CREATE",
+                r#""webview.post_message""#,
+                r#""webview.set_script""#,
+                r#""webview.set_zoom""#,
+            ]
         );
     }
 

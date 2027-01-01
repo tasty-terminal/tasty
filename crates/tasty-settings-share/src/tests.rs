@@ -647,7 +647,7 @@ fn an_action_the_document_lacks_gets_the_keys_that_are_free() {
     let bindings = |id| keys.get_bindings(id).expect("an action");
     assert_eq!(bindings("new_tab"), ["alt+n"]);
     assert!(bindings("new_workspace").is_empty());
-    assert!(bindings("quit").is_empty());
+    assert_eq!(bindings("quit"), KeybindingSettings::default().quit);
     // 함께 써도 되는 쌍과 범위가 다른 동작은 기본 키를 지킨다.
     assert_eq!(bindings("explorer_refresh"), ["f5"]);
     assert_eq!(bindings("explorer_cursor_up"), ["up"]);
