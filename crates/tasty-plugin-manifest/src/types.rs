@@ -492,6 +492,9 @@ pub struct Contributes {
     /// 호스트 설정 화면에 추가할 페이지와 항목.
     #[serde(default)]
     pub settings_pages: Vec<SettingsPageContribute>,
+    /// 설정 검토에서 플러그인당 한 번 읽는 외부 명령과 공식 설치 안내 주소.
+    #[serde(default)]
+    pub external_command: Option<crate::external_command::ExternalCommandDecl>,
     /// 계정 창에 보일 페이지. 호스트 API 1.2부터 읽는다.
     #[serde(default)]
     pub account_pages: Vec<AccountPageContribute>,

@@ -302,6 +302,7 @@ impl Manifest {
         self.validate_contributed_commands()?;
         self.validate_surface_menu()?;
         self.validate_contributed_settings_pages()?;
+        crate::external_command::validate(&self.contributes)?;
         self.validate_contributed_account_pages()?;
         self.validate_contributed_detectors()?;
         self.validate_contributed_handlers()?;

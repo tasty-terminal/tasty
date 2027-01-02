@@ -20,9 +20,10 @@
 | **Tasty bash·zsh 셸에 넣는 셸 함수** | [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md)(`install`이 쓰는 `codex` 함수) | ★ |
 | **Tasty 자식에서 지울 상속 환경변수** | [claude](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/claude/index.md#tasty-자식에서-지우는-세션-변수) · [codex](https://github.com/tasty-terminal/tasty-official-plugins/blob/develop/docs/plugins/codex/index.md#tasty-자식에서-지우는-세션-변수) (매니페스트만) | ★ |
 | **계정 페이지** (`contributes.account_pages`) | 이 레포 `crates/tasty-plugin-sdk/examples/account_page.rs` — [계정 페이지](#계정-페이지) | ★ |
+| **외부 명령 설치 안내** | [선언 예제](#외부-명령-설치-안내-contributesexternal_command) (매니페스트만) | ★ |
 | **wasm 플러그인** (frozen POC) | `crates/tasty-plugin-sdk-wasm`(workspace-exclude harness) — [호스트 호출 계약](plugin-permissions.md) | ★★ |
 
-wasm 과 계정 페이지를 뺀 나머지는 공식 플러그인 저장소의 `crates/tasty-plugin-<name>/` 에 있다.
+wasm, 계정 페이지, 외부 명령 설치 안내를 뺀 나머지는 공식 플러그인 저장소의 `crates/tasty-plugin-<name>/` 에 있다.
 
 ## 설치 후 연동 옵션
 
@@ -446,6 +447,27 @@ host 는 plugin 프로세스를 띄울 때마다(시작 때, enable·설치, 재
 #### 자기 설정 변경 이벤트
 
 설정 파일 쓰기에 성공한 저장으로 `plugin_settings.<plugin_id>` 가 바뀌면 host 는 그 plugin 에만 `plugin.settings_changed { changed, removed }` 를 owner unicast 로 보낸다(구독 선언 불필요, [이벤트 목록](../reference/event-catalog.md)). 쓰기에 성공한 변경마다 최대 한 번이고 저장 순서를 따른다. 쓰기에 실패한 저장, 값이 같은 저장, 다른 plugin 의 변경으로는 오지 않는다. 실행 중이 아니거나 송신 큐가 차면 다시 보내지 않고, 종료가 시작된 뒤 확정된 변경도 보내지 않는다. 실행 시점 맞춤의 고쳐 쓰기도 쓰기에 성공한 저장이라 같은 규칙으로 보낸다. 막 띄운 plugin 이 이미 읽은 값과 같은 변경을 받을 수 있다. 그래서 plugin 은 시작할 때 `settings.get_plugin_setting` 으로 현재 값을 읽는다.
+
+### 외부 명령 설치 안내 (`contributes.external_command`)
+
+플러그인 사용에 별도 프로그램이 필요하면 명령 이름과 공식 설치 문서 주소를 한 쌍으로 선언할 수 있다. 설정 페이지가 여러 개여도 플러그인당 표 하나만 쓴다.
+
+```toml
+[contributes.external_command]
+command = "claude"
+install_url = "https://code.claude.com/docs/ko/setup"
+```
+
+- `command`는 경로와 인자를 뺀 실행 파일 이름이다. 1~64자로, 첫 글자는 ASCII 영문자나 숫자여야 한다. 이후에는 ASCII 영문자·숫자와 `.`, `_`, `-`, `+`만 쓸 수 있다. Windows에서도 확장자를 생략하기를 권한다.
+- `install_url`은 소문자 `https://`로 시작하는 2048자 이하의 문자열이다. ASCII 공백·제어문자와 역슬래시(`\`)는 허용하지 않는다. `https://` 뒤부터 첫 `/`, `?`, `#` 전까지의 부분은 비어 있거나 사용자 정보 구분자 `@`를 포함할 수 없다. `url::Url::parse`로 읽은 결과도 호스트가 있는 HTTPS URL이어야 한다.
+
+두 필드는 모두 문자열이며 원문 그대로 보관한다. `entry.command`는 플러그인을 시작하는 명령이고 `homepage`는 HTTP도 허용하는 플러그인 자체의 홈페이지다. 안내 문구는 호스트가 번역한다. 설치 주소는 매니페스트 값만 사용하며 번역값이나 사용자 설정으로 바꾸지 않는다.
+
+호스트는 선언을 읽을 때 PATH를 검색하거나 명령을 실행하거나 주소에 접속하지 않는다. 프로그램이 설치되지 않아도 선언은 유효하다. 한 필드만 쓰거나 값이 잘못되면 `Manifest::load`가 매니페스트 전체를 거절한다. 오류에는 `contributes.external_command: command …` 또는 `invalid contributes.external_command install_url: …`처럼 고칠 필드가 나온다.
+
+표를 생략하면 기존 동작을 유지한다. 이 키를 모르는 이전 Tasty는 표를 무시하므로 이 선언을 위해 `api_version`이나 `min_tasty_version`을 올릴 필요가 없다.
+
+정본 시험은 `crates/tasty-plugin-manifest/src/tests/external_command_tests.rs`에 있다. `loads_command_and_install_url_verbatim`과 `omitted_declaration_preserves_plugin_fields`는 원문과 기존 필드를, `rejects_incomplete_declarations`, `rejects_invalid_command_names`, `rejects_invalid_install_urls`, `enforces_character_limits`는 필수 필드와 형식·길이 제한을 확인한다.
 
 ### 이벤트 구독 / 윈도우 / 확장
 

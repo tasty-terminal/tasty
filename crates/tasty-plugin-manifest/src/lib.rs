@@ -11,6 +11,7 @@ pub fn supports_api(required: &str) -> bool {
 }
 
 pub mod caller_context;
+pub mod external_command;
 pub mod host_actions;
 pub mod host_version;
 pub mod kind_capabilities;
@@ -22,6 +23,9 @@ pub mod types;
 pub mod validate;
 pub mod validators;
 
+#[cfg(test)]
+#[path = "tests/external_command_tests.rs"]
+mod external_command_tests;
 #[cfg(test)]
 #[path = "tests/hyphen_values_tests.rs"]
 mod hyphen_values_tests;
@@ -38,6 +42,7 @@ mod settings_relation_tests;
 mod tests;
 
 pub use caller_context::{CallerContextDecl, CallerIdFormat, CallerPathEnvDecl};
+pub use external_command::ExternalCommandDecl;
 pub use host_actions::{INHERITABLE_HOST_ACTIONS, is_inheritable};
 pub use host_version::{
     TastyVersionFit, TastyVersionTooOld, VersionShortfall, check_min_tasty_version_source,
