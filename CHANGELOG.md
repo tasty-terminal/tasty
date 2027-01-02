@@ -23,6 +23,10 @@
 
 - 플러그인 매니페스트에 외부 명령 이름과 공식 HTTPS 설치 안내 주소를 함께 적는 선택 항목 [`contributes.external_command`](docs/dev-guide/plugin-development.md#외부-명령-설치-안내-contributesexternal_command)를 추가했다.
 
+### Fixed
+
+- Windows에서 최소화한 메인 창을 복원하면 연결된 디스플레이 창이 메인 창을 가리던 문제를 고쳤다.
+
 ## [0.18.2] - 2027-01-02
 
 ### Security

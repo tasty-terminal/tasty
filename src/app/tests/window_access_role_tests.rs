@@ -335,6 +335,106 @@ fn linked_displays_restack_immediately_on_x11() {
 }
 
 #[test]
+fn display_restore_restacks_only_current_links_below_their_main() {
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "display_restore_restacks_only_current_links_below_their_main",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY, DISPLAY, MAIN], 0, |app, ids, _| {
+        let &[main, first, second, other] = ids else {
+            unreachable!()
+        };
+        app.set_display_link(first, Some(main)).unwrap();
+        app.set_display_link(second, Some(main)).unwrap();
+        app.minimize_group(other, true);
+        app.minimize_group(other, false);
+        assert!(app.display_relations.restack_requests.is_empty());
+
+        app.minimize_group(main, true);
+        assert!(app.display_relations.restack_requests.is_empty());
+        app.view.focused_view_id = Some(other);
+        app.restack_linked_displays(other);
+        app.minimize_group(main, false);
+        assert_eq!(app.view.focused_view_id, Some(other));
+        assert_eq!(
+            std::mem::take(&mut app.display_relations.restack_requests),
+            [(first, main), (second, main)]
+        );
+
+        app.minimize_group(main, true);
+        app.set_display_link(first, None).unwrap();
+        app.minimize_group(main, false);
+        assert_eq!(
+            std::mem::take(&mut app.display_relations.restack_requests),
+            [(second, main)]
+        );
+
+        app.minimize_group(main, true);
+        app.set_display_link(second, None).unwrap();
+        app.minimize_group(main, false);
+        assert!(app.display_relations.restack_requests.is_empty());
+
+        app.minimize_group(main, true);
+        app.set_display_link(first, Some(main)).unwrap();
+        app.minimize_group(main, false);
+        assert_eq!(app.display_relations.restack_requests, [(first, main)]);
+    });
+}
+
+#[test]
+fn display_restore_preserves_user_focus_order_across_program_focus() {
+    use crate::app::display::relay::Origin;
+
+    if crate::test_support::rerun_alone(
+        module_path!(),
+        "display_restore_preserves_user_focus_order_across_program_focus",
+    ) {
+        return;
+    }
+    with_windows(&[MAIN, DISPLAY, DISPLAY, MAIN], 0, |app, ids, _| {
+        let &[main, first, second, other] = ids else {
+            unreachable!()
+        };
+        for display in [first, second] {
+            app.set_display_link(display, Some(main)).unwrap();
+            app.relay_focus(display);
+            app.restack_linked_displays(display);
+        }
+        app.mark_program_focus(first, Origin::Reaction);
+        app.restack_linked_displays(first);
+        app.relay_focus(first);
+        app.minimize_group(main, true);
+        app.minimize_group(main, false);
+        assert_eq!(
+            std::mem::take(&mut app.display_relations.restack_requests),
+            [(first, main), (second, main)]
+        );
+
+        // 두 번째 창이 복원으로 포커스를 받아도 선택 순서는 유지된다.
+        app.relay_focus(other);
+        app.restack_linked_displays(second);
+        app.relay_focus(second);
+        app.restack_linked_displays(main);
+        assert_eq!(
+            std::mem::take(&mut app.display_relations.restack_requests),
+            [(first, main), (second, main)]
+        );
+
+        // 이후 사용자가 두 번째 창을 직접 선택하면 순서가 바뀐다.
+        app.relay_blur(second);
+        app.restack_linked_displays(second);
+        app.minimize_group(main, true);
+        app.minimize_group(main, false);
+        assert_eq!(
+            app.display_relations.restack_requests,
+            [(second, main), (first, main)]
+        );
+    });
+}
+
+#[test]
 fn display_restore_only_returns_focus_to_an_available_main() {
     use crate::app::display::relations::should_return_focus;
 

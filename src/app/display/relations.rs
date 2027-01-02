@@ -86,9 +86,16 @@ impl App {
         let Some(id) = self.engines.of_window(window) else {
             return;
         };
-        self.display_relations
-            .last_focus
-            .insert(id, std::time::Instant::now());
+        // 복원 중 받은 포커스로 사용자가 선택한 디스플레이 순서를 덮어쓰지 않는다.
+        #[cfg(any(windows, all(test, target_os = "linux")))]
+        let record_focus = !self.expects_restore_focus(window, id);
+        #[cfg(not(any(windows, all(test, target_os = "linux"))))]
+        let record_focus = true;
+        if record_focus {
+            self.display_relations
+                .last_focus
+                .insert(id, std::time::Instant::now());
+        }
         #[cfg(not(target_os = "macos"))]
         self.restack_displays_now(window);
         #[cfg(target_os = "macos")]
@@ -268,9 +275,9 @@ impl App {
                 {
                     continue;
                 }
-                #[cfg(target_os = "macos")]
+                #[cfg(any(target_os = "macos", windows, all(test, target_os = "linux")))]
                 let origin = super::relay::Origin::Restore;
-                #[cfg(not(target_os = "macos"))]
+                #[cfg(not(any(target_os = "macos", windows, all(test, target_os = "linux"))))]
                 let origin = super::relay::Origin::Reaction;
                 self.mark_program_focus(child, origin);
             }
@@ -286,6 +293,12 @@ impl App {
             if let Some(view) = self.view.views.get(&window) {
                 view.base().winit.set_minimized(false);
             }
+        }
+        // Windows의 SW_RESTORE는 자식을 맨 위로 올린다. 메인이 포커스를 유지하면
+        // 새 포커스 이벤트가 오지 않으므로 자식을 모두 복원한 직후 순서를 맞춘다.
+        #[cfg(any(windows, all(test, target_os = "linux")))]
+        if !minimized {
+            self.restack_displays_now(window);
         }
     }
 

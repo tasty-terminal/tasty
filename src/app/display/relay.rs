@@ -12,8 +12,9 @@ pub(crate) enum Origin {
     #[cfg(any(debug_assertions, test))]
     Script,
     Reaction,
-    /// 메인 윈도우의 복원이나 재열기를 따라 받은 포커스는 메인으로 돌려준다.
-    #[cfg(any(target_os = "macos", test))]
+    /// macOS에서는 메인 윈도우의 복원이나 재열기를 따라 받은 포커스를 메인으로 돌려준다.
+    /// Windows에서는 포커스를 돌려주지 않고 디스플레이 선택 순서 기록만 건너뛴다.
+    #[cfg(any(target_os = "macos", windows, test))]
     Restore,
 }
 
@@ -38,6 +39,19 @@ impl NativeObservations {
             (engine, generation, now + Duration::from_secs(2), origin),
         );
     }
+
+    #[cfg(any(windows, test))]
+    fn expects_restore_focus(&self, wid: WindowId, engine: EngineId, generation: u64) -> bool {
+        self.focus
+            .get(&wid)
+            .is_some_and(|&(e, g, deadline, origin)| {
+                e == engine
+                    && g == generation
+                    && deadline > Instant::now()
+                    && origin == Origin::Restore
+            })
+    }
+
     fn take_focus(&mut self, wid: WindowId, engine: EngineId, generation: u64) -> Origin {
         self.focus
             .remove(&wid)
@@ -58,6 +72,18 @@ impl App {
                 .expect_focus(wid, id, session.window_generation, origin);
         }
     }
+
+    #[cfg(any(windows, all(test, target_os = "linux")))]
+    pub(super) fn expects_restore_focus(&self, wid: WindowId, engine: EngineId) -> bool {
+        self.engines.sessions.get(engine).is_some_and(|session| {
+            self.display_relations.native.expects_restore_focus(
+                wid,
+                engine,
+                session.window_generation,
+            )
+        })
+    }
+
     pub(crate) fn relay_blur(&mut self, wid: WindowId) {
         // A different process may own focus until the next event for this same window.
         let observations = &mut self.display_relations.native;
@@ -224,4 +250,25 @@ fn display_restore_focus_origin_applies_once_to_the_same_generation() {
     assert_eq!(pending.take_focus(window, engine, 1), Origin::User);
     pending.expect_focus(window, engine, 1, Origin::Restore);
     assert_eq!(pending.take_focus(window, engine, 2), Origin::User);
+}
+
+#[test]
+fn display_program_focus_check_leaves_the_origin_for_relay() {
+    let mut pending = NativeObservations::default();
+    let window = WindowId::from(17);
+    let engine = EngineId::for_test();
+    pending.expect_focus(window, engine, 1, Origin::Restore);
+    assert!(!pending.expects_restore_focus(window, EngineId::for_test(), 1));
+    assert!(!pending.expects_restore_focus(window, engine, 2));
+    assert!(pending.expects_restore_focus(window, engine, 1));
+    assert_eq!(pending.take_focus(window, engine, 1), Origin::Restore);
+    assert!(!pending.expects_restore_focus(window, engine, 1));
+
+    for origin in [Origin::Reaction, Origin::User, Origin::Script] {
+        pending.expect_focus(window, engine, 1, origin);
+        assert!(!pending.expects_restore_focus(window, engine, 1));
+    }
+    pending.expect_focus(window, engine, 1, Origin::Restore);
+    pending.focus.get_mut(&window).unwrap().2 = Instant::now();
+    assert!(!pending.expects_restore_focus(window, engine, 1));
 }
