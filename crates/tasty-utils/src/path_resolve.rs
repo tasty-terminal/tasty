@@ -479,7 +479,7 @@ fn drive_and_root(dir: &Path) -> (Option<char>, Result<String, &'static str>) {
 }
 
 /// `scheme://` 형태인지. 드라이브 문자(`C://x`)는 한 글자라 scheme으로 보지 않는다.
-fn is_url(raw: &str) -> bool {
+pub(crate) fn is_url(raw: &str) -> bool {
     let Some(at) = raw.find("://") else {
         return false;
     };

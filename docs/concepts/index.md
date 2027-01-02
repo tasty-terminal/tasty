@@ -10,4 +10,4 @@
 | [state-model](state-model/index.md) | 계층별 상태 축의 값·소유자·전이·가능한 조합과 계층 사이의 집계·제한·선택 범위 |
 | [plugins](plugins.md) | 플러그인 — 배포/통합 축, surface_kind 렌더 분기, 매니페스트 선언 |
 | [typed-length](typed-length.md) | `PhysicalPx`/`LogicalPx` newtype (DPI 혼동 컴파일 차단) |
-| [path-resolution](path-resolution.md) | 실행 폴더 고정, 파일 경로·실행 명령 해석 규칙과 같은 값 계약 (`tasty_utils::path_resolve`) |
+| [path-resolution](path-resolution.md) | 로컬 경로 입력 보정, 실행 폴더 고정, 파일 경로·실행 명령 해석 규칙과 같은 값 계약 (`tasty_utils::path_input`·`tasty_utils::path_resolve`) |

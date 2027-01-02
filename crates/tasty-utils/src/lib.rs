@@ -6,6 +6,7 @@
 //! file_replace는 설정 파일의 원자 교체·쓰기 잠금·내용 관측값이다.
 //! process_start는 PID가 다시 쓰였는지 가르는 프로세스 시작 시각 조회다.
 //! 테마·설정·DB 등 기능별 경로는 각 크레이트가 path::tasty_home 위에 정의한다.
+//! path_input은 사람이 로컬 경로 칸에 넣은 값 하나를 해석 전에 보정한다.
 //! path_resolve는 한 Tasty 프로세스 안에서 같은 입력을 같은 경로로 푸는 규칙이다.
 //! loop_thread는 메인 루프 스레드에서 끝나는 시간을 정할 수 없는 일을 하지 못하게 하는 단언이다.
 //! host_path는 원격 Tasty의 경로를 그 컴퓨터의 문법(POSIX·Windows)으로 잇고 나눈다.
@@ -22,6 +23,7 @@ pub mod local_path;
 pub mod loop_thread;
 pub mod notify;
 pub mod path;
+pub mod path_input;
 pub mod path_probe;
 pub mod path_resolve;
 pub mod plugin_id;

@@ -1,10 +1,34 @@
 # 경로 해석 (Path resolution)
 
-한 Tasty 프로세스 안에서 사용자가 준 경로 문자열을 푸는 규칙이다. 판정하는 곳과 쓰는 곳이 서로 다른 기준으로 경로를 풀어 다른 파일을 가리키는 일을 막는다. 구현은 `tasty_utils::path_resolve`(`crates/tasty-utils/src/path_resolve.rs`) 하나다. 다른 문서는 이 규칙을 다시 적지 않고 이 문서를 링크한다.
+한 Tasty 프로세스 안에서 사용자가 준 경로 문자열을 푸는 규칙이다. 판정하는 곳과 쓰는 곳이 서로 다른 기준으로 경로를 풀어 다른 파일을 가리키는 일을 막는다. 경로 해석은 `tasty_utils::path_resolve`(`crates/tasty-utils/src/path_resolve.rs`)가 맡는다. 사람이 입력한 로컬 경로의 보정은 `tasty_utils::path_input`(`crates/tasty-utils/src/path_input.rs`)에 있다. 다른 문서는 이 규칙을 다시 적지 않고 이 문서를 링크한다.
 
 ## 계약
 
 같은 Tasty 프로세스와 그 플러그인 프로세스 안에서, 같은 입력 문자열과 같은 해석 종류(`resolve_path`·`resolve_command`)는 언제 불러도 같은 결과(같은 경로 또는 같은 오류)를 낸다. 결과는 파일시스템을 보지 않은 어휘적 경로다. 존재·종류·실제 경로(`canonical`)와 PATH 탐색 결과(`locate_command_in`)는 호출 시점의 파일시스템에 따라 달라지며 이 계약에 들지 않는다.
+
+## 사람이 넣은 경로 입력 (`local_path_input`)
+
+사람이 로컬 경로 칸에 넣은 값 하나에만 해석 전에 `tasty_utils::path_input::local_path_input`을 호출한다. 붙여넣기, 직접 입력 후 Enter, 확인·저장, 미리보기에서 같은 원문에 같은 함수를 쓴다. 편집 중에는 커서와 IME 조합을 유지하도록 매 프레임 원문을 다시 쓰지 않는다. `PathInput.expanded`가 참이면 사용자가 펼친 경로를 확인할 수 있게 `text`를 옆에 보여 주거나 확정할 때 입력값을 `text`로 바꾼다.
+
+이미 확정된 경로는 그대로 해석기에 넘긴다. 해석기 자체는 입력 보정을 하지 않는다. 공용 텍스트 위젯 전체, CLI·IPC 원문, 설정 파일 로드, OS가 준 파일명, 터미널 붙여넣기, 원격 경로, 명령문과 인수에는 적용하지 않는다.
+
+macOS·Linux에서는 공백·따옴표·`%`도 파일명에 쓸 수 있으므로 원문과 `expanded: false`를 돌려준다. Windows에서는 아래 순서로 처리한다.
+
+| 입력 | 결과 |
+|---|---|
+| NUL 포함 | `Invalid` 오류 |
+| 앞뒤 공백 | `trim`으로 유니코드 공백을 벗긴다. 내부 공백은 그대로 둔다 |
+| 큰따옴표가 전체를 감싼 한 쌍 | 한 쌍을 벗기고 안쪽 양 끝의 공백도 벗긴다 |
+| 큰따옴표가 홀수 개 | `UnclosedQuote` 오류 |
+| 그 밖의 큰따옴표(`"a" "b"`, `"a" --login` 등) | `NotOnePath` 오류. 앞부분만 채택하지 않는다 |
+| 빈 문자열, 공백만 있는 값, `""` | 빈 `text`를 돌려준다. 기본값 사용이나 오류 처리는 호출처가 정한다 |
+| `scheme://…` | 해석기와 같은 URL 판정을 쓴다. `%20`이나 `%NAME%`을 펼치지 않는다 |
+| 정의된 `%NAME%` | 왼쪽부터 한 번만 값을 넣고 `expanded`를 참으로 둔다 |
+| 이름 꼴이 아니거나 정의되지 않은 변수 | 첫 `%`를 문자로 남기고 그 다음 글자부터 계속한다. `100%`, `%UNDEFINED%\x` 같은 이름을 보존한다 |
+
+변수 이름은 다음 `%`까지의 비어 있지 않은 문자열이며 `=`, `\`, `/`, `:`, `"`를 포함할 수 없다. 호출 시점에 프로세스 환경에서 해당 이름만 읽는다. Tasty는 부팅 뒤 환경을 바꾸지 않으므로 결과가 일정하다. 값이 비거나(`Empty`) 유니코드로 표현되지 않거나(`NotUnicode`) 큰따옴표(`HasQuote`)나 `%`(`HasPercent`)를 포함하면 `PathInputError::Variable`에 이름과 원인만 담는다. 환경 전체나 변수 값은 로그에 남기지 않는다. 확장으로 바깥 공백이나 새로 펼칠 수 있는 변수 표기가 생기면 재처리 때 경로가 달라지므로 `Invalid` 오류를 돌려준다.
+
+대소문자, 작은따옴표, 한글, 구분자, UNC와 장경로 접두는 보존한다. 따옴표 없는 `C:\Program Files\x.exe --login`도 나누지 않는다. Git Bash 안내의 특수 공백은 안내문을 표시하거나 복사할 때 처리한다. 보정은 파일에 접근하지 않는다. 호출처가 `text`를 기존 해석기에 넘겨 상대 기준과 절대화, `~`, PATH 검색을 처리하고 대상의 존재와 종류를 확인한다.
 
 ## 실행 폴더
 
@@ -92,6 +116,9 @@ PTY를 직접 열면서 셸을 생략하면 `$SHELL`을 같은 규칙으로 풀�
 
 ## 완료 조건
 
+- Given Windows에서 `ProgramFiles`가 `C:\Program Files`인 환경, When 일반 경로와 큰따옴표나 바깥 공백을 붙인 복사본, `%ProgramFiles%\Git\bin\bash.exe`를 보정하고 해석하면, Then 모두 `C:\Program Files\Git\bin\bash.exe`다.
+- Given 보정에 성공한 `text`, When 같은 환경에서 다시 보정하면, Then `text`가 같고 `expanded`는 거짓이다.
+- Given Windows에서 `"C:\Program Files\Git\bin\bash.exe" --login`, When 보정하면, Then `NotOnePath` 오류다.
 - Given 실행 폴더 `D`, When `resolve_path`에 `./x`, `../y/x`, `rel/x`, `a.md`를 주면, Then `D/x`, `D/../y/x`, `D/rel/x`, `D/a.md`를 돌려준다.
 - Given PATH `/opt/x:/usr/bin`에 실행 가능한 `/opt/x/zsh`가 있고 실행 폴더에도 `zsh`가 있다, When `zsh`를 실행 명령으로 해석해 찾으면, Then `/opt/x/zsh`다.
 - Given PATH 어디에도 `zsh`가 없다, When 찾으면, Then `NotFoundInPath`이고 실행 폴더의 같은 이름 파일을 돌려주지 않는다.

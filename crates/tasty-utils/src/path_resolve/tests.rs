@@ -1,4 +1,5 @@
 use super::*;
+use crate::path_input::local_path_input;
 use std::ffi::OsString;
 
 /// 이 스레드의 실행 폴더와 홈을 바꾸고 drop에서 되돌린다.
@@ -123,6 +124,16 @@ mod unix {
 
     fn d() -> PathBuf {
         PathBuf::from("/launch/d")
+    }
+
+    #[test]
+    fn quotes_and_spaces_stay_file_name_characters() {
+        let _s = Scope::known(&d());
+        for raw in ["\"a b\"", " a ", "%HOME%/x"] {
+            let input = local_path_input(raw).unwrap();
+            assert_eq!(input.text, raw);
+            assert_eq!(resolve_path(&input.text), Ok(d().join_local(raw)));
+        }
     }
 
     #[test]
@@ -523,6 +534,33 @@ mod windows_platform {
     impl Drop for Drives {
         fn drop(&mut self) {
             pop_drive_dirs_override();
+        }
+    }
+
+    #[test]
+    fn corrected_copies_resolve_to_the_same_target() {
+        let _s = Scope::known(Path::new(r"D:\launch"));
+        let _d = Drives::new(&[('C', r"C:\work")]);
+        for path in [
+            r"C:\Program Files\Git\bin\bash.exe",
+            "C:notes",
+            r"rel\한글 폴더\a",
+            r"\\server\share\a b",
+            r"\\?\C:\긴 경로\a",
+        ] {
+            let target = resolve_path(path).unwrap();
+            for raw in [
+                path.to_owned(),
+                format!("\"{path}\""),
+                format!(" {path} \r\n"),
+            ] {
+                let input = local_path_input(&raw).unwrap();
+                assert_eq!(resolve_path(&input.text), Ok(target.clone()));
+                assert_eq!(
+                    resolve_command(&input.text),
+                    Ok(CommandTarget::Path(target.clone()))
+                );
+            }
         }
     }
 
