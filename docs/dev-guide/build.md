@@ -55,6 +55,8 @@ Windows 유틸리티 시험은 전체 ID 비교·0 ID 거절·native 오류 전�
 프로세스 토큰 정보 버퍼에서 사본으로 옮기고 토큰 핸들은 drop에서 닫는다. 조회가 실패하면
 IPC는 레코드를 비공개가 아닌 것으로 거절한다.
 
+`tasty_utils::shortcut_target`은 [바로가기 대상](../concepts/path-resolution.md#바로가기-대상-shortcut_target)을 읽는 스레드에서 COM을 초기화한다. `CoInitializeEx`가 `S_OK`나 `S_FALSE`면 같은 스레드에서 COM 참조를 모두 놓은 뒤 `CoUninitialize`를 한 번 부른다. `RPC_E_CHANGED_MODE`면 기존 초기화를 유지한다. `IPersistFile::Load`에는 읽기 전용 `STGM_READ`와 NUL로 끝나는 경로를 넘긴다. 입력 문자열과 `IShellLinkW::GetPath`의 쓰기 가능한 UTF-16 출력 버퍼는 각 호출이 끝날 때까지 유지한다. 상대 경로가 기록된 링크에서는 `GetPath(0)`이 경로를 주지 않거나 그 경로에 대상이 없을 때 현재 링크 위치를 기준으로 `GetPath(SLGP_RELATIVEPRIORITY)`를 시도한다. 그래도 찾지 못하면 `Resolve`에서 UI·갱신·검색·추적을 막는다(`SLR_NO_UI`·`SLR_NOUPDATE`·`SLR_NOSEARCH`·`SLR_NOTRACK`·`SLR_NOLINKINFO`). 존재를 확인한 경로만 반환하며 읽은 링크를 저장하지 않는다.
+
 ### type-\* layer 의존 규약 (필수)
 
 `tasty-type-*` 는 **primitive/schema 레이어**다.

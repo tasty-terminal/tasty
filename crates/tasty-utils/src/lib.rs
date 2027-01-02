@@ -8,6 +8,7 @@
 //! 테마·설정·DB 등 기능별 경로는 각 크레이트가 path::tasty_home 위에 정의한다.
 //! path_input은 사람이 로컬 경로 칸에 넣은 값 하나를 해석 전에 보정한다.
 //! path_resolve는 한 Tasty 프로세스 안에서 같은 입력을 같은 경로로 푸는 규칙이다.
+//! shortcut_target은 Windows `.lnk`에 기록된 대상 경로를 링크를 실행하지 않고 읽는다.
 //! loop_thread는 메인 루프 스레드에서 끝나는 시간을 정할 수 없는 일을 하지 못하게 하는 단언이다.
 //! host_path는 원격 Tasty의 경로를 그 컴퓨터의 문법(POSIX·Windows)으로 잇고 나눈다.
 //! socket_wake는 다른 스레드의 막힌 읽기까지 끝내는 소켓 닫기다(Windows는 진행 중 I/O 취소를 더한다).
@@ -63,6 +64,7 @@ fn program_stem_only_removes_one_suffix() {
     }
 }
 pub mod shell_family;
+pub mod shortcut_target;
 pub mod socket_inherit;
 pub mod socket_wake;
 pub mod target;

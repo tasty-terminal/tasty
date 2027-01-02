@@ -73,6 +73,30 @@ CLI가 전송한 로컬 파일은 호출자 폴더를 기준으로 한다. 기�
 - `same_location(a, b)`는 두 경로를 푼 위치가 같은지 본다. 없는 파일도 위치로 비교한다.
 - 이름 비교는 Windows와 macOS에서 대소문자를 구분하지 않고(기본 볼륨 기준, 볼륨마다 묻지 않으므로 대소문자를 구분하게 둔 볼륨·폴더에서는 같다 쪽으로 넓게 나온다), 그 밖의 OS는 구분한다. 아직 없는 이름도 이 규칙으로 비교한다.
 
+### 바로가기 대상 (`shortcut_target`)
+
+Windows Shell 바로가기는 같은 값 계약 밖의 파일시스템 단계에서 읽는다. 경로 해석기는 `.lnk`를 자동으로 따라가지 않는다. 파일이나 폴더의 **대상 경로**가 필요한 호출처만 사용자가 입력을 확정할 때(Enter·확인·설정 저장) 요청한다. 사람이 넣은 로컬 경로는 `local_path_input`으로 보정하고 호출처의 기준으로 절대화해서 넘긴다. 탐색기에서 링크 자체를 선택할 때와 파일을 저장·삭제·덮어쓸 경로에는 적용하지 않는다.
+
+`tasty_utils::shortcut_target::is_shortcut_name`은 파일 접근 없이 확장자만 본다. Windows에서는 대소문자를 가리지 않고 `.lnk`인 일반 파일을 읽는다. 심볼릭 링크·정션은 따라가지 않는다. 바로가기의 대상이 심볼릭 링크나 정션이면 그 경로를 그대로 돌려준다. 실행 인수·작업 폴더·아이콘은 읽지 않으며 링크를 실행하거나 갱신하지 않는다. 대상이 용도에 맞는 파일·폴더·실행 파일인지는 호출처가 판단한다.
+
+상대 경로는 바로가기가 있는 폴더를 기준으로 확인한다. 기록된 절대 경로에 대상이 없고 상대 경로도 저장돼 있으면 상대 경로로 다시 확인한다. 그래도 찾지 못하면 원래 경로를 담은 `TargetMissing`을 돌려준다. 절대 경로 없이 상대 경로만 기록된 링크도 현재 링크 위치를 기준으로 확인하고, 대상을 찾지 못하면 `NoPathTarget`을 돌려준다.
+
+| 결과 | 뜻 |
+|---|---|
+| `NotShortcut` | 바로가기가 아닌 이름, 폴더, 심볼릭 링크, 정션. macOS·Linux에서는 파일을 보지 않고 항상 이 값을 돌려준다 |
+| `Target(path)` | 연속된 바로가기를 모두 읽고 확인한 최종 경로 |
+| `NotAbsolute` · `LinkMissing` | 입력이 상대 경로이거나 링크 파일이 없다 |
+| `TargetMissing(path)` | 기록된 대상이 없다. 중간 링크가 사라진 경우도 포함한다 |
+| `Denied` | 권한·공유 위반 |
+| `Io(kind)` | 그 밖의 파일 오류와 링크 내용과 무관한 Windows Shell 호출 실패 |
+| `Corrupt` | 파일 내용이 Shell 링크 형식이 아니거나 Shell이 링크 내용을 읽을 수 없다 |
+| `NoPathTarget` | 파일시스템 경로를 얻을 수 없는 대상(가상 대상·MSI 광고 바로가기 등) |
+| `TooLong` | 링크 경로가 UTF-16 260단위 이상이거나 대상 경로가 잘릴 수 있다 |
+| `Loop` · `TooManyLinks` | 같은 링크로 돌아왔거나 8개를 넘겨야 한다. 중간 경로를 성공으로 돌려주지 않는다 |
+| `Busy` · `WorkerLost` | 동시 요청 한도(4개)를 넘었거나 스레드 시작 실패·패닉으로 결과를 받지 못했다 |
+
+동기 함수 `shortcut_target`은 worker에서만 쓴다. [메인 루프](../dev-guide/main-loop-waits.md)에서는 `read_shortcut_target`을 호출하고 즉시 한 번, 완료 통지를 받으면 다시 `ShortcutRead::poll`로 확인한다. 요청을 버려도 진행 중인 읽기를 기다리지 않는다. 편집·취소 뒤의 결과는 호출처가 요청 세대와 원문을 비교해 버린다.
+
 ## 실행 명령 (`resolve_command`, `locate_command_in`)
 
 셸처럼 프로그램을 띄우려고 찾는 값에만 적용한다.
@@ -116,6 +140,9 @@ PTY를 직접 열면서 셸을 생략하면 `$SHELL`을 같은 규칙으로 풀�
 
 ## 완료 조건
 
+- Given Windows에서 파일이나 폴더를 가리키는 `.LNK`, When 대상을 읽으면, Then 인수·작업 폴더·아이콘을 제외한 경로만 돌려주며 바로가기와 대상은 그대로다.
+- Given 대상이 지워진 바로가기와 일반 텍스트를 담은 `.lnk`, When 대상을 읽으면, Then 각각 `TargetMissing`과 `Corrupt`다.
+- Given 바로가기 두 개가 서로를 가리킨다, When 어느 쪽에서든 대상을 읽으면, Then `Loop`다.
 - Given Windows에서 `ProgramFiles`가 `C:\Program Files`인 환경, When 일반 경로와 큰따옴표나 바깥 공백을 붙인 복사본, `%ProgramFiles%\Git\bin\bash.exe`를 보정하고 해석하면, Then 모두 `C:\Program Files\Git\bin\bash.exe`다.
 - Given 보정에 성공한 `text`, When 같은 환경에서 다시 보정하면, Then `text`가 같고 `expanded`는 거짓이다.
 - Given Windows에서 `"C:\Program Files\Git\bin\bash.exe" --login`, When 보정하면, Then `NotOnePath` 오류다.
