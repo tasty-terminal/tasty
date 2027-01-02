@@ -832,21 +832,32 @@ pub enum AgentCommands {
         #[arg(long)]
         element: Option<String>,
     },
-    /// Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>).
+    /// Combine the outputs of finished task runs into one value (first_success | all | merge_json | concat_text | custom:<cmd>).
     ///
-    /// Output: JSON object; the value is in `value`.
+    /// Each input is the output shown by `task-get` in `output`, or `null` if no output was recorded.
+    /// A successful `run` returns its exit code unless postprocessing sets a different output.
+    /// For exit code 0, `task-get` shows the string `"0"` and this command uses the number `0`.
+    /// For two such runs, `--inputs <A>,<B> --strategy all` gives `[0,0]` in `value`.
+    /// To read stdout and stderr, use `workflow-report --include-raw` and look under
+    /// each task's `auto` entry for `raw.stdout.text` and `raw.stderr.text`.
+    ///
+    /// Output: JSON object with `value` and `warnings`. Check `warnings` before using `value`.
+    /// The command can exit with code 0 even when there are warnings.
     TaskReduce {
-        /// Comma-separated task run ids to combine, in this order.
+        /// At least one task run ID is required. List IDs in order, separated by commas.
         #[arg(long, value_delimiter = ',')]
         inputs: Vec<String>,
         /// Strategy: `first_success` | `all` | `merge_json` | `concat_text` | `custom:<command>`.
         #[arg(long)]
         strategy: String,
-        /// JSON Pointer (e.g. `/stdout/text`) extracted from each input's `output`
-        /// before reducing — recommended when reducing `Run` task results, whose
-        /// `output` is `{pid,stdout:{text,...},stderr:{...}}` rather than a plain
-        /// value. Inputs missing the path are treated as `null` and reported in
-        /// the response's `warnings` (the rest of the reduce still proceeds).
+        /// JSON Pointer (RFC 6901) to read from each input's `output` before combining values.
+        ///
+        /// The root is the `output` value shown by `task-get`. The task record and raw streams are outside it.
+        /// Use this option for JSON objects or arrays from a `custom` task or a postprocessed `run`.
+        /// For example, `/verdict` selects `"pass"` from `{"verdict":"pass"}`.
+        /// A normal `run` returns an exit code, so `/stdout/text` is missing.
+        /// A missing path adds an entry to `warnings` and substitutes `null` for that input.
+        /// Processing continues and `all` exits with code 0.
         #[arg(long)]
         extract_path: Option<String>,
     },

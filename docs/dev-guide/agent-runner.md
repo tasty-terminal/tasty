@@ -155,8 +155,19 @@ handle 을 저장하지 못했으면 값을 executor 에 남겨 그 task 를 놓
 
 - **두 출력을 따로 읽는다**: 감독은 stdout 과 stderr 를 각각의 스레드로 끝까지 읽는다. 읽지 않고 종료만 기다리면 파이프 버퍼를 채운 명령과 서로 기다린다.
 - **스트림당 64KiB tail**: EOF 까지 계속 읽되 마지막 64KiB 만 보관한다(head 는 버림). 상한을 넘기면 `truncated: true` + `dropped_bytes` 를 함께 기록. 64KiB × 2스트림인 이유는 캡처 결과가 `run_result` 로 memory store 값 하나(1MiB 상한)에 JSON 직렬화되기 때문 — ANSI escape 팽창까지 고려한 최악의 경우도 1MiB 아래. 전체 로그 파일은 남기지 않는다.
-- **성공/실패 모두에 담김**: 성공(exit 0)은 `TaskResult.output = {"pid"(명령의 PID), "stdout": {"text","truncated","dropped_bytes"}, "stderr": {...}}`. 실패(비0 exit)는 `PollOutcome::Failed` 가 문자열 하나만 나르는 계약이라, 캡처한 stdout/stderr tail 을 에러 메시지 본문에 그대로 이어붙인다 — `cargo build` 같은 명령의 컴파일 에러 본문도 이 경로로 드러난다.
 - **알려진 한계**: tail 전용이라 긴 빌드의 *첫* 에러는 놓칠 수 있다(요약/실패 지점은 보통 출력 뒤쪽). ANSI 는 벗기지 않고 보존한다.
+
+감독이 보고한 종료 상태에 따라 러너가 전달하는 값이 달라진다.
+
+| 경우 | 러너의 응답 | 전달하는 값 |
+|---|---|---|
+| `allowed_exit_codes`(기본 `[0]`)에 든 종료 코드 | `PollOutcome::Done` | `TaskResult`에 `exit_code`와 캡처한 `output`을 담는다 |
+| 허용하지 않은 종료 코드 | `PollOutcome::Exited` | 같은 `exit_code`와 `output` 필드에 더해 `error`에 `Run exited with code <n>`과 stdout·stderr의 마지막 2 KiB씩을 담는다 |
+| 명령 시작 실패 또는 대기 실패 | `PollOutcome::Failed` | `Run spawn '<program>': <why>` 또는 `Run wait: <why>` 문자열만 전달한다. 종료 코드와 출력은 없다 |
+
+`TaskResult.output`의 `pid`, `stdout`, `stderr`는 `typed_result.raw.execution`에 남는다. 각 스트림에는 `text`, `truncated`, `dropped_bytes`가 있다.
+성공한 `run`의 [기본 확정 출력](#종류별-기본-출력과-결과)은 종료 코드다. 허용하지 않은 코드로 끝나면 캡처는 남지만 확정 출력은 없다(`has_output: false`).
+신호로 끝난 경우의 종료 코드와 캡처를 조회하는 방법은 [workflow report](#workflow-report)에 있다.
 
 ### `Run` 의 감독 프로세스
 
@@ -193,21 +204,37 @@ handle 을 저장하지 못했으면 값을 executor 에 남겨 그 task 를 놓
 - 그대로 넘기는 것: 그 밖의 `TASTY_*`(예: `TASTY_HOME`, 부팅 때 정한 `TASTY_LOCALE`)와 `CLAUDE_CODE_OAUTH_TOKEN`·`ANTHROPIC_API_KEY` 같은 사용자 설정·인증. `TASTY_HOME` 이 남으므로 자식이 부른 `tasty` 는 이 인스턴스에 닿는다.
 - Tasty 가 더하는 task 별 변수는 report 주소 `TASTY_TASK_REPORT`(아래 §workflow report)와, `run` task 와 전처리 CLI 의 입력 대기 주소 `TASTY_TASK_INPUT`(아래 §입력 대기) 둘이다. `agent.task_reduce` 의 custom 셸에는 넣지 않는다. task 에는 자기 surface 가 없다. 터미널 셸과 달리 `TASTY_PARENT_HOME` 도 이 인스턴스의 값으로 넣지 않는다: 작업의 자식은 터미널 surface 가 아니고, 자식이 띄운 에이전트의 완료 알림은 그 알림을 기다리는 호출자의 것이다.
 
-### `Run` 결과를 reduce 하기 — `--extract-path`
+### 독립 집계가 읽는 값과 `--extract-path`
 
-`agent.task_reduce`(CLI `tasty agent task-reduce`)의 in-process 전략(`concat_text`/`merge_json`/`all`/`first_success`)은 각 input 의 `output` 을 구조 무관하게 통째로 다룬다 — `Run` task 의 `output` 이 위 "출력 캡처" 의 `{pid, stdout:{text,...}, stderr:{...}}` 구조라는 걸 모른 채 `concat_text` 로 이어 붙이면 직렬화된 JSON 조각이 그대로 이어붙어 유효한 JSON 도, 사람이 읽을 텍스트도 아닌 결과가 나온다. `merge_json` 도 같은 구조를 가진 두 `Run` 결과를 merge 하면 `pid`/`stdout`/`stderr` 키가 전부 겹쳐 뒤 input 이 앞 input 을 통째로 덮어쓴다.
+`tasty agent task-reduce`(`agent.task_reduce`)의 `--inputs`에는 끝난 작업 실행 id를 하나 이상 넣는다. 여러 개면 쉼표로 구분하며 지정한 순서대로 합친다. `--inputs`를 생략하면 CLI는 종료 코드 1로 끝나고, IPC는 `inputs`가 없거나 빈 배열이면 `invalid params`로 거절한다.
 
-`--extract-path <JSON Pointer>`(예: `/stdout/text`)를 주면, reducer 전략을 적용하기 전에 각 input 의 `output` 에서 그 경로(RFC 6901 JSON Pointer)만 뽑아낸다 — `crates/tasty-agent/src/reducer.rs::extract_paths`. 예:
+`crates/tasty-task-runtime/src/task_tx.rs`의 `task_reduce_collect`는 각 실행의 확정 출력(`typed_result.output`)을 읽는다. 확정 출력이 없으면 `null`을 쓰고, `first_success`가 보는 `succeeded`는 작업 상태가 `Succeeded`인지로 정한다.
+`int64`는 `task-get`의 `output`에서 10진 문자열로 보이고 독립 집계에서는 숫자로 쓰인다.
+
+예를 들어 후처리 없이 `echo hello`를 실행해 종료 코드 0으로 끝난 `run`의 작업 실행 id를 `ID`에 둔다.
 
 ```sh
-tasty agent task-reduce --inputs t-a,t-b \
-  --strategy concat_text --extract-path /stdout/text
-# → {"value": "out1\nout2\n", "warnings": []}
+tasty agent task-get --id "$ID" --json | jq .output
+# "0"
+tasty agent task-reduce --inputs "$ID" --strategy all
+# {"value":[0],"warnings":[]}
+tasty agent task-reduce --inputs "$ID" --strategy all --extract-path /stdout/text
+# {"value":[null],"warnings":["input #0(task <id>)에 경로 '/stdout/text'가 없어 null로 처리했습니다"]}
 ```
 
-- 생략 시 기존 동작(전체 `output` 그대로) 유지 — 하위 호환.
-- 지정된 경로가 없는 input(예: `Run` 이 아닌 다른 kind 의 결과)은 reduce 전체를 실패시키지 않는다 — 그 input 만 `output: null` 로 취급하고 나머지는 정상 진행하되, 응답의 `warnings` 배열에 `input #<i>(task <id>)에 경로 '<path>'가 없어 null로 처리했습니다` 를 남긴다.
-- `reduce` task(위 `HostExecutor 매핑` 표)에는 이 옵션이 없다 — `--extract-path` 는 독립 호출 `agent.task_reduce`/`task-reduce` CLI 전용이다.
+`--extract-path`를 생략하면 확정 출력 전체를 합친다. 지정하면 전략을 적용하기 전에 각 출력 값 자체를 기준으로 JSON Pointer(RFC 6901)를 읽는다(`crates/tasty-agent/src/reducer.rs`의 `extract_paths`).
+예를 들어 `custom` 작업이나 [후처리](#후처리-cli-postprocess)로 JSON 객체 `{"verdict":"pass"}`를 출력한 `run` 하나에 `--strategy all --extract-path /verdict`를 주면 `value`는 `["pass"]`다.
+
+숫자 `0`에는 `/stdout/text`가 없다. 경로가 없는 입력은 `null`로 바꾸고 `warnings`에 기록한 뒤 나머지도 처리한다. 위 두 집계 모두 종료 코드는 0이다. 자동화에서는 `value`를 쓰기 전에 `jq -e '(.warnings | length) == 0'`으로 경고가 없는지 확인하고, 출력이 필요한 경우 `value` 안의 `null`도 확인한다.
+
+| 용도 | 읽는 위치 |
+|---|---|
+| 독립 집계의 입력 | `task-get`의 `output`에 표시되는 확정 출력 |
+| 보고서에서 원본 stdout 확인 | `tasty agent workflow-report "$RUN" --include-raw`의 `tasks[].auto.raw.stdout.text` (`RUN`은 워크플로 실행 id) |
+| 후처리 CLI의 stdin에 원본 stdout 전달 | `{"from":"raw","pointer":"/execution/stdout/text"}` |
+
+집계 포인터로는 보고서나 후처리 입력의 원본 스트림을 읽을 수 없다.
+`--extract-path`는 독립 호출 전용이다. 워크플로의 [reduce 작업](#reduce-task)은 상태와 출력 유무 등이 담긴 레코드를 받으며, `all`이 반환하는 레코드의 `int64` 출력은 10진 문자열이다.
 
 ## 완료 판정 전략 레지스트리 (`src/completion_strategy/`)
 

@@ -8477,17 +8477,18 @@ help = "元素所属的资源池"
 help = "元素 id，即 `pool-list` 显示的值。省略则清除资源池的全部标记"
 
 [cli.help._root.agent.task-reduce]
-about = "将 N 个任务的结果合并为一个值（策略：first_success | all | merge_json | concat_text | custom:<cmd>）"
-long = "将 N 个任务的结果合并为一个值（策略：first_success | all | merge_json | concat_text | custom:<cmd>）。\n\n输出: JSON 对象。值在 `value` 中。"
+about = "将已结束的任务运行的输出合并为一个值（first_success | all | merge_json | concat_text | custom:<cmd>）"
+long = "将已结束的任务运行的输出合并为一个值（first_success | all | merge_json | concat_text | custom:<cmd>）。\n\n每个输入都是 `task-get` 的 `output` 字段显示的值。如果没有记录输出，则使用 `null`。成功的 `run` 任务默认返回退出码，除非后处理指定了其他输出。退出码为 0 时，`task-get` 显示字符串 `\"0\"`，此命令使用数字 `0`。对两次这样的运行指定 `--inputs <A>,<B> --strategy all`，得到的 `value` 为 `[0,0]`。要读取 stdout 和 stderr，请运行 `workflow-report --include-raw`，查看每个任务的 `auto` 中的 `raw.stdout.text` 和 `raw.stderr.text`。\n\n输出: 包含 `value` 和 `warnings` 的 JSON 对象。使用 `value` 前请先检查 `warnings`。即使有警告，命令的退出码也可能为 0。"
 
 [cli.help._root.agent.task-reduce.arg.inputs]
-help = "要合并的任务运行 ID，以逗号分隔，按此顺序合并"
+help = "必须提供至少一个任务运行 ID。请按合并顺序列出 ID，用逗号分隔。"
 
 [cli.help._root.agent.task-reduce.arg.strategy]
 help = "策略：`first_success` | `all` | `merge_json` | `concat_text` | `custom:<command>`"
 
 [cli.help._root.agent.task-reduce.arg.extract_path]
-help = "归约前从每个输入的 `output` 中提取内容的 JSON Pointer（如 `/stdout/text`）。归约 `Run` 任务结果时建议使用，其 `output` 为 `{pid,stdout:{text,...},stderr:{...}}`，而非单一值。缺少该路径的输入视为 `null`，并在响应的 `warnings` 中报告（其余归约仍继续执行）"
+help = "合并前用于从每个输入的 `output` 中读取值的 JSON Pointer（RFC 6901）。"
+long = "合并前用于从每个输入的 `output` 中读取值的 JSON Pointer（RFC 6901）。\n\n路径的起点是 `task-get` 显示的 `output` 值。无法通过该路径访问任务记录或原始输出流。当 `custom` 任务或经过后处理的 `run` 任务输出 JSON 对象或数组时，请使用此选项。例如，对 `{\"verdict\":\"pass\"}` 指定 `/verdict` 可得到 `\"pass\"`。普通 `run` 任务的输出是退出码，因此不存在 `/stdout/text` 路径。如果路径不存在，命令会在 `warnings` 中记录警告并将该输入视为 `null`。其余输入会继续处理，`all` 的退出码为 0。"
 
 [cli.help._root.agent.rate-limit-set]
 about = "为 (agent, metric) 配置速率限制桶，每 `per_ms` 毫秒补充 `limit` 个令牌"

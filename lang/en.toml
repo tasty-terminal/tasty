@@ -8274,17 +8274,18 @@ help = "Pool the elements belong to"
 help = "Element id, as printed by `pool-list`. Omit to clear every mark in the pool"
 
 [cli.help._root.agent.task-reduce]
-about = "Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>)"
-long = "Combine results from N tasks into one value (strategies: first_success | all | merge_json | concat_text | custom:<cmd>).\n\nOutput: JSON object; the value is in `value`."
+about = "Combine the outputs of finished task runs into one value (first_success | all | merge_json | concat_text | custom:<cmd>)"
+long = "Combine the outputs of finished task runs into one value (first_success | all | merge_json | concat_text | custom:<cmd>).\n\nEach input is the output shown by `task-get` in `output`, or `null` if no output was recorded. A successful `run` returns its exit code unless postprocessing sets a different output. For exit code 0, `task-get` shows the string `\"0\"` and this command uses the number `0`. For two such runs, `--inputs <A>,<B> --strategy all` gives `[0,0]` in `value`. To read stdout and stderr, use `workflow-report --include-raw` and look under each task's `auto` entry for `raw.stdout.text` and `raw.stderr.text`.\n\nOutput: JSON object with `value` and `warnings`. Check `warnings` before using `value`. The command can exit with code 0 even when there are warnings."
 
 [cli.help._root.agent.task-reduce.arg.inputs]
-help = "Comma-separated task run ids to combine, in this order"
+help = "At least one task run ID is required. List IDs in order, separated by commas"
 
 [cli.help._root.agent.task-reduce.arg.strategy]
 help = "Strategy: `first_success` | `all` | `merge_json` | `concat_text` | `custom:<command>`"
 
 [cli.help._root.agent.task-reduce.arg.extract_path]
-help = "JSON Pointer (e.g. `/stdout/text`) extracted from each input's `output` before reducing — recommended when reducing `Run` task results, whose `output` is `{pid,stdout:{text,...},stderr:{...}}` rather than a plain value. Inputs missing the path are treated as `null` and reported in the response's `warnings` (the rest of the reduce still proceeds)"
+help = "JSON Pointer (RFC 6901) to read from each input's `output` before combining values"
+long = "JSON Pointer (RFC 6901) to read from each input's `output` before combining values.\n\nThe root is the `output` value shown by `task-get`. The task record and raw streams are outside it. Use this option for JSON objects or arrays from a `custom` task or a postprocessed `run`. For example, `/verdict` selects `\"pass\"` from `{\"verdict\":\"pass\"}`. A normal `run` returns an exit code, so `/stdout/text` is missing. A missing path adds an entry to `warnings` and substitutes `null` for that input. Processing continues and `all` exits with code 0."
 
 [cli.help._root.agent.rate-limit-set]
 about = "Configure a rate limit bucket for (agent, metric) — `limit` tokens per `per_ms` ms"

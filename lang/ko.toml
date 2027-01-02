@@ -8181,17 +8181,18 @@ help = "요소가 속한 풀"
 help = "요소 id. `pool-list` 에 나온 값. 생략하면 풀의 모든 표시를 지운다"
 
 [cli.help._root.agent.task-reduce]
-about = "task N 개의 결과를 하나의 값으로 합친다 (전략: first_success | all | merge_json | concat_text | custom:<cmd>)"
-long = "task N 개의 결과를 하나의 값으로 합친다 (전략: first_success | all | merge_json | concat_text | custom:<cmd>).\n\n출력: JSON 객체. 값은 `value`에 있습니다."
+about = "끝난 작업 실행의 출력을 하나의 값으로 합칩니다(first_success | all | merge_json | concat_text | custom:<cmd>)"
+long = "끝난 작업 실행의 출력을 하나의 값으로 합칩니다(first_success | all | merge_json | concat_text | custom:<cmd>).\n\n각 입력은 `task-get`의 `output`에 표시되는 값입니다. 기록된 출력이 없으면 `null`을 사용합니다. 성공한 `run` 작업은 후처리로 다른 출력을 지정하지 않으면 종료 코드를 반환합니다. 종료 코드가 0이면 `task-get`은 문자열 `\"0\"`을 표시하고 이 명령은 숫자 `0`을 사용합니다. 이런 실행 두 개에 `--inputs <A>,<B> --strategy all`을 지정하면 `value`는 `[0,0]`입니다. stdout과 stderr는 `workflow-report --include-raw`로 각 작업의 `auto` 항목에서 `raw.stdout.text`와 `raw.stderr.text`를 확인하세요.\n\n출력: `value`와 `warnings`가 있는 JSON 객체입니다. `value`를 사용하기 전에 `warnings`를 확인하세요. 경고가 있어도 명령의 종료 코드는 0일 수 있습니다."
 
 [cli.help._root.agent.task-reduce.arg.inputs]
-help = "합칠 작업 실행 id. 쉼표로 구분하고 이 순서대로 합친다"
+help = "작업 실행 id가 하나 이상 필요합니다. 합칠 순서대로 쉼표로 구분해 입력하세요"
 
 [cli.help._root.agent.task-reduce.arg.strategy]
 help = "전략: `first_success` | `all` | `merge_json` | `concat_text` | `custom:<command>`"
 
 [cli.help._root.agent.task-reduce.arg.extract_path]
-help = "합치기 전에 각 입력의 `output`에서 읽을 JSON Pointer입니다(예: `/stdout/text`). `Run` 작업의 output은 `{pid,stdout:{text,...},stderr:{...}}` 구조이므로 결과를 합칠 때 이 옵션이 유용합니다. 경로가 없는 입력은 `null`로 처리하고 `warnings`에 기록하며 나머지는 계속 처리합니다."
+help = "합치기 전에 각 입력의 `output`에서 값을 읽을 JSON Pointer(RFC 6901)입니다"
+long = "합치기 전에 각 입력의 `output`에서 값을 읽을 JSON Pointer(RFC 6901)입니다.\n\n경로의 기준은 `task-get`의 `output` 값 자체입니다. 작업 레코드나 원본 스트림에는 접근할 수 없습니다. `custom` 작업이나 후처리를 거친 `run` 작업의 출력이 JSON 객체나 배열일 때 사용하세요. 예를 들어 `{\"verdict\":\"pass\"}`에서 `/verdict`를 지정하면 `\"pass\"`를 얻습니다. 일반 `run` 작업의 출력은 종료 코드이므로 `/stdout/text` 경로가 없습니다. 경로가 없으면 `warnings`에 기록하고 해당 입력을 `null`로 처리합니다. 나머지 입력도 계속 처리하며 `all`의 종료 코드는 0입니다."
 
 [cli.help._root.agent.rate-limit-set]
 about = "(agent, metric) 에 rate limit 버킷을 설정한다 — `per_ms` 밀리초마다 `limit` 토큰"

@@ -8179,17 +8179,18 @@ help = "要素が属するプール"
 help = "要素 id。`pool-list` に表示された値。省略するとプールのすべてのマークを消す"
 
 [cli.help._root.agent.task-reduce]
-about = "N 個の task の結果を 1 つの値にまとめる（戦略: first_success | all | merge_json | concat_text | custom:<cmd>）"
-long = "N 個の task の結果を 1 つの値にまとめる（戦略: first_success | all | merge_json | concat_text | custom:<cmd>）。\n\n出力: JSON オブジェクト。値は `value` にあります。"
+about = "終了したタスク実行の出力を 1 つの値にまとめます（first_success | all | merge_json | concat_text | custom:<cmd>）"
+long = "終了したタスク実行の出力を 1 つの値にまとめます（first_success | all | merge_json | concat_text | custom:<cmd>）。\n\n各入力は `task-get` の `output` に表示される値です。出力が記録されていない場合は `null` を使います。成功した `run` タスクは、後処理で別の出力を指定しない限り、終了コードを返します。終了コードが 0 の場合、`task-get` では文字列 `\"0\"` と表示されますが、このコマンドでは数値 `0` を使います。このような実行が 2 つある場合、`--inputs <A>,<B> --strategy all` を指定すると `value` は `[0,0]` になります。stdout と stderr を読むには、`workflow-report --include-raw` で各タスクの `auto` 内の `raw.stdout.text` と `raw.stderr.text` を確認してください。\n\n出力: `value` と `warnings` を含む JSON オブジェクトです。`value` を使う前に `warnings` を確認してください。警告があっても終了コードが 0 になることがあります。"
 
 [cli.help._root.agent.task-reduce.arg.inputs]
-help = "まとめるタスク実行 id。カンマで区切り、この順にまとめる"
+help = "タスク実行 ID が 1 つ以上必要です。まとめる順にカンマで区切って指定してください。"
 
 [cli.help._root.agent.task-reduce.arg.strategy]
 help = "戦略: `first_success` | `all` | `merge_json` | `concat_text` | `custom:<command>`"
 
 [cli.help._root.agent.task-reduce.arg.extract_path]
-help = "まとめる前に各入力の `output` から読む JSON Pointer です (例: `/stdout/text`)。`Run` タスクの output は `{pid,stdout:{text,...},stderr:{...}}` という構造のため、この指定が役立ちます。パスがない入力は `null` として扱って `warnings` に記録し、残りの処理は続けます。"
+help = "集計前に各入力の `output` から値を読み取る JSON Pointer（RFC 6901）です。"
+long = "集計前に各入力の `output` から値を読み取る JSON Pointer（RFC 6901）です。\n\nパスの起点は `task-get` の `output` の値です。タスクのレコードや生のストリームにはアクセスできません。`custom` タスクや後処理を経た `run` タスクの出力が JSON オブジェクトまたは配列の場合に使ってください。例えば、`{\"verdict\":\"pass\"}` に `/verdict` を指定すると `\"pass\"` が得られます。通常の `run` タスクの出力は終了コードなので、`/stdout/text` は存在しません。パスがない場合は `warnings` に記録し、その入力を `null` として扱います。残りの処理は続行され、`all` の終了コードは 0 になります。"
 
 [cli.help._root.agent.rate-limit-set]
 about = "(agent, metric) に rate limit バケットを設定する — `per_ms` ミリ秒ごとに `limit` トークン"
